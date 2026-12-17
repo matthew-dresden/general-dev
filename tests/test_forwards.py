@@ -575,6 +575,12 @@ def test_refresh_takes_the_relay_budget_from_the_recorded_engine_kind(
     monkeypatch.delenv(forwards.OPEN_TIMEOUT_ENV_VAR, raising=False)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(forwards, "_context_port_runner", runner)
+        # The refresh first stops the recorded daemon, and the stop checks that its port is closed
+        # with a real connection to 127.0.0.1. The recorded port is an invented one, and anything on
+        # the machine that happens to answer there, or a connection that reaches itself on an
+        # ephemeral port, adds a poll and breaks the exact count below. The stop is not what this
+        # test measures, so it finds the port closed.
+        mp.setattr(forwards, "port_listening", lambda _port: False)
         with pytest.raises(ForwardError, match="announced no readiness"):
             forwards.refresh_forward(
                 "x",

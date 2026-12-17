@@ -368,7 +368,7 @@ show_status() {
         pid=$(get_pid)
         log_success "tinyproxy is RUNNING (PID: ${pid})"
 
-        if lsof -iTCP:"${TINYPROXY_PORT}" -sTCP:LISTEN -P | grep -q "${pid}"; then
+        if grep -q "${pid}" < <(lsof -iTCP:"${TINYPROXY_PORT}" -sTCP:LISTEN -P); then
             log_success "Listening on port ${TINYPROXY_PORT}"
         else
             log_warn "Process running but not listening on port ${TINYPROXY_PORT}"

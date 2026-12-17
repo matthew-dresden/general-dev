@@ -32,12 +32,36 @@ case table, so this module itself never becomes something a future
 from __future__ import annotations
 
 import importlib
+import os
+import re
 import subprocess
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+# The environment variables that carry git configuration into a process. A guarded Claude Code
+# session injects its commit guard through them: a global config file, and `core.hooksPath` through
+# the GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n> triple. Configuration that comes
+# in this way outranks a repository's own, so a fixture repository cannot override it with
+# `git config`, and the guard's hooks then refuse the fixture's commits.
+_GIT_CONFIG_VARIABLE = re.compile(r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$")
+
+
+def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
+    """`env` with git configured by the repository alone, never by the process around it.
+
+    Every variable that injects git configuration is dropped, then the global config is pointed at
+    an empty file and the system config is switched off, so a fixture repository's own
+    `git config` is the only configuration `git` reads. Nothing else in `env` changes, and `env`
+    itself is not touched.
+    """
+    kept = {name: value for name, value in env.items() if not _GIT_CONFIG_VARIABLE.match(name)}
+    kept["GIT_CONFIG_GLOBAL"] = os.devnull
+    kept["GIT_CONFIG_NOSYSTEM"] = "1"
+    return kept
 
 
 def import_cli() -> ModuleType:

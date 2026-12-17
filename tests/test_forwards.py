@@ -33,6 +33,11 @@ from devcontainer_config.hostprobe import CommandResult
 
 READINESS_LINE = f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc over SSM.\n"
 
+# A pid no process can hold, for the records and fake daemons whose pid the stop path probes with
+# a real `os.kill(pid, 0)`. A small invented pid can belong to a real process on the machine that
+# runs the suite, which then looks like a daemon that refuses to stop.
+_NO_SUCH_PID = 999_999_999
+
 # The fake children registered by pid, so the autouse fixture below can
 # route the GROUP signals the production stop sends (`os.killpg`, pid ==
 # pgid for a start_new_session daemon) to the fake's own hooks.
@@ -273,7 +278,7 @@ def test_open_is_idempotent_when_the_daemon_is_alive(
 
 def test_open_replaces_a_stale_record_and_says_so(tmp_path: Path) -> None:
     tmp_path = _git_root(tmp_path)
-    _record(tmp_path, "x", pid=999999999, port=51368)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
     spawner = _Spawner()
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
@@ -558,7 +563,7 @@ def test_refresh_takes_the_relay_budget_from_the_recorded_engine_kind(
             "",
             tmp_path,
             kind=forwards.KIND_RELAY,
-            spawner=_Spawner(pid=781),
+            spawner=_Spawner(pid=_NO_SUCH_PID),
             poll_clock=lambda _seconds: None,
             port_probe=lambda _port: True,
         )
@@ -742,7 +747,7 @@ def test_refresh_is_satisfied_only_by_the_new_attempts_own_line(tmp_path: Path) 
     per-attempt guarantee must hold there: the replaced daemon's leftover
     line can never satisfy the refresh's own readiness wait."""
     tmp_path = _git_root(tmp_path)
-    _record(tmp_path, "x", pid=999999999, port=51368)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
     log = forwards.log_path("x")
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text(READINESS_LINE, encoding="utf-8")
@@ -815,7 +820,7 @@ def test_status_reports_listening_only_when_process_and_port_answer(
 
 
 def test_status_reports_a_stale_record_when_the_process_is_gone(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=999999999, port=51368)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
     status = forwards.status_forward("x")
     assert not status.process_alive and not status.listening
     assert status.port_listening is None, "the port is not probed for a dead daemon"
@@ -890,7 +895,7 @@ def test_stop_signals_a_stale_records_group_to_catch_orphaned_members(tmp_path: 
     signals the group best-effort even for a stale record, then verifies the
     port actually closed before removing anything.
     """
-    _record(tmp_path, "x", pid=999999999, port=51368)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
     sent: list[tuple[int, int]] = []
 
     message = forwards.stop_forward(
@@ -902,7 +907,7 @@ def test_stop_signals_a_stale_records_group_to_catch_orphaned_members(tmp_path: 
     )
 
     assert "was not running" in message
-    assert sent == [(999999999, signal.SIGINT)]
+    assert sent == [(_NO_SUCH_PID, signal.SIGINT)]
     assert forwards.read_record("x") is None
 
 
@@ -966,7 +971,7 @@ def test_stop_reads_its_budget_from_forward_stop_timeout(
 
 def test_refresh_respawns_the_recorded_command_and_re_records(tmp_path: Path) -> None:
     tmp_path = _git_root(tmp_path)
-    _record(tmp_path, "x", pid=999999999, port=51368)
+    _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
     spawner = _Spawner(pid=8888)
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
@@ -1111,7 +1116,7 @@ def test_main_list_exits_zero_for_a_known_down_forward_and_one_for_a_failed_prob
         "a probe that cannot answer on a live daemon is the error case"
     )
     assert "port probe failed" in capsys.readouterr().out
-    _record(root, "x", pid=999999999, port=51368)
+    _record(root, "x", pid=_NO_SUCH_PID, port=51368)
     monkeypatch.setattr(forwards, "port_listening", lambda _port: None)
     assert forwards.main(["list"]) == 0, (
         "a stale record's port is never probed, so it is a valid answer, not a probe failure"

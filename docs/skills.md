@@ -2,8 +2,8 @@
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md`. Every skill name is prefixed `gd-`, and cross-references between skills use the bare `gd-<name>` form, so the roster is agent-agnostic: any agent that can read this repository can resolve every name.
 
-- Claude Code consumes the same roster through the plugin's `skills/` entry, `.claude/plugins/devcontainer/skills`, which is a relative symlink to `../../../.agents/skills`.
-- It is a pointer rather than a copy, so each skill is also reachable as the Claude Code invocation `/devcontainer:gd-<name>`.
+- The in-repo plugin's `skills/` entry, `.claude/plugins/devcontainer/skills`, is a relative symlink to `../../../.agents/skills`: a pointer rather than a copy. Claude Code does not load skills through it, because the link leaves the plugin directory and Claude Code refuses to follow a link out of its plugin.
+- Claude Code gets the roster from the released plugin instead, where each skill is the invocation `/devcontainer:gd-<name>`; see [Releasing the plugin](#releasing-the-plugin).
 
 The table below is the skill roster: one row per skill directory under `.agents/skills/`.
 
@@ -81,6 +81,21 @@ The opencode incantation carries one caveat worth knowing: an `OPENCODE_CONFIG` 
 - A build without it gets an explicit unsupported message naming the manual fallback instead: install globally with `make skills-install AGENT=claude SCOPE=global`, or register the marketplace in `~/.claude/settings.json` by hand.
 
 For where this wiring sits in the fresh-machine sequence, see [environment-setup.md](environment-setup.md).
+
+## Releasing the plugin
+
+Claude Code installs a plugin from its git repository with the repository root as the plugin root.
+
+- The root manifest, `.claude-plugin/plugin.json`, names the canonical roster in its `skills` field, `./.agents/skills`, a path that stays inside the root.
+- `tests/test_release_manifest.py` pins that path, and pins the manifest's `name` and `version` to those of the in-repo plugin manifest, so one release reads the same from either file.
+- A release is the git tag `devcontainer--v<version>`, where `<version>` is the manifest's `version`, a plain `major.minor.patch`.
+
+To cut one:
+
+1. Raise `version` in both plugin manifests in one change, and merge it.
+2. Run `claude plugin tag --push` from the repository root. It checks the manifest, creates the tag and pushes it.
+
+A consumer lists this repository in a marketplace as an unpinned `url` source and declares a semver range on the plugin. Claude Code then resolves the highest tag inside the range when it installs or updates, so a new minor or patch release arrives and a new major does not. The [claude-config documentation](https://github.com/matthew-dresden/claude-config/blob/main/docs/administration.md#external-skills) describes this Mac's configuration.
 
 ## Flows
 

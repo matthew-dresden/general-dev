@@ -35,6 +35,12 @@
 # .claude/plugins/devcontainer/skills is a relative symlink into it, not a
 # copy, so exactly one copy of every skill body exists.
 !/.agents/
+# The released plugin's manifest. Claude Code installs a plugin from its git
+# repository with the repository root as the plugin root, so the manifest sits
+# here and names .agents/skills in its `skills` field. That path stays inside
+# the root; the plugin's skills/ symlink under .claude/plugins/ leaves its
+# plugin directory, which Claude Code refuses to follow.
+!/.claude-plugin/
 # The Terraform module (provider/aws) and the shared Terragrunt layer under
 # remote-instances/ (its README, root.hcl and _envcommon/) (E5, spec
 # Sections 5.6, 5.7) are tracked, while a per-instance deployment scaffold

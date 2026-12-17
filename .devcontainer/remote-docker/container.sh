@@ -818,7 +818,7 @@ rdc_push_creds() {
       # (defense in depth). Anchored at both ends: a glob's trailing *
       # matches anything, so 'TO; rm -rf x' would have passed the case
       # form, while single-character names were rejected by it.
-      printf '%s' "$name" | grep -qE '^[A-Z][A-Z0-9_]*$' \
+      grep -qE '^[A-Z][A-Z0-9_]*$' <<<"$name" \
         || rd_fail "creds-fragments printed ${name}, which is not a credential name" \
           "A credential name matches [A-Z][A-Z0-9_]*; anything else cannot safely index ~/.hostcreds."
       # The fragment rides stdin (< file), never argv: a value on a docker
@@ -903,7 +903,7 @@ rdc_verify_container() {
   # captured-then-inspected stderr); the check's contract is "startup
   # prints no hostcreds error".
   startup_stderr="$(rdc_exec_probe "$id" zsh -ic 'exit 0' 2>&1)" || true
-  if printf '%s' "$startup_stderr" | grep -q hostcreds; then
+  if grep -q hostcreds <<<"$startup_stderr"; then
     printf '%s[FAIL]%s %s\n' "$RD_RED" "$RD_RESET" "shell startup prints a hostcreds error" >&2
     failures=$(( failures + 1 ))
   else

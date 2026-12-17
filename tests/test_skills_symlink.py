@@ -1,9 +1,9 @@
 """The plugin's `skills/` entry is a relative symlink to the canonical home.
 
 The canonical, agent-agnostic skills home is `.agents/skills/<name>/SKILL.md`
-(every name `gd-`-prefixed). Claude Code consumes the same roster through
-`.claude/plugins/devcontainer/skills`, which must be a *relative* symlink to
-`../../../.agents/skills` -- a pointer, never a copy. A real directory there
+(every name `gd-`-prefixed). The in-repo plugin routes to the same roster
+through `.claude/plugins/devcontainer/skills`, which must be a *relative*
+symlink to `../../../.agents/skills` -- a pointer, never a copy. A real directory there
 would be a second source of truth that drifts from the roster; an absolute
 symlink would break every clone whose checkout does not live at the
 absolute path the link was created from.

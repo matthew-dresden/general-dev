@@ -512,9 +512,9 @@ The full manifest reference (sources, labels, defaults, reserved names, the scan
 - `.claude/settings.json` registers the plugin directory as a `directory`-sourced marketplace under `extraKnownMarketplaces.devcontainer` and enables the plugin from it via `enabledPlugins["devcontainer@devcontainer"]`.
 - This is additive to the `PreToolUse` bypass-denial hook registration the previous section describes; both keys coexist in the same file.
 
-With the marketplace registered and the plugin enabled, Claude Code resolves each skill directory under `.claude/plugins/devcontainer/skills/` as the slash command `/devcontainer:gd-<name>`.
+The slash commands `/devcontainer:gd-<name>` come from the released plugin, not from this registration: Claude Code refuses to follow the in-repo plugin's `skills/` link out of its plugin directory, so that plugin reports no skills. [Releasing the plugin](skills.md#releasing-the-plugin) describes the release that carries them.
 
-- That directory is not a real directory: it is a relative symlink to `../../../.agents/skills`, the canonical, agent-agnostic skills home, where every skill lives at `.agents/skills/<name>/SKILL.md` under a `gd-`-prefixed name and cross-references between skills use the bare `gd-<name>` form.
+- `.claude/plugins/devcontainer/skills/` is not a real directory: it is a relative symlink to `../../../.agents/skills`, the canonical, agent-agnostic skills home, where every skill lives at `.agents/skills/<name>/SKILL.md` under a `gd-`-prefixed name and cross-references between skills use the bare `gd-<name>` form.
 - Other agents read `.agents/skills/` directly; nothing copies skill bodies anywhere, so no surface can drift from the canonical roster.
 
 The canonical roster table lives in `docs/skills.md`: one row per skill directory under `.agents/skills/`, with the per-skill summaries.

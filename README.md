@@ -216,6 +216,7 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `.devcontainer/nix-family-os/`, `wsl-family-os/` | Host-side proxy (tinyproxy) helpers for local mode |
 | `repos/` | Where project repositories are cloned. Only its `.gitkeep` is tracked |
 | `.agents/skills/` | Canonical agent-agnostic skills home (roster prefixed `gd-`); wired into an agent on this Mac by the `skills-*` make targets |
+| `.claude-plugin/` | The released Claude Code plugin's manifest, whose `skills` field names `.agents/skills`; see [Releasing the plugin](docs/skills.md#releasing-the-plugin) |
 | `.vscode/settings.json` | Workspace git-repo detection (nested clones) |
 | `docs/devcontainer.md` | Deep dive: setup flow, secrets, nested repositories, the devcontainer file contract |
 | `docs/environment-setup.md` | Ordered runbook: fresh machine to verified container, one verification per step |

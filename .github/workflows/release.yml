@@ -1,0 +1,43 @@
+name: Release
+
+# Claude Code resolves a consumer's version range on the plugin against the tags
+# `<name>--v<version>`, so a merge that raises `version` in .claude-plugin/plugin.json
+# must leave that tag and a GitHub Release behind. The decision lives in
+# devcontainer_config.plugin_release, which is tested; this workflow only runs it.
+# A merge that does not raise the version finds its tag and release already there
+# and changes nothing.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Two merges in quick succession release one after the other, never over each other.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    # Creating a tag and a release is the one thing this job writes.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # The annotated tag records who made it.
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      PYTHONPATH: .claude/plugins/devcontainer/scripts
+    steps:
+      # The full history, so every existing release tag is present to compare against.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Tag and release the plugin when its version is new
+        shell: bash
+        run: python3 -m devcontainer_config.plugin_release

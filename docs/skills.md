@@ -90,10 +90,11 @@ Claude Code installs a plugin from its git repository with the repository root a
 - `tests/test_release_manifest.py` pins that path, and pins the manifest's `name` and `version` to those of the in-repo plugin manifest, so one release reads the same from either file.
 - A release is the git tag `devcontainer--v<version>`, where `<version>` is the manifest's `version`, a plain `major.minor.patch`.
 
-To cut one:
+To cut one, raise `version` in both plugin manifests in one change and merge it. Nothing else is run by hand: on every push to `main`, `.github/workflows/release.yml` runs `devcontainer_config.plugin_release`, which acts only when the version is new.
 
-1. Raise `version` in both plugin manifests in one change, and merge it.
-2. Run `claude plugin tag --push` from the repository root. It checks the manifest, creates the tag and pushes it.
+- When the tag does not exist, it checks that the version is above every tag already released, creates the annotated tag on the merge commit, and pushes it. A version at or below a released one fails the run, so a pull request that lowers the version cannot publish an older release.
+- When the tag has no GitHub Release, it creates one with generated notes. A run that tagged and then failed to create the release is healed by running it again.
+- A merge that leaves `version` alone finds its tag and release already there and changes nothing.
 
 A consumer lists this repository in a marketplace as an unpinned `url` source and declares a semver range on the plugin. Claude Code then resolves the highest tag inside the range when it installs or updates, so a new minor or patch release arrives and a new major does not. The [claude-config documentation](https://github.com/matthew-dresden/claude-config/blob/main/docs/administration.md#external-skills) describes this Mac's configuration.
 

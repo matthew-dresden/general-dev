@@ -29,8 +29,9 @@ the spec section it enforces:
    (Section 11).
 2. `marketplace.json` parses, has exactly one plugin entry, and that entry's
    `source` resolves to the plugin root (Section 11).
-3. `.claude/settings.json` parses and registers the plugin root as a
-   `directory` marketplace with the plugin enabled (Section 11).
+3. `.claude/settings.json`, when present, parses and does not register the
+   plugin root as a `directory` marketplace: the plugin installs from its
+   release tag, never from this folder (Section 11).
 4. Every `SKILL.md` has a delimited frontmatter block with a `name` that is
    non-empty, matches its directory, and matches the roster pattern
    `^gd-[a-z0-9]+(-[a-z0-9]+)*$`, plus a non-empty `description` no longer
@@ -258,48 +259,46 @@ def _check_marketplace_manifest(plugin_root: Path) -> list[str]:
 
 
 def _check_settings_registration(plugin_root: Path) -> list[str]:
-    """Rule 3: `.claude/settings.json` registers `plugin_root` as an enabled
-    `directory` marketplace.
+    """Rule 3: `.claude/settings.json` does not register `plugin_root` as a `directory`
+    marketplace.
+
+    The plugin reaches Claude Code from its release tag. A `directory`
+    registration would load the working tree as a second plugin of the same
+    name, one whose `skills/` link Claude Code refuses to follow, so it would
+    report an error and carry no skills. A plugin root with no `.claude`
+    ancestor, or a repository with no `settings.json`, registers nothing and
+    is clean; a `settings.json` that does not parse is a finding.
     """
     repo_root = _repo_root_above(plugin_root)
     if repo_root is None:
-        return [f"{plugin_root}: has no '.claude' ancestor directory to locate settings.json under"]
+        return []
 
     settings_path = repo_root / _SETTINGS_RELATIVE
+    if not settings_path.is_file():
+        return []
     settings, findings = _load_json(settings_path)
     if settings is None:
         return findings
 
-    plugin_manifest, _ = _load_json(plugin_root / _PLUGIN_MANIFEST_RELATIVE)
-    plugin_name = plugin_manifest.get("name") if plugin_manifest is not None else None
-
-    relative_plugin_root = plugin_root.resolve().relative_to(repo_root.resolve())
     marketplaces = settings.get("extraKnownMarketplaces")
-    marketplace_key: str | None = None
-    if isinstance(marketplaces, dict):
-        for key, entry in marketplaces.items():
-            source = entry.get("source") if isinstance(entry, dict) else None
-            if (
-                isinstance(source, dict)
-                and source.get("source") == "directory"
-                and source.get("path") == str(relative_plugin_root)
-            ):
-                marketplace_key = key
-                break
-
-    if marketplace_key is None:
-        return [
-            f"{settings_path}: no 'directory' marketplace is registered for {relative_plugin_root}"
-        ]
-
-    if plugin_name is None:
+    if not isinstance(marketplaces, dict):
         return []
 
-    enabled = settings.get("enabledPlugins")
-    expected_key = f"{plugin_name}@{marketplace_key}"
-    if not isinstance(enabled, dict) or enabled.get(expected_key) is not True:
-        return [f"{settings_path}: plugin {expected_key!r} is not enabled in 'enabledPlugins'"]
-    return []
+    relative_plugin_root = str(plugin_root.resolve().relative_to(repo_root.resolve()))
+    findings = []
+    for key, entry in marketplaces.items():
+        source = entry.get("source") if isinstance(entry, dict) else None
+        if (
+            isinstance(source, dict)
+            and source.get("source") == "directory"
+            and source.get("path") == relative_plugin_root
+        ):
+            findings.append(
+                f"{settings_path}: marketplace {key!r} registers {relative_plugin_root} as a "
+                "'directory' source; the plugin installs from its release tag, so a folder "
+                "registration would load a second copy of it"
+            )
+    return findings
 
 
 def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | None, list[str]]:
@@ -648,17 +647,7 @@ def _default_spec(plugin_dir_name: str) -> dict[str, Any]:
                 {"name": plugin_dir_name, "source": "./", "description": "A synthesized plugin."}
             ],
         },
-        "settings_json": {
-            "extraKnownMarketplaces": {
-                plugin_dir_name: {
-                    "source": {
-                        "source": "directory",
-                        "path": f".claude/plugins/{plugin_dir_name}",
-                    }
-                }
-            },
-            "enabledPlugins": {f"{plugin_dir_name}@{plugin_dir_name}": True},
-        },
+        "settings_json": {"hooks": {"PreToolUse": []}},
         "skills": {},
         "roster": [],
         "docs_extra": "",
@@ -835,10 +824,7 @@ def test_plugin_manifest_that_does_not_parse_is_a_finding(tmp_path: Path) -> Non
 
 def test_plugin_manifest_name_disagreeing_with_directory_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
-        # Keep rule 3 (settings registration) satisfied under the renamed
-        # plugin.json 'name' so this mutation isolates rule 1 alone.
         spec["plugin_json"]["name"] = "not-the-directory-name"
-        spec["settings_json"]["enabledPlugins"] = {"not-the-directory-name@sample": True}
 
     findings = _lint(tmp_path, mutate)
     assert len(findings) == 1
@@ -944,30 +930,75 @@ def test_settings_that_does_not_parse_is_a_finding(tmp_path: Path) -> None:
     assert "does not parse as JSON" in findings[0]
 
 
-def test_settings_with_no_directory_marketplace_entry_is_a_finding(tmp_path: Path) -> None:
+_FOLDER_REGISTRATION = {"source": {"source": "directory", "path": ".claude/plugins/sample"}}
+
+
+def test_settings_registering_the_plugin_folder_as_a_marketplace_is_a_finding(
+    tmp_path: Path,
+) -> None:
     def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"]["extraKnownMarketplaces"] = {}
+        spec["settings_json"]["extraKnownMarketplaces"] = {"sample": _FOLDER_REGISTRATION}
+        spec["settings_json"]["enabledPlugins"] = {"sample@sample": True}
 
     findings = _lint(tmp_path, mutate)
     assert len(findings) == 1
     assert "settings.json" in findings[0]
-    assert "no 'directory' marketplace is registered for" in findings[0]
-    assert ".claude/plugins/sample" in findings[0]
+    assert "marketplace 'sample' registers .claude/plugins/sample as a 'directory' source" in (
+        findings[0]
+    )
+    assert "release tag" in findings[0]
 
 
-def test_settings_with_plugin_not_enabled_is_a_finding(tmp_path: Path) -> None:
+def test_settings_registering_a_folder_under_any_key_is_a_finding(tmp_path: Path) -> None:
+    """The finding follows the registered path, not the marketplace's name."""
+
     def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"]["enabledPlugins"] = {}
+        spec["settings_json"]["extraKnownMarketplaces"] = {"another-name": _FOLDER_REGISTRATION}
 
     findings = _lint(tmp_path, mutate)
     assert len(findings) == 1
-    assert "settings.json" in findings[0]
-    assert "'sample@sample' is not enabled" in findings[0]
+    assert "marketplace 'another-name' registers" in findings[0]
 
 
-def test_settings_registration_check_with_no_claude_ancestor_is_a_finding(tmp_path: Path) -> None:
-    """A plugin root with no `.claude` ancestor cannot have `settings.json` located
-    above it, so `_repo_root_above` returning `None` is its own finding rather than
+@pytest.mark.parametrize(
+    "marketplaces",
+    [
+        pytest.param(
+            {"elsewhere": {"source": {"source": "directory", "path": "some/other/folder"}}},
+            id="directory-source-for-another-path",
+        ),
+        pytest.param(
+            {"sample": {"source": {"source": "github", "repo": "example/sample"}}},
+            id="github-source",
+        ),
+        pytest.param(
+            {"sample": {"source": {"source": "file", "path": ".claude/plugins/sample"}}},
+            id="non-directory-source-with-the-same-path",
+        ),
+        pytest.param({"sample": "not-an-object"}, id="entry-not-an-object"),
+        pytest.param({"sample": {"source": "not-an-object"}}, id="source-not-an-object"),
+        pytest.param(["not", "an", "object"], id="marketplaces-not-an-object"),
+    ],
+)
+def test_settings_that_do_not_register_the_plugin_folder_are_clean(
+    tmp_path: Path, marketplaces: Any
+) -> None:
+    def mutate(spec: dict[str, Any]) -> None:
+        spec["settings_json"]["extraKnownMarketplaces"] = marketplaces
+
+    assert _lint(tmp_path, mutate) == []
+
+
+def test_absent_settings_register_nothing_and_are_clean(tmp_path: Path) -> None:
+    def mutate(spec: dict[str, Any]) -> None:
+        spec["settings_json"] = None
+
+    assert _lint(tmp_path, mutate) == []
+
+
+def test_settings_check_with_no_claude_ancestor_has_nothing_to_find(tmp_path: Path) -> None:
+    """A plugin root with no `.claude` ancestor has no `settings.json` above it that
+    could register it, so `_repo_root_above` returning `None` is clean rather than
     `_check_settings_registration` guessing a path or raising on `None / path`.
 
     Every other case in this module builds its tree with `_write_tree`, which
@@ -999,9 +1030,7 @@ def test_settings_registration_check_with_no_claude_ancestor_is_a_finding(tmp_pa
         plugin_root, root / ".agents" / "skills", docs_skills_path, docs_devcontainer_path, answers
     )
 
-    assert len(findings) == 1
-    assert str(plugin_root) in findings[0]
-    assert "has no '.claude' ancestor directory to locate settings.json under" in findings[0]
+    assert findings == []
 
 
 # ---------------------------------------------------------------------------
@@ -1017,7 +1046,6 @@ def test_settings_registration_check_with_no_claude_ancestor_is_a_finding(tmp_pa
     [
         pytest.param("plugin_json", "plugin.json", id="plugin-json-absent"),
         pytest.param("marketplace_json", "marketplace.json", id="marketplace-json-absent"),
-        pytest.param("settings_json", "settings.json", id="settings-json-absent"),
     ],
 )
 def test_absent_manifest_is_a_finding(

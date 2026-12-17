@@ -9,7 +9,7 @@ The table below is the skill roster: one row per skill directory under `.agents/
 
 - `tests/test_skill_lint.py`'s `check_plugin` asserts the row set and the directory set are equal, so the table cannot drift from what is actually installed, and enforces the rest of the structural contract in the same run:
   - `plugin.json`'s `name` equals the plugin directory name, and `marketplace.json` has exactly one `plugins` entry whose `source` resolves to that same directory.
-  - `.claude/settings.json` registers the plugin directory as a `directory` marketplace and enables it in `enabledPlugins`.
+  - `.claude/settings.json`, when present, does not register the plugin directory as a `directory` marketplace.
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a `name` that matches its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern, and a non-empty `description` no longer than 500 characters (opencode additionally caps descriptions at 1024; both limits are enforced).
   - Every skill that declares `Interview backend: <backend>` restricts `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` table with header `| Field | Prompt |` whose `Field` column, as a set, equals `answers.required_fields({"backend": <backend>, "aws_config_enabled": True, "host_proxy": True})`.
   - Every skill's `## Checks` table, when its header line matches exactly `| Check | Prevents | Failure message | Remedy |`, must have a unique `Check` name, a unique `Failure message`, and a non-empty `Remedy` in every row.

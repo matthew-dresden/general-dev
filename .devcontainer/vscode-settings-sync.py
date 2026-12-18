@@ -10,7 +10,7 @@ FULL_LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
 
 
 def fail(message):
-    sys.stderr.write("vscode-settings-sync: %s\n" % message)
+    sys.stderr.write(f"vscode-settings-sync: {message}\n")
     raise SystemExit(1)
 
 
@@ -24,7 +24,7 @@ def load(path, strip_comments=False):
     try:
         return json.loads(text)
     except ValueError as error:
-        fail("%s is not valid JSON (%s)" % (path, error))
+        fail(f"{path} is not valid JSON ({error})")
 
 
 def devcontainer_config(root):
@@ -32,10 +32,10 @@ def devcontainer_config(root):
     matches = sorted(glob.glob(pattern))
     if len(matches) != 1:
         fail(
-            "expected exactly one configuration at %s, found %d: %s\n"
+            f"expected exactly one configuration at {pattern}, found {len(matches)}: "
+            f"{', '.join(matches) or 'none'}\n"
             "Set DEVCONTAINER_CONFIG to the file to read, or "
             "DEVCONTAINER_WORKSPACES_ROOT to the directory holding one workspace."
-            % (pattern, len(matches), ", ".join(matches) or "none")
         )
     return matches[0]
 
@@ -50,9 +50,9 @@ def main():
 
     if not os.path.exists(path):
         print(
-            "vscode-settings-sync: %s does not exist yet, so VS Code has not "
-            "written its settings. Leaving it alone; it seeds them from %s "
-            "itself." % (path, config)
+            f"vscode-settings-sync: {path} does not exist yet, so VS Code has not "
+            f"written its settings. Leaving it alone; it seeds them from {config} "
+            "itself."
         )
         return
 
@@ -63,7 +63,7 @@ def main():
         .get("settings", {})
     )
     if not desired:
-        print("vscode-settings-sync: %s declares no settings to apply" % config)
+        print(f"vscode-settings-sync: {config} declares no settings to apply")
         return
 
     current = load(path)
@@ -74,8 +74,7 @@ def main():
     }
     if not changed:
         print(
-            "vscode-settings-sync: all %d setting(s) from %s already applied"
-            % (len(desired), config)
+            f"vscode-settings-sync: all {len(desired)} setting(s) from {config} already applied"
         )
         return
 
@@ -84,8 +83,8 @@ def main():
         json.dump(current, handle, indent=4)
         handle.write("\n")
     print(
-        "vscode-settings-sync: applied %d changed setting(s) from %s: %s"
-        % (len(changed), config, ", ".join(sorted(changed)))
+        f"vscode-settings-sync: applied {len(changed)} changed setting(s) from {config}: "
+        f"{', '.join(sorted(changed))}"
     )
 
 

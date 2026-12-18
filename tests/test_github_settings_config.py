@@ -38,7 +38,8 @@ def _settings() -> Settings:
 
 def _rule(settings: Settings, rule_type: str) -> dict[str, Any]:
     (rule,) = [rule for rule in settings.ruleset["rules"] if rule["type"] == rule_type]
-    return rule
+    found: dict[str, Any] = rule
+    return found
 
 
 def _required_contexts(settings: Settings) -> list[str]:

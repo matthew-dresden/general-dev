@@ -31,15 +31,12 @@
 # later, more specific entry below still wins over this broader re-include.
 !/.claude/
 # The agent-agnostic canonical skills home (.agents/skills/<name>/SKILL.md,
-# every name gd-*-prefixed). The plugin's skills/ entry at
-# .claude/plugins/devcontainer/skills is a relative symlink into it, not a
-# copy, so exactly one copy of every skill body exists.
+# every name gd-*-prefixed), the only copy of every skill body.
 !/.agents/
 # The released plugin's manifest. Claude Code installs a plugin from its git
 # repository with the repository root as the plugin root, so the manifest sits
-# here and names .agents/skills in its `skills` field. That path stays inside
-# the root; the plugin's skills/ symlink under .claude/plugins/ leaves its
-# plugin directory, which Claude Code refuses to follow.
+# here and names .agents/skills in its `skills` field, a path that stays inside
+# the root.
 !/.claude-plugin/
 # The Terraform module (provider/aws) and the shared Terragrunt layer under
 # remote-instances/ (its README, root.hcl and _envcommon/) (E5, spec

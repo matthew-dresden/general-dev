@@ -523,17 +523,17 @@ ENGINE=acme make status
 - Every skill drives the same targets this runbook states, asking for what it needs, verifying each step, and refusing to guess.
 - The roster, its families and its coverage guarantee are [skills.md](skills.md).
 
-Inside this checkout both supported agents already see the roster, with nothing to install: opencode reads `.agents/skills` natively, and Claude Code reads it through the plugin's tracked `skills/` symlink.
+Inside this checkout opencode already sees the roster, with nothing to install, because it reads `.agents/skills` natively. Claude Code gets the roster from the released plugin, described in [skills.md](skills.md)'s "Releasing the plugin" section, and can load this checkout for one session with `claude --plugin-dir`.
 
-To reach the roster from an agent launched outside this checkout, wire it once on this Mac:
+To reach the roster from an opencode launched outside this checkout, wire it once on this Mac:
 
 ```sh
-make skills-install                            # both agents, global scope
+make skills-install                            # opencode global scope; Claude Code reports the released plugin
 make skills-install AGENT=opencode             # opencode only
-make skills-install AGENT=claude SCOPE=global  # Claude Code, global scope
+make skills-install AGENT=claude SCOPE=runtime # print the Claude Code one-session load
 ```
 
-- `SCOPE=global` (the default) creates one symlink named `general-dev-skills` in the agent's user-level skill directory, pointing at this checkout.
+- `SCOPE=global` (the default) creates one symlink named `general-dev-skills` in opencode's user-level skill directory, pointing at this checkout.
 - `make skills-remove` deletes only a link resolving inside this repository, so your personal skills are never touched.
 - `make skills-list` reports the state per agent and scope.
 - The project and runtime scopes are described with the full AGENT x SCOPE matrix in [skills.md](skills.md)'s "Installing for agents" section.

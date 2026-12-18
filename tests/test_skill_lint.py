@@ -2,54 +2,47 @@
 
 Section 10.2 of `spec/devcontainer-platform.md` names the "Skill lint" suite:
 "Frontmatter valid; plugin and marketplace JSON well formed; every `answers`
-field covered by a skill and no skill inventing one." Section 5.1 states the
+field covered by a skill and no skill inventing one." The plugin's one manifest,
+at the repository root, is linted by `tests/test_release_manifest.py`; this
+module covers the rest. Section 5.1 states the
 schema side of the same requirement: `devcontainer_config.answers` is the
 single source of truth for the interview, a skill asks the questions
 declared there and no others, and a test asserts the correspondence in both
 directions. Section 4.2.1 and 4.2.2 describe the per-check and
 failure-semantics table shape that AC-4.1 (Section 4.2) requires every check
-to have a distinct failure message; rule 7 below makes that requirement
-machine-checkable at the document level. Section 11's integrations matrix
-records the plugin as an inbound integration whose failure mode is "A
-malformed manifest fails skill lint" -- this module is that check.
+to have a distinct failure message; rule 4 below makes that requirement
+machine-checkable at the document level.
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md` (every name
-`gd-`-prefixed); the plugin's `skills/` entry is a relative symlink to it,
-so this module lints the canonical directory and the plugin manifests side
-by side. The roster table lives in `docs/skills.md`.
+`gd-`-prefixed), the directory the released plugin's root manifest names, so
+this module lints that directory against the roster table in
+`docs/skills.md`.
 
-`check_plugin` is the checker. It takes the plugin root, the canonical
-skills root, the two documentation paths and the `answers` module, and
+`check_plugin` is the checker. It takes the canonical skills root, the two
+documentation paths and the `answers` module, and
 returns a list of findings rather than raising, the same "report everything
 at once" contract `answers.validate` already uses (Section 4.2.2's "report
-every failing field at once"). It runs eight rules, each named below with
+every failing field at once"). It runs five rules, each named below with
 the spec section it enforces:
 
-1. `plugin.json` parses and its `name` equals the plugin directory name
-   (Section 11).
-2. `marketplace.json` parses, has exactly one plugin entry, and that entry's
-   `source` resolves to the plugin root (Section 11).
-3. `.claude/settings.json`, when present, parses and does not register the
-   plugin root as a `directory` marketplace: the plugin installs from its
-   release tag, never from this folder (Section 11).
-4. Every `SKILL.md` has a delimited frontmatter block with a `name` that is
+1. Every `SKILL.md` has a delimited frontmatter block with a `name` that is
    non-empty, matches its directory, and matches the roster pattern
    `^gd-[a-z0-9]+(-[a-z0-9]+)*$`, plus a non-empty `description` no longer
    than 1024 characters (opencode's cap) and no longer than 500 characters
    (house style; both limits produce their own finding) (Section 10.2's
    "Frontmatter valid").
-5. The skill roster table in `docs/skills.md` and the directories under the
+2. The skill roster table in `docs/skills.md` and the directories under the
    canonical skills root are the same set (the roster cannot drift from
    what is installed).
-6. A skill declaring `Interview backend: <backend>` has a `## Questions`
+3. A skill declaring `Interview backend: <backend>` has a `## Questions`
    table whose `Field` column, as a set, equals
    `answers.required_fields({"backend": backend, "aws_config_enabled":
    True, "host_proxy": True})` (Section 5.1's bidirectional correspondence),
    and `<backend>` is one of `answers.BACKENDS`.
-7. A `## Checks` table has unique `Check` names, unique `Failure message`
+4. A `## Checks` table has unique `Check` names, unique `Failure message`
    values, and a non-empty `Remedy` cell in every row (Section 4.2.1,
    4.2.2, AC-4.1's distinctness requirement).
-8. Every bare `gd-<name>` cross-reference, in any `SKILL.md`, in
+5. Every bare `gd-<name>` cross-reference, in any `SKILL.md`, in
    `docs/skills.md`, or in `docs/devcontainer.md`, names a skill present in
    the roster (the reference rule, repointed from the plugin-only
    `/devcontainer:<name>` form to the agent-agnostic bare name; a dangling
@@ -71,7 +64,6 @@ finding text produced. The positive case (`test_real_...`) runs
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -84,10 +76,6 @@ from devcontainer_config import answers, repo
 # ---------------------------------------------------------------------------
 # The checker
 # ---------------------------------------------------------------------------
-
-_PLUGIN_MANIFEST_RELATIVE = Path(".claude-plugin") / "plugin.json"
-_MARKETPLACE_MANIFEST_RELATIVE = Path(".claude-plugin") / "marketplace.json"
-_SETTINGS_RELATIVE = Path(".claude") / "settings.json"
 
 _FRONTMATTER_DELIMITER = "---"
 _FRONTMATTER_LINE_PATTERN = re.compile(r"^([A-Za-z0-9_]+):\s*(.*)$")
@@ -158,7 +146,7 @@ def _parse_markdown_table(
 def _read_text(path: Path) -> tuple[str | None, list[str]]:
     """`(text, findings)`: `text` is `None` exactly when `findings` is non-empty.
 
-    Every read of a repository-authored file (a manifest or a `SKILL.md`)
+    Every read of a repository-authored file (a `SKILL.md` or a document)
     goes through this one function rather than calling `Path.read_text`
     directly, so a file containing bytes that are not valid UTF-8, or one
     that becomes unreadable between the `is_file()` check and the read
@@ -175,130 +163,6 @@ def _read_text(path: Path) -> tuple[str | None, list[str]]:
         return None, [f"{path}: is not valid UTF-8 at byte offset {exc.start}: {exc.reason}"]
     except OSError as exc:
         return None, [f"{path}: could not be read: {exc}"]
-
-
-def _load_json(path: Path) -> tuple[dict[str, Any] | None, list[str]]:
-    """`(parsed, findings)`: `parsed` is `None` exactly when `findings` is non-empty."""
-    if not path.is_file():
-        return None, [f"{path}: no such file"]
-    text, findings = _read_text(path)
-    if text is None:
-        return None, findings
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError as exc:
-        return None, [f"{path}: does not parse as JSON: {exc}"]
-    if not isinstance(parsed, dict):
-        return None, [
-            f"{path}: top-level JSON value must be an object, got {type(parsed).__name__}"
-        ]
-    return parsed, []
-
-
-def _repo_root_above(plugin_root: Path) -> Path | None:
-    """The ancestor of `plugin_root`'s `.claude` directory, or `None` if there is none.
-
-    Plugin roots always live at `<repo_root>/.claude/plugins/<name>`
-    (Section 11: "Marketplace at `.claude/plugins/devcontainer`"); this walks
-    upward looking for the `.claude` path segment instead of hardcoding a
-    fixed parent-call depth, so a synthesized tree under `tmp_path` resolves
-    the same way the real checkout does.
-    """
-    for ancestor in plugin_root.parents:
-        if ancestor.name == ".claude":
-            return ancestor.parent
-    return None
-
-
-def _check_plugin_manifest(plugin_root: Path) -> list[str]:
-    """Rule 1: `plugin.json` parses and its `name` equals the plugin directory name."""
-    manifest_path = plugin_root / _PLUGIN_MANIFEST_RELATIVE
-    manifest, findings = _load_json(manifest_path)
-    if manifest is None:
-        return findings
-    name = manifest.get("name")
-    if name != plugin_root.name:
-        return [
-            f"{manifest_path}: 'name' is {name!r}, does not match the plugin "
-            f"directory name {plugin_root.name!r}"
-        ]
-    return []
-
-
-def _check_marketplace_manifest(plugin_root: Path) -> list[str]:
-    """Rule 2: `marketplace.json` parses, has one entry, whose `source` resolves to
-    `plugin_root`.
-    """
-    manifest_path = plugin_root / _MARKETPLACE_MANIFEST_RELATIVE
-    manifest, findings = _load_json(manifest_path)
-    if manifest is None:
-        return findings
-
-    if "plugins" not in manifest:
-        return [f"{manifest_path}: has no 'plugins' key"]
-
-    plugins = manifest["plugins"]
-    if not isinstance(plugins, list):
-        return [f"{manifest_path}: 'plugins' must be a list, got {type(plugins).__name__}"]
-    if len(plugins) != 1:
-        return [f"{manifest_path}: 'plugins' must have exactly one entry, has {len(plugins)}"]
-
-    entry = plugins[0]
-    source = entry.get("source") if isinstance(entry, dict) else None
-    if not isinstance(source, str):
-        return [f"{manifest_path}: the plugin entry has no string 'source'"]
-
-    resolved = (plugin_root / source).resolve()
-    expected = plugin_root.resolve()
-    if resolved != expected:
-        return [
-            f"{manifest_path}: plugin entry 'source' {source!r} resolves to "
-            f"{resolved}, not the plugin directory {expected}"
-        ]
-    return []
-
-
-def _check_settings_registration(plugin_root: Path) -> list[str]:
-    """Rule 3: `.claude/settings.json` does not register `plugin_root` as a `directory`
-    marketplace.
-
-    The plugin reaches Claude Code from its release tag. A `directory`
-    registration would load the working tree as a second plugin of the same
-    name, one whose `skills/` link Claude Code refuses to follow, so it would
-    report an error and carry no skills. A plugin root with no `.claude`
-    ancestor, or a repository with no `settings.json`, registers nothing and
-    is clean; a `settings.json` that does not parse is a finding.
-    """
-    repo_root = _repo_root_above(plugin_root)
-    if repo_root is None:
-        return []
-
-    settings_path = repo_root / _SETTINGS_RELATIVE
-    if not settings_path.is_file():
-        return []
-    settings, findings = _load_json(settings_path)
-    if settings is None:
-        return findings
-
-    marketplaces = settings.get("extraKnownMarketplaces")
-    if not isinstance(marketplaces, dict):
-        return []
-
-    relative_plugin_root = str(plugin_root.resolve().relative_to(repo_root.resolve()))
-    findings = []
-    for key, entry in marketplaces.items():
-        source = entry.get("source") if isinstance(entry, dict) else None
-        if (
-            isinstance(source, dict)
-            and source.get("source") == "directory"
-            and source.get("path") == relative_plugin_root
-        ):
-            findings.append(
-                f"{settings_path}: marketplace {key!r} registers {relative_plugin_root} as a "
-                "'directory' source; the plugin installs from its release tag, so a folder "
-                "registration would load a second copy of it"
-            )
-    return findings
 
 
 def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | None, list[str]]:
@@ -526,7 +390,6 @@ def _check_references(source_path: Path, text: str, roster: set[str]) -> list[st
 
 
 def check_plugin(
-    plugin_root: Path,
     skills_root: Path,
     docs_skills_path: Path,
     docs_devcontainer_path: Path,
@@ -536,16 +399,13 @@ def check_plugin(
 
     Never raises on malformed input: every sub-check returns findings rather
     than propagating a parse error, so one call reports every problem found
-    across all eight rules instead of stopping at the first (AC-FUNC-001).
-    No path or field name used to build this roster's identity (the plugin's
-    own name, the skill names, the documentation content) is hardcoded in
-    this function's body; every one of those is read from the five paths or
-    `answers_module` (AC-FUNC-002).
+    across all five rules instead of stopping at the first (AC-FUNC-001).
+    No path or field name used to build this roster's identity (the skill
+    names, the documentation content) is hardcoded in this function's body;
+    every one of those is read from the three paths or `answers_module`
+    (AC-FUNC-002).
     """
     findings: list[str] = []
-    findings.extend(_check_plugin_manifest(plugin_root))
-    findings.extend(_check_marketplace_manifest(plugin_root))
-    findings.extend(_check_settings_registration(plugin_root))
 
     # Each `SKILL.md` is read exactly once here (guarded by `_read_text`) and
     # the resulting text threaded into every rule that inspects it, so a
@@ -601,7 +461,7 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
     `gd-container-lifecycle`) that asks nothing from `answers.FIELDS` (spec
     Section 4.2's "Asks: Nothing").
     """
-    # The description embeds no `gd-` name: the reference rule (rule 8)
+    # The description embeds no `gd-` name: the reference rule (rule 5)
     # treats every bare `gd-<name>` in the file as a cross-reference, and a
     # default skill whose description echoed its own name would make the
     # name-mutation cases below fail for a reference reason instead of the
@@ -626,7 +486,7 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
     return skill
 
 
-def _default_spec(plugin_dir_name: str) -> dict[str, Any]:
+def _default_spec() -> dict[str, Any]:
     """The full valid file-content spec for one synthesized `<tmp_path>/checkout` tree.
 
     Every negative case in this file starts from this same spec, mutates
@@ -635,48 +495,12 @@ def _default_spec(plugin_dir_name: str) -> dict[str, Any]:
     fixture-tree builder (Approach step 12).
     """
     return {
-        "plugin_json": {
-            "name": plugin_dir_name,
-            "description": "A synthesized plugin.",
-            "version": "0.1.0",
-        },
-        "marketplace_json": {
-            "name": plugin_dir_name,
-            "owner": {"name": "Example"},
-            "plugins": [
-                {"name": plugin_dir_name, "source": "./", "description": "A synthesized plugin."}
-            ],
-        },
-        "settings_json": {"hooks": {"PreToolUse": []}},
         "skills": {},
         "roster": [],
         "docs_extra": "",
         "docs_raw": None,
         "devcontainer_docs_extra": "",
     }
-
-
-def _write_json_or_raw(path: Path, value: Any) -> None:
-    """Write `value` to `path`: verbatim if it is `str` or `bytes`, else JSON-serialized.
-
-    `value` may be any JSON-serializable shape, not only a `dict` -- a
-    top-level list is how `test_manifest_top_level_json_array_is_a_finding`
-    reproduces `_load_json`'s "top-level JSON value must be an object"
-    finding, a shape `_render_*` (which always builds an object) could never
-    produce. A `bytes` value is written verbatim via `write_bytes`, mirroring
-    the per-skill `raw_bytes` hatch `_write_tree` already provides for
-    `SKILL.md`, which is how `test_plugin_manifest_with_non_utf8_bytes_is_a_finding`
-    reproduces `_load_json`'s `text is None` arm (a manifest whose bytes are
-    not valid UTF-8) for a manifest file, a shape neither a `str` nor a
-    JSON-serializable value could produce.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if isinstance(value, bytes):
-        path.write_bytes(value)
-    elif isinstance(value, str):
-        path.write_text(value, encoding="utf-8")
-    else:
-        path.write_text(json.dumps(value, indent=2), encoding="utf-8")
 
 
 def _render_skill_md(skill: dict[str, Any]) -> str:
@@ -732,13 +556,10 @@ def _render_docs(roster: list[str], extra: str) -> str:
     return "\n".join(lines)
 
 
-def _write_tree(
-    tmp_path: Path, plugin_dir_name: str, spec: dict[str, Any]
-) -> tuple[Path, Path, Path, Path]:
+def _write_tree(tmp_path: Path, spec: dict[str, Any]) -> tuple[Path, Path, Path]:
     """Serialize `spec` (built from `_default_spec`, then mutated) under a fresh `tmp_path` root.
 
-    Returns `(plugin_root, skills_root, docs_skills_path,
-    docs_devcontainer_path)`.
+    Returns `(skills_root, docs_skills_path, docs_devcontainer_path)`.
 
     `spec["docs_raw"]`, when not `None`, is written verbatim as
     `docs/skills.md` instead of being built from `spec["roster"]` and
@@ -746,23 +567,9 @@ def _write_tree(
     escape hatch `_render_skill_md` already provides. This is what lets a
     negative case write a roster table row whose cell count cannot be
     produced by `_render_docs`'s one-name-per-row loop.
-
-    `spec["plugin_json"]`, `spec["marketplace_json"]` and
-    `spec["settings_json"]` are each skipped (the file is left absent)
-    when the corresponding value is `None`, which is how the
-    "no such file" cases reproduce `_load_json`'s missing-manifest finding
-    without hand-rolling a second tree builder.
     """
     root = _generated_dir(tmp_path, "checkout")
-    plugin_root = root / ".claude" / "plugins" / plugin_dir_name
     skills_root = root / ".agents" / "skills"
-
-    if spec["plugin_json"] is not None:
-        _write_json_or_raw(plugin_root / _PLUGIN_MANIFEST_RELATIVE, spec["plugin_json"])
-    if spec["marketplace_json"] is not None:
-        _write_json_or_raw(plugin_root / _MARKETPLACE_MANIFEST_RELATIVE, spec["marketplace_json"])
-    if spec["settings_json"] is not None:
-        _write_json_or_raw(root / _SETTINGS_RELATIVE, spec["settings_json"])
 
     for skill_name, skill in spec["skills"].items():
         skill_dir = skills_root / skill_name
@@ -790,328 +597,19 @@ def _write_tree(
         encoding="utf-8",
     )
 
-    return plugin_root, skills_root, docs_skills_path, docs_devcontainer_path
+    return skills_root, docs_skills_path, docs_devcontainer_path
 
 
-def _lint(
-    tmp_path: Path,
-    mutate: Callable[[dict[str, Any]], None],
-    plugin_dir_name: str = "sample",
-) -> list[str]:
+def _lint(tmp_path: Path, mutate: Callable[[dict[str, Any]], None]) -> list[str]:
     """Build the default spec, apply `mutate` in place, write it, and return the findings."""
-    spec = _default_spec(plugin_dir_name)
+    spec = _default_spec()
     mutate(spec)
-    plugin_root, skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(
-        tmp_path, plugin_dir_name, spec
-    )
-    return check_plugin(plugin_root, skills_root, docs_skills_path, docs_devcontainer_path, answers)
+    skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(tmp_path, spec)
+    return check_plugin(skills_root, docs_skills_path, docs_devcontainer_path, answers)
 
 
 # ---------------------------------------------------------------------------
-# Rule 1: plugin.json
-# ---------------------------------------------------------------------------
-
-
-def test_plugin_manifest_that_does_not_parse_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["plugin_json"] = "{ not valid json"
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "plugin.json" in findings[0]
-    assert "does not parse as JSON" in findings[0]
-
-
-def test_plugin_manifest_name_disagreeing_with_directory_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["plugin_json"]["name"] = "not-the-directory-name"
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "plugin.json" in findings[0]
-    assert "'name' is 'not-the-directory-name'" in findings[0]
-    assert "'sample'" in findings[0]
-
-
-# ---------------------------------------------------------------------------
-# Rule 2: marketplace.json
-# ---------------------------------------------------------------------------
-
-
-def test_marketplace_manifest_that_does_not_parse_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["marketplace_json"] = "not json at all"
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace.json" in findings[0]
-    assert "does not parse as JSON" in findings[0]
-
-
-def test_marketplace_manifest_with_two_entries_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["marketplace_json"]["plugins"].append(dict(spec["marketplace_json"]["plugins"][0]))
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace.json" in findings[0]
-    assert "'plugins' must have exactly one entry, has 2" in findings[0]
-
-
-def test_marketplace_source_not_resolving_to_plugin_root_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["marketplace_json"]["plugins"][0]["source"] = "../elsewhere"
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace.json" in findings[0]
-    assert "'source' '../elsewhere' resolves to" in findings[0]
-    assert "not the plugin directory" in findings[0]
-
-
-def test_marketplace_entry_without_string_source_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["marketplace_json"]["plugins"][0]["source"] = {"not": "a string"}
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace.json" in findings[0]
-    assert "the plugin entry has no string 'source'" in findings[0]
-
-
-@pytest.mark.parametrize(
-    ("marketplace_json", "expected_substring"),
-    [
-        pytest.param(
-            {"name": "sample", "owner": {"name": "Example"}},
-            "has no 'plugins' key",
-            id="plugins-key-absent",
-        ),
-        pytest.param(
-            {"name": "sample", "owner": {"name": "Example"}, "plugins": "not-a-list"},
-            "'plugins' must be a list, got str",
-            id="plugins-not-a-list",
-        ),
-        pytest.param(
-            {"name": "sample", "owner": {"name": "Example"}, "plugins": {"a": 1}},
-            "'plugins' must be a list, got dict",
-            id="plugins-is-a-dict",
-        ),
-    ],
-)
-def test_marketplace_manifest_wrong_shaped_plugins_is_a_distinct_finding(
-    tmp_path: Path, marketplace_json: dict[str, Any], expected_substring: str
-) -> None:
-    """The three ways 'plugins' can be the wrong shape each name that shape, rather
-    than all three collapsing into the same fabricated 'has 0' count.
-    """
-
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["marketplace_json"] = marketplace_json
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace.json" in findings[0]
-    assert expected_substring in findings[0]
-
-
-# ---------------------------------------------------------------------------
-# Rule 3: .claude/settings.json
-# ---------------------------------------------------------------------------
-
-
-def test_settings_that_does_not_parse_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"] = "{ broken"
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "settings.json" in findings[0]
-    assert "does not parse as JSON" in findings[0]
-
-
-_FOLDER_REGISTRATION = {"source": {"source": "directory", "path": ".claude/plugins/sample"}}
-
-
-def test_settings_registering_the_plugin_folder_as_a_marketplace_is_a_finding(
-    tmp_path: Path,
-) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"]["extraKnownMarketplaces"] = {"sample": _FOLDER_REGISTRATION}
-        spec["settings_json"]["enabledPlugins"] = {"sample@sample": True}
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "settings.json" in findings[0]
-    assert "marketplace 'sample' registers .claude/plugins/sample as a 'directory' source" in (
-        findings[0]
-    )
-    assert "release tag" in findings[0]
-
-
-def test_settings_registering_a_folder_under_any_key_is_a_finding(tmp_path: Path) -> None:
-    """The finding follows the registered path, not the marketplace's name."""
-
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"]["extraKnownMarketplaces"] = {"another-name": _FOLDER_REGISTRATION}
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "marketplace 'another-name' registers" in findings[0]
-
-
-@pytest.mark.parametrize(
-    "marketplaces",
-    [
-        pytest.param(
-            {"elsewhere": {"source": {"source": "directory", "path": "some/other/folder"}}},
-            id="directory-source-for-another-path",
-        ),
-        pytest.param(
-            {"sample": {"source": {"source": "github", "repo": "example/sample"}}},
-            id="github-source",
-        ),
-        pytest.param(
-            {"sample": {"source": {"source": "file", "path": ".claude/plugins/sample"}}},
-            id="non-directory-source-with-the-same-path",
-        ),
-        pytest.param({"sample": "not-an-object"}, id="entry-not-an-object"),
-        pytest.param({"sample": {"source": "not-an-object"}}, id="source-not-an-object"),
-        pytest.param(["not", "an", "object"], id="marketplaces-not-an-object"),
-    ],
-)
-def test_settings_that_do_not_register_the_plugin_folder_are_clean(
-    tmp_path: Path, marketplaces: Any
-) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"]["extraKnownMarketplaces"] = marketplaces
-
-    assert _lint(tmp_path, mutate) == []
-
-
-def test_absent_settings_register_nothing_and_are_clean(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["settings_json"] = None
-
-    assert _lint(tmp_path, mutate) == []
-
-
-def test_settings_check_with_no_claude_ancestor_has_nothing_to_find(tmp_path: Path) -> None:
-    """A plugin root with no `.claude` ancestor has no `settings.json` above it that
-    could register it, so `_repo_root_above` returning `None` is clean rather than
-    `_check_settings_registration` guessing a path or raising on `None / path`.
-
-    Every other case in this module builds its tree with `_write_tree`, which
-    always nests `plugin_root` under `<checkout>/.claude/plugins/<name>` --
-    this is the one case that must not, so it writes the manifests directly
-    with `_write_json_or_raw` instead.
-    """
-    root = _generated_dir(tmp_path, "standalone")
-    plugin_root = root / "sample"
-    _write_json_or_raw(
-        plugin_root / _PLUGIN_MANIFEST_RELATIVE,
-        {"name": "sample", "description": "A synthesized plugin.", "version": "0.1.0"},
-    )
-    _write_json_or_raw(
-        plugin_root / _MARKETPLACE_MANIFEST_RELATIVE,
-        {
-            "name": "sample",
-            "owner": {"name": "Example"},
-            "plugins": [{"name": "sample", "source": "./", "description": "A synthesized plugin."}],
-        },
-    )
-    docs_skills_path = root / "docs" / "skills.md"
-    docs_skills_path.parent.mkdir(parents=True, exist_ok=True)
-    docs_skills_path.write_text(_render_docs([], ""), encoding="utf-8")
-    docs_devcontainer_path = root / "docs" / "devcontainer.md"
-    docs_devcontainer_path.write_text("# Synthesized devcontainer internals\n", encoding="utf-8")
-
-    findings = check_plugin(
-        plugin_root, root / ".agents" / "skills", docs_skills_path, docs_devcontainer_path, answers
-    )
-
-    assert findings == []
-
-
-# ---------------------------------------------------------------------------
-# _load_json: an absent manifest, and a top-level JSON value that is not an
-# object, are the most likely real occurrences of "a malformed manifest
-# fails skill lint" (spec Section 11), so each gets its own case rather than
-# only the unparseable-content path each rule's own tests already cover.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("manifest_key", "manifest_name"),
-    [
-        pytest.param("plugin_json", "plugin.json", id="plugin-json-absent"),
-        pytest.param("marketplace_json", "marketplace.json", id="marketplace-json-absent"),
-    ],
-)
-def test_absent_manifest_is_a_finding(
-    tmp_path: Path, manifest_key: str, manifest_name: str
-) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec[manifest_key] = None
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert manifest_name in findings[0]
-    assert "no such file" in findings[0]
-
-
-def test_manifest_top_level_json_array_is_a_finding(tmp_path: Path) -> None:
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["plugin_json"] = ["not", "an", "object"]
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "plugin.json" in findings[0]
-    assert "top-level JSON value must be an object, got list" in findings[0]
-
-
-def test_plugin_manifest_with_non_utf8_bytes_is_a_finding(tmp_path: Path) -> None:
-    """A `plugin.json` that is not valid UTF-8 produces one finding naming the file and
-    the decode position, rather than `check_plugin` raising `UnicodeDecodeError`
-    (AC-FUNC-001). `test_skill_md_with_non_utf8_bytes_is_a_finding` proves the same
-    `_read_text` guard for a `SKILL.md`; this proves it for `_load_json`'s `text is
-    None` arm, which no manifest case previously exercised.
-    """
-
-    def mutate(spec: dict[str, Any]) -> None:
-        spec["plugin_json"] = b'{"name": "sample", "bad byte \xff here": true}'
-
-    findings = _lint(tmp_path, mutate)
-    assert len(findings) == 1
-    assert "plugin.json" in findings[0]
-    assert "is not valid UTF-8" in findings[0]
-
-
-def test_plugin_manifest_unreadable_is_a_finding(tmp_path: Path) -> None:
-    """A `plugin.json` that exists but cannot be read (a permissions failure, distinct
-    from a decode failure) produces one finding naming the path, exercising
-    `_read_text`'s `except OSError` arm rather than its `UnicodeDecodeError` arm.
-    """
-    plugin_root, skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(
-        tmp_path, "sample", _default_spec("sample")
-    )
-    manifest_path = plugin_root / _PLUGIN_MANIFEST_RELATIVE
-    manifest_path.chmod(0o000)
-
-    try:
-        findings = check_plugin(
-            plugin_root, skills_root, docs_skills_path, docs_devcontainer_path, answers
-        )
-    finally:
-        manifest_path.chmod(0o644)
-
-    assert len(findings) == 1
-    assert str(manifest_path) in findings[0]
-    assert "could not be read" in findings[0]
-
-
-# ---------------------------------------------------------------------------
-# Rule 4: SKILL.md frontmatter
+# Rule 1: SKILL.md frontmatter
 # ---------------------------------------------------------------------------
 
 
@@ -1298,8 +796,30 @@ def test_skill_md_with_non_utf8_bytes_is_a_finding(tmp_path: Path) -> None:
     assert "is not valid UTF-8" in findings[0]
 
 
+def test_skill_md_unreadable_is_a_finding(tmp_path: Path) -> None:
+    """A `SKILL.md` that exists but cannot be read (a permissions failure, distinct
+    from a decode failure) produces one finding naming the path, exercising
+    `_read_text`'s `except OSError` arm rather than its `UnicodeDecodeError` arm.
+    """
+    spec = _default_spec()
+    spec["skills"]["gd-sample"] = _default_skill("gd-sample", backend=None)
+    spec["roster"] = ["gd-sample"]
+    skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(tmp_path, spec)
+    skill_md_path = skills_root / "gd-sample" / "SKILL.md"
+    skill_md_path.chmod(0o000)
+
+    try:
+        findings = check_plugin(skills_root, docs_skills_path, docs_devcontainer_path, answers)
+    finally:
+        skill_md_path.chmod(0o644)
+
+    assert len(findings) == 1
+    assert str(skill_md_path) in findings[0]
+    assert "could not be read" in findings[0]
+
+
 # ---------------------------------------------------------------------------
-# Rule 5: roster vs. canonical skills/ directories
+# Rule 2: roster vs. canonical skills/ directories
 # ---------------------------------------------------------------------------
 
 
@@ -1329,24 +849,20 @@ def test_missing_docs_path_is_a_finding(tmp_path: Path) -> None:
 
     `_roster_names` itself is silent on a missing path (`set(), []`) because
     `_check_roster` already owns that finding; this pins that the two
-    branches agree rather than the reference check (rule 8) silently seeing
+    branches agree rather than the reference check (rule 5) silently seeing
     an empty roster and reporting nothing.
     """
-    plugin_root, skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(
-        tmp_path, "sample", _default_spec("sample")
-    )
+    skills_root, docs_skills_path, docs_devcontainer_path = _write_tree(tmp_path, _default_spec())
     missing_docs_path = docs_skills_path.parent / "does-not-exist.md"
 
-    findings = check_plugin(
-        plugin_root, skills_root, missing_docs_path, docs_devcontainer_path, answers
-    )
+    findings = check_plugin(skills_root, missing_docs_path, docs_devcontainer_path, answers)
     assert len(findings) == 1
     assert str(missing_docs_path) in findings[0]
     assert "no such file" in findings[0]
 
 
 # ---------------------------------------------------------------------------
-# Rule 6: Interview backend / ## Questions correspondence
+# Rule 3: Interview backend / ## Questions correspondence
 # ---------------------------------------------------------------------------
 
 
@@ -1424,7 +940,7 @@ def test_interview_backend_outside_backends_is_a_finding(tmp_path: Path) -> None
 
 
 # ---------------------------------------------------------------------------
-# Rule 7: ## Checks table
+# Rule 4: ## Checks table
 # ---------------------------------------------------------------------------
 
 
@@ -1476,7 +992,7 @@ def test_checks_table_empty_remedy_is_a_finding(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Rule 8: bare gd-<name> references
+# Rule 5: bare gd-<name> references
 # ---------------------------------------------------------------------------
 
 
@@ -1549,26 +1065,6 @@ def test_reference_pattern_ignores_non_name_forms(tmp_path: Path, prose: str) ->
 # ---------------------------------------------------------------------------
 
 
-def _garbage_top_level_json_mutate(spec: dict[str, Any]) -> None:
-    spec.update(
-        {
-            "plugin_json": "{{{ garbage",
-            "marketplace_json": "{{{ garbage",
-            "settings_json": "{{{ garbage",
-        }
-    )
-
-
-def _wrong_shaped_json_mutate(spec: dict[str, Any]) -> None:
-    spec.update(
-        {
-            "plugin_json": {},
-            "marketplace_json": {"plugins": "not-a-list"},
-            "settings_json": {},
-        }
-    )
-
-
 def _mis_columned_roster_row_mutate(spec: dict[str, Any]) -> None:
     """A roster table row with one cell under a two-column header.
 
@@ -1615,12 +1111,6 @@ def _unescaped_pipe_checks_row_mutate(spec: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("mutate", "expected_substrings"),
     [
-        pytest.param(_garbage_top_level_json_mutate, (), id="garbage-top-level-json"),
-        pytest.param(
-            _wrong_shaped_json_mutate,
-            ("'plugins' must be a list, got str",),
-            id="wrong-shaped-json",
-        ),
         pytest.param(
             _mis_columned_roster_row_mutate,
             ("skills.md", "line 7", "'| gd-doctor |'", "has 1 cell(s)", "declares 2 column(s)"),
@@ -1664,18 +1154,16 @@ def test_checker_returns_no_findings_for_an_all_valid_tree(tmp_path: Path) -> No
 
 
 def test_real_repository_has_no_findings() -> None:
-    """Rules 1 through 8 hold over the real checkout: the canonical roster at
-    `.agents/skills`, the roster table in `docs/skills.md`, the plugin
-    manifests, and the two documents that carry bare-name references all
-    agree. This is also the suite a later work unit observes fail the moment
-    it adds a roster row before adding the directory (or vice versa), and
-    observes pass once both land together.
+    """Rules 1 through 5 hold over the real checkout: the canonical roster at
+    `.agents/skills`, the roster table in `docs/skills.md`, and the two
+    documents that carry bare-name references all agree. This is also the
+    suite a later work unit observes fail the moment it adds a roster row
+    before adding the directory (or vice versa), and observes pass once both
+    land together.
     """
     root = repo.find_root(Path(__file__).resolve().parent)
-    plugin_root = root / ".claude" / "plugins" / "devcontainer"
     skills_root = root / ".agents" / "skills"
     findings = check_plugin(
-        plugin_root,
         skills_root,
         root / "docs" / "skills.md",
         root / "docs" / "devcontainer.md",

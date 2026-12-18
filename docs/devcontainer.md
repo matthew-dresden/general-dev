@@ -505,22 +505,19 @@ The full manifest reference (sources, labels, defaults, reserved names, the scan
 
 ## Plugin and skills
 
-- The Claude Code plugin is an inbound integration: "Marketplace at `.claude/plugins/devcontainer`", failing as "A malformed manifest fails skill lint".
-- The plugin lives at `.claude/plugins/devcontainer/`, a directory holding `.claude-plugin/plugin.json` (the plugin manifest, `name: devcontainer`) and `.claude-plugin/marketplace.json` (a marketplace whose single `plugins` entry sources that same directory).
-- Neither manifest enumerates skills: the skill set is discovered from the plugin's `skills/` directory, so the manifests never drift from what is actually present there.
+- The Claude Code plugin is an inbound integration, and it is the repository root: its one manifest is `.claude-plugin/plugin.json` (`name: devcontainer`), and its `skills` field names `.agents/skills`.
+- The manifest enumerates no skill: the skill set is discovered from that directory, so the manifest never drifts from what is actually present there. `tests/test_release_manifest.py` fails a malformed manifest.
+- `.claude/plugins/devcontainer/` holds only `scripts/`, the `devcontainer_config` Python package the make targets run. It is not a plugin and carries no manifest.
+- `.claude/settings.json` registers no marketplace for the plugin: it installs from its release tag, never from this folder, because a folder registration would load a second copy of it. `tests/test_release_manifest.py` fails a `directory` registration of this checkout.
 
-- `.claude/settings.json` registers no marketplace for the plugin: it installs from its release tag, never from this folder, because a folder registration would load a second copy of it that carries no skills. Skill lint fails a `directory` registration of this folder.
+The slash commands `/devcontainer:gd-<name>` come from the released plugin. [Releasing the plugin](skills.md#releasing-the-plugin) describes the release that carries them.
 
-The slash commands `/devcontainer:gd-<name>` come from the released plugin: Claude Code refuses to follow the in-repo plugin's `skills/` link out of its plugin directory, so that plugin reports no skills. [Releasing the plugin](skills.md#releasing-the-plugin) describes the release that carries them.
-
-- `.claude/plugins/devcontainer/skills/` is not a real directory: it is a relative symlink to `../../../.agents/skills`, the canonical, agent-agnostic skills home, where every skill lives at `.agents/skills/<name>/SKILL.md` under a `gd-`-prefixed name and cross-references between skills use the bare `gd-<name>` form.
+- `.agents/skills/` is the canonical, agent-agnostic skills home, where every skill lives at `.agents/skills/<name>/SKILL.md` under a `gd-`-prefixed name and cross-references between skills use the bare `gd-<name>` form.
 - Other agents read `.agents/skills/` directly; nothing copies skill bodies anywhere, so no surface can drift from the canonical roster.
 
 The canonical roster table lives in `docs/skills.md`: one row per skill directory under `.agents/skills/`, with the per-skill summaries.
 
 - `tests/test_skill_lint.py`'s `check_plugin` asserts that table's row set and the directory set are equal, so the table cannot drift from what is actually installed, and enforces the rest of the structural contract in the same run:
-  - `plugin.json`'s `name` equals the plugin directory name, and `marketplace.json` has exactly one `plugins` entry whose `source` resolves to that same directory.
-  - `.claude/settings.json`, when present, does not register the plugin directory as a `directory` marketplace.
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a non-empty `description` no longer than 500 characters (opencode caps descriptions at 1024; the lint enforces both limits), and a `name` matching its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern.
   - Every skill that declares `Interview backend: <backend>` restricts `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` table with header `| Field | Prompt |` whose `Field` column, as a set, equals `answers.required_fields({"backend": <backend>, "aws_config_enabled": True, "host_proxy": True})`; the comparison always runs with the AWS and host-proxy branches enabled, regardless of what the skill's own backend or interview flow would actually ask, so `aws_profiles` and `host_proxy_url` are always expected fields in every skill's table.
   - A required field the table omits and a declared field that is not a real `answers` field each produce their own finding; a declared field that is a real `answers` field but is not required for `<backend>` produces a third finding, distinct from the invented-field case.

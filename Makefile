@@ -415,10 +415,10 @@ help:
 	row "make test"             "host"   "Run the hermetic pytest suite in tests/. No docker, no AWS, no network."; \
 	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config enforced."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
-	note "SKILLS" "wire this repo's .agents/skills roster into an agent on this Mac; no devcontainer involved"; \
-	row "make skills-install"   "host"   "Wire an agent to the skills home: global symlink (default), project verify/wire, or runtime one-shot (printed, never run). AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo; refuses everything else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-list"      "host"   "Show each agent scope: installed (target), native (project), or not installed. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
+	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
+	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
+	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
+	row "make skills-list"      "host"   "Show each agent scope: installed (target), native (project), or for Claude Code the released plugin. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
 	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target> or make <target> ENGINE=x): drive local and remote engines in parallel; unset follows the active context."; \
 	row "CONTAINER=<name>"      ""       "Pick one container when several clones of this repo share an engine. 'make list-containers' lists them."; \

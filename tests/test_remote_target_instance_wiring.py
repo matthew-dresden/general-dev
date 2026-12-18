@@ -30,12 +30,11 @@ for, or risk disagreeing with, repeated resolutions.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
 
-import pytest
+from conftest import timeout_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -47,19 +46,6 @@ _CERTS_SH = _RD_DIR / "certs.sh"
 
 _TIMEOUT_ENV_VAR = "MAKE_INSTANCE_WIRING_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
-
-
-def _timeout_seconds() -> float:
-    raw = os.environ.get(_TIMEOUT_ENV_VAR)
-    if raw is None:
-        return _DEFAULT_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} is not a number")
-    if value <= 0:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} must be positive")
-    return value
 
 
 def _makefile_text() -> str:
@@ -118,7 +104,7 @@ def test_make_help_does_not_resolve_an_instance() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=_timeout_seconds(),
+        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
         f"make help must work with no instance configured; stderr={result.stderr[:400]!r}"

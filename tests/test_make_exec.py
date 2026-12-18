@@ -26,12 +26,12 @@ is the behaviour a caller observes. Everything else is asserted against source.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import timeout_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -41,19 +41,6 @@ _UNADVERTISED = _REPO_ROOT / "tests" / "data" / "help-unadvertised.txt"
 
 _TIMEOUT_ENV_VAR = "MAKE_SHELL_NOTICE_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
-
-
-def _timeout_seconds() -> float:
-    raw = os.environ.get(_TIMEOUT_ENV_VAR)
-    if raw is None:
-        return _DEFAULT_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} is not a number")
-    if value <= 0:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} must be positive")
-    return value
 
 
 def _makefile_text() -> str:
@@ -74,7 +61,7 @@ def test_make_shell_reports_its_removal_and_exits_non_zero() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=_timeout_seconds(),
+        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0, "make shell must fail; the capability is gone"
     combined = result.stdout + result.stderr

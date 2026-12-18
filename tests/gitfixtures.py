@@ -50,23 +50,50 @@ import pytest
 # `git config`, and the guard's hooks then refuse the fixture's commits.
 _GIT_CONFIG_VARIABLE = re.compile(r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$")
 
-# The environment variables that name which repository, work tree and index `git` acts on. Git
-# exports them to every hook it runs: the pre-push hook starts with `GIT_DIR` set to the absolute
-# git directory of the repository being pushed from. A suite started from a hook therefore
-# inherits them, and every fixture `git init`, `git add` and `git commit` would act on the
-# repository that runs the tests instead of the temporary directory it was given, overwriting its
-# index. Tests must never act on the repository that runs them, so they are dropped from every
-# environment this module hands to `git`, and the whole session runs without them.
-REPOSITORY_LOCATING_VARIABLES: tuple[str, ...] = (
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-    "GIT_PREFIX",
-)
+_LOCAL_ENV_VARS_COMMAND = ("git", "rev-parse", "--local-env-vars")
+
+
+def git_local_env_variables() -> tuple[str, ...]:
+    """The variables git treats as local to one repository, as the installed git reports them.
+
+    `git rev-parse --local-env-vars` prints the names, one per line, and needs no repository to do
+    it. Asking git keeps the set in step with the git that runs the tests, which a copy kept here
+    would not be. This is the one place that produces it. It raises, naming the command, when git
+    cannot be run, exits non-zero or names nothing, because an empty set would scrub nothing and
+    leave the suite able to act on the repository that runs it.
+    """
+    shown = " ".join(_LOCAL_ENV_VARS_COMMAND)
+    try:
+        done = subprocess.run(_LOCAL_ENV_VARS_COMMAND, capture_output=True, text=True, check=False)
+    except OSError as error:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` could "
+            f"not be run ({error}); install git and put it on PATH"
+        ) from error
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` exited "
+            f"with status {done.returncode}: {done.stderr.strip()}"
+        )
+    names = tuple(done.stdout.split())
+    if not names:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` printed "
+            "no variable names"
+        )
+    return names
+
+
+# The environment variables that name which repository, work tree and index `git` acts on, and the
+# rest that git itself calls local to a repository (`git_local_env_variables`). Git exports them to
+# every hook it runs: the pre-push hook starts with `GIT_DIR` set to the absolute git directory of
+# the repository being pushed from. A suite started from a hook therefore inherits them, and every
+# fixture `git init`, `git add` and `git commit` would act on the repository that runs the tests
+# instead of the temporary directory it was given, overwriting its index and rewriting its config.
+# Tests must never act on the repository that runs them, so they are dropped from every
+# environment this module hands to `git`, and the whole session runs without them. Derived once,
+# when this module is imported, so `hermetic_git_env` starts no process.
+REPOSITORY_LOCATING_VARIABLES: tuple[str, ...] = git_local_env_variables()
 
 
 def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:

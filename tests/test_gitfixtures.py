@@ -34,6 +34,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+import conftest
 import gitfixtures
 import pytest
 from devcontainer_config.repo import find_root
@@ -151,6 +152,7 @@ _REPORTED_BY_GIT = [
 ]
 
 _TIMEOUT_ENV_VAR = "GIT_ISOLATION_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 120.0
 
 # What a git stand-in says on stderr, so a failure that quotes git can be told from one that
 # does not.
@@ -345,7 +347,7 @@ def _run_nested(command: list[str], env: Mapping[str, str]) -> subprocess.Comple
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get(_TIMEOUT_ENV_VAR, "120")),
+        timeout=conftest.timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

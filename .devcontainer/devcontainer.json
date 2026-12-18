@@ -39,7 +39,7 @@
     "ghcr.io/devcontainers/features/python:1": {
       "version": "3.14",
       "installTools": "true",
-      "toolsToInstall": "flake8,black,yapf,mypy,pydocstyle,pycodestyle,bandit,pipenv,virtualenv,pytest,pylint"
+      "toolsToInstall": "flake8,black,yapf,mypy,pydocstyle,pycodestyle,bandit,pipenv,virtualenv,pytest,pylint,aws-sso-util"
     },
     "ghcr.io/devcontainers/features/node:2.1.0": {
       "version": "25",
@@ -65,10 +65,6 @@
     },
     "ghcr.io/anthropics/devcontainer-features/claude-code:1.0.5": {},
     "ghcr.io/va-h/devcontainers-features/uv:1.1.4": {
-      "version": "latest"
-    },
-    "ghcr.io/devcontainers-extra/features/pipx-package:1.1.9": {
-      "package": "aws-sso-util",
       "version": "latest"
     },
     "ghcr.io/devcontainers-extra/features/apt-packages:1.0.6": {

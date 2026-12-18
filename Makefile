@@ -263,6 +263,8 @@ PYTHON_LINT ?= uv run --group dev ruff
 # mypy, strict as pyproject.toml [tool.mypy] configures it, from the same locked
 # group.
 TYPE_LINT ?= uv run --group dev mypy
+# bandit, from the same locked group, reading [tool.bandit] in pyproject.toml.
+SECURITY_LINT ?= uv run --group dev bandit
 # actionlint checks the shell in each workflow `run` step with shellcheck, so
 # the same uvx environment supplies one rather than relying on the host's.
 WORKFLOW_LINT ?= $(UVX) --from actionlint-py --with shellcheck-py actionlint
@@ -283,6 +285,9 @@ JSON_FILES = $(shell find . -name '*.json' $(LINT_EXCLUDES))
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
 # under repos/:  make lint-spell SPELL_FILES="repos/<name>/*.md"
 SPELL_FILES ?= $(MD_FILES)
+# The Python bandit scans: every tracked .py file outside tests/. The tests use
+# assert freely and run no code that ships. Override to scan another set.
+SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
 # The markdown set the prose gate reads: the same find MD_FILES runs, minus
 # the sets the other linters and consumers own -- the skills roster's
 # canonical copies (installed into agent surfaces, written against their own
@@ -307,7 +312,7 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
 
 .DEFAULT_GOAL := help
 .PHONY: help connect-start disconnect status exec shell start stop restart rename check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
-        lint lint-md lint-sh lint-python lint-types lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
+        lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
@@ -413,9 +418,10 @@ help:
 	row "make proxy-restart"    "local"  "Stop then start, picking up changed settings."; \
 	row "make proxy-stop"       "local"  "Stop it. Settings come from $(CONFIG); set HOST_PROXY=true in shell.env to make the container use it."; \
 	printf '\n\033[1mQUALITY\033[0m\n'; \
-	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON parses, shellcheck, ruff, mypy, actionlint, markdown, US English, prose rules, staged secrets. Non-zero on any finding."; \
+	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config package. A finding is fixed in the code; there is no ignore list."; \
+	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
@@ -1485,7 +1491,7 @@ proxy-restart:
 proxy-status:
 	@$(PROXY_ENV) $(PROXY_SH) status
 
-lint: lint-private lint-nested lint-workspace lint-json lint-sh lint-python lint-types lint-workflows lint-dispatch lint-md lint-spell lint-prose lint-secrets
+lint: lint-private lint-nested lint-workspace lint-json lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-md lint-spell lint-prose lint-secrets
 	@printf '\033[0;32m[DONE]\033[0m all checks passed\n'
 
 # The single entry point external automation calls to decide whether this
@@ -1601,6 +1607,18 @@ lint-python:
 lint-types:
 	@printf '\033[0;36m[LINT]\033[0m types, mypy strict over devcontainer_config\n'
 	@MYPYPATH=$(DEVCONTAINER_SCRIPTS_DIR) $(TYPE_LINT) --package devcontainer_config
+
+# The security scan: bandit over SECURITY_FILES at every severity, with the rules
+# [tool.bandit] skips named in pyproject.toml, each tied to the issue that removes it.
+# A finding is fixed in the code; there is no other ignore list.
+lint-security:
+	@printf '\033[0;36m[LINT]\033[0m security, bandit (%s files)\n' "$(words $(SECURITY_FILES))"
+	@if [ -z "$(strip $(SECURITY_FILES))" ]; then \
+		printf '\033[0;31m[ERROR]\033[0m SECURITY_FILES resolved to nothing, so no file would be scanned.\n' >&2; \
+		printf '        Name the files to scan in SECURITY_FILES, or unset it to use the tracked Python outside tests/.\n' >&2; \
+		exit 1; \
+	fi
+	@$(SECURITY_LINT) --quiet --configfile pyproject.toml $(SECURITY_FILES)
 
 # Every workflow under .github/workflows, found from the repository root.
 lint-workflows:

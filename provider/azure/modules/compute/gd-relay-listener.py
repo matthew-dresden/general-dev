@@ -155,6 +155,18 @@ def redact(text: str, token: str | None) -> str:
     return text.replace(token, "***")
 
 
+def websocket_accept_key(client_key: str) -> str:
+    """RFC 6455 Section 4.2.2's accept answer: base64(SHA1(key + GUID)).
+
+    The protocol fixes SHA-1 here. It is a handshake identifier that shows the
+    server read the request, not a security primitive, hence `usedforsecurity=False`.
+    """
+    digest = hashlib.sha1(
+        (client_key + WEBSOCKET_GUID).encode("ascii"), usedforsecurity=False
+    ).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
 class RelayWebSocket:
     """The RFC 6455 client both relay roles dial through.
 
@@ -210,9 +222,7 @@ class RelayWebSocket:
                     status_line=redact(status_line, token),
                     body=redact(head.decode("latin-1"), token),
                 )
-            expected = base64.b64encode(
-                hashlib.sha1((key + WEBSOCKET_GUID).encode("ascii")).digest()
-            ).decode("ascii")
+            expected = websocket_accept_key(key)
             if expected.encode("ascii") not in head:
                 raise ValueError("bad Sec-WebSocket-Accept in handshake answer")
             self._buffer.extend(rest)
@@ -339,6 +349,25 @@ def control_url(namespace: str, hybrid_connection: str) -> str:
     return f"wss://{namespace}/$hc/{hybrid_connection}?sb-hc-action={ACTION_LISTEN}"
 
 
+def _http_only_opener() -> urllib.request.OpenerDirector:
+    """An opener that speaks plain http and nothing else.
+
+    `urlopen` also opens `file:` and `ftp:` URLs and follows redirects. The identity
+    endpoint is one fixed http URL, so this opener gets the http handler, the handlers
+    that turn a non-2xx answer into an error, and the one that turns any other scheme
+    into an error. A redirect is not followed and is an error too.
+    """
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
+        urllib.request.HTTPErrorProcessor(),
+        urllib.request.UnknownHandler(),
+    ):
+        opener.add_handler(handler)
+    return opener
+
+
 def fetch_identity_token() -> str:
     """A fresh relay token from the instance identity endpoint, with bounded retries.
 
@@ -349,10 +378,11 @@ def fetch_identity_token() -> str:
     """
     backoff = IMDS_BACKOFF_INITIAL_SECONDS
     last_error: Exception | None = None
+    opener = _http_only_opener()
     for attempt in range(1, IMDS_ATTEMPTS + 1):
         request = urllib.request.Request(IMDS_TOKEN_URL, headers={IMDS_METADATA_HEADER: "true"})
         try:
-            with urllib.request.urlopen(request, timeout=IMDS_TIMEOUT_SECONDS) as answer:
+            with opener.open(request, timeout=IMDS_TIMEOUT_SECONDS) as answer:
                 payload = json.loads(answer.read().decode("utf-8"))
             token = payload["access_token"]
             if not isinstance(token, str) or not token:

@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -37,11 +38,11 @@ _TARGETS = ("lint-python", "lint-types", "lint-workflows")
 _TIMEOUT_ENV_VAR = "MAKEFILE_LINT_TEST_TIMEOUT_SECONDS"
 
 # Records its arguments, and the MYPYPATH it was started with, and fails when its
-# arguments are exactly STUB_FAIL_ON.
+# arguments are exactly STUB_FAIL_ON, or always when STUB_FAIL_ALWAYS is set.
 _TOOL_STUB = """\
 echo "$*" >> "$STUB_LOG"
 echo "${MYPYPATH:-}" > "$STUB_LOG.mypypath"
-if [ "$*" = "${STUB_FAIL_ON:-}" ]; then
+if [ "$*" = "${STUB_FAIL_ON:-}" ] || [ -n "${STUB_FAIL_ALWAYS:-}" ]; then
   echo "the stub tool reports a finding" >&2
   exit 1
 fi
@@ -116,7 +117,14 @@ def test_the_workflow_recipe_runs_actionlint_over_the_repository() -> None:
 class _Run:
     """`make <target>` run with a stub standing in for the tool, and what the stub saw."""
 
-    def __init__(self, tmp_path: Path, target: str, *variables: str, fail_on: str) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        target: str,
+        *variables: str,
+        fail_on: str,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
         self.log = tmp_path / "calls.log"
         self.log.write_text("", encoding="utf-8")
         stub = write_stub(tmp_path / "stubs", "tool", _TOOL_STUB)
@@ -125,6 +133,7 @@ class _Run:
             **{variable: str(stub) for variable in variables},
             "STUB_LOG": str(self.log),
             "STUB_FAIL_ON": fail_on,
+            **(env or {}),
         }
         self.done: subprocess.CompletedProcess[str] = _run_make(
             target, env=env, timeout_env_var=_TIMEOUT_ENV_VAR

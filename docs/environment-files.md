@@ -69,7 +69,7 @@ agent: Your developer name, as tooling should label work?
 you:  Matthew Dresden
 
 agent: Git user and email for the container's global git config?
-you:  matthew-dresden / contact@matthewdresden.com
+you:  personal-user / you@example.com
 
 agent: Configure AWS profiles in the container? (true/false)
 you:  true

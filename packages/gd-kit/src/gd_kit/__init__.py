@@ -10,5 +10,8 @@ Standard library only. The modules are independent of each other except where on
 - `githooks`: pre-commit and pre-push hook content, installation and push-range derivation;
 - `github_settings`: the repository settings and branch ruleset a JSON file declares, verified
   against the live repository and applied to it;
+- `profile`: container profiles, a package: the `profile.json` schema and its validator, the pure
+  renderers from a profile to the text of the files a container is built with, and the
+  comparison of a profile with a container by name;
 - `runner` and `gitcmd`: the injected command runner and the one git subprocess wrapper.
 """

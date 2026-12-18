@@ -63,6 +63,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from re import Pattern
 
+from gd_kit.profile import secret_entry
+
 # The manifest and its committed example live under the repo root's
 # .devcontainer/ directory, the same private-configuration location
 # .devcontainer/aws-profile-map.json already occupies (that path is spelled
@@ -76,8 +78,11 @@ MANIFEST_EXAMPLE_FILENAME = "hostcreds.map.json.example"
 
 # The three sources a manifest entry may name. Declared once each so the
 # validation error that lists the allowed values, the resolver dispatch and
-# the tests all quote identical spellings instead of drifting literals.
-SOURCE_KEYCHAIN = "keychain"
+# the tests all quote identical spellings instead of drifting literals. The
+# keychain source and its two labels are the rules a profile shares, so they
+# are named by reference to `gd_kit.profile.secret_entry`, which also holds
+# the name grammar, the reserved names and the label rule an entry follows.
+SOURCE_KEYCHAIN = secret_entry.SOURCE_KEYCHAIN
 SOURCE_GIT = "git"
 SOURCE_AWS_EXPORT = "aws-export"
 
@@ -86,13 +91,13 @@ SOURCE_AWS_EXPORT = "aws-export"
 # silently mean the default service is used and the wrong keychain item
 # read), which is why the allowed set per source is declared here once and
 # enforced for every entry.
-KEYCHAIN_SERVICE_LABEL = "service"
-KEYCHAIN_ACCOUNT_LABEL = "account"
+KEYCHAIN_SERVICE_LABEL = secret_entry.KEYCHAIN_SERVICE_LABEL
+KEYCHAIN_ACCOUNT_LABEL = secret_entry.KEYCHAIN_ACCOUNT_LABEL
 GIT_HOST_LABEL = "host"
 AWS_PROFILE_LABEL = "profile"
 
 _ALLOWED_LABEL_KEYS: Mapping[str, frozenset[str]] = {
-    SOURCE_KEYCHAIN: frozenset({KEYCHAIN_SERVICE_LABEL, KEYCHAIN_ACCOUNT_LABEL}),
+    SOURCE_KEYCHAIN: secret_entry.KEYCHAIN_LABEL_KEYS,
     SOURCE_GIT: frozenset({GIT_HOST_LABEL}),
     SOURCE_AWS_EXPORT: frozenset({AWS_PROFILE_LABEL}),
 }
@@ -122,17 +127,15 @@ AWS_EXECUTABLE = "aws"
 # command immediately, which becomes a ResolutionError with a remedy.
 GIT_TERMINAL_PROMPT_VAR = "GIT_TERMINAL_PROMPT"
 
-# The environment variables an aws-export fragment exports. Declared here
-# once because two decisions share the set: an aws-export credential whose
-# manifest name is itself one of these three skips the additional raw-
-# document export (it would collide with a parsed export), and the fragment
-# renderer needs the spellings in the first place.
-AWS_ACCESS_KEY_ID_VAR = "AWS_ACCESS_KEY_ID"
-AWS_SECRET_ACCESS_KEY_VAR = "AWS_SECRET_ACCESS_KEY"
-AWS_SESSION_TOKEN_VAR = "AWS_SESSION_TOKEN"
-_AWS_ENVIRONMENT_VARS: frozenset[str] = frozenset(
-    {AWS_ACCESS_KEY_ID_VAR, AWS_SECRET_ACCESS_KEY_VAR, AWS_SESSION_TOKEN_VAR}
-)
+# The environment variables an aws-export fragment exports, named once in
+# `gd_kit.profile.secret_entry`, which also reserves them as entry names.
+# Two decisions here share them: an aws-export credential whose manifest name
+# is itself one of these three skips the additional raw-document export (it
+# would collide with a parsed export), and the fragment renderer needs the
+# spellings in the first place.
+AWS_ACCESS_KEY_ID_VAR = secret_entry.AWS_ACCESS_KEY_ID_VAR
+AWS_SECRET_ACCESS_KEY_VAR = secret_entry.AWS_SECRET_ACCESS_KEY_VAR
+AWS_SESSION_TOKEN_VAR = secret_entry.AWS_SESSION_TOKEN_VAR
 
 # The AWS response fields the aws-export resolver and fragment renderer
 # read, declared once so both quote identical spellings.
@@ -140,27 +143,6 @@ AWS_ACCESS_KEY_FIELD = "AccessKeyId"
 AWS_SECRET_KEY_FIELD = "SecretAccessKey"
 AWS_SESSION_TOKEN_FIELD = "SessionToken"
 AWS_EXPIRATION_FIELD = "Expiration"
-
-# A valid credential name (the manifest keys): starts with an uppercase
-# letter, then uppercase letters, digits or underscores. Stricter than a
-# bare environment-variable rule on purpose: a name becomes both a shell
-# variable at startup and a <NAME>.env fragment filename in the store
-# directory, and the store directory is case-insensitive on macOS, where
-# Token and token would collide as filenames long before any shell saw
-# them. Non-empty is implied: the pattern cannot match the empty string.
-_CREDENTIAL_NAME_PATTERN: Pattern[str] = re.compile(r"^[A-Z][A-Z0-9_]*$")
-
-# Credential names this module refuses no matter how well-formed they look.
-# A manifest name becomes a shell variable the startup block exports, so a
-# name that is itself a shell or loader variable (PATH, LD_PRELOAD,
-# DYLD_INSERT_LIBRARIES) or one of the AWS variables an aws-export fragment
-# exports would silently shadow the real thing; a keychain entry named
-# AWS_SECRET_ACCESS_KEY would otherwise clobber the value parsed out of the
-# CLI's JSON document at startup. Checked for every source: the collision
-# is in the name, not in the source that produced the value.
-_RESERVED_CREDENTIAL_NAMES: frozenset[str] = frozenset(
-    {"PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", *_AWS_ENVIRONMENT_VARS}
-)
 
 # A bare hostname (the git source's 'host' label): alphanumeric first
 # character, then alphanumerics, dots, hyphens or underscores. The pattern
@@ -177,14 +159,6 @@ _HOSTNAME_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 # `_validate_store_dir_name` enforce before any interpolation happens.
 DEFAULT_STORE_DIR_NAME = ".hostcreds"
 _STORE_DIR_NAME_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+$")
-
-# The characters a label value must never carry. Labels reach shell text and
-# argv (they are embedded in a fragment's comment header and passed to the
-# source commands), and a newline would let a value escape the comment line
-# it was written onto (the rest of the line would then execute as shell),
-# while a quote of either kind would terminate the quoting the surrounding
-# text relies on.
-_UNSAFE_LABEL_CHARACTERS: frozenset[str] = frozenset({"\n", "\r", "'", '"'})
 
 
 class HostCredsError(RuntimeError):
@@ -371,26 +345,6 @@ def _problems_manifest_message(path: Path, problems: Sequence[str]) -> str:
     )
 
 
-def _invalid_name_problem(position: int, name: str) -> str:
-    return (
-        f"entry {position} (name {name!r}): the name must match "
-        f"[A-Z][A-Z0-9_]*: a name becomes both a shell variable and a "
-        f"<NAME>.env fragment filename, and the store directory is "
-        f"case-insensitive on macOS, where differently-cased names would "
-        f"collide as filenames"
-    )
-
-
-def _reserved_name_problem(name: str) -> str:
-    return (
-        f"{name}: the name is reserved, since it is a shell or loader variable "
-        f"(PATH, LD_PRELOAD, DYLD_INSERT_LIBRARIES) or one of the AWS "
-        f"environment variables an aws-export fragment exports, and a "
-        f"credential with this name would silently shadow the real one at "
-        f"shell startup; choose a name outside the reserved set"
-    )
-
-
 def _non_object_entry_problem(name: str) -> str:
     return (
         f"{name}: the entry must be a JSON object with a 'source' key and "
@@ -406,19 +360,6 @@ def _missing_source_problem(name: str) -> str:
 def _unknown_source_problem(name: str, source: str) -> str:
     allowed = ", ".join(_ALLOWED_LABEL_KEYS)
     return f"{name}: the source {source!r} is not one of: {allowed}"
-
-
-def _non_string_label_problem(name: str, key: str) -> str:
-    return f"{name}: the '{key}' label must be a non-empty string"
-
-
-def _unsafe_label_problem(name: str, key: str) -> str:
-    return (
-        f"{name}: the '{key}' label must not contain a newline, carriage "
-        f"return or quote, since labels are written into fragment comment text "
-        f"and passed on argv, where a newline would escape the line the "
-        f"label was written onto and a quote would end the quoting around it"
-    )
 
 
 def _unknown_label_problem(name: str, source: str, key: str) -> str:
@@ -474,11 +415,9 @@ def _spec_from_entry(
         if key not in _ALLOWED_LABEL_KEYS[source]:
             problems.append(_unknown_label_problem(name, source, key))
             continue
-        if not isinstance(value, str) or not value:
-            problems.append(_non_string_label_problem(name, key))
-            continue
-        if _UNSAFE_LABEL_CHARACTERS.intersection(value):
-            problems.append(_unsafe_label_problem(name, key))
+        label_issue = secret_entry.label_problem(key, value)
+        if label_issue is not None:
+            problems.append(f"{name}: {label_issue}")
             continue
         labels[key] = value
 
@@ -546,11 +485,9 @@ def load_manifest(root: Path) -> tuple[CredentialSpec, ...]:
     problems: list[str] = []
     specs: list[CredentialSpec] = []
     for position, (name, entry) in enumerate(payload.items(), start=1):
-        if _CREDENTIAL_NAME_PATTERN.fullmatch(name) is None:
-            problems.append(_invalid_name_problem(position, name))
-            continue
-        if name in _RESERVED_CREDENTIAL_NAMES:
-            problems.append(_reserved_name_problem(name))
+        name_issue = secret_entry.name_problem(name)
+        if name_issue is not None:
+            problems.append(f"entry {position} (name {name!r}): {name_issue}")
             continue
         spec, entry_problems = _spec_from_entry(name, entry, project)
         problems.extend(entry_problems)
@@ -1238,7 +1175,7 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
     session_token = payload.get(AWS_SESSION_TOKEN_FIELD)
     if isinstance(session_token, str) and session_token:
         actions.append(f"export {AWS_SESSION_TOKEN_VAR}={_sh_single_quote(session_token)}")
-    if spec.name not in _AWS_ENVIRONMENT_VARS:
+    if spec.name not in secret_entry.AWS_ENVIRONMENT_VARS:
         header += [
             "# The raw JSON document is exported under the manifest's own name as well, so",
             "# tooling can read the session's expiry without re-running the aws CLI (which",
@@ -1323,7 +1260,7 @@ def write_fragment(output_dir: Path, name: str, fragment: str) -> None:
             for any other reason. The message names the path and never
             includes `fragment`, whose content is the value.
     """
-    if _CREDENTIAL_NAME_PATTERN.fullmatch(name) is None:
+    if secret_entry.SECRET_NAME_PATTERN.fullmatch(name) is None:
         raise HostCredsError(
             f"ERROR: cannot write a fragment for {name!r}\n"
             "The name does not match [A-Z][A-Z0-9_]*, so it cannot become a "

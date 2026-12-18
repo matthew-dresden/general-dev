@@ -26,6 +26,7 @@ from gd_kit.semver import (
     bump,
     format_version,
     latest_release,
+    name_problem,
     next_release,
     parse_version,
     subjects_since,
@@ -213,6 +214,38 @@ def test_a_name_in_the_grammar_is_accepted_and_returned(name: str) -> None:
 def test_a_name_outside_the_grammar_is_refused_with_the_grammar_named(name: str) -> None:
     with pytest.raises(SemverError, match=re.escape(NAME_GRAMMAR)):
         validate_name(name, reserved=frozenset())
+
+
+@pytest.mark.parametrize("name", ["a", "demo-2", "9lives"])
+def test_a_name_in_the_grammar_has_no_problem(name: str) -> None:
+    assert name_problem(name, reserved=frozenset()) is None
+
+
+@pytest.mark.parametrize("name", ["", "A", "a--b", "a-", "demo\n"])
+def test_a_name_outside_the_grammar_has_a_problem_that_names_the_grammar(name: str) -> None:
+    problem = name_problem(name, reserved=frozenset())
+
+    assert problem is not None
+    assert NAME_GRAMMAR in problem
+    assert not problem.startswith("ERROR")
+
+
+def test_a_reserved_name_has_a_problem_that_lists_the_reserved_words() -> None:
+    problem = name_problem("shared", reserved=frozenset({"shared", "tools"}))
+
+    assert problem is not None
+    assert "reserved" in problem
+    assert "shared, tools" in problem
+
+
+def test_validate_name_raises_the_problem_name_problem_reports() -> None:
+    reserved = frozenset({"shared"})
+    problem = name_problem("shared", reserved=reserved)
+
+    with pytest.raises(SemverError) as raised:
+        validate_name("shared", reserved=reserved)
+
+    assert str(raised.value) == f"ERROR: {problem}"
 
 
 def test_the_name_grammar_is_the_one_the_plugin_name_rule_always_was() -> None:

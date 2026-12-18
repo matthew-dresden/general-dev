@@ -113,6 +113,15 @@ def test_each_line_maps_one_profile_field_to_the_key_the_cli_reads() -> None:
     }
 
 
+def test_a_profile_built_by_hand_with_aws_profiles_and_no_output_is_refused() -> None:
+    module = profile_module()
+    profile = _profile()
+    unfinished = dataclasses.replace(profile, aws=dataclasses.replace(profile.aws, output=None))
+
+    with pytest.raises(module.RenderError, match="aws.output"):
+        module.render_aws_config(unfinished)
+
+
 # ---------------------------------------------------------------------------
 # the Claude managed settings
 # ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -232,6 +233,35 @@ def test_text_that_is_not_json_is_one_problem_with_the_line(tmp_path: Path) -> N
     (problem,) = raised.value.problems
     assert "not valid JSON" in problem
     assert "line 3" in problem
+
+
+def test_json_nested_too_deeply_to_parse_is_one_problem_not_a_crash(tmp_path: Path) -> None:
+    module = profile_module()
+    path = tmp_path / "demo" / "profile.json"
+    path.parent.mkdir()
+    # Far past the depth at which the JSON parser gives up, whatever the interpreter's limits.
+    depth = sys.getrecursionlimit() * 100
+    path.write_text("[" * depth + "]" * depth, encoding="utf-8")
+
+    with pytest.raises(module.ProfileError) as raised:
+        module.load_profile(path)
+
+    (problem,) = raised.value.problems
+    assert "nested too deeply" in problem
+
+
+def test_an_integer_with_more_digits_than_python_converts_is_one_problem(tmp_path: Path) -> None:
+    module = profile_module()
+    path = tmp_path / "demo" / "profile.json"
+    path.parent.mkdir()
+    digits = sys.get_int_max_str_digits() + 1
+    path.write_text('{"schema": ' + "9" * digits + "}", encoding="utf-8")
+
+    with pytest.raises(module.ProfileError) as raised:
+        module.load_profile(path)
+
+    (problem,) = raised.value.problems
+    assert "not valid JSON" in problem
 
 
 @pytest.mark.parametrize("text", ["[]", '"profile"', "7", "null", "true"])

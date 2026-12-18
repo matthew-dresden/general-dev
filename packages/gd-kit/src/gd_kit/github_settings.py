@@ -18,9 +18,15 @@ is disabled first and the ruleset is changed after it. Only what differs is writ
 
 Before it writes anything `apply` saves the live state as JSON at a path the caller gives: the live
 value of every repository key the declaration names, and the live ruleset (null when none exists
-yet), so what it changes can be restored. It reports each step the moment it completes, and when a
-step fails it says which writes were already made and where the backup is, because a failure half
-way leaves GitHub in a state somebody has to understand.
+yet), so what it changes can be restored. A path that already exists is refused, never overwritten,
+because the earlier backup may be the only copy of a state worth restoring. `apply` reports each
+step the moment it completes, and when a step fails it says which writes were already made, which
+write it had sent when it failed, whose outcome is unknown, and where the backup is, because a
+failure half way leaves GitHub in a state somebody has to understand.
+
+A declaration that turns auto-merge on is refused unless its ruleset would gate it: enforcement
+`active`, `~DEFAULT_BRANCH` among the refs it includes, and a required status checks rule with at
+least one check. Without those, auto-merge would merge a pull request that nothing checked.
 
 Only rulesets the repository itself holds are considered. An organization ruleset of the same name
 is another object and is never read as, or written in place of, the declared one. The listing is one
@@ -69,6 +75,15 @@ _REPOSITORY_KEYS = frozenset((*_BOOLEAN_KEYS, *_STRING_KEYS))
 _TOP_LEVEL_KEYS = frozenset(("repository", "ruleset"))
 
 _STATUS_CHECKS_RULE = "required_status_checks"
+
+# The verbs a failed write is reported with: what was sent, in the words of the report.
+_CREATE = "create"
+_UPDATE = "update"
+
+# What a ruleset must say for auto-merge to be safe behind it: it is enforced, and it covers the
+# default branch of the repository, whatever that branch is called.
+_ENFORCEMENT_ACTIVE = "active"
+_DEFAULT_BRANCH_REF = "~DEFAULT_BRANCH"
 
 # The page size asked of the rulesets listing. The listing is not paged through: a full page is
 # refused, because the ruleset being looked for might be on the next one.
@@ -185,12 +200,46 @@ def _validate_ruleset(path: Path, ruleset: Any) -> None:
             _validate_required_checks(path, parameters.get("required_status_checks", []))
 
 
+def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
+    """Refuse a ruleset that would not hold back a pull request until its checks pass."""
+    prefix = f"ERROR: {path} turns repository.allow_auto_merge on, but"
+    if ruleset.get("enforcement") != _ENFORCEMENT_ACTIVE:
+        raise GitHubSettingsError(
+            f"{prefix} the ruleset enforcement is {ruleset.get('enforcement')!r}, not "
+            f"{_ENFORCEMENT_ACTIVE!r}, so it would not stop a pull request from merging"
+        )
+    conditions = ruleset.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    included = ref_name.get("include") if isinstance(ref_name, dict) else None
+    if not isinstance(included, list) or _DEFAULT_BRANCH_REF not in included:
+        raise GitHubSettingsError(
+            f"{prefix} the ruleset does not include {_DEFAULT_BRANCH_REF} in "
+            "conditions.ref_name.include, so it would not gate merges into the default branch"
+        )
+    for rule in ruleset["rules"]:
+        if rule["type"] != _STATUS_CHECKS_RULE:
+            continue
+        parameters = rule.get("parameters")
+        checks = parameters.get(_STATUS_CHECKS_RULE) if isinstance(parameters, dict) else None
+        if not isinstance(checks, list) or not checks:
+            raise GitHubSettingsError(
+                f"{prefix} the {_STATUS_CHECKS_RULE} rule requires no check; "
+                "it must require at least one"
+            )
+        return
+    raise GitHubSettingsError(
+        f"{prefix} the ruleset has no {_STATUS_CHECKS_RULE} rule, so nothing would hold a "
+        "pull request back until its checks pass"
+    )
+
+
 def load_settings(path: Path) -> Settings:
     """The declaration at `path`, once it is known to hold exactly what `apply` can write.
 
     Raises:
         GitHubSettingsError: the file cannot be read, is not JSON, or does not have the shape
-            above; the message names the first thing wrong.
+            above, or it turns auto-merge on behind a ruleset that would not gate it; the message
+            names the first thing wrong.
     """
     try:
         parsed = json.loads(path.read_text(encoding="utf-8"))
@@ -209,6 +258,8 @@ def load_settings(path: Path) -> Settings:
         )
     _validate_repository(path, parsed["repository"])
     _validate_ruleset(path, parsed["ruleset"])
+    if parsed["repository"]["allow_auto_merge"]:
+        _validate_gates_auto_merge(path, parsed["ruleset"])
     return Settings(repository=parsed["repository"], ruleset=parsed["ruleset"])
 
 
@@ -441,7 +492,7 @@ def verify(settings: Settings, runner: Runner, repository: str | None) -> list[s
 
 def _write_backup(backup: Path, settings: Settings, live: Live) -> None:
     """Save what `apply` is about to change: the live value of each declared repository key, and
-    the live ruleset (null when none exists)."""
+    the live ruleset (null when none exists). A path that exists is refused, never overwritten."""
     saved = {
         "repository": {
             key: live.repository[key] for key in settings.repository if key in live.repository
@@ -450,11 +501,24 @@ def _write_backup(backup: Path, settings: Settings, live: Live) -> None:
     }
     try:
         backup.parent.mkdir(parents=True, exist_ok=True)
-        backup.write_text(json.dumps(saved, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except OSError as exc:
+        raise _cannot_write_backup(backup, exc) from exc
+    try:
+        with backup.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    except FileExistsError as exc:
         raise GitHubSettingsError(
-            f"ERROR: cannot write the backup {backup} ({exc}); nothing was changed"
+            f"ERROR: the backup {backup} already exists and was not overwritten; choose a path "
+            "that does not exist, or move the earlier backup away; nothing was changed"
         ) from exc
+    except OSError as exc:
+        raise _cannot_write_backup(backup, exc) from exc
+
+
+def _cannot_write_backup(backup: Path, exc: OSError) -> GitHubSettingsError:
+    return GitHubSettingsError(
+        f"ERROR: cannot write the backup {backup} ({exc}); nothing was changed"
+    )
 
 
 def _send(runner: Runner, method: str, path: str, body: Mapping[str, Any]) -> None:
@@ -481,9 +545,10 @@ def apply(
     auto-merge off, it is disabled before the ruleset is loosened (see the module docstring).
 
     Raises:
-        GitHubSettingsError: the backup cannot be written (nothing has been changed by then), an
-            answer is not the JSON it should be, or a step fails after the backup. A failure after
-            the backup names the writes already made and the backup path, whatever its cause.
+        GitHubSettingsError: the backup path exists or cannot be written (nothing has been changed
+            by then), an answer is not the JSON it should be, or a step fails after the backup. A
+            failure after the backup names the writes already made, the write that was sent when
+            it failed, if there was one, and the backup path, whatever its cause.
         CommandError: gh is missing or a call fails before the backup is written.
     """
     name = settings.ruleset_name
@@ -497,15 +562,27 @@ def apply(
         report(f"backed up the live repository settings and ruleset {name} to {backup}")
 
     written: list[str] = []
+    in_flight: list[str] = []
+
+    def send(attempt: str, method: str, path: str, body: Mapping[str, Any]) -> None:
+        """Send one write, recording it first so a failure can say it was attempted."""
+        in_flight.append(attempt)
+        _send(runner, method, path, body)
+        in_flight.clear()
 
     def write_ruleset() -> None:
         if not _ruleset_differences(settings, live):
             return
         if live.ruleset_id is None:
-            _send(runner, "POST", f"{base}/rulesets", settings.ruleset)
+            send(f"{_CREATE} ruleset {name}", "POST", f"{base}/rulesets", settings.ruleset)
             done = f"created ruleset {name}"
         else:
-            _send(runner, "PUT", f"{base}/rulesets/{live.ruleset_id}", settings.ruleset)
+            send(
+                f"{_UPDATE} ruleset {name}",
+                "PUT",
+                f"{base}/rulesets/{live.ruleset_id}",
+                settings.ruleset,
+            )
             done = f"updated ruleset {name}"
         written.append(done)
         report(done)
@@ -520,7 +597,7 @@ def apply(
     def write_repository() -> None:
         if not _repository_differences(settings, live):
             return
-        _send(runner, "PATCH", base, settings.repository)
+        send(f"{_UPDATE} repository settings", "PATCH", base, settings.repository)
         written.append("updated repository settings")
         report("updated repository settings")
 
@@ -538,9 +615,16 @@ def apply(
                 f"ERROR: the live settings still differ after apply:\n{_lines(remaining)}"
             )
     except (CommandError, GitHubSettingsError) as exc:
+        unknown = (
+            f"attempted, outcome unknown: {in_flight[0]}\n"
+            "run make github-verify to see what GitHub holds now\n"
+            if in_flight
+            else ""
+        )
         raise GitHubSettingsError(
             f"{exc}\n"
             f"writes already made: {', '.join(written) or 'none'}\n"
+            f"{unknown}"
             f"the live settings from before the first change are saved in {backup}"
         ) from exc
     report("verified: the live settings match the declaration")

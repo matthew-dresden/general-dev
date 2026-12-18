@@ -90,7 +90,7 @@ Claude Code installs a plugin from its git repository with the repository root a
 
 Every merge to `main` is a release, and the pull request title decides its version. Nothing is run by hand.
 
-- A pull request merges by squash, with its title as the commit subject and an empty body. The repository allows no other merge method.
+- A pull request merges by squash, with its title as the commit subject; the merge settings are listed in [gd-kit.md](gd-kit.md#github-settings).
 - The title must be an approved Conventional Commit title, `type(scope)!: description`, at most 100 characters, with the type one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style` or `revert`. The scope and the `!` are optional. `.github/workflows/pr-title.yml` runs `make pr-title` as the `pr-title` check on every pull request, again whenever its title is edited, and the `main` ruleset requires that check to pass before a merge. `make pr-title` reads the title from the environment variable `PR_TITLE`, so the same command checks a title on a developer's machine.
 - On every push to `main`, `.github/workflows/release.yml` runs `make release`, which runs `devcontainer_config.plugin_release`. It reads the subjects merged since the newest release tag and releases at the highest level among them: `!` makes a major release, `feat` a minor one, and any other type a patch. Before any release exists, the first is `0.1.0`.
 - It creates the annotated tag on the merge commit, pushes it, and creates the GitHub Release with generated notes. When the newest tag has no GitHub Release, because a run pushed the tag and then failed, the next run creates it.

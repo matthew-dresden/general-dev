@@ -14,6 +14,7 @@ Each module has one job. The import name is `gd_kit`.
 | `secrets_scan` | Nine generic detectors selectable by name, extra detectors a caller supplies, and the staged-index and commit-range scans. There is no ignore list. |
 | `githooks` | Pre-commit and pre-push hook content, installation that refuses to overwrite a hook it did not write, and the push-range derivation the pre-push hook needs. |
 | `github_settings` | A declared repository and branch ruleset, verified against the live repository and applied to it. |
+| `profile` | Container profiles: a `profile.json` read into a typed, frozen profile and validated completely, the pure renderers from a profile to the text of the files a container is built with, and the comparison of a profile with a container by name. The schema and each rendered file are in [profiles.md](profiles.md). |
 | `runner` and `gitcmd` | The injected command runner every function that runs `git` or `gh` takes, and the one git subprocess wrapper the rest share. |
 
 ## How this repository consumes it

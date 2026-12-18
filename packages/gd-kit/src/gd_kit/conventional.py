@@ -6,8 +6,8 @@ always agree:
 
 - the pull request title check, which runs this module's command on every pull request and fails
   one whose title is not approved;
-- `gd_kit.semver`, which reads the subjects merged since the last release and releases at the
-  highest level among them.
+- `gd_kit.semver`, which reads the subjects merged since the last release and calculates the
+  version at the highest level among them; `gd_kit.release` then publishes that version.
 
 An approved title is `<type>(<scope>)!: <description>`. `<type>` is one of `TYPES`, `(<scope>)` and
 `!` are optional, and the whole title is at most `MAX_TITLE_LENGTH` characters. `!` makes a major

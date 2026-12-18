@@ -174,20 +174,33 @@ def test_the_grammars_the_code_enforces_are_stated() -> None:
     assert "`repo`" in page
 
 
+# A hard tab in a markdown file is a lint finding, so the page shows the tab git config files are
+# indented with as four spaces, and says so.
+_TAB_SHOWN_AS = " " * 4
+
+
 @pytest.mark.parametrize(
     ("heading", "name"),
     [
-        ("### ~/.config/git/config", "git-credential-config"),
-        ("### ~/.config/git/profile-identity", "git-profile-identity"),
-        ("### ~/.config/git/identity-<account>", "git-identity-work-user"),
-        ("### The include stanza in ~/.gitconfig", "git-include-stanza"),
-        ("### ~/.aws/config", "aws-config"),
+        ("### `~/.config/git/config`", "git-credential-config"),
+        ("### `~/.config/git/profile-identity`", "git-profile-identity"),
+        ("### `~/.config/git/identity-<account>`", "git-identity-work-user"),
+        ("### The include stanza in `~/.gitconfig`", "git-include-stanza"),
+        ("### `~/.aws/config`", "aws-config"),
     ],
 )
 def test_each_rendered_file_shown_is_what_the_renderer_writes_for_the_example(
     heading: str, name: str
 ) -> None:
-    assert realize(_fence_after(heading)) == golden(name)
+    assert realize(_fence_after(heading)) == golden(name).replace("\t", _TAB_SHOWN_AS)
+
+
+def test_the_page_says_a_tab_is_shown_as_four_spaces() -> None:
+    page = _text(_PAGE)
+
+    assert "tab" in page
+    assert "four spaces" in page
+    assert "\t" not in page
 
 
 def test_the_claude_and_opencode_sections_name_what_they_write() -> None:

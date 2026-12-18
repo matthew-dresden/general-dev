@@ -1,0 +1,296 @@
+# Profiles
+
+A profile is one JSON file, `<name>/profile.json`, that says what one container is built with: where it runs, the GitHub accounts it commits as, the names of its secrets, the AWS profiles it can use and the provider Claude Code and opencode call. A profile holds names only, never a value: it names a secret and says where its value is kept. [ADR 0003](adr/0003-profiles.md) records why profiles exist and what they decide.
+
+The `gd_kit.profile` package reads a profile into a typed, frozen `Profile`, refuses a file that breaks the schema with one error that lists every problem, and turns a valid profile into the text of the files a container needs. It reads and writes no file except the profile itself. Writing the rendered text into a container is the job of whatever calls it.
+
+## Example profile
+
+This is a complete, valid profile. The account numbers are placeholders, `<account-id-dev>` and `<account-id-prod>`, because the secret scan this repository runs on every commit refuses a twelve-digit number in a tracked file. A real profile holds the twelve digits.
+
+```json
+{
+  "schema": 1,
+  "engine": "local",
+  "github": {
+    "accounts": {
+      "personal-user": {
+        "name": "Personal User",
+        "email": "personal-user@example.com"
+      },
+      "work-user": {
+        "name": "Work User",
+        "email": "work-user@example.com"
+      }
+    },
+    "default": "personal-user",
+    "orgs": {
+      "example-org": "work-user"
+    },
+    "gh": true
+  },
+  "secrets": {
+    "EXAMPLE_API_TOKEN": {
+      "source": "keychain"
+    },
+    "ZAI_API_KEY": {
+      "source": "keychain",
+      "service": "example-service",
+      "account": "personal-user"
+    }
+  },
+  "aws": {
+    "profiles": {
+      "example-dev": {
+        "sso_start_url": "https://example-sso.identitycenter.example.com/start",
+        "sso_region": "us-east-1",
+        "account_id": "<account-id-dev>",
+        "account_name": "example-dev",
+        "role_name": "ExamplePermissionSet",
+        "region": "us-west-2"
+      },
+      "example-prod": {
+        "sso_start_url": "https://example-sso.identitycenter.example.com/start",
+        "sso_region": "us-east-1",
+        "account_id": "<account-id-prod>",
+        "account_name": "example-prod",
+        "role_name": "ExamplePermissionSet",
+        "region": "eu-central-1"
+      }
+    },
+    "output": "json",
+    "export": ["example-dev"]
+  },
+  "claude": {
+    "provider": "anthropic-oauth"
+  },
+  "opencode": {
+    "providers": ["zai"]
+  }
+}
+```
+
+A profile for a container on a remote instance that calls Claude through Bedrock is smaller, since it needs no organization route, no secret and no second AWS profile.
+
+```json
+{
+  "schema": 1,
+  "engine": {
+    "instance": "remote-one"
+  },
+  "github": {
+    "accounts": {
+      "personal-user": {
+        "name": "Personal User",
+        "email": "personal-user@example.com"
+      }
+    },
+    "default": "personal-user",
+    "orgs": {},
+    "gh": false
+  },
+  "secrets": {},
+  "aws": {
+    "profiles": {
+      "example-dev": {
+        "sso_start_url": "https://example-sso.identitycenter.example.com/start",
+        "sso_region": "us-east-1",
+        "account_id": "<account-id-dev>",
+        "account_name": "example-dev",
+        "role_name": "ExamplePermissionSet",
+        "region": "us-west-2"
+      }
+    },
+    "output": "json",
+    "export": ["example-dev"]
+  },
+  "claude": {
+    "provider": "bedrock",
+    "bedrock": {
+      "aws_profile": "example-dev",
+      "region": "us-east-1"
+    }
+  },
+  "opencode": {
+    "providers": []
+  }
+}
+```
+
+## Schema reference
+
+This page is the one place the schema is written down. The schema version is `1`, every key in the tables below is required unless its row says otherwise, no key has a default, and a key the schema does not know is a problem wherever it sits. A key written twice in one object is a problem too, because JSON parsers keep the last one and say nothing.
+
+The profile's name is the name of the folder that holds `profile.json`. It follows the name grammar of `gd_kit.semver`, `[a-z0-9]+(-[a-z0-9]+)*`, and `repo` is reserved for changes that belong to no profile.
+
+| Key | Holds |
+|---|---|
+| `schema` | The integer `1`, the version this tool reads. |
+| `engine` | `"local"`, or an object with `instance`, the name of a remote instance. |
+| `github` | The accounts and how they are used, below. |
+| `secrets` | The names of the credentials the container receives, below. |
+| `aws` | The AWS profiles written into the container, below. |
+| `claude` | The provider Claude Code calls, below. |
+| `opencode` | The providers opencode may call, below. |
+
+`engine.instance` follows the same name grammar as a profile name, with no reserved word.
+
+### `github`
+
+| Key | Holds |
+|---|---|
+| `accounts` | An object from a GitHub user name to an object with `name`, the display name commits carry, and `email`. At least one account is required. |
+| `default` | The user name of an account in `accounts`: the identity a repository gets when no organization rule applies. |
+| `orgs` | An object from a GitHub organization name to the user name of the account that reaches it. It may be empty. |
+| `gh` | `true` when `gh` is signed in as every account, `false` when it is not signed in. |
+
+A user name is letters and digits with single hyphens between them, at most 39 characters, and an enterprise managed user may end in an underscore and a short code. An organization name is the same without the underscore. Two names that differ only by case are one name to GitHub, so they are refused. A display name is one printable line with no space at either end, and an email is a plausible address.
+
+### `secrets`
+
+Each key is the name of a credential and each value is an object with `source`, which is always `keychain`, and the optional `service` and `account` labels that say which keychain item holds the value. A label is a non-empty string with no newline, carriage return or quote.
+
+A name matches `[A-Z][A-Z0-9_]*`, because it becomes a shell variable and a file name. These names are reserved, because a credential with one would shadow something else at shell startup: `PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN`. The last two are `gh`'s own variables, which would override the accounts the profile signs `gh` in as. The same rules, in one place, also check the hostcreds manifest, which accepts `GH_TOKEN` and `GITHUB_TOKEN`.
+
+### `aws`
+
+| Key | Holds |
+|---|---|
+| `profiles` | An object from a profile name to an object with `sso_start_url`, `sso_region`, `account_id`, `account_name`, `role_name` and `region`, all required. It may be empty. |
+| `output` | The CLI output format: `json`, `yaml`, `yaml-stream`, `text` or `table`. Required when `profiles` is not empty, and optional otherwise. |
+| `export` | A list of profile names on the Mac whose sessions are exported into the container, each once. It may be empty and need not name a profile this one defines. |
+
+`sso_start_url` is an `https` URL with a host. `sso_region` and `region` are AWS region names such as `us-east-1`. `account_id` is exactly twelve digits, `account_name` is one printable line and `role_name` is an IAM role name of at most 64 characters. A profile name starts with a letter or digit and holds only letters, digits, dots, underscores and hyphens.
+
+### `claude`
+
+| Key | Holds |
+|---|---|
+| `provider` | One of `anthropic-oauth`, `anthropic-api-key`, `bedrock`, `zai` or `openrouter`. |
+| `bedrock` | Required for the `bedrock` provider and refused for every other one: an object with `aws_profile`, a name in `aws.export`, and `region`. |
+
+### `opencode`
+
+| Key | Holds |
+|---|---|
+| `providers` | A list of `zai` and `openrouter`, each at most once. It may be empty. |
+
+## Cross-field rules
+
+A field that depends on another is checked against it, and a problem in the field it depends on does not hide a problem in this one.
+
+- `github.default` and every account in `github.orgs` must be a key of `github.accounts`.
+- A provider that reads a key needs its secret in `secrets`: `anthropic-api-key` needs `ANTHROPIC_API_KEY`, `zai` needs `ZAI_API_KEY` and `openrouter` needs `OPENROUTER_API_KEY`. The same holds for each entry in `opencode.providers`. `anthropic-oauth` signs in interactively and `bedrock` reads an AWS profile, so neither needs a secret.
+- `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the Mac's session that Claude signs in with.
+- `aws.output` is required exactly when `aws.profiles` is not empty.
+
+When a section is the wrong kind, such as a list where an object belongs, it is reported once and the checks that depend on it are skipped, so one mistake is not reported as several.
+
+## What the renderers write
+
+Each renderer is a pure function of the profile: it reads nothing, writes nothing, and gives the same bytes on every run. The files below are what the examples above render to, and the tab that indents a line of a git config file is shown as four spaces. `load_profile` reads a file and `parse_profile` takes a document that is already parsed, and both return the same `Profile`.
+
+### `~/.config/git/config`
+
+`render_credential_config` writes the `store` helper and a `username` rule for the host and for each organization, in organization-name order. Git uses the rule to pick the stored credential of the account that reaches the organization.
+
+```ini
+[credential]
+    helper = store
+[credential "https://github.com"]
+    username = personal-user
+[credential "https://github.com/example-org"]
+    username = work-user
+```
+
+### `~/.config/git/profile-identity`
+
+`render_identity` returns this file and one identity file for each account an organization routes to, keyed by path relative to the home folder. It holds the default account's identity and two `includeIf` blocks for each organization, one for the `https` form of a remote and one for the `ssh` form, because `hasconfig:remote.*.url:` matches the URL as written. A name with a `#`, `;`, quote or backslash is quoted so git reads it back unchanged.
+
+```ini
+[user]
+    name = Personal User
+    email = personal-user@example.com
+[includeIf "hasconfig:remote.*.url:https://github.com/example-org/**"]
+    path = ~/.config/git/identity-work-user
+[includeIf "hasconfig:remote.*.url:git@github.com:example-org/**"]
+    path = ~/.config/git/identity-work-user
+```
+
+### `~/.config/git/identity-<account>`
+
+One file for each account an organization routes to, holding that account's identity.
+
+```ini
+[user]
+    name = Work User
+    email = work-user@example.com
+```
+
+### The include stanza in `~/.gitconfig`
+
+Git reads `~/.gitconfig` after `~/.config/git/config` and keeps the last value it reads, so the profile identity beats the `user` settings of `~/.gitconfig` only when its include is the last thing in that file. `IDENTITY_STANZA` is that include, between two marker lines, and `ensure_identity_include` returns the text of `~/.gitconfig` with the stanza exactly once at the end and every other line unchanged. A second call changes nothing, and a stanza with a missing, nested or repeated marker raises `GitConfigError` rather than guessing what to delete.
+
+```ini
+# BEGIN profile identity (managed, keep last)
+[include]
+    path = ~/.config/git/profile-identity
+# END profile identity
+```
+
+### `~/.aws/config`
+
+`render_aws_config` is a port of the `jq` program the container's postCreate runs today, so the text is the same bytes. Each profile is a block followed by a blank line, in the order the profile declares them, and a profile with no AWS profiles renders an empty string.
+
+```ini
+[profile example-dev]
+sso_start_url = https://example-sso.identitycenter.example.com/start
+sso_region = us-east-1
+sso_account_name = example-dev
+sso_account_id = <account-id-dev>
+sso_role_name = ExamplePermissionSet
+region = us-west-2
+output = json
+sso_auto_populated = true
+
+[profile example-prod]
+sso_start_url = https://example-sso.identitycenter.example.com/start
+sso_region = us-east-1
+sso_account_name = example-prod
+sso_account_id = <account-id-prod>
+sso_role_name = ExamplePermissionSet
+region = eu-central-1
+output = json
+sso_auto_populated = true
+
+```
+
+### Claude managed settings
+
+`render_claude_settings(profile, template)` returns a copy of the provider's template, the settings the caller loaded for `claude.provider`, for `/etc/claude-code/managed-settings.json`. For the `bedrock` provider it also sets three variables in the template's `env` from `claude.bedrock`: `CLAUDE_CODE_USE_BEDROCK` is `"1"`, `AWS_PROFILE` is `aws_profile` and `AWS_REGION` is `region`. It raises `RenderError` when the template is not an object, when its `env` is not an object, or when the template already sets one of those three variables, since the profile owns them.
+
+### opencode toggles
+
+`render_opencode_toggles` returns `ZAI_ENABLED` and `OPENROUTER_ENABLED`, each `"1"` when `opencode.providers` lists the provider and `"0"` when it does not.
+
+## Desired state and difference
+
+`desired_state(profile)` reduces a profile to a `State` of names only: the secret names, the exported AWS profile names, the accounts `gh` and git are signed in as, the account each scope commits as, the Claude provider, the opencode toggles and the paths of the files a push manages. A `State` never holds a value, so a report built from one cannot leak a secret, an email address or a URL.
+
+- `gh_accounts` is every account when `github.gh` is true and none otherwise.
+- `git_accounts` is the default account and every account an organization routes to.
+- `identity` maps a scope to the account it commits as: each organization by name, and the default under `(default)`, which GitHub does not allow as an organization name, so no organization can collide with it.
+- `files` always holds `/etc/claude-code/managed-settings.json`, `.git-credentials`, `.config/git/config` and `.config/git/profile-identity`, one `.config/git/identity-<account>` for each routed account, `.config/gh/hosts.yml` when `github.gh` is true and `.aws/config` when `aws.profiles` is not empty.
+
+`diff(desired, actual)` compares two states, the second collected from a container by the caller, and returns the `Entry` values a push would add, change and remove. An `Entry` is a section and a name and nothing else. A name only the desired state holds is added, a name only the actual state holds is removed, and a name both hold with a different account, provider or toggle is changed. The entries are sorted, and `is_empty` is true when the container already matches.
+
+## Checking a profile
+
+`make profile-check PROFILE_FILE=<path>` validates one `profile.json`, and is the same command as `python3 -m gd_kit.profile validate <path>` with the source on the path. It prints `approved: <name>` and exits 0 when the profile is valid. Otherwise it prints one `ERROR:` line for each problem on standard error, each naming the file and where in the document the problem is, and exits 1. A wrong command line exits 2.
+
+```text
+ERROR: example/profile.json: github.default: 'nobody' is not one of the accounts (personal-user, work-user)
+ERROR: example/profile.json: claude.provider: must be one of anthropic-oauth, anthropic-api-key, bedrock, zai, openrouter; got 'magic'
+```
+
+A repository that holds profiles runs the command over each one in CI. Another caller imports `gd_kit.profile` and calls `load_profile`, which raises `ProfileError` with the same lines in its `problems`.

@@ -61,6 +61,7 @@ Deeper on each step:
 
 - Every configuration value, the macOS/Linux/WSL differences, and how to have an agent fill them out: [docs/environment-files.md](docs/environment-files.md)
 - The full ordered runbook, fresh machine to verified container with one verification per step: [docs/environment-setup.md](docs/environment-setup.md)
+- Describing one container, its GitHub accounts, secrets, AWS profiles and agent provider, in a single `profile.json`: [docs/profiles.md](docs/profiles.md)
 - Behind a corporate proxy, the host-side proxy helpers: [nix-family-os](.devcontainer/nix-family-os/README.md) (Windows/WSL: [wsl-family-os](.devcontainer/wsl-family-os/README.md))
 
 ## Quick start, remote
@@ -229,6 +230,7 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `docs/gcp-requirements.md` | Provisioning a gcp instance by hand: network, security and IAM, host configuration |
 | `docs/skills.md` | The skill roster: families, flows, coverage guarantee, and installing it for an agent |
 | `docs/gd-kit.md` | The shared package: its modules, how this repository and another consume it, and the GitHub settings targets |
-| `docs/adr/` | Decision records: the shared package ([0001](docs/adr/0001-shared-gd-kit.md)) and autonomous merge ([0002](docs/adr/0002-autonomous-merge.md)) |
+| `docs/profiles.md` | The container profile: the `profile.json` schema, what each renderer writes, the desired state and its difference from a container, and `make profile-check` |
+| `docs/adr/` | Decision records: the shared package ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge ([0002](docs/adr/0002-autonomous-merge.md)) and profiles ([0003](docs/adr/0003-profiles.md)) |
 | `docs/opencode.md` | The opencode install in the container: providers and toggles, the eight shipped MCP servers, the generated agent harness, the keep-alive model and the per-user seam |
 | `CLAUDE.md` | Engineering standards for AI-assisted work in this repo (opencode reads the same content as `AGENTS.md`, a symlink to it) |

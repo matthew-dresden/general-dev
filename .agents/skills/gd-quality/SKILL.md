@@ -41,6 +41,7 @@ never assume silence is a yes.
 | Close | A fresh `make validate` | `## Completion`'s only source of truth. |
 | Check a pull request title | `make pr-title` with `PR_TITLE` set in the environment | The same check the `pr-title` job runs. A title it refuses is reworded, never worked around. |
 | Compare GitHub settings | `make github-verify` | Read-only: reports every difference between `config/github-settings.json` and the live repository. |
+| Check a profile | `make profile-check PROFILE_FILE=<path>` | Read-only: prints `approved: <name>`, or every problem in the file, one `ERROR` line each. `docs/profiles.md` is the schema it checks against. |
 | Never run by this skill | `make release`, `make github-apply` | `release` tags and pushes and `github-apply` rewrites the live repository's settings, so each is the operator's call, never a step of getting `make validate` green. |
 
 ## Procedure

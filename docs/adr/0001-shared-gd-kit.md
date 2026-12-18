@@ -12,7 +12,7 @@ The title rules, the semver calculation, the tagging, the secret scanner and the
 
 The first kind moves to `packages/gd-kit`, a package on its own that uses only the standard library, and the second stays in `devcontainer_config` and passes what it knows to the kit.
 
-- The kit holds `conventional`, `semver`, `release`, `secrets_scan`, `githooks`, `github_settings`, and the two helpers they share, `runner` and `gitcmd`. [gd-kit.md](../gd-kit.md) describes each.
+- The kit holds `conventional`, `semver`, `release`, `secrets_scan`, `githooks`, `github_settings`, `profile`, and the two helpers they share, `runner` and `gitcmd`. [gd-kit.md](../gd-kit.md) describes each.
 - This repository reaches the kit through `PYTHONPATH`, never by installing it. The root stays unbuilt (`[tool.uv] package = false`, no build system, no workspace), so `make test` installs nothing and stays hermetic. Every place that sets a Python path names both source trees, `packages/gd-kit/src` beside the scripts directory, and a test fails when one names only the scripts directory.
 - Another repository installs the kit with pip, pinning a release tag of this repository and naming the subdirectory `packages/gd-kit`. The package has a build backend and a README for that purpose.
 - This repository keeps exactly one release tag class, `devcontainer--v<semver>`. The kit has no tag of its own, so its version is the tag of the commit that holds it. The `version` in its `pyproject.toml` is a placeholder for the same reason the plugin manifest carries none: a second number goes stale.

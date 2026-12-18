@@ -321,7 +321,8 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
-        skills-install skills-remove skills-list release pr-title github-verify github-apply
+        skills-install skills-remove skills-list release pr-title github-verify github-apply \
+        profile-check
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -442,6 +443,8 @@ help:
 	row "make pr-title"         "host"   "Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs."; \
 	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
 	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
+	printf '\n\033[1mPROFILES\033[0m\n'; \
+	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
@@ -1525,11 +1528,14 @@ release:
 pr-title:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.conventional --title-env PR_TITLE
 
-# The declared GitHub settings (config/github-settings.json) against the live repository,
+# The file that declares the GitHub settings, named once for the two targets below.
+GITHUB_SETTINGS_FILE := config/github-settings.json
+
+# The settings that file declares, against the live repository,
 # read-only. The module exits 1 on any difference, every one printed, and make then fails
 # the recipe with its own non-zero status.
 github-verify:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config config/github-settings.json
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config $(GITHUB_SETTINGS_FILE)
 
 # Write the declared settings to GitHub, the ruleset before auto-merge is enabled. The live
 # repository settings and ruleset are saved to RULESET_BACKUP first, so the target refuses to
@@ -1541,7 +1547,19 @@ github-apply:
 		printf '        The live ruleset is saved there before anything is written.\n' >&2; \
 		exit 2; \
 	fi
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup "$(RULESET_BACKUP)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"
+
+# Validate one profile.json (docs/profiles.md): print `approved: <name>` and exit 0, or every
+# problem, one ERROR line each, and exit 1. The profile is named by its folder, so the path
+# is required, and the recipe refuses to run without one, the way github-apply refuses to run
+# without a backup path. Read-only, hermetic: it reads one file and changes nothing.
+profile-check:
+	@if [ -z "$(PROFILE_FILE)" ]; then \
+		printf '\033[0;31m[ERROR]\033[0m PROFILE_FILE is required, e.g.: make profile-check PROFILE_FILE=<path>\n' >&2; \
+		printf '        It is the profile.json to check; the folder that holds it names the profile.\n' >&2; \
+		exit 2; \
+	fi
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate "$(PROFILE_FILE)"
 
 # Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop

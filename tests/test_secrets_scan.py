@@ -236,6 +236,64 @@ def test_selecting_nothing_is_refused_rather_than_scanning_clean() -> None:
         scan.select_detectors([])
 
 
+def _scan_with(entry_point: str, detectors: object, tmp_path: Path) -> object:
+    """Run one scan entry point over content that holds a credential, with `detectors` as given."""
+    scan = _import_scan()
+    sample = _credential_sample()
+    if entry_point == "scan_lines":
+        return scan.scan_lines([(1, sample)], detectors)
+    root = generated_root(tmp_path)
+    init_repo(root)
+    base = commit_text(root, "a.txt", "base\n", "base")
+    stage_text(root, "src/config.py", sample)
+    if entry_point == "scan_staged":
+        return scan.scan_staged(root, detectors)
+    tip = commit_text(root, "b.txt", sample, "add a credential")
+    return scan.scan_range(root, f"{base}..{tip}", detectors)
+
+
+_SCAN_ENTRY_POINTS = ("scan_lines", "scan_staged", "scan_range")
+
+
+@pytest.mark.parametrize("entry_point", _SCAN_ENTRY_POINTS)
+@pytest.mark.parametrize(
+    "empty",
+    [pytest.param((), id="empty-tuple"), pytest.param(iter(()), id="exhausted-iterator")],
+)
+def test_a_scan_with_no_detector_is_refused_rather_than_reporting_a_clean_result(
+    tmp_path: Path, entry_point: str, empty: object
+) -> None:
+    """A staged credential must never come back as `findings=()` because nothing looked for it."""
+    scan = _import_scan()
+
+    with pytest.raises(scan.SecretScanError, match="no detector") as exc_info:
+        _scan_with(entry_point, empty, tmp_path)
+
+    message = str(exc_info.value)
+    assert message.startswith("ERROR:")
+    assert "select_detectors" in message
+
+
+def test_every_scan_entry_point_refuses_an_empty_detector_set_with_the_same_message(
+    tmp_path: Path,
+) -> None:
+    scan = _import_scan()
+    messages = set()
+    for entry_point in _SCAN_ENTRY_POINTS:
+        with pytest.raises(scan.SecretScanError) as exc_info:
+            _scan_with(entry_point, (), tmp_path)
+        messages.add(str(exc_info.value))
+
+    assert len(messages) == 1
+
+
+def test_a_scan_with_detectors_that_match_nothing_is_still_clean() -> None:
+    """An empty result is only an error when it comes from an empty detector set."""
+    scan = _import_scan()
+
+    assert scan.scan_lines([(1, "nothing here")], scan.select_detectors()) == ()
+
+
 def test_extra_detectors_run_after_the_generic_ones() -> None:
     scan = _import_scan()
     extra = _contains("needle")

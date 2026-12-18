@@ -101,7 +101,7 @@ QUALITY
 RELEASE AND GITHUB
   make release            host    Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN.
   make pr-title           host    Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs.
-  make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Exit 1 on any difference, each one printed.
+  make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed.
   make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live ruleset first.
 
 SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved

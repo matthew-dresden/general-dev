@@ -6,7 +6,9 @@ cases are that rule made executable, in three parts:
 
 - the modules that moved whole no longer exist under `devcontainer_config`;
 - the modules that moved in part no longer define what moved;
-- no tracked file outside this one names a moved module or function by its old address.
+- no tracked file outside this one names a moved module or function by its old address;
+- no tracked file outside this one names a removed name at all, bare or qualified, in code, a
+  docstring, a comment or a document.
 
 The old addresses are built from parts below, so this file does not itself contain one.
 """
@@ -60,6 +62,19 @@ _MOVED_IN_PART = {
         "RangeFinding",
     ),
 }
+
+
+# Names the move deleted outright: no module defines any of them now, so a bare mention anywhere is
+# a reference to something that does not exist. Each is checked below against the modules that
+# could define it, so the list cannot go stale silently, and each is built from parts so this file
+# does not contain it.
+_REMOVED_NAMES = (
+    "Scan" + "Sources",
+    "_scan" + "_sources",
+    "DETECTORS" + "_BY_ID",
+    "PATTERN" + "S",
+    "Plugin" + "Release",
+)
 
 
 def _root() -> Path:
@@ -119,10 +134,17 @@ def test_a_module_that_moved_in_part_no_longer_defines_what_moved(
     assert sorted(defined & set(names)) == []
 
 
+# The one place an old address survives on purpose: the marker line an earlier release wrote into
+# every hook it installed. `gd_kit.githooks` still recognizes that exact line so it can upgrade the
+# hook, so the line quotes the old module name as text a hook file holds, not as an import.
+_LEGACY_MARKER_LEAD = "# Written by "
+
+
 def test_no_file_names_a_moved_module_by_its_old_address() -> None:
-    old_addresses = [re.escape(f"{_PACKAGE}.{module}") + r"\b" for module in _MOVED_WHOLE] + [
-        rf"from {_PACKAGE} import [^\n]*\b{module}\b" for module in _MOVED_WHOLE
-    ]
+    old_addresses = [
+        rf"(?<!{re.escape(_LEGACY_MARKER_LEAD)})" + re.escape(f"{_PACKAGE}.{module}") + r"\b"
+        for module in _MOVED_WHOLE
+    ] + [rf"from {_PACKAGE} import [^\n]*\b{module}\b" for module in _MOVED_WHOLE]
     pattern = re.compile("|".join(old_addresses))
     offenders: list[str] = []
     for relative in _tracked_text_files():
@@ -143,6 +165,36 @@ def test_no_file_reads_a_moved_function_from_the_modules_it_left() -> None:
         for name in names
     ]
     pattern = re.compile("|".join(attribute_forms))
+    offenders: list[str] = []
+    for relative in _tracked_text_files():
+        for number, line in enumerate(
+            (_root() / relative).read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            offenders.extend(f"{relative}:{number}: {hit}" for hit in pattern.findall(line))
+
+    assert offenders == []
+
+
+def _module_files() -> list[Path]:
+    """Every module of the kit and of `devcontainer_config`, relative to the root."""
+    return [
+        path.relative_to(_root())
+        for directory in (_KIT, _SCRIPTS)
+        for path in sorted((_root() / directory).glob("*.py"))
+    ]
+
+
+@pytest.mark.parametrize("name", _REMOVED_NAMES)
+def test_a_removed_name_is_defined_nowhere(name: str) -> None:
+    """The list above only means something while it names things that really are gone."""
+    definers = [str(relative) for relative in _module_files() if name in _defined_names(relative)]
+
+    assert definers == []
+
+
+def test_no_file_mentions_a_removed_name() -> None:
+    """A docstring that cites a deleted class sends the reader looking for it."""
+    pattern = re.compile(r"(?<![\w.])(?:" + "|".join(map(re.escape, _REMOVED_NAMES)) + r")(?![\w])")
     offenders: list[str] = []
     for relative in _tracked_text_files():
         for number, line in enumerate(

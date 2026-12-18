@@ -10,7 +10,7 @@ helper is the first time an operator uses it. These cases hold the callers to on
   every other remote-docker script uses it rather than rebuilding the path;
 - `.devcontainer/.devcontainer.postcreate.sh` names both directories;
 - no tracked file outside the test suite tells a reader to set `PYTHONPATH` to the scripts directory
-  alone.
+  alone, whether in a command line or in a sentence that names the path without the command.
 
 The cases that run shell run the real `lib.sh`, which only defines variables and functions when
 sourced.
@@ -190,5 +190,69 @@ def test_nothing_tells_a_reader_to_run_devcontainer_config_without_the_kit() -> 
                 names_kit = "gd-kit/src" in value or "GD_KIT_SRC_DIR" in value
                 if names_scripts and not names_kit:
                     offenders.append(f"{relative}:{number}: PYTHONPATH={value}")
+
+    assert not offenders, "\n".join(offenders)
+
+
+# What a sentence says when it names the scripts directory, or the package in it, as the thing
+# `PYTHONPATH` must hold. Any of these on a line that also says `PYTHONPATH` is a statement about
+# the path, and it must name the kit tree beside it.
+_NAMES_THE_SCRIPTS = re.compile(
+    r"scripts directory|devcontainer/scripts|devcontainer_config|SCRIPTS_DIR"
+)
+_NAMES_THE_KIT = re.compile(r"gd-kit|gd_kit|GD_KIT|PYTHON_SRC_PATH|RD_PYTHONPATH")
+
+
+def _prose_offenders(text: str) -> list[tuple[int, str]]:
+    """Lines that put `PYTHONPATH` and the scripts directory together without the kit."""
+    return [
+        (number, line.strip())
+        for number, line in enumerate(text.splitlines(), start=1)
+        if re.search(r"\bPYTHONPATH\b", line)
+        and _NAMES_THE_SCRIPTS.search(line)
+        and not _NAMES_THE_KIT.search(line)
+    ]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        pytest.param(
+            "(`python3 -m devcontainer_config.cli`, PYTHONPATH set to the plugin "
+            "scripts directory)",
+            id="skill-table-cell",
+        ),
+        pytest.param(
+            "| a block | `python3` + `devcontainer_config` on `PYTHONPATH`, required |",
+            id="doc-table-cell",
+        ),
+        pytest.param("Set PYTHONPATH to the scripts directory first.", id="instruction"),
+    ],
+)
+def test_the_prose_check_catches_a_sentence_that_leaves_the_kit_out(sentence: str) -> None:
+    assert _prose_offenders(sentence) != []
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "(`python3 -m devcontainer_config.cli`, PYTHONPATH set to the plugin scripts directory "
+        "and `packages/gd-kit/src`)",
+        "| a block | `python3` with `PYTHONPATH` holding the scripts directory and gd-kit/src |",
+        "PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli",
+        "a sentence about the scripts directory that never says the path variable",
+    ],
+)
+def test_the_prose_check_accepts_a_sentence_that_names_both_trees(sentence: str) -> None:
+    assert _prose_offenders(sentence) == []
+
+
+def test_no_prose_names_the_python_path_and_the_scripts_directory_without_the_kit() -> None:
+    """A reader who follows the sentence gets `ModuleNotFoundError: gd_kit` as well."""
+    offenders = [
+        f"{relative}:{number}: {line[:120]}"
+        for relative in _tracked_text_files_outside_tests()
+        for number, line in _prose_offenders((_root() / relative).read_text(encoding="utf-8"))
+    ]
 
     assert not offenders, "\n".join(offenders)

@@ -241,6 +241,22 @@ def test_test_job_runs_a_coverage_gate_step_running_make_coverage() -> None:
     )
 
 
+def test_the_coverage_step_comment_names_both_packages_the_gate_measures() -> None:
+    """A red coverage gate can come from either package, so the comment says it measures both."""
+    text = (repo_root() / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    lines = text.splitlines()
+    step = next(i for i, line in enumerate(lines) if line.strip() == "- name: coverage gate")
+    comment: list[str] = []
+    for line in reversed(lines[:step]):
+        if not line.strip().startswith("#"):
+            break
+        comment.append(line)
+
+    block = " ".join(comment)
+    assert "devcontainer_config" in block
+    assert "gd_kit" in block
+
+
 def test_coverage_step_is_separate_from_the_make_test_step() -> None:
     """The coverage gate is its own step, not folded into `make test`."""
     jobs = _jobs(_load_workflow())

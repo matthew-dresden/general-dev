@@ -191,7 +191,7 @@ def _write_hostcreds_manifest(root: Path, entries: dict[str, dict[str, str]]) ->
 class _QueuedHostCredsRunner:
     """The fake `hostcreds.subprocess_runner`: answers from a queue, spawns nothing.
 
-    `secrets` wires the production runner directly into `_scan_sources` (no
+    `secrets` wires the production runner directly into `_load_hostcreds` (no
     runner parameter threads through `run_staged_scan`, matching how the
     shell.env loaders are wired), so patching this module attribute is the
     seam: the real manifest and the real resolver dispatch run, but every

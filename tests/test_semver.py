@@ -9,6 +9,7 @@ covers the command lines and each failing command.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from gd_kit.conventional import Level
 from gd_kit.runner import CommandError, subprocess_runner
 from gd_kit.semver import (
     INITIAL_VERSION,
+    NAME_GRAMMAR,
     NO_PATH_FILTER,
     PathFilter,
     Release,
@@ -133,7 +135,9 @@ def test_no_approved_title_is_no_release(subjects: list[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("prefix", ["v", "devcontainer--v", "profiles-demo--v", "a/b.c_d-v"])
+@pytest.mark.parametrize(
+    "prefix", ["v", "devcontainer--v", "profiles-demo--v", "a/b.c_d-v", "app-", "app-1-", "a/"]
+)
 def test_a_plain_prefix_is_accepted_and_returned(prefix: str) -> None:
     assert validate_prefix(prefix) == prefix
 
@@ -148,6 +152,9 @@ def test_a_plain_prefix_is_accepted_and_returned(prefix: str) -> None:
         pytest.param("a b", id="space"),
         pytest.param("-v", id="leading-hyphen"),
         pytest.param("a\n", id="newline"),
+        pytest.param("app1", id="ends-in-a-digit"),
+        pytest.param("app-1", id="ends-in-a-digit-after-a-hyphen"),
+        pytest.param("v1.", id="ends-in-a-dot"),
     ],
 )
 def test_a_prefix_git_would_read_as_a_pattern_or_an_option_is_refused(prefix: str) -> None:
@@ -155,12 +162,32 @@ def test_a_prefix_git_would_read_as_a_pattern_or_an_option_is_refused(prefix: st
         validate_prefix(prefix)
 
 
+def test_a_prefix_that_ends_where_a_version_could_begin_is_refused_with_the_reason() -> None:
+    """`app` and `app1` would both claim the tag `app10.0.0`: version 10.0.0 or `app1` 0.0.0."""
+    with pytest.raises(SemverError, match="digit or a dot"):
+        validate_prefix("app1")
+
+
+def test_a_prefix_that_extends_another_with_a_digit_is_its_own_series(tmp_path: Path) -> None:
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit_text(root, "a.txt", "a\n", "feat: a")
+    for tag in ("app-1.0.0", "app-2.0.0", "app-1-3.0.0", "app-1-4.1.0", "app-10.0.0"):
+        _tag(root, tag)
+
+    shorter = latest_release(subprocess_runner, root, "app-")
+    longer = latest_release(subprocess_runner, root, "app-1-")
+
+    assert shorter == Release("app-", (10, 0, 0))
+    assert longer == Release("app-1-", (4, 1, 0))
+
+
 def test_a_release_refuses_an_unusable_prefix() -> None:
     with pytest.raises(SemverError, match="tag prefix"):
         Release("a*", (1, 0, 0))
 
 
-@pytest.mark.parametrize("name", ["a", "demo", "demo-2", "0", "9lives", "a-b-c", "a--b", "a-"])
+@pytest.mark.parametrize("name", ["a", "demo", "demo-2", "0", "9lives", "a-b-c", "a-0-b"])
 def test_a_name_in_the_grammar_is_accepted_and_returned(name: str) -> None:
     assert validate_name(name, reserved=frozenset()) == name
 
@@ -177,11 +204,19 @@ def test_a_name_in_the_grammar_is_accepted_and_returned(name: str) -> None:
         pytest.param("a.b", id="dot"),
         pytest.param("\u00e9", id="non-ascii"),
         pytest.param("demo\n", id="trailing-newline"),
+        pytest.param("a-", id="trailing-hyphen"),
+        pytest.param("a--b", id="doubled-hyphen"),
+        pytest.param("-", id="only-a-hyphen"),
+        pytest.param("a-b-", id="trailing-hyphen-after-a-segment"),
     ],
 )
 def test_a_name_outside_the_grammar_is_refused_with_the_grammar_named(name: str) -> None:
-    with pytest.raises(SemverError, match=r"\[a-z0-9\]\[a-z0-9-\]\*"):
+    with pytest.raises(SemverError, match=re.escape(NAME_GRAMMAR)):
         validate_name(name, reserved=frozenset())
+
+
+def test_the_name_grammar_is_the_one_the_plugin_name_rule_always_was() -> None:
+    assert NAME_GRAMMAR == "[a-z0-9]+(-[a-z0-9]+)*"
 
 
 def test_a_reserved_name_is_refused_and_the_reserved_words_are_listed() -> None:
@@ -234,9 +269,41 @@ def test_an_exclude_that_is_not_an_exclusion_pathspec_is_refused() -> None:
         PathFilter(include=(".",), exclude=("profiles/",))
 
 
-def test_an_include_that_is_an_exclusion_pathspec_is_refused() -> None:
-    with pytest.raises(SemverError, match="must not be an exclusion"):
-        PathFilter(include=(f"{EXCLUDE}profiles/",))
+# Every spelling of an exclusion git reads, apart from the one the filter writes itself.
+_OTHER_EXCLUSION_SPELLINGS = (":!profiles/", ":^profiles/", ":(top,exclude)profiles/")
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        pytest.param(f"{EXCLUDE}profiles/", id="exclude-long-form"),
+        *(pytest.param(spec, id=f"exclude-{spec[:12]}") for spec in _OTHER_EXCLUSION_SPELLINGS),
+        pytest.param(":(top)profiles/", id="top-magic"),
+        pytest.param(":/profiles/", id="top-short-form"),
+        pytest.param(":(glob)profiles/*", id="glob-magic"),
+        pytest.param(":", id="bare-colon"),
+    ],
+)
+def test_an_include_that_starts_with_a_colon_is_refused_as_pathspec_magic(spec: str) -> None:
+    with pytest.raises(SemverError, match="pathspec magic"):
+        PathFilter(include=(spec,))
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [pytest.param(spec, id=f"exclude-{spec[:12]}") for spec in _OTHER_EXCLUSION_SPELLINGS]
+    + [
+        pytest.param(EXCLUDE, id="bare-exclude"),
+        pytest.param(f"{EXCLUDE}   ", id="exclude-of-a-blank-path"),
+        pytest.param(f"{EXCLUDE}\nprofiles/", id="exclude-then-newline"),
+        pytest.param(f" {EXCLUDE}profiles/", id="leading-space"),
+        pytest.param(":(exclude,top)profiles/", id="exclude-with-another-magic"),
+        pytest.param(":(EXCLUDE)profiles/", id="uppercase"),
+    ],
+)
+def test_an_exclude_must_be_exactly_the_exclusion_form_over_a_non_blank_path(spec: str) -> None:
+    with pytest.raises(SemverError, match="exclusion pathspec"):
+        PathFilter(include=(".",), exclude=(spec,))
 
 
 @pytest.mark.parametrize("blank", ["", "   "])
@@ -444,6 +511,37 @@ def test_before_a_release_the_filter_still_narrows_the_whole_history(tmp_path: P
         "feat(demo): more demo",
         "feat: demo thing",
     ]
+
+
+@pytest.mark.parametrize("spec", _OTHER_EXCLUSION_SPELLINGS)
+def test_git_reads_another_spelling_as_an_exclusion_so_the_filter_refuses_it_as_an_include(
+    tmp_path: Path, spec: str
+) -> None:
+    """Why only `:(exclude)` is allowed: these spellings change the filter into the opposite.
+
+    Handed to `git log` as the only pathspec, each one counts what the declared exclusion counts,
+    every commit except those touching `profiles/`, and not the commits touching it, which is what
+    an include named `profiles/` was meant to count.
+    """
+    root, release = _tagged_history(tmp_path)
+
+    def subjects(*pathspecs: str) -> list[str]:
+        done = subprocess.run(
+            ["git", "-C", str(root), "log", "--format=%s", f"refs/tags/{release.tag}..HEAD", "--"]
+            + list(pathspecs),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.splitlines()
+
+    declared_exclusion = PathFilter(include=(".",), exclude=(f"{EXCLUDE}profiles/",))
+    assert subjects(spec) == subjects(*declared_exclusion.pathspecs())
+    assert subjects(spec) != subjects("profiles/")
+    with pytest.raises(SemverError, match="pathspec magic"):
+        PathFilter(include=(spec,))
+    with pytest.raises(SemverError, match="exclusion pathspec"):
+        PathFilter(include=(".",), exclude=(spec,))
 
 
 def test_a_filter_that_matches_nothing_counts_nothing(tmp_path: Path) -> None:

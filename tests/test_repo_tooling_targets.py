@@ -56,11 +56,20 @@ def _make(
 def _dry_run_command(target: str, *args: str) -> str:
     """The command `make -n <target>` prints last, which is what the recipe would finally run.
 
-    A recipe with a guard prints the guard first; the command it protects is always the last line.
+    Only `github-apply` has a guard in front of its command, and what `make -n` prints for it is
+    that guard's `if ... fi` block. Anything else before the last line is a recipe that grew a
+    step these cases do not know about, so it fails here instead of being skipped over.
     """
     done = _make("-n", target, *args)
     assert done.returncode == 0, done.stderr
-    return [line for line in done.stdout.splitlines() if line.strip()][-1]
+    *earlier, last = [line for line in done.stdout.splitlines() if line.strip()]
+    if target == "github-apply":
+        assert earlier[0].startswith("if [ -z "), earlier
+        assert earlier[-1].strip() == "fi", earlier
+        assert all("printf" in line or "exit 2" in line for line in earlier[1:-1]), earlier
+    else:
+        assert earlier == [], f"make -n {target} printed more than its one command: {earlier}"
+    return last
 
 
 def _python_path_from(command: str) -> list[Path]:
@@ -149,6 +158,28 @@ def test_the_pr_title_recipe_never_expands_the_title_into_the_command() -> None:
     assert "$$PR_TITLE" not in recipe
 
 
+def _comment_above(makefile: str, target: str) -> str:
+    """The `#` comment block directly above `<target>:`, without the leading hashes."""
+    lines = makefile.splitlines()
+    at = lines.index(next(line for line in lines if line.startswith(f"{target}:")))
+    comment: list[str] = []
+    for line in reversed(lines[:at]):
+        if not line.startswith("#"):
+            break
+        comment.append(line.lstrip("# ").rstrip())
+    return " ".join(reversed(comment))
+
+
+def test_the_pr_title_comment_calls_only_the_environment_form_safe() -> None:
+    """`make pr-title PR_TITLE=...` is expanded by make, so only the environment form is safe."""
+    comment = _comment_above(_makefile_text(), "pr-title")
+
+    assert "environment" in comment
+    assert "docs/gd-kit.md" in comment
+    assert "or the same as a make variable" not in comment
+    assert "expands" in comment, "the comment must say make expands a variable given as an argument"
+
+
 def test_github_verify_compares_the_declared_file_with_the_live_settings() -> None:
     command = _dry_run_command("github-verify")
 
@@ -164,8 +195,25 @@ def test_github_apply_passes_the_backup_path_the_caller_gives() -> None:
 
     assert command.endswith(
         "python3 -m gd_kit.github_settings apply "
-        f"--config config/github-settings.json --backup {backup}"
+        f'--config config/github-settings.json --backup "{backup}"'
     )
+
+
+def test_github_apply_keeps_a_backup_path_with_a_space_as_one_argument() -> None:
+    backup = f"/nowhere/a folder {uuid.uuid4().hex}/backup.json"
+
+    command = _dry_run_command("github-apply", f"RULESET_BACKUP={backup}")
+
+    assert command.endswith(f'--backup "{backup}"')
+
+
+def test_the_github_verify_help_row_says_make_exits_non_zero_not_that_it_exits_one() -> None:
+    """The tool exits 1 on drift, but make turns any failed recipe into its own exit status 2."""
+    help_recipe = _target_recipe_body(_makefile_text(), "help")
+    (row,) = [line for line in help_recipe.splitlines() if 'row "make github-verify"' in line]
+
+    assert "non-zero" in row
+    assert "Exit 1" not in row and "exits 1" not in row
 
 
 def test_github_apply_refuses_to_run_without_a_backup_path() -> None:

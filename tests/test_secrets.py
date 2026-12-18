@@ -731,10 +731,10 @@ def test_hostcreds_values_treats_a_whitespace_only_resolution_as_unavailable(
     tmp_path: Path,
 ) -> None:
     """A resolution that succeeds but yields a whitespace-only value is skipped and
-    named unavailable, the same policy as a ResolutionError: `ScanSources` rejects a
-    blank value outright, and its remedy (remove the entry from ScanSources) is an
-    action no caller of this loader can take, so the loader never hands one over and
-    the scan proceeds with the resolved sibling."""
+    named unavailable, the same policy as a ResolutionError: `source_detectors` rejects
+    a blank value outright with a `SecretScanError`, and its remedy (remove the entry)
+    is an action no caller of this loader can take, so the loader never hands one over
+    and the scan proceeds with the resolved sibling."""
     secrets = _import_secrets()
     probe = uuid.uuid4().hex
     payload = json.dumps(
@@ -931,6 +931,76 @@ def test_scan_range_refuses_a_malformed_range_with_the_kits_error(tmp_path: Path
 
     with pytest.raises(_import_scan().SecretScanError, match="malformed"):
         secrets.scan_range(root, "not-a-range")
+
+
+def _unreadable_shell_env(root: Path) -> Path:
+    """A `shell.env` that exists and cannot be opened, so loading it raises."""
+    path = root / "shell.env"
+    path.write_text("MY_KEY=value\n", encoding="utf-8")
+    path.chmod(0)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("revision_range", "message"),
+    [
+        pytest.param("not-a-range", "malformed", id="malformed"),
+        pytest.param(f"{uuid.uuid4().hex}..HEAD", "cannot resolve range", id="unresolvable"),
+    ],
+)
+def test_scan_range_checks_the_range_before_it_reads_shell_env_or_resolves_hostcreds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision_range: str, message: str
+) -> None:
+    """A bad range is the first error, whatever else is wrong with the sources."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit_text(root, "README.md", "base\n", "base")
+    _write_hostcreds_manifest(root, json.dumps({"ZAI_API_KEY": {"source": "keychain"}}))
+    shell_env = _unreadable_shell_env(root)
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("hostcreds must not be resolved before the range is checked")
+
+    monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", forbidden)
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match=message) as exc_info:
+            secrets.scan_range(root, revision_range)
+    finally:
+        shell_env.chmod(0o600)
+
+    assert "shell.env" not in str(exc_info.value)
+
+
+def test_scan_range_still_reports_an_unreadable_shell_env_for_a_good_range(
+    tmp_path: Path,
+) -> None:
+    """The reorder moves the range check first; it does not skip the sources after it."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    base = commit_text(root, "README.md", "base\n", "base")
+    tip = commit_text(root, "README.md", "next\n", "next")
+    shell_env = _unreadable_shell_env(root)
+
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match="cannot read"):
+            secrets.scan_range(root, f"{base}..{tip}")
+    finally:
+        shell_env.chmod(0o600)
+
+
+def test_run_staged_scan_checks_the_work_tree_before_it_reads_shell_env(tmp_path: Path) -> None:
+    """Outside a repository the first error is that, not an unreadable `shell.env`."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    shell_env = _unreadable_shell_env(root)
+
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match="not a git work tree"):
+            secrets.run_staged_scan(root)
+    finally:
+        shell_env.chmod(0o600)
 
 
 def test_the_staged_scan_report_is_a_kit_staged_scan(tmp_path: Path) -> None:

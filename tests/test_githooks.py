@@ -577,11 +577,19 @@ def test_install_hooks_refuses_a_hook_it_did_not_write(tmp_path: Path) -> None:
     assert "re-run" in message.lower()
 
 
-def test_a_hook_written_by_another_module_of_the_same_family_is_recognized_and_rewritten(
-    tmp_path: Path,
+_CURRENT_MARKER = "# Written by gd_kit.githooks; do not hand-edit."
+_EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
+
+@pytest.mark.parametrize("marker", [_CURRENT_MARKER, _EARLIER_MARKER])
+def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
+    tmp_path: Path, marker: str
 ) -> None:
-    """The marker names the module that wrote the hook, so a hook an earlier release wrote under
-    another module name is ours to upgrade, not a developer's own hook to refuse."""
+    """The two modules that ever wrote this hook are the only authors install recognizes.
+
+    The earlier marker is the line a previous release wrote, so a hook it left behind is upgraded;
+    a stale hook with the current marker is rewritten.
+    """
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -589,7 +597,7 @@ def test_a_hook_written_by_another_module_of_the_same_family_is_recognized_and_r
     hooks_dir.mkdir(parents=True, exist_ok=True)
     earlier = hooks_dir / "pre-commit"
     earlier.write_text(
-        githooks.hook_body("pre-commit").replace("gd_kit.githooks", "an_earlier.githooks"),
+        githooks.hook_body("pre-commit").replace(_CURRENT_MARKER, marker) + "# stale\n",
         encoding="utf-8",
     )
 
@@ -599,6 +607,12 @@ def test_a_hook_written_by_another_module_of_the_same_family_is_recognized_and_r
     assert earlier.read_text(encoding="utf-8") == githooks.hook_body("pre-commit")
 
 
+def test_the_marker_a_new_hook_carries_is_the_current_one() -> None:
+    githooks = import_githooks()
+
+    assert _CURRENT_MARKER in githooks.hook_body("pre-commit").splitlines()
+
+
 @pytest.mark.parametrize(
     "marker_line",
     [
@@ -606,6 +620,12 @@ def test_a_hook_written_by_another_module_of_the_same_family_is_recognized_and_r
         pytest.param("# Written by gd_kit.githooks", id="no-suffix"),
         pytest.param("# written by gd_kit.githooks; do not hand-edit.", id="lowercase"),
         pytest.param("echo Written by gd_kit.githooks; do not hand-edit.", id="not-a-comment"),
+        pytest.param("# Written by acme.hookmgr; do not hand-edit.", id="another-tools-marker"),
+        pytest.param("# Written by an_earlier.githooks; do not hand-edit.", id="unknown-module"),
+        pytest.param("    # Written by gd_kit.githooks; do not hand-edit.", id="indented"),
+        pytest.param("\t# Written by gd_kit.githooks; do not hand-edit.", id="tab-indented"),
+        pytest.param("# Written by gd_kit.githooks; do not hand-edit. Extra.", id="trailing-text"),
+        pytest.param("# Written by gd_kit.githooks; do not hand-edit. ", id="trailing-space"),
     ],
 )
 def test_a_hook_that_merely_resembles_the_marker_is_still_a_developers_own(

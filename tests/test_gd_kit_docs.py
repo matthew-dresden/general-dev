@@ -10,6 +10,7 @@ Hermetic: reads files, runs nothing, and needs no network.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -150,3 +151,95 @@ def test_releasing_the_plugin_names_the_new_homes_of_the_release_logic() -> None
     assert "devcontainer_config.plugin_release" in section
     assert "make release" in section
     assert "make pr-title" in section
+
+
+def _settings_section() -> str:
+    return _text(_PAGE).split("\n## GitHub settings\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _required_contexts() -> list[str]:
+    declared = json.loads(_text(Path("config") / "github-settings.json"))
+    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
+    return [check["context"] for check in rule["parameters"]["required_status_checks"]]
+
+
+def _markdown_files() -> list[Path]:
+    return [
+        Path("README.md"),
+        *sorted(path.relative_to(_root()) for path in (_root() / "docs").rglob("*.md")),
+    ]
+
+
+def test_the_page_lists_every_merge_setting_and_every_required_check_once() -> None:
+    section = _settings_section()
+    declared = json.loads(_text(Path("config") / "github-settings.json"))
+
+    for context in _required_contexts():
+        assert f"`{context}`" in section, f"the settings section does not list the check {context}"
+    for fact in ("squash", "auto-merge", "pull request title", "blank", "deleted"):
+        assert fact in section, f"the settings section does not state: {fact}"
+    assert declared["ruleset"]["name"] in section
+
+
+def test_no_other_document_lists_the_required_checks() -> None:
+    """A second list would drift from `config/github-settings.json` the first time a check moves."""
+    contexts = _required_contexts()
+    listing = [
+        str(relative)
+        for relative in _markdown_files()
+        if sum(f"`{context}`" in _text(relative) for context in contexts) >= len(contexts) - 1
+    ]
+
+    assert listing == [str(_PAGE)]
+
+
+@pytest.mark.parametrize("relative", [Path("README.md"), Path("docs") / "skills.md"])
+def test_a_document_that_names_the_settings_file_links_the_one_list(relative: Path) -> None:
+    lines = [line for line in _text(relative).splitlines() if "config/github-settings.json" in line]
+
+    assert lines, f"{relative} no longer names config/github-settings.json"
+    for line in lines:
+        assert "gd-kit.md#github-settings" in line, f"{relative}: {line[:100]}"
+
+
+def test_the_page_does_not_say_the_make_target_exits_one() -> None:
+    """The tool exits 1 on drift; make reports a failed recipe as its own non-zero status."""
+    section = _settings_section()
+    (bullet,) = [line for line in section.splitlines() if line.startswith("- `make github-verify`")]
+
+    assert "non-zero" in bullet
+    assert "exits 1" in section, "the module's own exit code is still stated, for the module"
+    assert "python3 -m gd_kit.github_settings verify" in section
+    assert "exits 1" not in bullet
+
+
+def test_the_merge_record_covers_the_human_review_principle_and_the_advisory_guidance() -> None:
+    text = _text(_ADR_MERGE)
+
+    assert "reviewed and approved by a human developer" in text
+    assert "gd-quality" in text
+    assert "advisory" in text
+    assert "pull request body" in text
+
+
+def test_the_merge_record_links_the_settings_list_instead_of_repeating_it() -> None:
+    text = _text(_ADR_MERGE)
+
+    assert "gd-kit.md#github-settings" in text
+    assert "`ssh-engine-integration`" not in text
+
+
+def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
+    skill = _text(Path(".agents") / "skills" / "gd-quality" / "SKILL.md")
+    (row,) = [line for line in skill.splitlines() if line.startswith("| `lint-workflows`")]
+
+    assert "flag the change for human review" not in row
+    assert "advisory" in row
+    assert "pull request body" in row
+
+
+def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> None:
+    text = _text(_ADR_SHARED)
+
+    assert "[a-z0-9]+(-[a-z0-9]+)*" in text
+    assert "admits a name with a trailing or doubled hyphen" not in text

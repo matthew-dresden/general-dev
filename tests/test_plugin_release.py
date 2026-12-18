@@ -22,7 +22,7 @@ import gd_kit
 import pytest
 from devcontainer_config import plugin_release
 from devcontainer_config.plugin_release import MANIFEST_RELATIVE, ReleaseError, publish, read_name
-from gd_kit.runner import CommandError, subprocess_runner
+from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, subprocess_runner
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner, completed
 
@@ -67,7 +67,9 @@ def test_read_name_of_a_json_array_is_an_error(tmp_path: Path) -> None:
         read_name(path)
 
 
-@pytest.mark.parametrize("name", [None, "", "Upper", "snake_case", "-lead", 7])
+@pytest.mark.parametrize(
+    "name", [None, "", "Upper", "snake_case", "-lead", "trail-", "double--hyphen", 7]
+)
 def test_read_name_rejects_a_name_that_is_not_a_hyphenated_lowercase_name(
     tmp_path: Path, name: object
 ) -> None:
@@ -150,7 +152,7 @@ def test_main_reports_what_was_done_and_exits_zero(
     runner = FakeRunner(tags=[LATEST], subjects=["feat: a"])
     code = plugin_release.main(
         ["--root", str(root), "--remote", "upstream"],
-        env={plugin_release.REPOSITORY_ENV_VAR: "owner/name"},
+        env={REPOSITORY_ENV_VAR: "owner/name"},
         runner=runner,
     )
     assert code == 0

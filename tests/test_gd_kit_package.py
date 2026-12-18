@@ -126,3 +126,46 @@ def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
     assert "pip install" in readme
     assert "git+https://github.com/" in readme
     assert "#subdirectory=packages/gd-kit" in readme
+
+
+def _calls_to(module: Path, dotted: str) -> list[int]:
+    """The line of every call whose callee is spelled `dotted`, such as `subprocess.run`."""
+    tree = ast.parse(module.read_text(encoding="utf-8"))
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == dotted
+    ]
+
+
+def test_every_subprocess_call_in_the_kit_is_in_one_of_its_two_wrappers() -> None:
+    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third path."""
+    callers = {module.name for module in _modules() if _calls_to(module, "subprocess.run")}
+
+    assert callers == {"gitcmd.py", "runner.py"}
+
+
+def test_the_repository_environment_variable_name_is_defined_once() -> None:
+    """`GITHUB_REPOSITORY` is assigned once, in the kit, and imported by every other module."""
+    root = find_root(Path(__file__).resolve().parent)
+    definitions: list[str] = []
+    for path in sorted(
+        [*(root / "packages").rglob("*.py"), *(root / ".claude").rglob("scripts/**/*.py")]
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definitions.extend(
+            f"{path.relative_to(root)}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and node.value.value == "GITHUB_REPOSITORY"
+        )
+
+    assert len(definitions) == 1, definitions
+    assert definitions[0].startswith("packages/gd-kit/src/gd_kit/runner.py:"), definitions
+
+
+def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets() -> None:
+    from gd_kit import runner
+
+    assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"

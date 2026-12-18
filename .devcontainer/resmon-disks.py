@@ -52,7 +52,7 @@ SETTING = "resmon.disk.drives"
 MOUNTS = "/proc/self/mounts"
 
 def fail(message):
-    sys.stderr.write("resmon-disks: %s\n" % message)
+    sys.stderr.write(f"resmon-disks: {message}\n")
     raise SystemExit(1)
 
 def unescape(field):
@@ -72,7 +72,7 @@ def mount_table():
         with open(MOUNTS, encoding="utf-8") as handle:
             lines = handle.readlines()
     except OSError as error:
-        fail("%s could not be read (%s), so no mount can be resolved" % (MOUNTS, error))
+        fail(f"{MOUNTS} could not be read ({error}), so no mount can be resolved")
     table = []
     for line in lines:
         fields = line.split()
@@ -85,18 +85,17 @@ def workspace_mount(table, root):
     under = [point for _, point in table if point == root or point.startswith(root + "/")]
     if not under:
         fail(
-            "nothing is mounted at or under %s, so the filesystem holding the "
+            f"nothing is mounted at or under {root}, so the filesystem holding the "
             "workspace cannot be resolved. Name the mount points to report in "
             "RESMON_DISK_MOUNTS, or point RESMON_WORKSPACES at where this "
-            "container mounts them." % root
+            "container mounts them."
         )
     depth = min(point.count("/") for point in under)
     shallowest = sorted({point for point in under if point.count("/") == depth})
     if len(shallowest) > 1:
         fail(
-            "%s are all mounted directly under %s, so which one holds the "
-            "workspace is ambiguous. Name it in RESMON_DISK_MOUNTS."
-            % (", ".join(shallowest), root)
+            f"{', '.join(shallowest)} are all mounted directly under {root}, so which one "
+            "holds the workspace is ambiguous. Name it in RESMON_DISK_MOUNTS."
         )
     return shallowest[0]
 
@@ -113,12 +112,12 @@ def check_reportable(mount, device, table):
     filesystems.discard(None)
     if len(filesystems) > 1:
         fail(
-            "%s is backed by %r, which %d unrelated filesystems report as their "
-            "source (%s): resmon matches entries by that string, so this one "
-            "would show up matching all of them at once.\n"
+            f"{mount} is backed by {device!r}, which {len(filesystems)} unrelated "
+            f"filesystems report as their source ({', '.join(sharing)}): resmon matches "
+            "entries by that string, so this one would show up matching all of them at "
+            "once.\n"
             "Name mount points whose source identifies one filesystem in "
             "RESMON_DISK_MOUNTS."
-            % (mount, device, len(filesystems), ", ".join(sharing))
         )
 
 def device_for(mount):
@@ -129,14 +128,14 @@ def device_for(mount):
         text=True,
     )
     if result.returncode != 0:
+        detail = result.stderr.strip() or "no output"
         fail(
-            "df could not read %s (exit %d): %s\n"
+            f"df could not read {mount} (exit {result.returncode}): {detail}\n"
             "Set RESMON_DISK_MOUNTS to mount points that exist in this container."
-            % (mount, result.returncode, result.stderr.strip() or "no output")
         )
     lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
     if len(lines) < 2:
-        fail("df reported no device for %s" % mount)
+        fail(f"df reported no device for {mount}")
     return lines[1]
 
 def load(path):
@@ -148,8 +147,8 @@ def load(path):
         return json.loads(text)
     except ValueError as error:
         fail(
-            "%s is not valid JSON (%s). It is written by VS Code; fix or remove "
-            "it and reattach." % (path, error)
+            f"{path} is not valid JSON ({error}). It is written by VS Code; fix or remove "
+            "it and reattach."
         )
 
 def main():
@@ -169,8 +168,8 @@ def main():
 
     if not os.path.exists(path):
         print(
-            "resmon-disks: %s does not exist yet, so VS Code has not written its "
-            "settings. Leaving it alone; the next attach sets the drives." % path
+            f"resmon-disks: {path} does not exist yet, so VS Code has not written its "
+            "settings. Leaving it alone; the next attach sets the drives."
         )
         return
 
@@ -183,7 +182,7 @@ def main():
 
     settings = load(path)
     if settings.get(SETTING) == devices:
-        print("resmon-disks: %s already %s" % (SETTING, devices))
+        print(f"resmon-disks: {SETTING} already {devices}")
         return
 
     settings[SETTING] = devices
@@ -192,8 +191,7 @@ def main():
         json.dump(settings, handle, indent=4)
         handle.write("\n")
     print(
-        "resmon-disks: %s = %s (from %s)"
-        % (SETTING, devices, " ".join(mounts))
+        f"resmon-disks: {SETTING} = {devices} (from {' '.join(mounts)})"
     )
 
 if __name__ == "__main__":

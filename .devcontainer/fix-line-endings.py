@@ -47,7 +47,7 @@ def convert_file(file_path):
             converted_count += 1
         return True
 
-    except (OSError, IOError) as e:
+    except OSError as e:
         with stats_lock:
             error_count += 1
         print(f"Error processing {file_path}: {e}", file=sys.stderr)
@@ -95,7 +95,7 @@ def main():
                 with stats_lock:
                     error_count += 1
 
-    print(f"Line ending conversion complete:")
+    print("Line ending conversion complete:")
     print(f"  Converted: {converted_count} files")
     print(f"  Skipped: {skipped_count} files")
     if error_count > 0:

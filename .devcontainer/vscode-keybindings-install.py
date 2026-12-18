@@ -30,7 +30,7 @@ MATCH_ON = ("key", "command", "when")
 
 
 def fail(message):
-    sys.stderr.write("vscode-keybindings-install: %s\n" % message)
+    sys.stderr.write(f"vscode-keybindings-install: {message}\n")
     raise SystemExit(1)
 
 
@@ -39,10 +39,10 @@ def refuse_inside_container():
     if not present:
         return
     fail(
-        "%s is set, so this is running inside the dev container. VS Code "
+        f"{', '.join(present)} is set, so this is running inside the dev container. VS Code "
         "resolves keybindings in the window, not in the container, so a file "
         "written here would never be read. Run 'make keybindings' on the "
-        "machine running VS Code." % ", ".join(present)
+        "machine running VS Code."
     )
 
 
@@ -63,29 +63,28 @@ def user_directory():
     template = USER_DIR_TEMPLATES.get(system)
     if template is None:
         fail(
-            "no VS Code user directory is known for platform '%s'. Set "
+            f"no VS Code user directory is known for platform '{system}'. Set "
             "VSCODE_USER_DIR to the directory holding keybindings.json."
-            % system
         )
     return os.path.expanduser(os.path.join(*template).format(app=app))
 
 
 def load_desired(path):
     if not os.path.exists(path):
-        fail("%s does not exist, so there are no keybindings to apply" % path)
+        fail(f"{path} does not exist, so there are no keybindings to apply")
     with open(path, encoding="utf-8") as handle:
         try:
             desired = json.load(handle)
         except ValueError as error:
-            fail("%s is not valid JSON (%s)" % (path, error))
+            fail(f"{path} is not valid JSON ({error})")
     if not isinstance(desired, list) or not desired:
-        fail("%s must be a non-empty array of keybindings" % path)
+        fail(f"{path} must be a non-empty array of keybindings")
     for binding in desired:
         missing = [field for field in MATCH_ON if field not in binding]
         if missing:
             fail(
-                "%s has a binding missing %s, which is what identifies it"
-                % (path, " and ".join(missing))
+                f"{path} has a binding missing {' and '.join(missing)}, which is what "
+                "identifies it"
             )
     return desired
 
@@ -101,11 +100,11 @@ def load_current(path):
         current = json.loads(FULL_LINE_COMMENT.sub("", text))
     except ValueError as error:
         fail(
-            "%s is not valid JSON once whole-line // comments are removed "
-            "(%s). Fix it in VS Code, then run this again." % (path, error)
+            f"{path} is not valid JSON once whole-line // comments are removed "
+            f"({error}). Fix it in VS Code, then run this again."
         )
     if not isinstance(current, list):
-        fail("%s must contain an array of keybindings" % path)
+        fail(f"{path} must contain an array of keybindings")
     return current
 
 
@@ -114,7 +113,7 @@ def identity(binding):
 
 
 def back_up(path):
-    backup = "%s.pre-devcontainer.bak" % path
+    backup = f"{path}.pre-devcontainer.bak"
     if os.path.exists(backup):
         return backup
     with open(path, encoding="utf-8") as source:
@@ -137,10 +136,9 @@ def main():
     directory = user_directory()
     if not os.path.isdir(directory):
         fail(
-            "%s does not exist, so VS Code is not installed for this user "
+            f"{directory} does not exist, so VS Code is not installed for this user "
             "here. Set VSCODE_USER_DIR if it keeps its configuration "
             "elsewhere (VS Code Insiders, Cursor, a portable install)."
-            % directory
         )
     path = os.path.join(directory, "keybindings.json")
 
@@ -155,33 +153,29 @@ def main():
             continue
         if held.get("args") != binding.get("args"):
             fail(
-                "%s already binds %s to %s with different arguments (%s, "
-                "wanted %s). Remove that binding, then run this again."
-                % (path, binding["key"], binding["command"],
-                   json.dumps(held.get("args")),
-                   json.dumps(binding.get("args")))
+                f"{path} already binds {binding['key']} to {binding['command']} with "
+                f"different arguments ({json.dumps(held.get('args'))}, wanted "
+                f"{json.dumps(binding.get('args'))}). Remove that binding, then run this "
+                "again."
             )
 
     if not added:
         print(
-            "vscode-keybindings-install: all %d binding(s) from %s are "
-            "already in %s" % (len(desired), source, path)
+            f"vscode-keybindings-install: all {len(desired)} binding(s) from {source} are "
+            f"already in {path}"
         )
         return
 
     note = ""
     if os.path.exists(path):
-        note = ", previous file kept at %s" % back_up(path)
+        note = f", previous file kept at {back_up(path)}"
 
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(current + added, handle, indent=4)
         handle.write("\n")
 
-    print(
-        "vscode-keybindings-install: added %d binding(s) to %s%s: %s"
-        % (len(added), path, note,
-           ", ".join(binding["key"] for binding in added))
-    )
+    keys = ", ".join(binding["key"] for binding in added)
+    print(f"vscode-keybindings-install: added {len(added)} binding(s) to {path}{note}: {keys}")
     print(
         "vscode-keybindings-install: comments are dropped when the file is "
         "rewritten. Reload the VS Code window to pick the bindings up."

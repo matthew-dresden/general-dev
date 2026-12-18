@@ -8,6 +8,12 @@ without any caller noticing; and the `test` recipe reaching for something off
 this machine (docker, aws, ssh, curl, an HTTP endpoint), which turns a
 hermetic suite into an environment-dependent one (AC-10.14).
 
+The suite has one network use, and it is stated once here and above `test:` in the
+Makefile: the lint policy tests in `tests/test_lint_rules_intact.py` run the real
+linters through `uvx` and `uv`, which download themselves on the first run with a
+cold cache. Every later run and every other test stays offline, and the recipe
+itself still reaches for nothing off this machine.
+
 E3-F2-S2-T5 adds a second group of assertions: `zsh` became a real host
 prerequisite of `make test` once E3-F2-S2-T1's shell-startup tests started
 executing a real zsh interpreter, but the `help` recipe's PREREQUISITES block

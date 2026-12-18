@@ -217,8 +217,9 @@ sub-target's own author never gave it.
     same-shape fix as the rows above.
   - Fix: See `## Secret findings`.
 - `test`
-  - Failure means: The hermetic pytest suite (`make test`; no docker, no AWS, no
-    network, Section 4.1.2) reported a failure, or its own leading prerequisite
+  - Failure means: The pytest suite (`make test`; no docker, no AWS, and no
+    network after the first run, when the lint policy tests download their
+    linters, Section 4.1.2) reported a failure, or its own leading prerequisite
     loop found `uv` or `zsh` missing.
   - Root cause: A missing host tool needs no further diagnosis: the prerequisite
     loop's own printed line already names the install command. A test failure is

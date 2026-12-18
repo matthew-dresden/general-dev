@@ -289,7 +289,7 @@ TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh
 # script is a tracked *.sh file or a tracked file whose first line is a sh, bash, dash
 # or ksh shebang, so the scripts with no suffix are checked too.
 MD_FILES = $(shell git ls-files '*.md')
-SH_FILES = $(sort $(shell git ls-files '*.sh') $(shell git ls-files -z | xargs -0 awk 'FNR == 1 && $$0 ~ "^\#!.*[ /](ba|da|k)?sh( |$$)" { print FILENAME } { nextfile }'))
+SH_FILES = $(sort $(shell git ls-files '*.sh') $(shell git ls-files -z | xargs -0 -r awk 'FNR == 1 && $$0 ~ "^\#!.*[ /](ba|da|k)?sh( |$$)" { print FILENAME } { nextfile }'))
 JSON_FILES = $(shell git ls-files '*.json')
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
 # under repos/:  make lint-spell SPELL_FILES="repos/<name>/*.md"
@@ -432,7 +432,7 @@ help:
 	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
-	row "make test"             "host"   "Run the hermetic pytest suite in tests/. No docker, no AWS, no network."; \
+	row "make test"             "host"   "Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run."; \
 	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
@@ -1541,7 +1541,10 @@ github-apply:
 	fi
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup "$(RULESET_BACKUP)"
 
-# Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
+# Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
+# in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which
+# download themselves on the first run with a cold cache; every later run, and every
+# other test, stays offline. Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop
 # over TEST_PREREQUISITE_TOOLS, before pytest ever runs, so a missing
 # prerequisite fails with the command that installs it instead of failing

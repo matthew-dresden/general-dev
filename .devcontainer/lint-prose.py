@@ -18,7 +18,9 @@ that forbade consecutive prose lines would contradict it.
 Output follows .devcontainer/lint-json.py's conventions: one line per
 finding on stderr, a two-space-indented summary line, exit 0 silent-success
 (a one-line summary naming the file count) when everything passes, exit 1
-on any finding. There is no ignore list.
+on any finding, and exit 1 with `ERROR: no files given` when handed no file at all,
+because an empty list means the caller lost its files and must not read as a pass.
+There is no ignore list.
 """
 
 from __future__ import annotations
@@ -51,6 +53,9 @@ def check(path: str) -> list[str]:
 
 
 def main(paths: list[str]) -> int:
+    if not paths:
+        print("ERROR: no files given", file=sys.stderr)
+        return 1
     failures = 0
     total = 0
     for path in paths:

@@ -1,7 +1,6 @@
 {
   "name": "devcontainer",
   "description": "Devcontainer platform skills for the local and remote development container workflow, invoked as /devcontainer:<name>.",
-  "version": "0.3.0",
   "author": {
     "name": "Matthew Dresden",
     "url": "https://github.com/matthew-dresden"

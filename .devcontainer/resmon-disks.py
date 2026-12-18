@@ -51,9 +51,11 @@ import sys
 SETTING = "resmon.disk.drives"
 MOUNTS = "/proc/self/mounts"
 
+
 def fail(message):
     sys.stderr.write(f"resmon-disks: {message}\n")
     raise SystemExit(1)
+
 
 def unescape(field):
     """A mount field as the kernel writes it, with its octal escapes resolved."""
@@ -65,6 +67,7 @@ def unescape(field):
     ):
         field = field.replace(escape, character)
     return field
+
 
 def mount_table():
     """(source, mount point) for every mounted filesystem, in kernel order."""
@@ -79,6 +82,7 @@ def mount_table():
         if len(fields) >= 2:
             table.append((unescape(fields[0]), unescape(fields[1])))
     return table
+
 
 def workspace_mount(table, root):
     """The mount holding the workspace: the shallowest one at or under root."""
@@ -99,11 +103,13 @@ def workspace_mount(table, root):
         )
     return shallowest[0]
 
+
 def filesystem_of(point):
     try:
         return os.stat(point).st_dev
     except OSError:
         return None
+
 
 def check_reportable(mount, device, table):
     """Reject a source resmon cannot match to exactly one filesystem."""
@@ -119,6 +125,7 @@ def check_reportable(mount, device, table):
             "Name mount points whose source identifies one filesystem in "
             "RESMON_DISK_MOUNTS."
         )
+
 
 def device_for(mount):
     """The device backing a mount point, as df reports it and resmon matches it."""
@@ -138,6 +145,7 @@ def device_for(mount):
         fail(f"df reported no device for {mount}")
     return lines[1]
 
+
 def load(path):
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
@@ -151,6 +159,7 @@ def load(path):
             "it and reattach."
         )
 
+
 def main():
     table = mount_table()
     named = os.environ.get("RESMON_DISK_MOUNTS")
@@ -161,9 +170,7 @@ def main():
     if not mounts:
         fail("RESMON_DISK_MOUNTS is set but empty, so there is nothing to report")
 
-    default_settings = os.path.expanduser(
-        "~/.vscode-server/data/Machine/settings.json"
-    )
+    default_settings = os.path.expanduser("~/.vscode-server/data/Machine/settings.json")
     path = os.environ.get("RESMON_SETTINGS", default_settings)
 
     if not os.path.exists(path):
@@ -190,9 +197,8 @@ def main():
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(settings, handle, indent=4)
         handle.write("\n")
-    print(
-        f"resmon-disks: {SETTING} = {devices} (from {' '.join(mounts)})"
-    )
+    print(f"resmon-disks: {SETTING} = {devices} (from {' '.join(mounts)})")
+
 
 if __name__ == "__main__":
     main()

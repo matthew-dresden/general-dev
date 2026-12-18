@@ -533,7 +533,9 @@ def test_ensure_writes_the_sidecar_the_azure_root_reads(tmp_path: Path) -> None:
     runner.queue(_ok(f"{subscription}\n"))
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists and succeeded
-    runner.queue(_ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"))
+    runner.queue(
+        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+    )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
     runner.queue(_ok())  # container exists
@@ -559,7 +561,9 @@ def test_ensure_replaces_a_stale_sidecar(tmp_path: Path) -> None:
     runner.queue(_ok(f"{_subscription()}\n"))
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists
-    runner.queue(_ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"))
+    runner.queue(
+        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+    )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
     runner.queue(_ok())  # container exists
@@ -591,7 +595,9 @@ def test_ensure_is_idempotent_when_everything_exists(tmp_path: Path) -> None:
     runner.queue(_ok(f"{_subscription()}\n"))  # the name's subscription lookup
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists and succeeded
-    runner.queue(_ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"))
+    runner.queue(
+        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+    )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
     runner.queue(_ok())  # container exists
@@ -896,7 +902,9 @@ def test_main_ensure_prints_one_message_per_step(
     runner.queue(_ok(f"{_subscription()}\n"))
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists
-    runner.queue(_ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"))
+    runner.queue(
+        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+    )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
     runner.queue(_ok())  # container exists

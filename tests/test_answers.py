@@ -131,8 +131,7 @@ def test_a_payload_still_carrying_the_removed_field_is_rejected() -> None:
     payload["remote_ssh_key_path"] = "/home/someone/.ssh/old-key.pem"
     problems = answers.validate(payload)
     assert any("remote_ssh_key_path" in str(problem) for problem in problems), (
-        "a payload carrying the removed field must be rejected naming that field, "
-        f"got: {problems}"
+        f"a payload carrying the removed field must be rejected naming that field, got: {problems}"
     )
 
 
@@ -150,9 +149,7 @@ def test_backends_is_exactly_local_and_remote() -> None:
 # ---------------------------------------------------------------------------
 
 _ALWAYS_FIELD_NAMES = frozenset(name for name, label, _ in _FIELD_TABLE if label == "always")
-_REMOTE_FIELD_NAMES = frozenset(
-    {"remote_instance_id", "remote_aws_region", "remote_aws_profile"}
-)
+_REMOTE_FIELD_NAMES = frozenset({"remote_instance_id", "remote_aws_region", "remote_aws_profile"})
 
 
 @pytest.mark.parametrize(

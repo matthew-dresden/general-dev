@@ -143,10 +143,7 @@ def test_a_wrong_default_is_detected(tmp_path: Path) -> None:
     """A flag defaulting false fails the default check, so the safe default is pinned."""
     hcl = tmp_path / "variables.tf"
     hcl.write_text(
-        'variable "disable_api_termination" {\n'
-        "  type    = bool\n"
-        "  default = false\n"
-        "}\n",
+        'variable "disable_api_termination" {\n  type    = bool\n  default = false\n}\n',
         encoding="utf-8",
     )
     assert (

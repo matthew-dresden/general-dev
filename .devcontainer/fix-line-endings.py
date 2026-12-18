@@ -15,6 +15,7 @@ converted_count = 0
 skipped_count = 0
 error_count = 0
 
+
 def convert_file(file_path):
     """Convert a single file from CRLF to LF if it's a text file."""
     global converted_count, skipped_count, error_count
@@ -53,6 +54,7 @@ def convert_file(file_path):
         print(f"Error processing {file_path}: {e}", file=sys.stderr)
         return False
 
+
 def main():
     """Main function to process all files in the workspace."""
     global converted_count, skipped_count, error_count
@@ -82,8 +84,7 @@ def main():
     max_workers = os.cpu_count() or 1
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {
-            executor.submit(convert_file, file_path): file_path
-            for file_path in files_to_process
+            executor.submit(convert_file, file_path): file_path for file_path in files_to_process
         }
 
         for future in as_completed(futures):
@@ -101,6 +102,7 @@ def main():
     if error_count > 0:
         print(f"  Errors: {error_count} files")
         sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

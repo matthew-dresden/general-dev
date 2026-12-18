@@ -149,9 +149,7 @@ def test_no_recipe_reintroduces_a_host_shell_path() -> None:
     """
     for target in ("exec", "shell"):
         commands = [
-            line
-            for line in _recipe(target).splitlines()
-            if line.strip() and "printf" not in line
+            line for line in _recipe(target).splitlines() if line.strip() and "printf" not in line
         ]
         remainder = "\n".join(commands)
         assert not re.search(r"(^|[\s;|&])ssh\b", remainder), (

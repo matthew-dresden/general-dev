@@ -83,8 +83,7 @@ def load_desired(path):
         missing = [field for field in MATCH_ON if field not in binding]
         if missing:
             fail(
-                f"{path} has a binding missing {' and '.join(missing)}, which is what "
-                "identifies it"
+                f"{path} has a binding missing {' and '.join(missing)}, which is what identifies it"
             )
     return desired
 
@@ -128,8 +127,7 @@ def main():
 
     source = os.environ.get(
         "VSCODE_KEYBINDINGS",
-        os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                     "vscode-keybindings.json"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "vscode-keybindings.json"),
     )
     desired = load_desired(source)
 

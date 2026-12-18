@@ -106,9 +106,7 @@ def test_the_commands_fetch_exactly_the_published_set() -> None:
     """Derived from `publication_set`, so what is fetched cannot drift from what was published."""
     transport = _import_transport()
     certs = importlib.import_module("devcontainer_config.certs")
-    commands = transport.build_install_commands(
-        _INSTANCE, daemon_user=_DAEMON_USER, region=_REGION
-    )
+    commands = transport.build_install_commands(_INSTANCE, daemon_user=_DAEMON_USER, region=_REGION)
     joined = "\n".join(commands)
     published = [entry.parameter_path for entry in certs.publication_set(_INSTANCE)]
     assert published, "publication_set returned nothing; this test would check nothing"
@@ -120,9 +118,7 @@ def test_the_commands_fetch_exactly_the_published_set() -> None:
 def test_no_material_is_ever_placed_in_the_command_document() -> None:
     """The instance pulls. A push would put a private key in SSM command history."""
     transport = _import_transport()
-    commands = transport.build_install_commands(
-        _INSTANCE, daemon_user=_DAEMON_USER, region=_REGION
-    )
+    commands = transport.build_install_commands(_INSTANCE, daemon_user=_DAEMON_USER, region=_REGION)
     joined = "\n".join(commands)
     assert "BEGIN" not in joined
     assert "PRIVATE KEY" not in joined
@@ -134,9 +130,7 @@ def test_the_private_key_is_never_briefly_world_readable() -> None:
     """umask precedes every fetch, and the key's own mode is set explicitly."""
     transport = _import_transport()
     certs = importlib.import_module("devcontainer_config.certs")
-    commands = transport.build_install_commands(
-        _INSTANCE, daemon_user=_DAEMON_USER, region=_REGION
-    )
+    commands = transport.build_install_commands(_INSTANCE, daemon_user=_DAEMON_USER, region=_REGION)
     umask_at = next(i for i, line in enumerate(commands) if line.startswith("umask "))
     first_fetch = next(i for i, line in enumerate(commands) if "get-parameter" in line)
     assert umask_at < first_fetch, "the umask must be set before anything is written"
@@ -146,9 +140,7 @@ def test_the_private_key_is_never_briefly_world_readable() -> None:
 
 def test_the_daemon_is_started_after_the_material_is_written() -> None:
     transport = _import_transport()
-    commands = transport.build_install_commands(
-        _INSTANCE, daemon_user=_DAEMON_USER, region=_REGION
-    )
+    commands = transport.build_install_commands(_INSTANCE, daemon_user=_DAEMON_USER, region=_REGION)
     last_write = max(i for i, line in enumerate(commands) if "chown" in line or "chmod" in line)
     start_at = next(i for i, line in enumerate(commands) if "restart docker.service" in line)
     assert start_at > last_write, "the daemon must not start before its certificate exists"

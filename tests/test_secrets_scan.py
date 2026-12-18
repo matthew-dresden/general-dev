@@ -1,10 +1,11 @@
 """Tests for gd_kit.secrets_scan: the Scanner suite for the kit's generic detectors.
 
-The kit ships nine pattern detectors (AWS access key ids and secret assignments, private key
-blocks, GitHub tokens, Slack tokens, bearer tokens, SSO portal URLs, twelve-digit account ids and
-EC2 instance ids). A caller selects among them by name, adds detectors of its own, and scans lines,
-the git index, or a commit range with the resulting set. There is no ignore list and no inline
-suppression, and a credential-bearing finding is always rendered redacted.
+The kit ships eleven pattern detectors (AWS access key ids and secret assignments, private key
+blocks, GitHub tokens, Slack tokens, Anthropic and OpenRouter API keys, bearer tokens, SSO portal
+URLs, twelve-digit account ids and EC2 instance ids). A caller selects among them by name, adds
+detectors of its own, and scans lines, the git index, or a commit range with the resulting set.
+There is no ignore list and no inline suppression, and a credential-bearing finding is always
+rendered redacted.
 
 The `gd_kit` import is deferred into function bodies (via `_import_scan`) instead of done once at
 module scope, and the case table at `tests/data/secret_scanner_cases.json` is loaded with plain

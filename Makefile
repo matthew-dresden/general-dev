@@ -277,9 +277,10 @@ PYTEST ?= uv run --group dev pytest
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
 # can never document or print different remediation for the same tool.
-TEST_PREREQUISITE_TOOLS := uv zsh
+TEST_PREREQUISITE_TOOLS := uv zsh jq
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
+TEST_INSTALL_HINT_jq := brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
 # repos/ holds clones of other repositories. Their contents are not this
 # repo's to lint, and an unparseable file in one of them failed the build here.
 LINT_EXCLUDES ?= -not -path './.git/*' -not -path './devbench/*' -not -path './node_modules/*' -not -path './repos/*'
@@ -463,7 +464,7 @@ help:
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
 	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
-	@printf '  %-23s %s\n' "test"                  "uv, zsh   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)"
+	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
 	@printf '\n'
 
@@ -1550,9 +1551,14 @@ github-apply:
 	fi
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"
 
-# Validate one profile.json (docs/profiles.md): print `approved: <name>` and exit 0, or every
-# problem, one ERROR line each, and exit 1. The profile is named by its folder, so the path is
-# required. The path is read from the environment variable PROFILE_FILE by the command itself
+# Validate one profile.json (docs/profiles.md). The module command,
+# `python3 -m gd_kit.profile validate`, prints `approved: <name>` and exits 0, or prints every
+# problem, one ERROR line each, and exits 1, or exits 2 when the path is not given or cannot be
+# read. make reports a failed recipe as its own exit 2, whatever the command exited with, and
+# prints the command's code in its `Error N` line, so only the module command tells an invalid
+# profile from one that could not be read (docs/gd-kit.md#commands). The profile is named by its
+# folder, so the path is required. The path is read from the environment variable PROFILE_FILE by
+# the command itself
 # (`--path-env`), the way pr-title reads PR_TITLE: it is never written into the recipe, so a path
 # that holds shell syntax is one path and runs nothing, and the command, not a guard here, refuses
 # a path that is not set or is empty. Give it as an argument (`make profile-check PROFILE_FILE=<path>`)
@@ -1573,6 +1579,7 @@ test:
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
+			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
@@ -1591,6 +1598,7 @@ coverage:
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
+			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
@@ -1751,8 +1759,12 @@ HOOKS_INSTALL_TARGET := hooks-install
 hooks-install:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target $(HOOKS_INSTALL_TARGET)
 
-# Report whether the installed hooks are the ones hooks-install writes, and name the remedy for
-# each one that is not. Read-only: it writes nothing, in this checkout or anywhere else.
+# Report whether the installed hooks are the ones hooks-install writes. The module command,
+# `python3 -m gd_kit.githooks check`, prints `<hook>: match` or `<hook>: drift` for each hook and
+# exits 1 when any has drifted or is not installed. make reports a failed recipe as its own exit 2,
+# whatever the command exited with, so only the module command tells a drift from a command that
+# could not run (docs/gd-kit.md#commands). Read-only: it writes nothing, in this checkout or
+# anywhere else.
 hooks-check:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks check --install-target $(HOOKS_INSTALL_TARGET)
 

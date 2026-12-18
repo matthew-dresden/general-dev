@@ -436,9 +436,9 @@ def test_coverage_recipe_guards_the_prerequisite_tools_before_pytest() -> None:
     assert guard_index < pytest_index, "the guard loop must precede the $(PYTEST) invocation"
     loop = re.search(r"for tool in (\S+); do", recipe)
     assert loop is not None, "no `for tool in ...; do` guard loop found in the coverage recipe"
-    assert _resolve_make_refs(_makefile_text(), loop.group(1)) == "uv zsh", (
-        "the coverage guard must iterate the same TEST_PREREQUISITE_TOOLS `test` guards"
-    )
+    assert _resolve_make_refs(_makefile_text(), loop.group(1)) == " ".join(
+        TEST_PREREQUISITE_TOOLS
+    ), "the coverage guard must iterate the same TEST_PREREQUISITE_TOOLS `test` guards"
 
 
 def test_coverage_help_row_advertised_once_in_quality() -> None:

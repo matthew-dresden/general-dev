@@ -17,15 +17,18 @@ Three things come out of the section:
   only if its `[include]` is the last thing in `~/.gitconfig`. `ensure_identity_include` puts the
   marker-delimited stanza there, exactly once, and leaves every other line as it was.
 
-Every name and value the first two write onto a line is checked first. `load_profile` refuses a
-control character, but a `Profile` is a plain record that anything can build, and a newline in a
-name would end its line and start another of the builder's own. So a renderer raises `RenderError`
-for one, naming the field and not repeating the value.
+Every name and value the first two write onto a line is checked first, with the format rule the
+loader checks it by. A `Profile` is a plain record that anything can build: a newline in a name
+would end its line and start another of the builder's own, a quote in an organization name
+would close the header it is written inside, and a slash in an account name would be written
+into a path. So a renderer raises `RenderError` for a name or value that fails, naming the
+field and not repeating the value.
 """
 
 from __future__ import annotations
 
-from gd_kit.profile.model import GitAccount, OrgRoute, Profile, without_control_characters
+from gd_kit.profile import fields
+from gd_kit.profile.model import GitAccount, OrgRoute, Profile, checked_line
 
 GITHUB_HOST = "github.com"
 
@@ -50,7 +53,8 @@ class GitConfigError(ValueError):
 
 def account_identity_path(username: str) -> str:
     """The home-relative path of the identity file holding `username`'s `[user]`."""
-    return f"{_ACCOUNT_IDENTITY_PREFIX}{without_control_characters(username, 'an account name')}"
+    name = checked_line(username, "an account name", fields.github_username_problem)
+    return f"{_ACCOUNT_IDENTITY_PREFIX}{name}"
 
 
 def render_credential_config(profile: Profile) -> str:
@@ -61,7 +65,9 @@ def render_credential_config(profile: Profile) -> str:
     person wrote them in.
     """
     lines = ["[credential]", "\thelper = store"]
-    default = without_control_characters(profile.github.default, "the default account")
+    default = checked_line(
+        profile.github.default, "the default account", fields.github_username_problem
+    )
     rules = [(_HTTPS_URL, default)]
     rules += [(f"{_HTTPS_URL}/{route.org}", route.account) for route in _routes(profile)]
     for url, username in rules:
@@ -72,8 +78,10 @@ def render_credential_config(profile: Profile) -> str:
 def _routes(profile: Profile) -> list[OrgRoute]:
     """The organization routes in name order, each name checked before it is written."""
     for route in profile.github.orgs:
-        without_control_characters(route.org, "an organization name")
-        without_control_characters(route.account, "the account an organization routes to")
+        checked_line(route.org, "an organization name", fields.github_org_problem)
+        checked_line(
+            route.account, "the account an organization routes to", fields.github_username_problem
+        )
     return sorted(profile.github.orgs, key=lambda route: route.org)
 
 
@@ -108,8 +116,8 @@ def render_identity(profile: Profile) -> dict[str, str]:
 
 
 def _user_section(account: GitAccount) -> list[str]:
-    name = without_control_characters(account.name, "the display name of an account")
-    email = without_control_characters(account.email, "the email of an account")
+    name = checked_line(account.name, "the display name of an account")
+    email = checked_line(account.email, "the email of an account", fields.email_problem)
     return ["[user]", f"\tname = {_value(name)}", f"\temail = {_value(email)}"]
 
 

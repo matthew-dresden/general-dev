@@ -164,25 +164,20 @@ rather than leaving it implied: "The value is in history, so removing it
 now is not enough." A value already staged or already pushed is reachable
 from every clone that fetched it, and deleting the line in a later commit
 leaves it recoverable from every commit before that one. Section 4.6 names
-exactly two remedies, and this skill states both rather than choosing one
-on the operator's behalf:
+exactly two remedies, listed here in the order the procedure on
+[the secrets scanner](../../../docs/environment-files.md#the-secrets-scanner)
+gives them, and which also says that a push never goes past the hook:
 
-- **Rewrite history**: `git rebase -i <before>` (edit the offending
-  commit, remove the value, continue), for a value that has not left the
-  operator's own unpublished branch, or that the operator chooses to
-  force-push despite having shared it.
 - **Rotate the exposed value**: replace the exposed value at its real
   source, the credential's own issuer, so the leaked value stops being
   valid, then store the replacement in the keychain through the hostcreds
   manifest (`make creds-init`) and re-push it into the container
   (`make push-creds`), the rotation `gd-creds-setup` performs, with the
-  rotation recorded. Rewriting history does not remove the need for this
-  remedy: a value recoverable from earlier commits stays valid until its
-  issuer retires it.
-
-The order of the two, and that a push never goes past the hook, are
-stated once, in `docs/environment-files.md` under "The secrets scanner",
-and this skill does not restate them.
+  rotation recorded.
+- **Rewrite history**: `git rebase -i <before>` (edit the offending
+  commit, remove the value, continue), for a value that has not left the
+  operator's own unpublished branch, or that the operator chooses to
+  force-push despite having shared it.
 
 This skill never rewrites history and never rotates a value itself: both
 remedies change something outside the file that failed the check, and

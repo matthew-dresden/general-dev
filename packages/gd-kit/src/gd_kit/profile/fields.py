@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import re
 
+from gd_kit.profile.model import AWS_OUTPUTS
+
 _GITHUB_MAX_LENGTH = 39
 _GITHUB_ORG = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 _GITHUB_USER = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?")
@@ -103,6 +105,12 @@ def aws_account_id_problem(value: str) -> str | None:
 def aws_role_name_problem(value: str) -> str | None:
     if _AWS_ROLE_NAME.fullmatch(value) is None:
         return "is not an IAM role name; it is 1 to 64 letters, digits and + = , . @ _ -"
+    return None
+
+
+def aws_output_problem(value: object) -> str | None:
+    if value not in AWS_OUTPUTS:
+        return f"must be one of {', '.join(AWS_OUTPUTS)}"
     return None
 
 

@@ -34,7 +34,6 @@ from typing import Any
 
 from gd_kit.profile import fields
 from gd_kit.profile.model import (
-    AWS_OUTPUTS,
     CLAUDE_PROVIDERS,
     ENGINE_LOCAL,
     OPENCODE_PROVIDERS,
@@ -528,8 +527,9 @@ def _aws(reader: _Reader, value: object) -> Aws | None:
     output: str | None = None
     if "output" in found:
         output = found["output"]
-        if output not in AWS_OUTPUTS:
-            reader.add("aws.output", f"must be one of {_listed(AWS_OUTPUTS)}")
+        problem = fields.aws_output_problem(output)
+        if problem is not None:
+            reader.add("aws.output", problem)
             output = None
     elif isinstance(found.get("profiles"), dict) and found["profiles"]:
         reader.add("aws.output", "required when aws.profiles is not empty")

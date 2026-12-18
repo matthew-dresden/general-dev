@@ -34,7 +34,9 @@ def _error() -> type[Exception]:
 
 def _with_orgs(profile: Any, org: str, account: str | None = None) -> Any:
     route = dataclasses.replace(
-        profile.github.orgs[0], org=org, account=account or profile.github.orgs[0].account
+        profile.github.orgs[0],
+        org=org,
+        account=profile.github.orgs[0].account if account is None else account,
     )
     return dataclasses.replace(profile, github=dataclasses.replace(profile.github, orgs=(route,)))
 
@@ -129,6 +131,24 @@ def test_an_account_whose_name_is_a_path_is_not_written_into_one() -> None:
         profile_module("render_git").render_identity(profile)
 
 
+@pytest.mark.parametrize("account", _BAD_ACCOUNTS, ids=repr)
+def test_the_path_of_an_identity_file_is_not_made_for_a_name_that_is_not_a_user_name(
+    account: str,
+) -> None:
+    with pytest.raises(_error()) as raised:
+        profile_module("render_git").account_identity_path(account)
+
+    assert _INJECTED not in str(raised.value)
+    assert "../" not in str(raised.value)
+
+
+def test_the_paths_a_profile_renders_are_not_listed_for_a_route_to_a_bad_account() -> None:
+    profile = _with_orgs(_profile(), "example-org", "x/../../../.bashrc")
+
+    with pytest.raises(_error()):
+        profile_module("render_git").identity_paths(profile)
+
+
 _UNPRINTABLE = {
     "line separator": "\u2028",
     "paragraph separator": "\u2029",
@@ -172,7 +192,7 @@ _BAD_AWS_FIELDS = [
     ("sso_start_url", "http://example.com/start"),
     ("sso_start_url", "https://exa mple.com"),
     ("sso_region", "US-EAST-1"),
-    ("region", "us-east"),
+    ("region", "eu-west"),
     ("account_id", "12345"),
     ("account_id", "1234567890ab"),
     ("role_name", "bad role"),

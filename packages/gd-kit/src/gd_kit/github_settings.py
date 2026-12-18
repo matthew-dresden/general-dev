@@ -25,7 +25,8 @@ write it had sent when it failed, whose outcome is unknown, and where the backup
 failure half way leaves GitHub in a state somebody has to understand.
 
 A declaration that turns auto-merge on is refused unless its ruleset would gate it: enforcement
-`active`, `~DEFAULT_BRANCH` among the refs it includes, and a required status checks rule with at
+`active`, the target `branch` (a tag or push ruleset gates no merge), `~DEFAULT_BRANCH` among the
+refs it includes and not among the refs it excludes, and a required status checks rule with at
 least one check. Without those, auto-merge would merge a pull request that nothing checked.
 
 Only rulesets the repository itself holds are considered. An organization ruleset of the same name
@@ -80,9 +81,10 @@ _STATUS_CHECKS_RULE = "required_status_checks"
 _CREATE = "create"
 _UPDATE = "update"
 
-# What a ruleset must say for auto-merge to be safe behind it: it is enforced, and it covers the
-# default branch of the repository, whatever that branch is called.
+# What a ruleset must say for auto-merge to be safe behind it: it is enforced, it is a branch
+# ruleset, and it covers the default branch of the repository, whatever that branch is called.
 _ENFORCEMENT_ACTIVE = "active"
+_BRANCH_TARGET = "branch"
 _DEFAULT_BRANCH_REF = "~DEFAULT_BRANCH"
 
 # The page size asked of the rulesets listing. The listing is not paged through: a full page is
@@ -208,6 +210,11 @@ def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
             f"{prefix} the ruleset enforcement is {ruleset.get('enforcement')!r}, not "
             f"{_ENFORCEMENT_ACTIVE!r}, so it would not stop a pull request from merging"
         )
+    if ruleset.get("target") != _BRANCH_TARGET:
+        raise GitHubSettingsError(
+            f"{prefix} the ruleset target is {ruleset.get('target')!r}, not {_BRANCH_TARGET!r}, "
+            "so it would not gate merges into a branch"
+        )
     conditions = ruleset.get("conditions")
     ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
     included = ref_name.get("include") if isinstance(ref_name, dict) else None
@@ -215,6 +222,12 @@ def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
         raise GitHubSettingsError(
             f"{prefix} the ruleset does not include {_DEFAULT_BRANCH_REF} in "
             "conditions.ref_name.include, so it would not gate merges into the default branch"
+        )
+    excluded = ref_name.get("exclude") if isinstance(ref_name, dict) else None
+    if isinstance(excluded, list) and _DEFAULT_BRANCH_REF in excluded:
+        raise GitHubSettingsError(
+            f"{prefix} the ruleset lists {_DEFAULT_BRANCH_REF} in conditions.ref_name.exclude, "
+            "so it includes the default branch and then leaves it out, and would not gate it"
         )
     for rule in ruleset["rules"]:
         if rule["type"] != _STATUS_CHECKS_RULE:

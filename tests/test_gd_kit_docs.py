@@ -454,7 +454,7 @@ def _comment_above(target: str) -> str:
         if not line.startswith("#"):
             break
         block.append(line)
-    return " ".join(" ".join(reversed(block)).replace("#", " ").split())
+    return " ".join(" ".join(line.removeprefix("#") for line in reversed(block)).split())
 
 
 @pytest.mark.parametrize("target", ["profile-check", "hooks-check"])

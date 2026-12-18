@@ -1,10 +1,11 @@
 """Secret detection for a git repository: detectors, the staged index, and a commit range.
 
 A detector is anything with an identifier, a description, a rendering policy and a `find(line)`
-method. The kit ships nine pattern detectors: AWS access key identifiers (`AKIA` and `ASIA`
+method. The kit ships eleven pattern detectors: AWS access key identifiers (`AKIA` and `ASIA`
 prefixes), AWS secret access key assignments, private key blocks, GitHub tokens (`ghp_`, `gho_`,
-`github_pat_`), Slack tokens (`xoxb-`, `xoxp-`), bearer tokens, SSO portal URLs, twelve-digit
-account identifiers and EC2 instance identifiers. `select_detectors` picks among them by name and
+`github_pat_`), Slack tokens (`xoxb-`, `xoxp-`), Anthropic API keys (`sk-ant-`), OpenRouter API
+keys (`sk-or-`), bearer tokens, SSO portal URLs, twelve-digit account identifiers and EC2 instance
+identifiers. `select_detectors` picks among them by name and
 appends detectors the caller supplies, so a repository adds the detectors only it can build, such
 as one that compares a line against a value read from its own keychain, without a change here.
 
@@ -143,7 +144,7 @@ class Finding:
     safe_prefix_len: int
 
 
-# Literal prefixes each of these three detectors recognizes. The compiled patterns below build their
+# Literal prefixes each of these five detectors recognizes. The compiled patterns below build their
 # alternation from these same tuples, and the Scanner suite composes its positive fixtures from them
 # too (via `SAMPLE_PREFIXES`), so the prefix set is declared exactly once. A test fixture that
 # instead stored an assembled credential-shaped literal would be detected by this very scanner the
@@ -151,12 +152,16 @@ class Finding:
 _AWS_ACCESS_KEY_PREFIXES: tuple[str, ...] = ("AKIA", "ASIA")
 _GITHUB_TOKEN_PREFIXES: tuple[str, ...] = ("ghp_", "gho_", "github_pat_")
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
+_ANTHROPIC_KEY_PREFIXES: tuple[str, ...] = ("sk-ant-",)
+_OPENROUTER_KEY_PREFIXES: tuple[str, ...] = ("sk-or-",)
 
 SAMPLE_PREFIXES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "aws-access-key-id": _AWS_ACCESS_KEY_PREFIXES,
         "github-token": _GITHUB_TOKEN_PREFIXES,
         "slack-token": _SLACK_TOKEN_PREFIXES,
+        "anthropic-key": _ANTHROPIC_KEY_PREFIXES,
+        "openrouter-key": _OPENROUTER_KEY_PREFIXES,
     }
 )
 
@@ -178,6 +183,12 @@ _GITHUB_TOKEN_PATTERN = re.compile(
 )
 _SLACK_TOKEN_PATTERN = re.compile(
     r"\b" + _alternation(_SLACK_TOKEN_PREFIXES) + r"[A-Za-z0-9-]{10,}\b"
+)
+_ANTHROPIC_KEY_PATTERN = re.compile(
+    r"\b" + _alternation(_ANTHROPIC_KEY_PREFIXES) + r"[A-Za-z0-9_-]{20,}"
+)
+_OPENROUTER_KEY_PATTERN = re.compile(
+    r"\b" + _alternation(_OPENROUTER_KEY_PREFIXES) + r"[A-Za-z0-9_-]{20,}"
 )
 _BEARER_TOKEN_PATTERN = re.compile(r"(?i)\bBearer\s+([A-Za-z0-9\-._~+/]{20,}={0,2})\b")
 _SSO_PORTAL_URL_PATTERN = re.compile(r"https://[A-Za-z0-9.-]+\.awsapps\.com/start\b")
@@ -248,6 +259,20 @@ GENERIC_DETECTORS: tuple[Detector, ...] = build_registry(
             printable=False,
             safe_prefix_len=_REDACTED_SAFE_PREFIX_LEN,
             pattern=_SLACK_TOKEN_PATTERN,
+        ),
+        PatternDetector(
+            identifier="anthropic-key",
+            description="Anthropic API key",
+            printable=False,
+            safe_prefix_len=_REDACTED_SAFE_PREFIX_LEN,
+            pattern=_ANTHROPIC_KEY_PATTERN,
+        ),
+        PatternDetector(
+            identifier="openrouter-key",
+            description="OpenRouter API key",
+            printable=False,
+            safe_prefix_len=_REDACTED_SAFE_PREFIX_LEN,
+            pattern=_OPENROUTER_KEY_PATTERN,
         ),
         PatternDetector(
             identifier="bearer-token",

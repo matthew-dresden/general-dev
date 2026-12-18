@@ -1263,7 +1263,7 @@ def write_fragment(output_dir: Path, name: str, fragment: str) -> None:
     if secret_entry.SECRET_NAME_PATTERN.fullmatch(name) is None:
         raise HostCredsError(
             f"ERROR: cannot write a fragment for {name!r}\n"
-            "The name does not match [A-Z][A-Z0-9_]*, so it cannot become a "
+            f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot become a "
             "filename in the fragment directory. load_manifest rejects such "
             "names, so one reaching here is a bug in the caller's wiring."
         )

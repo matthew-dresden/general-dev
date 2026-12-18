@@ -226,33 +226,49 @@ def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets()
     assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"
 
 
-def _unused_private_functions(sources: Mapping[str, str]) -> list[str]:
-    """The `module:name` of every module-level private function that nothing refers to.
-
-    `sources` maps the dotted name of a module to its text.
-    """
-    trees = {module: ast.parse(text) for module, text in sources.items()}
-    defined = {
-        (module, node.name)
-        for module, tree in trees.items()
+def _private_functions(tree: ast.Module) -> list[ast.FunctionDef]:
+    return [
+        node
         for node in tree.body
         if isinstance(node, ast.FunctionDef)
         and node.name.startswith("_")
         and not node.name.startswith("__")
-    }
-    used = {
-        name
+    ]
+
+
+def _is_used(module: str, function: ast.FunctionDef, trees: Mapping[str, ast.Module]) -> bool:
+    """Whether its own module, or an explicit import of it, refers to `function` outside itself.
+
+    A reference inside the function's own body is not a use, so a helper that only calls itself is
+    dead. A name another module happens to define for itself is not a use either, nor is the
+    attribute of an imported module: a use is a name in the module that defines the function, or
+    `from <that module> import <the name>`.
+    """
+    inside = {id(node) for node in ast.walk(function)}
+    for node in ast.walk(trees[module]):
+        if isinstance(node, ast.Name) and node.id == function.name and id(node) not in inside:
+            return True
+    return any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == module
+        and any(alias.name == function.name for alias in node.names)
         for tree in trees.values()
         for node in ast.walk(tree)
-        for name in (
-            [node.id]
-            if isinstance(node, ast.Name)
-            else [node.attr]
-            if isinstance(node, ast.Attribute)
-            else []
-        )
-    }
-    return sorted(f"{module}:{name}" for module, name in defined if name not in used)
+    )
+
+
+def _unused_private_functions(sources: Mapping[str, str]) -> list[str]:
+    """The `module:name` of every module-level private function that nothing uses.
+
+    `sources` maps the dotted name of a module to its text. What counts as a use is in `_is_used`.
+    """
+    trees = {module: ast.parse(text) for module, text in sources.items()}
+    return sorted(
+        f"{module}:{function.name}"
+        for module, tree in trees.items()
+        for function in _private_functions(tree)
+        if not _is_used(module, function, trees)
+    )
 
 
 def _kit_sources() -> dict[str, str]:

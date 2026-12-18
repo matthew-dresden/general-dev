@@ -4,14 +4,13 @@ A profile names what a container is built with and holds no value, so every fiel
 setting or a pattern a person chose, never a secret. Every class is frozen and every collection is a
 tuple, in the order the file declared it, so a profile cannot change after it was checked and two
 loads of one file are equal. The loader is what makes a `Profile` valid; nothing here checks a
-profile. The one check is `without_control_characters`, for a renderer to make of a value before
-it writes it onto a line, since a `Profile` is a plain record that anything can build.
+profile. The one check is `checked_line`, for a renderer to make of a value before it writes it
+onto a line, since a `Profile` is a plain record that anything can build.
 """
 
 from __future__ import annotations
 
-import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -49,22 +48,30 @@ class RenderError(ValueError):
     """
 
 
-def without_control_characters(text: str, field: str) -> str:
-    """`text`, which a renderer is about to write onto a line, when it holds no control character.
+def checked_line(
+    text: str, field: str, problem_of: Callable[[str], str | None] | None = None
+) -> str:
+    """`text`, which a renderer is about to write onto a line, when it can be written there.
 
     A newline in a name would end the line it is written on and start another, so a `Profile` built
-    by hand could add a `[includeIf]` block or a second `[profile]` block of its own. `field` says
-    what the text is, and the error never repeats it.
+    by hand could add a `[includeIf]` block or a second `[profile]` block of its own, and a quote
+    could close the header a name is written inside. So `text` must hold only characters that
+    print, which refuses a control character and also a line or paragraph separator and a space
+    that is not a space, and then it must pass `problem_of`, the loader's own format rule for what
+    the text is. `field` says what the text is, and the error never repeats it.
 
     Raises:
-        RenderError: `text` holds a control character: a newline, a tab, an escape and the rest of
-            Unicode category Cc.
+        RenderError: `text` holds a character that does not print, or `problem_of` names a problem
+            with it.
     """
-    if any(unicodedata.category(character) == "Cc" for character in text):
+    if not text.isprintable():
         raise RenderError(
-            f"cannot write {field}: it has a control character, which would end the line it is "
-            "written on and start another"
+            f"cannot write {field}: it has a control character, or another that cannot be "
+            "printed, which would end the line it is written on and start another"
         )
+    problem = problem_of(text) if problem_of is not None else None
+    if problem is not None:
+        raise RenderError(f"cannot write {field}: the value {problem}")
     return text
 
 

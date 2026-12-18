@@ -1,24 +1,21 @@
-"""Tests for devcontainer_config.secrets: the Scanner suite (spec Section 10.2).
+"""Tests for devcontainer_config.secrets: the general-dev sources the kit's scanner is given.
 
-The `devcontainer_config` import is deferred into function bodies (via
-`_import_secrets`) instead of done once at module scope, and the case table
-at `tests/data/secret_scanner_cases.json` is loaded with plain `json.loads`
-that never imports `devcontainer_config`. Both choices exist for the same
-reason documented in `tests/test_repo.py`: the TDD RED gate stashes this
-unit's production-source files and re-runs a single named test node, and a
-module-level `from devcontainer_config.secrets import ...` would fail
-collection for the whole file (pytest exit 2, no test outcome recorded)
-instead of failing the one test for the real reason.
+`gd_kit.secrets_scan` owns the generic detectors, the selection by name, and the staged and range
+scans (`tests/test_secrets_scan.py`). What stays here is what only this repository knows: every
+resolved hostcreds credential value, every line of the developer's own `shell.env` (less the lines
+the tracked `shell.env.example` shares between the index and `HEAD`), and the report lines that
+show how many of each were compared. They reach the kit's scanner as extra detectors, so the
+output of `make lint-secrets` is the kit's report with those lines between its counts and its
+findings.
 
-Positive samples are never stored pre-assembled in the case table. Each case
-holds a `positive_prefix` (a literal string, or `null` meaning "pull every
-candidate from `devcontainer_config.secrets.SAMPLE_PREFIXES`") and a
-`positive_suffix`; only `test_positive_sample_yields_one_finding` (and the
-tests that reuse `_POSITIVE_CASES`) concatenate them, at run time, in memory.
-Storing the concatenated result as a single JSON literal would itself be a
-credential-shaped string this very scanner would flag the next time it ran
-over this repository, which is exactly the failure mode Approach step 1 of
-this work unit calls out.
+The `devcontainer_config` import is deferred into function bodies (via `_import_secrets`) instead
+of done once at module scope, for the reason documented in `tests/test_repo.py`: the TDD RED gate
+stashes this unit's production-source files and re-runs a single named test node, and a
+module-level `from devcontainer_config.secrets import ...` would fail collection for the whole file
+(pytest exit 2, no test outcome recorded) instead of failing the one test for the real reason.
+
+No credential-shaped literal is stored pre-assembled: positive samples are composed at run time, as
+`tests/test_secrets_scan.py` documents for the scanner's own case table.
 """
 
 from __future__ import annotations
@@ -26,13 +23,12 @@ from __future__ import annotations
 import ast
 import importlib
 import json
-import re
-import socket
 import subprocess
 import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from devcontainer_config.repo import find_root
@@ -45,6 +41,43 @@ def _import_secrets() -> ModuleType:
     See the module docstring for why this is not a module-level import.
     """
     return importlib.import_module("devcontainer_config.secrets")
+
+
+def _import_scan() -> ModuleType:
+    """Import gd_kit.secrets_scan from inside a function body."""
+    return importlib.import_module("gd_kit.secrets_scan")
+
+
+def _secrets_module_path() -> Path:
+    return (
+        Path(__file__).resolve().parents[1]
+        / ".claude"
+        / "plugins"
+        / "devcontainer"
+        / "scripts"
+        / "devcontainer_config"
+        / "secrets.py"
+    )
+
+
+def _scan_lines(
+    lines: Sequence[tuple[int, str]],
+    *,
+    shell_env_lines: tuple[str, ...] = (),
+    hostcreds_values: tuple[tuple[str, str], ...] = (),
+) -> tuple[Any, ...]:
+    """`lines` scanned with the kit's detectors plus this repository's two sources."""
+    secrets = _import_secrets()
+    scan = _import_scan()
+    extras = secrets.source_detectors(
+        shell_env_lines=shell_env_lines, hostcreds_values=hostcreds_values
+    )
+    return tuple(scan.scan_lines(lines, scan.select_detectors(extra=extras)))
+
+
+def _sample_sso_portal_url() -> str:
+    """A sso-portal-url-shaped sample, composed at run time (never stored assembled)."""
+    return f"https://{uuid.uuid4().hex}.awsapps.com/start"
 
 
 def _real_shell_env_example_text() -> str:
@@ -68,19 +101,6 @@ def _real_shell_env_example_text() -> str:
     )
 
 
-class _CallerDefinedRunGitError(Exception):
-    """A caller-defined exception type deliberately not a `SecretScanError` subclass.
-
-    `run_git` and `empty_tree_object_id` (E2-F2-S1-T3) accept a
-    keyword-only `error_type` so a caller outside `devcontainer_config.secrets`
-    -- the git-hooks installer, for one -- gets its own exception type back
-    from a git failure rather than `SecretScanError`. This type stands in
-    for that caller here, and is deliberately unrelated to `SecretScanError`
-    so a test that asserts the raised type is this one would fail if the
-    production code silently still raised `SecretScanError` instead.
-    """
-
-
 def _monkeypatch_subprocess_run_raises(
     monkeypatch: pytest.MonkeyPatch, raised: BaseException
 ) -> None:
@@ -90,157 +110,25 @@ def _monkeypatch_subprocess_run_raises(
     monkeypatch.setattr(subprocess, "run", _raise)
 
 
-def _secrets_module_path() -> Path:
-    return (
-        Path(__file__).resolve().parents[1]
-        / ".claude"
-        / "plugins"
-        / "devcontainer"
-        / "scripts"
-        / "devcontainer_config"
-        / "secrets.py"
-    )
-
-
-def _load_cases() -> tuple[dict[str, object], ...]:
-    path = Path(__file__).resolve().parent / "data" / "secret_scanner_cases.json"
-    return tuple(json.loads(path.read_text(encoding="utf-8")))
-
-
-_CASES: tuple[dict[str, object], ...] = _load_cases()
-
-
-def _sample_prefixes_for(detector_id: str) -> tuple[str, ...]:
-    """Registry-declared prefixes for `detector_id`, or a placeholder tuple.
-
-    Called at collection time while building `_POSITIVE_CASES`. Falls back
-    to a single placeholder when `devcontainer_config` is not yet importable
-    (the TDD RED gate), so collection succeeds either way; each parametrized
-    case then fails inside the test body for the real reason instead of
-    failing collection for the whole file.
-    """
-    try:
-        secrets = _import_secrets()
-    except ModuleNotFoundError as exc:
-        if exc.name not in ("devcontainer_config", "devcontainer_config.secrets"):
-            raise
-        return ("<devcontainer_config unavailable>",)
-    return secrets.SAMPLE_PREFIXES.get(detector_id, (None,))
-
-
-def _positive_cases() -> tuple[tuple[dict[str, object], str], ...]:
-    pairs: list[tuple[dict[str, object], str]] = []
-    for case in _CASES:
-        literal_prefix = case["positive_prefix"]
-        prefixes = (
-            _sample_prefixes_for(str(case["detector_id"]))
-            if literal_prefix is None
-            else (str(literal_prefix),)
-        )
-        pairs.extend((case, prefix) for prefix in prefixes)
-    return tuple(pairs)
-
-
-_POSITIVE_CASES: tuple[tuple[dict[str, object], str], ...] = _positive_cases()
-_POSITIVE_CASE_IDS: list[str] = [
-    f"{case['detector_id']}:{prefix}" for case, prefix in _POSITIVE_CASES
-]
-_NEGATIVE_CASE_IDS: list[str] = [str(case["detector_id"]) for case in _CASES]
-
-
-def _composed_sample(case: dict[str, object], prefix: str) -> str:
-    return f"{prefix}{case['positive_suffix']}"
-
-
-def _sample_sso_portal_url() -> str:
-    """A sso-portal-url-shaped sample, composed at run time (never stored assembled)."""
-    return f"https://{uuid.uuid4().hex}.awsapps.com/start"
-
-
-def _sample_account_id() -> str:
-    """A twelve-digit account-id-shaped sample, composed at run time (never stored assembled)."""
-    return str(uuid.uuid4().int)[:12]
-
-
-@pytest.mark.parametrize("case,prefix", _POSITIVE_CASES, ids=_POSITIVE_CASE_IDS)
-def test_positive_sample_yields_one_finding(case: dict[str, object], prefix: str) -> None:
-    """AC-TEST-001: every positive sample yields exactly one correctly identified finding."""
-    secrets = _import_secrets()
-    sample = _composed_sample(case, prefix)
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-
-    findings = secrets.scan_lines([(1, sample)], sources)
-
-    assert len(findings) == 1
-    assert findings[0].detector_id == case["detector_id"]
-    assert findings[0].line_number == 1
-    assert findings[0].printable == case["printable"]
-
-
-@pytest.mark.parametrize("case", _CASES, ids=_NEGATIVE_CASE_IDS)
-def test_negative_lookalike_yields_no_findings(case: dict[str, object]) -> None:
-    """AC-TEST-002: a look-alike that must not match yields zero findings."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-
-    findings = secrets.scan_lines([(1, str(case["negative_sample"]))], sources)
-
-    assert findings == ()
-
-
-@pytest.mark.parametrize("case", _CASES, ids=_NEGATIVE_CASE_IDS)
-def test_detector_description_matches_case_table(case: dict[str, object]) -> None:
-    """AC-DOC-002: a detector's description is the exact text the case table expects."""
-    secrets = _import_secrets()
-    detector = secrets.DETECTORS_BY_ID[str(case["detector_id"])]
-
-    assert detector.description == case["description"]
-    assert detector.printable == case["printable"]
-
-
-@pytest.mark.parametrize("case,prefix", _POSITIVE_CASES, ids=_POSITIVE_CASE_IDS)
-def test_render_finding_never_contains_the_full_composed_sample(
-    case: dict[str, object], prefix: str
-) -> None:
-    """AC-TEST-006: a redacted render never contains the full composed sample."""
-    secrets = _import_secrets()
-    sample = _composed_sample(case, prefix)
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-    finding = secrets.scan_lines([(1, sample)], sources)[0]
-    detector = secrets.DETECTORS_BY_ID[finding.detector_id]
-
-    rendered = secrets.render_finding(finding, detector)
-
-    if case["printable"]:
-        assert rendered == finding.matched_text
-    else:
-        assert sample not in rendered
-        assert finding.matched_text not in rendered
-
-
 def test_shell_env_line_detector_flags_matching_line() -> None:
-    """AC-TEST-004: a line present in ScanSources.shell_env_lines is reported."""
-    secrets = _import_secrets()
+    """A line present in the `shell.env` lines handed over is reported."""
     shell_env_line = f"SOME_VAR=example-value-{uuid.uuid4().hex}"
-    sources = secrets.ScanSources(shell_env_lines=(shell_env_line,), hostcreds_values=())
 
-    findings = secrets.scan_lines([(3, shell_env_line)], sources)
+    findings = _scan_lines([(3, shell_env_line)], shell_env_lines=(shell_env_line,))
 
     assert len(findings) == 1
     assert findings[0].detector_id == "shell-env-line"
+    assert findings[0].description == "shell.env line"
     assert findings[0].line_number == 3
     assert findings[0].matched_text == shell_env_line
+    assert findings[0].printable is False
 
 
 def test_shell_env_line_detector_ignores_unrelated_line() -> None:
-    """AC-TEST-004: an unrelated line yields no shell-env-line finding."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(
+    findings = _scan_lines(
+        [(1, "an unrelated line of code")],
         shell_env_lines=(f"SOME_VAR=example-value-{uuid.uuid4().hex}",),
-        hostcreds_values=(),
     )
-
-    findings = secrets.scan_lines([(1, "an unrelated line of code")], sources)
 
     assert findings == ()
 
@@ -249,23 +137,21 @@ def test_hostcreds_value_detector_flags_line_containing_the_value() -> None:
     """A line containing a resolved hostcreds value yields exactly one finding that
     names the credential -- and neither the finding nor its redacted render ever
     contains the value itself."""
-    secrets = _import_secrets()
+    scan = _import_scan()
     name = "ZAI_API_KEY"
     probe = uuid.uuid4().hex
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=((name, probe),))
 
-    findings = secrets.scan_lines([(5, f"export TOKEN={probe}")], sources)
+    findings = _scan_lines([(5, f"export TOKEN={probe}")], hostcreds_values=((name, probe),))
 
     assert len(findings) == 1
     finding = findings[0]
     assert finding.detector_id == "hostcreds-value"
+    assert finding.description == "hostcreds credential value"
     assert finding.line_number == 5
     assert finding.matched_text == f"{name} value"
     assert finding.printable is False
-    detector = secrets.DETECTORS_BY_ID["hostcreds-value"]
-    assert detector.description == "hostcreds credential value"
-    rendered = secrets.render_finding(finding, detector)
-    rendered_report_line = f"src/leak.py:5: {detector.description}: {rendered}"
+    rendered = scan.render_finding(finding)
+    rendered_report_line = f"src/leak.py:5: {finding.description}: {rendered}"
     assert probe not in finding.matched_text
     assert probe not in rendered
     assert probe not in rendered_report_line
@@ -274,12 +160,10 @@ def test_hostcreds_value_detector_flags_line_containing_the_value() -> None:
 
 def test_hostcreds_value_detector_catches_value_embedded_mid_line() -> None:
     """A forty-character value embedded in longer surrounding text is caught."""
-    secrets = _import_secrets()
     probe = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("LONG_TOKEN", probe),))
     line = f"curl -H 'Authorization: Basic {probe}' https://example.test/v1/data"
 
-    findings = secrets.scan_lines([(1, line)], sources)
+    findings = _scan_lines([(1, line)], hostcreds_values=(("LONG_TOKEN", probe),))
 
     assert len(findings) == 1
     assert findings[0].detector_id == "hostcreds-value"
@@ -287,13 +171,12 @@ def test_hostcreds_value_detector_catches_value_embedded_mid_line() -> None:
 
 def test_hostcreds_value_detector_matches_a_short_value_only_whole() -> None:
     """A value under the segment threshold is matched whole, never in part."""
-    secrets = _import_secrets()
     probe = uuid.uuid4().hex[:8]
     assert len(probe) < 12
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("SHORT_TOKEN", probe),))
+    values = (("SHORT_TOKEN", probe),)
 
-    whole = secrets.scan_lines([(1, f"key={probe}")], sources)
-    partial = secrets.scan_lines([(1, f"key={probe[:5]}")], sources)
+    whole = _scan_lines([(1, f"key={probe}")], hostcreds_values=values)
+    partial = _scan_lines([(1, f"key={probe[:5]}")], hostcreds_values=values)
 
     assert len(whole) == 1
     assert whole[0].detector_id == "hostcreds-value"
@@ -304,15 +187,14 @@ def test_hostcreds_value_detector_matches_a_multiline_value_per_long_segment() -
     """A newline-bearing value is matched per maximal segment at least the threshold
     long, from any qualifying segment; shorter segments are never matched, because a
     fragment that small collides with ordinary content."""
-    secrets = _import_secrets()
     first_segment = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
     second_segment = uuid.uuid4().hex + "tail-of-second"
     value = f"{first_segment}\nshort\n{second_segment}"
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("MULTI_LINE", value),))
+    values = (("MULTI_LINE", value),)
 
-    first = secrets.scan_lines([(1, f"data: {first_segment}")], sources)
-    second = secrets.scan_lines([(2, f"data: {second_segment}")], sources)
-    short = secrets.scan_lines([(3, "a line that merely mentions short things")], sources)
+    first = _scan_lines([(1, f"data: {first_segment}")], hostcreds_values=values)
+    second = _scan_lines([(2, f"data: {second_segment}")], hostcreds_values=values)
+    short = _scan_lines([(3, "a line that merely mentions short things")], hostcreds_values=values)
 
     assert len(first) == 1
     assert first[0].detector_id == "hostcreds-value"
@@ -326,13 +208,13 @@ def test_hostcreds_value_detector_matches_a_crlf_value_on_every_segment() -> Non
     split into its lines: scanned lines are `str.splitlines` output, which breaks on
     `\\r\\n` and keeps no trailing `\\r`, so a segment split on `\\n` alone -- still
     carrying its `\\r` -- could never match any scanned line but the value's last."""
-    secrets = _import_secrets()
     first_segment = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
     second_segment = uuid.uuid4().hex + "tail-of-second"
     value = f"{first_segment}\r\n{second_segment}"
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("CRLF_TOKEN", value),))
 
-    findings = secrets.scan_lines([(1, first_segment), (2, second_segment)], sources)
+    findings = _scan_lines(
+        [(1, first_segment), (2, second_segment)], hostcreds_values=(("CRLF_TOKEN", value),)
+    )
 
     assert [finding.line_number for finding in findings] == [1, 2]
     assert {finding.detector_id for finding in findings} == {"hostcreds-value"}
@@ -343,12 +225,10 @@ def test_hostcreds_value_detector_matches_a_carriage_return_bearing_single_line_
     `str.splitlines` grammar it spans two segments, and the segment a scanned line
     actually contains is found, where comparing the value whole -- `\\r` included --
     could match nothing, no scanned line ever carrying a `\\r`."""
-    secrets = _import_secrets()
     head = (uuid.uuid4().hex + uuid.uuid4().hex)[:24]
     value = f"{head}\r{uuid.uuid4().hex}"
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("CR_TOKEN", value),))
 
-    findings = secrets.scan_lines([(1, f"token={head}")], sources)
+    findings = _scan_lines([(1, f"token={head}")], hostcreds_values=(("CR_TOKEN", value),))
 
     assert len(findings) == 1
     assert findings[0].detector_id == "hostcreds-value"
@@ -357,80 +237,64 @@ def test_hostcreds_value_detector_matches_a_carriage_return_bearing_single_line_
 def test_hostcreds_value_detector_never_matches_a_value_of_only_short_segments() -> None:
     """A value whose every segment is under the threshold matches nothing, so its
     fragments cannot collide with ordinary lines."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(
-        shell_env_lines=(),
+    findings = _scan_lines(
+        [(1, "here: tiny"), (2, "there: fragment"), (3, "and: elsewhere")],
         hostcreds_values=(
             ("FRAGMENTS", "tiny\nfragment"),
             ("TRAILING", f"{uuid.uuid4().hex[:6]}\n"),
         ),
     )
 
-    findings = secrets.scan_lines(
-        [(1, "here: tiny"), (2, "there: fragment"), (3, "and: elsewhere")], sources
-    )
-
     assert findings == ()
 
 
 def test_hostcreds_value_detector_ignores_unrelated_lines() -> None:
-    """A line containing no configured value yields no hostcreds-value finding."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(
-        shell_env_lines=(),
+    findings = _scan_lines(
+        [(1, "an unrelated line of code")],
         hostcreds_values=(("ZAI_API_KEY", uuid.uuid4().hex),),
     )
-
-    findings = secrets.scan_lines([(1, "an unrelated line of code")], sources)
 
     assert findings == ()
 
 
-def test_detector_ids_filter_includes_hostcreds_value() -> None:
-    """A detector_ids filter naming hostcreds-value restricts scanning to it."""
+def test_the_two_sources_run_after_every_generic_detector_and_alongside_a_selection() -> None:
+    secrets = _import_secrets()
+    scan = _import_scan()
+    extras = secrets.source_detectors(shell_env_lines=("A=1",), hostcreds_values=(("N", "v"),))
+
+    assert [detector.identifier for detector in extras] == ["hostcreds-value", "shell-env-line"]
+    selected = scan.select_detectors(["account-id"], extra=extras)
+    assert [detector.identifier for detector in selected] == [
+        "account-id",
+        "hostcreds-value",
+        "shell-env-line",
+    ]
+
+
+def test_a_selection_by_name_runs_the_hostcreds_detector_with_the_others() -> None:
+    scan = _import_scan()
     secrets = _import_secrets()
     probe = uuid.uuid4().hex
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=(("ZAI_API_KEY", probe),))
+    extras = secrets.source_detectors(
+        shell_env_lines=(), hostcreds_values=(("ZAI_API_KEY", probe),)
+    )
     lines = [(1, _sample_sso_portal_url()), (2, f"token={probe}")]
 
-    findings = secrets.scan_lines(lines, sources, detector_ids=("hostcreds-value",))
+    findings = scan.scan_lines(lines, scan.select_detectors(["sso-portal-url"], extra=extras))
 
-    assert len(findings) == 1
-    assert findings[0].detector_id == "hostcreds-value"
-    assert findings[0].line_number == 2
-
-
-def test_build_registry_rejects_duplicated_identifier() -> None:
-    """Error Handling Contract: a duplicated identifier names both descriptions."""
-    secrets = _import_secrets()
-    first = secrets.PatternDetector(
-        identifier="dup-id",
-        description="First description",
-        printable=False,
-        safe_prefix_len=4,
-        pattern=re.compile("first-marker"),
-    )
-    second = secrets.PatternDetector(
-        identifier="dup-id",
-        description="Second description",
-        printable=False,
-        safe_prefix_len=4,
-        pattern=re.compile("second-marker"),
-    )
-
-    with pytest.raises(secrets.SecretScanError, match="dup-id") as exc_info:
-        secrets.build_registry((first, second))
-
-    assert "First description" in str(exc_info.value)
-    assert "Second description" in str(exc_info.value)
+    assert [(finding.line_number, finding.detector_id) for finding in findings] == [
+        (1, "sso-portal-url"),
+        (2, "hostcreds-value"),
+    ]
 
 
-def test_scan_sources_rejects_blank_shell_env_line() -> None:
-    """Error Handling Contract: a blank shell_env_lines entry names the field and index."""
+def test_source_detectors_reject_a_blank_shell_env_line() -> None:
+    """A blank `shell_env_lines` entry would equal every blank scanned line, turning the
+    detector into a permanent denial; it is refused naming the field and the index."""
     secrets = _import_secrets()
 
-    with pytest.raises(secrets.SecretScanError, match="shell_env_lines") as exc_info:
-        secrets.ScanSources(shell_env_lines=("VALID=1", "   "), hostcreds_values=())
+    with pytest.raises(_import_scan().SecretScanError, match="shell_env_lines") as exc_info:
+        secrets.source_detectors(shell_env_lines=("VALID=1", "   "), hostcreds_values=())
 
     assert "index 1" in str(exc_info.value).lower()
 
@@ -444,115 +308,72 @@ def test_scan_sources_rejects_blank_shell_env_line() -> None:
         pytest.param("SOME_NAME", " \t ", id="whitespace-value"),
     ],
 )
-def test_scan_sources_rejects_blank_hostcreds_entries(name: str, value: str) -> None:
-    """Error Handling Contract: a blank hostcreds name or value names the field and index.
-
-    A blank value would be a substring of nearly every scanned line and a
-    blank name could not name the credential a finding reports; both must
-    be rejected at construction, the same denial the blank `shell_env_lines`
-    entry above guards against.
-    """
+def test_source_detectors_reject_blank_hostcreds_entries(name: str, value: str) -> None:
+    """A blank value would be a substring of nearly every scanned line and a blank name
+    could not name the credential a finding reports; both are refused naming the field
+    and the index."""
     secrets = _import_secrets()
 
-    with pytest.raises(secrets.SecretScanError, match="hostcreds_values") as exc_info:
-        secrets.ScanSources(
-            shell_env_lines=(),
-            hostcreds_values=((name, value),),
-        )
+    with pytest.raises(_import_scan().SecretScanError, match="hostcreds_values") as exc_info:
+        secrets.source_detectors(shell_env_lines=(), hostcreds_values=((name, value),))
 
     assert "index 0" in str(exc_info.value).lower()
 
 
-def test_scan_lines_rejects_unknown_detector_filter() -> None:
-    """Error Handling Contract: an unknown detector_ids entry lists the known identifiers."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-
-    with pytest.raises(secrets.SecretScanError, match="unknown-detector-id") as exc_info:
-        secrets.scan_lines([(1, "irrelevant")], sources, detector_ids=("unknown-detector-id",))
-
-    for identifier in secrets.DETECTORS_BY_ID:
-        assert identifier in str(exc_info.value)
-
-
-def test_render_finding_rejects_detector_mismatch() -> None:
-    """render_finding refuses to apply one detector's redaction to another's finding."""
-    secrets = _import_secrets()
-    finding = secrets.Finding(
-        detector_id="aws-access-key-id", line_number=1, matched_text="X" * 20, printable=False
-    )
-    wrong_detector = secrets.DETECTORS_BY_ID["github-token"]
-
-    with pytest.raises(secrets.SecretScanError, match="mismatch"):
-        secrets.render_finding(finding, wrong_detector)
-
-
-def test_scan_sources_requires_shell_env_lines_explicitly() -> None:
-    """AC-FUNC-004: omitting shell_env_lines is a TypeError, not a silent default."""
+def test_source_detectors_require_shell_env_lines_explicitly() -> None:
+    """Omitting `shell_env_lines` is a TypeError, not a silent default."""
     secrets = _import_secrets()
     kwargs: dict[str, tuple[tuple[str, str], ...]] = {"hostcreds_values": ()}
 
     with pytest.raises(TypeError, match="shell_env_lines"):
-        secrets.ScanSources(**kwargs)
+        secrets.source_detectors(**kwargs)
 
 
-def test_scan_sources_requires_hostcreds_values_explicitly() -> None:
-    """AC-FUNC-004: omitting hostcreds_values is a TypeError, not a silent default."""
+def test_source_detectors_require_hostcreds_values_explicitly() -> None:
+    """Omitting `hostcreds_values` is a TypeError, not a silent default."""
     secrets = _import_secrets()
     kwargs: dict[str, tuple[str, ...]] = {"shell_env_lines": ()}
 
     with pytest.raises(TypeError, match="hostcreds_values"):
-        secrets.ScanSources(**kwargs)
+        secrets.source_detectors(**kwargs)
 
 
-def test_scan_lines_detector_ids_filter_restricts_detectors() -> None:
-    """A detector_ids filter limits scanning to the named detectors only."""
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-    lines = [(1, _sample_sso_portal_url()), (2, _sample_account_id())]
+def test_scan_lines_end_to_end_multiple_detectors_and_lines() -> None:
+    """Several lines and detector kinds, scanned in one call."""
+    hostcreds_name = "SOME_HOSTCREDS_CRED"
+    hostcreds_probe = uuid.uuid4().hex
+    shell_env_line = f"SOME_VAR=example-{uuid.uuid4().hex}"
+    lines = [
+        (1, _sample_sso_portal_url()),
+        (2, "nothing interesting here"),
+        (3, shell_env_line),
+        (4, f"token = {hostcreds_probe}"),
+    ]
 
-    findings = secrets.scan_lines(lines, sources, detector_ids=("sso-portal-url",))
+    findings = _scan_lines(
+        lines,
+        shell_env_lines=(shell_env_line,),
+        hostcreds_values=((hostcreds_name, hostcreds_probe),),
+    )
 
-    assert len(findings) == 1
-    assert findings[0].detector_id == "sso-portal-url"
-
-
-def test_scan_lines_touches_no_file_subprocess_or_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """AC-FUNC-003: scan_lines opens no file, spawns no subprocess, reaches no network."""
-    secrets = _import_secrets()
-
-    def _forbidden(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("scan_lines must not perform this operation")
-
-    monkeypatch.setattr("builtins.open", _forbidden)
-    monkeypatch.setattr(subprocess, "run", _forbidden)
-    monkeypatch.setattr(socket, "socket", _forbidden)
-
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-    findings = secrets.scan_lines([(1, "AKIA" + "B" * 16)], sources)
-
-    assert len(findings) == 1
+    by_line = {finding.line_number: finding.detector_id for finding in findings}
+    assert by_line[1] == "sso-portal-url"
+    assert 2 not in by_line
+    assert by_line[3] == "shell-env-line"
+    assert by_line[4] == "hostcreds-value"
+    assert len(findings) == 3
 
 
-def _own_source_lines() -> list[tuple[int, str]]:
-    """This test file's own source text, numbered like `scan_lines` expects."""
-    source = Path(__file__).resolve().read_text(encoding="utf-8")
-    return list(enumerate(source.splitlines(), start=1))
+def _own_source_lines(path: Path) -> list[tuple[int, str]]:
+    """`path`'s source text, numbered like `scan_lines` expects."""
+    return list(enumerate(path.read_text(encoding="utf-8").splitlines(), start=1))
 
 
-def test_own_source_yields_no_findings_from_the_scanner_it_tests() -> None:
-    """This file's own committed bytes must not trip the very scanner it tests.
-
-    Every positive sample this file needs is composed at run time (see
-    `_composed_sample`, `_sample_sso_portal_url`, `_sample_account_id`) so no
-    physical line here ever matches a detector pattern.
-    """
-    secrets = _import_secrets()
-    sources = secrets.ScanSources(shell_env_lines=(), hostcreds_values=())
-
-    findings = secrets.scan_lines(_own_source_lines(), sources)
-
-    assert findings == ()
+@pytest.mark.parametrize("path", [Path(__file__).resolve(), _secrets_module_path()])
+def test_own_source_yields_no_findings_from_the_scanner_it_tests(path: Path) -> None:
+    """This file's and the module's own committed bytes must not trip the very scanner they
+    use. Every positive sample here is composed at run time, so no physical line matches."""
+    assert _scan_lines(_own_source_lines(path)) == ()
 
 
 def _imported_top_level_modules(tree: ast.Module) -> set[str]:
@@ -568,9 +389,8 @@ def _imported_top_level_modules(tree: ast.Module) -> set[str]:
 def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
     """Every name a bypass mechanism would need: a parameter, an attribute, or a constant.
 
-    Walking the AST instead of grepping raw text means this only inspects
-    actual code identifiers, never docstring prose that legitimately
-    describes the absence of these mechanisms in English.
+    Walking the AST instead of grepping raw text means this only inspects actual code identifiers,
+    never docstring prose that legitimately describes the absence of these mechanisms in English.
     """
     identifiers: set[str] = set()
     for node in ast.walk(tree):
@@ -586,144 +406,18 @@ def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
 
 
 def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
-    """AC-FUNC-007: no allowlist, inline marker or environment variable disables a detector."""
-    source = _secrets_module_path().read_text(encoding="utf-8")
-    tree = ast.parse(source)
+    """No allowlist, inline marker or environment variable disables a detector."""
+    tree = ast.parse(_secrets_module_path().read_text(encoding="utf-8"))
 
     assert "os" not in _imported_top_level_modules(tree)
 
     forbidden_substrings = ("allowlist", "allow_list", "ignorelist", "ignore_list", "suppress")
-    identifiers = _defined_or_referenced_identifiers(tree)
     offending = {
         identifier
-        for identifier in identifiers
+        for identifier in _defined_or_referenced_identifiers(tree)
         if any(bad in identifier.lower() for bad in forbidden_substrings)
     }
     assert offending == set()
-
-
-def test_scan_lines_end_to_end_multiple_detectors_and_lines() -> None:
-    """AC-CYCLE-001 / AC-FINAL-010: several lines and detector kinds, scanned in one call."""
-    secrets = _import_secrets()
-    hostcreds_name = "SOME_HOSTCREDS_CRED"
-    hostcreds_probe = uuid.uuid4().hex
-    shell_env_line = f"SOME_VAR=example-{uuid.uuid4().hex}"
-    sources = secrets.ScanSources(
-        shell_env_lines=(shell_env_line,),
-        hostcreds_values=((hostcreds_name, hostcreds_probe),),
-    )
-    lines = [
-        (1, _sample_sso_portal_url()),
-        (2, "nothing interesting here"),
-        (3, shell_env_line),
-        (4, f"token = {hostcreds_probe}"),
-    ]
-
-    findings = secrets.scan_lines(lines, sources)
-
-    by_line = {finding.line_number: finding.detector_id for finding in findings}
-    assert by_line[1] == "sso-portal-url"
-    assert 2 not in by_line
-    assert by_line[3] == "shell-env-line"
-    assert by_line[4] == "hostcreds-value"
-    assert len(findings) == 3
-
-
-@pytest.mark.parametrize(
-    "raised",
-    [
-        pytest.param(FileNotFoundError(), id="git-not-installed"),
-        pytest.param(
-            subprocess.CalledProcessError(1, ["git"], output=b"", stderr=b"synthetic stderr"),
-            id="git-nonzero-exit",
-        ),
-    ],
-)
-def test_run_git_raises_caller_supplied_error_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, raised: BaseException
-) -> None:
-    """AC-SHARED-001 / AC-SHARED-004: a non-SecretScanError error_type is the type raised."""
-    secrets = _import_secrets()
-    _monkeypatch_subprocess_run_raises(monkeypatch, raised)
-    not_installed_message = f"ERROR: synthetic not-installed message {uuid.uuid4().hex}"
-
-    def _failure_message(stderr: str) -> str:
-        return f"ERROR: synthetic failure message for stderr={stderr!r}"
-
-    with pytest.raises(_CallerDefinedRunGitError) as exc_info:
-        secrets.run_git(
-            ["status"],
-            root=tmp_path,
-            not_installed_message=lambda: not_installed_message,
-            failure_message=_failure_message,
-            error_type=_CallerDefinedRunGitError,
-        )
-
-    expected = (
-        not_installed_message
-        if isinstance(raised, FileNotFoundError)
-        else _failure_message("synthetic stderr")
-    )
-    assert str(exc_info.value) == expected
-
-
-def test_run_git_default_error_type_is_secret_scan_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """AC-SHARED-005: omitting error_type still raises SecretScanError."""
-    secrets = _import_secrets()
-    _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
-
-    with pytest.raises(secrets.SecretScanError):
-        secrets.run_git(
-            ["status"],
-            root=tmp_path,
-            not_installed_message=lambda: "ERROR: git is not installed",
-            failure_message=lambda stderr: f"ERROR: {stderr}",
-        )
-
-
-def test_empty_tree_object_id_forwards_caller_supplied_error_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """AC-SHARED-002: empty_tree_object_id forwards error_type to run_git's failure path."""
-    secrets = _import_secrets()
-    _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
-
-    with pytest.raises(_CallerDefinedRunGitError):
-        secrets.empty_tree_object_id(tmp_path, error_type=_CallerDefinedRunGitError)
-
-
-def test_empty_tree_object_id_default_error_type_is_secret_scan_error(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """AC-SHARED-005: omitting error_type on empty_tree_object_id still raises SecretScanError."""
-    secrets = _import_secrets()
-    _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
-
-    with pytest.raises(secrets.SecretScanError):
-        secrets.empty_tree_object_id(tmp_path)
-
-
-def test_empty_tree_object_id_matches_independent_git_hash_object(tmp_path: Path) -> None:
-    """AC-SHARED-006: the derived id equals an independently invoked git hash-object."""
-    secrets = _import_secrets()
-    root = generated_root(tmp_path)
-    init_repo(root)
-
-    derived = secrets.empty_tree_object_id(root)
-
-    independent = (
-        subprocess.run(
-            ["git", "-C", str(root), "hash-object", "-t", "tree", "--stdin"],
-            input=b"",
-            capture_output=True,
-            check=True,
-        )
-        .stdout.decode("utf-8")
-        .strip()
-    )
-    assert derived == independent
 
 
 def test_run_staged_scan_reports_clean_when_shell_env_example_edit_is_staged(
@@ -793,7 +487,7 @@ def test_shell_env_example_lines_raises_when_git_is_not_installed(
     secrets = _import_secrets()
     _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
 
-    with pytest.raises(secrets.SecretScanError, match="git is not installed"):
+    with pytest.raises(_import_scan().SecretScanError, match="git is not installed"):
         secrets.shell_env_example_lines(tmp_path)
 
 
@@ -805,7 +499,7 @@ def test_shell_env_example_lines_raises_on_non_utf8_staged_content(tmp_path: Pat
     init_repo(root)
     stage_bytes(root, "shell.env.example", b"\xff\xfe\x00not-utf8")
 
-    with pytest.raises(secrets.SecretScanError, match="not valid UTF-8"):
+    with pytest.raises(_import_scan().SecretScanError, match="not valid UTF-8"):
         secrets.shell_env_example_lines(root)
 
 
@@ -824,7 +518,7 @@ def test_shell_env_example_lines_raises_on_a_genuine_git_failure_not_a_missing_p
     # invocation against `root` fails the same way `staged_paths` fails against a
     # non-work-tree root, not the way a legitimately untracked path fails.
 
-    with pytest.raises(secrets.SecretScanError, match="cannot determine whether"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot determine whether"):
         secrets.shell_env_example_lines(root)
 
 
@@ -855,7 +549,7 @@ def test_committed_text_raises_when_git_show_fails_after_rev_parse_confirms_exis
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    with pytest.raises(secrets.SecretScanError, match="cannot read tracked content"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot read tracked content"):
         secrets.shell_env_example_lines(root)
 
 
@@ -1037,10 +731,10 @@ def test_hostcreds_values_treats_a_whitespace_only_resolution_as_unavailable(
     tmp_path: Path,
 ) -> None:
     """A resolution that succeeds but yields a whitespace-only value is skipped and
-    named unavailable, the same policy as a ResolutionError: `ScanSources` rejects a
-    blank value outright, and its remedy (remove the entry from ScanSources) is an
-    action no caller of this loader can take, so the loader never hands one over and
-    the scan proceeds with the resolved sibling."""
+    named unavailable, the same policy as a ResolutionError: `source_detectors` rejects
+    a blank value outright with a `SecretScanError`, and its remedy (remove the entry)
+    is an action no caller of this loader can take, so the loader never hands one over
+    and the scan proceeds with the resolved sibling."""
     secrets = _import_secrets()
     probe = uuid.uuid4().hex
     payload = json.dumps(
@@ -1064,7 +758,7 @@ def test_hostcreds_values_fails_fast_on_a_manifest_that_cannot_be_loaded(
     secrets = _import_secrets()
     _write_hostcreds_manifest(tmp_path, "{ not json")
 
-    with pytest.raises(secrets.SecretScanError, match="cannot load the hostcreds manifest"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot load the hostcreds manifest"):
         secrets.hostcreds_values(tmp_path, _QueuedRunner())
 
 
@@ -1097,3 +791,228 @@ def test_run_staged_scan_still_flags_a_leak_staged_as_a_comment_into_shell_env_e
         ("shell.env.example", "shell-env-line"),
         ("src/leaked.py", "shell-env-line"),
     }
+
+
+def _lint_report(**fields: object) -> object:
+    """A `LintReport` for one finding, with every hostcreds field overridable by `fields`."""
+    secrets = _import_secrets()
+    scan = _import_scan()
+    finding = scan.Finding(
+        detector_id="shell-env-line",
+        description="shell.env line",
+        line_number=4,
+        matched_text="X" * 20,
+        printable=False,
+        safe_prefix_len=4,
+    )
+    arguments: dict[str, object] = {
+        "staged_path_count": 2,
+        "findings": (scan.StagedFinding(path="src/a.py", finding=finding),),
+        "shell_env_line_count": 3,
+        "shell_env_excluded_line_count": 1,
+        "hostcreds_value_count": 1,
+        "hostcreds_unavailable_names": (),
+        "hostcreds_manifest_present": True,
+    }
+    arguments.update(fields)
+    return secrets.LintReport(**arguments)
+
+
+def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines() -> None:
+    """The output of `make lint-secrets`: the kit's counts, then the `shell.env` and hostcreds
+    lines, then every finding redacted."""
+    secrets = _import_secrets()
+
+    rendered = secrets.render_lint_report(_lint_report())
+
+    assert rendered.splitlines() == [
+        "[LINT] secrets in staged content",
+        "  staged paths scanned: 2",
+        "  shell.env lines: 3 (1 template lines excluded)",
+        "  hostcreds values: 1",
+        "src/a.py:4: shell.env line: XXXX... (16 chars withheld)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "line"),
+    [
+        pytest.param(
+            {"hostcreds_manifest_present": False, "hostcreds_value_count": 0},
+            "  hostcreds values: 0 (no manifest)",
+            id="no-manifest",
+        ),
+        pytest.param(
+            {"hostcreds_unavailable_names": ("LEGACY", "OTHER")},
+            "  hostcreds values: 1 (2 unavailable: LEGACY, OTHER)",
+            id="some-unavailable",
+        ),
+    ],
+)
+def test_the_hostcreds_line_tells_the_three_states_apart(
+    fields: dict[str, object], line: str
+) -> None:
+    secrets = _import_secrets()
+
+    assert line in secrets.render_lint_report(_lint_report(**fields)).splitlines()
+
+
+def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> None:
+    secrets = _import_secrets()
+    report = secrets.RangeReport(
+        revision_range="a..b",
+        range_base="a",
+        commit_count=1,
+        findings=(),
+        hostcreds_value_count=0,
+        hostcreds_unavailable_names=(),
+        hostcreds_manifest_present=False,
+    )
+
+    assert secrets.render_range_report(report).splitlines() == [
+        "[LINT] secrets in pushed range a..b",
+        "  commits scanned: 1",
+        "  hostcreds values: 0 (no manifest)",
+    ]
+
+
+def test_scan_range_flags_a_shell_env_line_added_in_history(tmp_path: Path) -> None:
+    """The `shell.env` lines reach a range scan as an extra detector, so a value a developer
+    typed into `shell.env` is still found after it was committed and removed."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    leaked = f"MY_API_KEY=really-secret-{uuid.uuid4().hex}"
+    (root / "shell.env").write_text(f"{leaked}\n", encoding="utf-8")
+    base = commit_text(root, "README.md", "base\n", "base")
+    adding = commit_text(root, "src/leaked.py", f"{leaked}\n", "add the value")
+    tip = commit_text(root, "src/leaked.py", "removed\n", "remove the value")
+
+    report = secrets.scan_range(root, f"{base}..{tip}")
+
+    assert [(item.commit, item.path, item.finding.detector_id) for item in report.findings] == [
+        (adding, "src/leaked.py", "shell-env-line")
+    ]
+    assert report.commit_count == 2
+    assert report.revision_range == f"{base}..{tip}"
+    assert report.range_base == base
+    assert report.hostcreds_manifest_present is False
+
+
+def test_scan_range_flags_a_hostcreds_value_and_never_prints_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    probe = uuid.uuid4().hex
+    _write_hostcreds_manifest(root, json.dumps({"ZAI_API_KEY": {"source": "keychain"}}))
+    monkeypatch.setattr(
+        "devcontainer_config.hostcreds.subprocess_runner", _QueuedRunner(_runner_ok(probe + "\n"))
+    )
+    base = commit_text(root, "README.md", "base\n", "base")
+    adding = commit_text(root, "src/leaked.py", f"token = {probe}\n", "add the value")
+
+    report = secrets.scan_range(root, f"{base}..{adding}")
+
+    assert [(item.commit, item.finding.detector_id) for item in report.findings] == [
+        (adding, "hostcreds-value")
+    ]
+    assert report.hostcreds_value_count == 1
+    assert report.hostcreds_unavailable_names == ()
+    assert report.hostcreds_manifest_present is True
+    assert probe not in secrets.render_range_report(report)
+
+
+def test_scan_range_refuses_a_malformed_range_with_the_kits_error(tmp_path: Path) -> None:
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+
+    with pytest.raises(_import_scan().SecretScanError, match="malformed"):
+        secrets.scan_range(root, "not-a-range")
+
+
+def _unreadable_shell_env(root: Path) -> Path:
+    """A `shell.env` that exists and cannot be opened, so loading it raises."""
+    path = root / "shell.env"
+    path.write_text("MY_KEY=value\n", encoding="utf-8")
+    path.chmod(0)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("revision_range", "message"),
+    [
+        pytest.param("not-a-range", "malformed", id="malformed"),
+        pytest.param(f"{uuid.uuid4().hex}..HEAD", "cannot resolve range", id="unresolvable"),
+    ],
+)
+def test_scan_range_checks_the_range_before_it_reads_shell_env_or_resolves_hostcreds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision_range: str, message: str
+) -> None:
+    """A bad range is the first error, whatever else is wrong with the sources."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit_text(root, "README.md", "base\n", "base")
+    _write_hostcreds_manifest(root, json.dumps({"ZAI_API_KEY": {"source": "keychain"}}))
+    shell_env = _unreadable_shell_env(root)
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("hostcreds must not be resolved before the range is checked")
+
+    monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", forbidden)
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match=message) as exc_info:
+            secrets.scan_range(root, revision_range)
+    finally:
+        shell_env.chmod(0o600)
+
+    assert "shell.env" not in str(exc_info.value)
+
+
+def test_scan_range_still_reports_an_unreadable_shell_env_for_a_good_range(
+    tmp_path: Path,
+) -> None:
+    """The reorder moves the range check first; it does not skip the sources after it."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    base = commit_text(root, "README.md", "base\n", "base")
+    tip = commit_text(root, "README.md", "next\n", "next")
+    shell_env = _unreadable_shell_env(root)
+
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match="cannot read"):
+            secrets.scan_range(root, f"{base}..{tip}")
+    finally:
+        shell_env.chmod(0o600)
+
+
+def test_run_staged_scan_checks_the_work_tree_before_it_reads_shell_env(tmp_path: Path) -> None:
+    """Outside a repository the first error is that, not an unreadable `shell.env`."""
+    secrets = _import_secrets()
+    root = generated_root(tmp_path)
+    shell_env = _unreadable_shell_env(root)
+
+    try:
+        with pytest.raises(_import_scan().SecretScanError, match="not a git work tree"):
+            secrets.run_staged_scan(root)
+    finally:
+        shell_env.chmod(0o600)
+
+
+def test_the_staged_scan_report_is_a_kit_staged_scan(tmp_path: Path) -> None:
+    """`LintReport` extends the kit's staged result, so the kit renders it unchanged."""
+    secrets = _import_secrets()
+    scan = _import_scan()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    stage_text(root, "README.md", "nothing sensitive here\n")
+
+    report = secrets.run_staged_scan(root)
+
+    assert isinstance(report, scan.StagedScan)
+    assert report.staged_path_count == 1
+    assert report.hostcreds_manifest_present is False

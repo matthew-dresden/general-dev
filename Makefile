@@ -26,10 +26,14 @@ SECRETS_SH := $(RD_DIR)/push-secrets.sh
 CERTS_SH := $(RD_DIR)/certs.sh
 PROXY_SH := .devcontainer/tinyproxy-daemon.sh
 KEYBINDINGS_PY := .devcontainer/vscode-keybindings-install.py
-# Where devcontainer_config lives (spec Section 4.5). Named once here so no
-# target hardcodes this path inline; PYTHONPATH is set to it, not the
-# repository root, because the package is not importable from there.
+# Where devcontainer_config lives (spec Section 4.5), and where gd_kit lives. Named
+# once here so no target hardcodes either path inline. PYTHONPATH is set to both
+# through PYTHON_SRC_PATH, not the repository root, because neither package is
+# importable from there: devcontainer_config imports gd_kit, so a command that
+# runs one needs both.
 DEVCONTAINER_SCRIPTS_DIR := $(CURDIR)/.claude/plugins/devcontainer/scripts
+GD_KIT_SRC_DIR := $(CURDIR)/packages/gd-kit/src
+PYTHON_SRC_PATH := $(DEVCONTAINER_SCRIPTS_DIR):$(GD_KIT_SRC_DIR)
 
 # Usage guard for a target that acts on exactly one instance: prints its
 # usage lines and exits 2 when INSTANCE is empty. $(1) is the target name,
@@ -144,7 +148,7 @@ endef
 # the engine's own discovery (files and _envcommon filtered out), not a
 # second shell reimplementation of the same rule. Consumed by every ALL=1
 # loop below; an empty listing is handled by the loop preamble, not here.
-DISCOVER_INSTANCE_NAMES = PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print('\n'.join(instances.discover(repo.find_root(Path.cwd()))))"
+DISCOVER_INSTANCE_NAMES = PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print('\n'.join(instances.discover(repo.find_root(Path.cwd()))))"
 
 # REMOTE_AWS_REGION is required, never defaulted, in every target that names
 # a region -- the Terragrunt helper and the power/destroy targets alike.
@@ -209,15 +213,15 @@ tg_init() { \
 		exit 1; \
 	fi; \
 	cd "$$dir" || exit 1; \
-	kind=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.read_kind(repo.find_root(Path.cwd()), '$$name'))"); \
+	kind=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.read_kind(repo.find_root(Path.cwd()), '$$name'))"); \
 	if [ "$$kind" = "azure" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store ensure "$(CURDIR)" "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store ensure "$(CURDIR)" "$$name" || exit 1; \
 	elif [ "$$kind" = "gcp" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store_gcp ensure "$(CURDIR)" "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store_gcp ensure "$(CURDIR)" "$$name" || exit 1; \
 	else \
 		$(REMOTE_AWS_REGION_GUARD) \
 		export TG_NON_INTERACTIVE=true; \
-		init_form=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_bucket init-form "$(CURDIR)" "$$name") || exit 1; \
+		init_form=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_bucket init-form "$(CURDIR)" "$$name") || exit 1; \
 		if [ "$$init_form" = "bootstrap" ]; then \
 			echo y | terragrunt init --backend-bootstrap -input=false || exit 1; \
 		else \
@@ -317,7 +321,7 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
-        skills-install skills-remove skills-list
+        skills-install skills-remove skills-list release pr-title github-verify github-apply
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -342,7 +346,7 @@ help:
 		if [ "$${#3}" -le 180 ]; then \
 			printf '  \033[1;36m%-23s\033[0m %-7s %s\n' "$$1" "$$2" "$$3"; \
 		else \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.helpline "$$1" "$$2" "$$3"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.helpline "$$1" "$$2" "$$3"; \
 		fi; \
 	}; \
 	note() { \
@@ -420,19 +424,24 @@ help:
 	printf '\n\033[1mQUALITY\033[0m\n'; \
 	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
-	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config package. A finding is fixed in the code; there is no ignore list."; \
+	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
 	row "make lint-spell"       "host"   "US English spelling over this repo's markdown. SPELL_FILES overrides the set."; \
 	row "make spell-fix"        "host"   "Auto-fix spelling, British-to-American included, in the same set. Rewrites the files."; \
-	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via devcontainer_config.githooks. Refuses to clobber a hook it did not write."; \
+	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
 	row "make test"             "host"   "Run the hermetic pytest suite in tests/. No docker, no AWS, no network."; \
-	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config enforced."; \
+	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
+	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
+	row "make release"          "host"   "Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN."; \
+	row "make pr-title"         "host"   "Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs."; \
+	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
+	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
@@ -597,14 +606,14 @@ connect-start:
 	fi; \
 	case "$$route" in \
 		iap) \
-			gcp_zone="$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli gcp-zone "$$target")"; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards open \
+			gcp_zone="$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-zone "$$target")"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
 				--name "$$target" --zone "$$gcp_zone" --context "$$ctx" ;; \
 		relay) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards open \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
 				--name "$$target" --context "$$ctx" ;; \
 		ssh) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards open \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
 				--name "$$target" --host "$$ENGINE_HOST" --port "$$ENGINE_PORT" \
 				--user "$$ENGINE_USER" --docker-addr "$$ENGINE_DOCKER_ADDR" --context "$$ctx" ;; \
 		ssm) \
@@ -631,7 +640,7 @@ connect-start:
 				printf '        Set it with: export REMOTE_AWS_PROFILE=<sso-profile>, after: aws sso login --profile <sso-profile>\n' >&2; \
 				exit 2; \
 			}; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards open \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \
 				--instance-id "$$REMOTE_INSTANCE_ID" --context "$$ctx" \
 				--profile "$$REMOTE_AWS_PROFILE" --region "$$REMOTE_AWS_REGION" ;; \
 	esac
@@ -652,7 +661,7 @@ connect-status:
 	if [ "$(ALL)" = "1" ]; then names=$$($(DISCOVER_INSTANCE_NAMES)); else names="$(INSTANCE)"; fi; \
 	[ -n "$$names" ] || { printf 'No instances configured under remote-instances/; no forwards to report.\n'; exit 0; }; \
 	while IFS= read -r name; do \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards status "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards status "$$name" || exit 1; \
 	done <<< "$$names"
 
 connect-stop:
@@ -662,7 +671,7 @@ connect-stop:
 	if [ "$(ALL)" = "1" ]; then names=$$($(DISCOVER_INSTANCE_NAMES)); else names="$(INSTANCE)"; fi; \
 	[ -n "$$names" ] || { printf 'No instances configured under remote-instances/; no forwards to stop.\n'; exit 0; }; \
 	while IFS= read -r name; do \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards stop "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards stop "$$name" || exit 1; \
 	done <<< "$$names"
 
 connect-refresh:
@@ -672,11 +681,11 @@ connect-refresh:
 	if [ "$(ALL)" = "1" ]; then names=$$($(DISCOVER_INSTANCE_NAMES)); else names="$(INSTANCE)"; fi; \
 	[ -n "$$names" ] || { printf 'No instances configured under remote-instances/; no forwards to refresh.\n'; exit 0; }; \
 	while IFS= read -r name; do \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards refresh "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards refresh "$$name" || exit 1; \
 	done <<< "$$names"
 
 connect-list:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards list
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards list
 
 # State stores: one per instance, named from the template and its committed
 # suffix in each cloud's root file (the only place both are declared --
@@ -703,12 +712,12 @@ connect-list:
 bucket-list:
 	@$(call FLEET_STATE_KIND_GUARD,$(BUCKET_KIND_REMEDY)); \
 	if [ "$$fleet_kind" = "azure" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store list; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store list; \
 	elif [ "$$fleet_kind" = "gcp" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store_gcp list; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store_gcp list; \
 	else \
 		$(REMOTE_AWS_REGION_GUARD) \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_bucket list; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_bucket list; \
 	fi
 
 bucket-delete:
@@ -721,24 +730,24 @@ bucket-delete:
 	if [ "$(ALL)" = "1" ]; then \
 		$(call FLEET_STATE_KIND_GUARD,$(BUCKET_KIND_REMEDY)); \
 		if [ "$$fleet_kind" = "azure" ]; then \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store delete-all; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store delete-all; \
 		elif [ "$$fleet_kind" = "gcp" ]; then \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store_gcp delete-all; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store_gcp delete-all; \
 		else \
 			$(REMOTE_AWS_REGION_GUARD) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_bucket delete-all; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_bucket delete-all; \
 		fi; \
 	else \
 		. $(RD_DIR)/lib.sh; \
 		INSTANCE="$(INSTANCE)" rd_resolve_instance; \
 		if [ "$$(rd_engine_kind)" = "azure" ]; then \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store delete "$(INSTANCE)"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store delete "$(INSTANCE)"; \
 		elif [ "$$(rd_engine_kind)" = "gcp" ]; then \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_store_gcp delete "$(INSTANCE)"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_store_gcp delete "$(INSTANCE)"; \
 		else \
 			rd_require_engine_kind ec2 "$(BUCKET_KIND_REMEDY)"; \
 			$(REMOTE_AWS_REGION_GUARD) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.state_bucket delete "$(INSTANCE)"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.state_bucket delete "$(INSTANCE)"; \
 		fi; \
 	fi
 
@@ -891,7 +900,7 @@ exec:
 # act on. list-instances is the one no-argument member: it always lists every
 # configured instance, so INSTANCE= and ALL=1 are simply irrelevant to it.
 list-instances:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-list
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-list
 
 # The containers-side counterpart of list-instances: every container this
 # project's label owns, on the local engine and on every configured
@@ -901,7 +910,7 @@ list-instances:
 # script consuming it can tell an incomplete sweep from a complete one.
 # No-argument member like list-instances: INSTANCE= and ALL=1 are irrelevant.
 list-containers:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli container-list --local-context "$(LOCAL_CONTEXT)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli container-list --local-context "$(LOCAL_CONTEXT)"
 
 # Writes remote-instances/<name>/terragrunt.hcl and its guidance. Never
 # deploys; the cli prints the guidance messages verbatim. AMI=, REGION=,
@@ -915,7 +924,7 @@ list-containers:
 # refused on azure.
 instance-init:
 	@$(call INSTANCE_USAGE_GUARD,instance-init)
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-init "$(INSTANCE)" $(if $(CLOUD),--cloud $(CLOUD),) $(if $(LOCATION),--location $(LOCATION),) $(if $(PROJECT),--project $(PROJECT),) $(if $(ZONE),--zone $(ZONE),) $(if $(VM_SIZE),--vm-size $(VM_SIZE),) $(if $(REGION),--region $(REGION),) $(if $(AMI),--ami $(AMI),)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-init "$(INSTANCE)" $(if $(CLOUD),--cloud $(CLOUD),) $(if $(LOCATION),--location $(LOCATION),) $(if $(PROJECT),--project $(PROJECT),) $(if $(ZONE),--zone $(ZONE),) $(if $(VM_SIZE),--vm-size $(VM_SIZE),) $(if $(REGION),--region $(REGION),) $(if $(AMI),--ami $(AMI),)
 
 # Read-only: one instance's live state, or every instance's with ALL=1. The
 # cli exits non-zero when any probe failed, so a loop abort names the
@@ -927,7 +936,7 @@ instance-status:
 	if [ "$(ALL)" = "1" ]; then names=$$($(DISCOVER_INSTANCE_NAMES)); else names="$(INSTANCE)"; fi; \
 	[ -n "$$names" ] || { printf 'No instances configured under remote-instances/; nothing to report.\n'; exit 0; }; \
 	while IFS= read -r name; do \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-status "$$name" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$$name" || exit 1; \
 	done <<< "$$names"
 
 # Dry run: init (bootstrapping the EC2 instance's state bucket, or ensuring
@@ -978,9 +987,9 @@ instance-stop:
 		case "$$kind" in ec2|azure|gcp) ;; *) rd_require_engine_kind ec2 "$(EC2_KIND_REMEDY)" ;; esac; \
 		if [ "$$kind" = "ec2" ]; then \
 			$(REMOTE_AWS_REGION_GUARD) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-stop "$$name" --region "$$REMOTE_AWS_REGION" || exit 1; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-stop "$$name" --region "$$REMOTE_AWS_REGION" || exit 1; \
 		else \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-stop "$$name" || exit 1; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-stop "$$name" || exit 1; \
 		fi; \
 	done <<< "$$names"
 
@@ -998,9 +1007,9 @@ instance-start:
 		case "$$kind" in ec2|azure|gcp) ;; *) rd_require_engine_kind ec2 "$(EC2_KIND_REMEDY)" ;; esac; \
 		if [ "$$kind" = "ec2" ]; then \
 			$(REMOTE_AWS_REGION_GUARD) \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-start "$$name" --region "$$REMOTE_AWS_REGION" || exit 1; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-start "$$name" --region "$$REMOTE_AWS_REGION" || exit 1; \
 		else \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-start "$$name" || exit 1; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-start "$$name" || exit 1; \
 		fi; \
 		make --no-print-directory cert-install INSTANCE="$$name" || exit 1; \
 	done <<< "$$names"
@@ -1030,7 +1039,7 @@ instance-link:
 			"  make instance-deploy INSTANCE=${INSTANCE}" ;; \
 		*) rd_require_engine_kind ec2 "$(EC2_KIND_REMEDY)" ;; \
 	esac
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-link "$(INSTANCE)" --instance-id "$(INSTANCE_ID)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-link "$(INSTANCE)" --instance-id "$(INSTANCE_ID)"
 
 # The SSH engine's own lifecycle. engine-init scaffolds the manifest
 # (devcontainer_config.cli engine-init; the usage guard covers INSTANCE and
@@ -1052,7 +1061,7 @@ engine-init:
 		printf '        Linux engines usually serve the default socket; a Windows engine cannot forward to one -- expose Docker Desktop on tcp://localhost:2375 and pass DOCKER_ADDR=tcp://localhost:2375.\n' >&2; \
 		exit 2; \
 	fi
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli engine-init "$(INSTANCE)" --host "$(HOST)" --user "$(USER)" $(if $(PORT),--port $(PORT),) $(if $(DOCKER_ADDR),--docker-addr $(DOCKER_ADDR),)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli engine-init "$(INSTANCE)" --host "$(HOST)" --user "$(USER)" $(if $(PORT),--port $(PORT),) $(if $(DOCKER_ADDR),--docker-addr $(DOCKER_ADDR),)
 
 engine-verify:
 	@$(call INSTANCE_USAGE_GUARD,engine-verify)
@@ -1062,7 +1071,7 @@ engine-verify:
 	rd_require_engine_kind ssh "this is the ssh engine reachability check; the EC2 analog is: make connect-start INSTANCE=$(INSTANCE)"; \
 	ctx="$$(rd_engine_context)"; \
 	[ -n "$$ctx" ] || ctx="$${REMOTE_DOCKER_CONTEXT:-}"; \
-	PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.transport_ssh verify \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.transport_ssh verify \
 		--name "$$INSTANCE" --host "$$ENGINE_HOST" --port "$$ENGINE_PORT" \
 		--user "$$ENGINE_USER" --docker-addr "$$ENGINE_DOCKER_ADDR" --context "$$ctx"
 
@@ -1076,7 +1085,7 @@ engine-remove:
 	. $(RD_DIR)/lib.sh; \
 	INSTANCE="$(INSTANCE)" rd_resolve_instance; \
 	rd_require_engine_kind ssh "an EC2 instance is removed by its own target, which also tears down everything engine-remove would: make instance-destroy INSTANCE=$(INSTANCE)"; \
-	PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli engine-remove "$(INSTANCE)"
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli engine-remove "$(INSTANCE)"
 
 # Converge one instance, or every configured instance with ALL=1, aborting
 # on the first failure named. Per instance, in order: init, validate, a plan
@@ -1178,7 +1187,7 @@ instance-deploy:
 				printf '        then re-run: make instance-deploy INSTANCE=%s\n' "$$name" >&2; \
 				exit 1; \
 			}; \
-			printf '%s' "$$outputs_json" | PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "import json,sys; from pathlib import Path; from devcontainer_config import instances, repo; required=['vm_name','vm_resource_id','resource_group','relay_namespace','hybrid_connection','vault_name','vault_uri','location']; payload=json.load(sys.stdin); missing=[k for k in required if k not in payload]; sys.exit('missing required terragrunt outputs: '+', '.join(missing)) if missing else None; record={k: payload[k].get('value') for k in required}; unusable=[k for k,v in record.items() if not isinstance(v,str) or not v]; sys.exit('terragrunt outputs carry no usable string value for: '+', '.join(unusable)) if unusable else None; instances.write_engine_address(repo.find_root(Path.cwd()), '$$name', record); print('recorded the engine address for $$name from the terragrunt outputs')" || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be written from the terragrunt outputs\n' "$$name" >&2; exit 1; }; \
+			printf '%s' "$$outputs_json" | PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "import json,sys; from pathlib import Path; from devcontainer_config import instances, repo; required=['vm_name','vm_resource_id','resource_group','relay_namespace','hybrid_connection','vault_name','vault_uri','location']; payload=json.load(sys.stdin); missing=[k for k in required if k not in payload]; sys.exit('missing required terragrunt outputs: '+', '.join(missing)) if missing else None; record={k: payload[k].get('value') for k in required}; unusable=[k for k,v in record.items() if not isinstance(v,str) or not v]; sys.exit('terragrunt outputs carry no usable string value for: '+', '.join(unusable)) if unusable else None; instances.write_engine_address(repo.find_root(Path.cwd()), '$$name', record); print('recorded the engine address for $$name from the terragrunt outputs')" || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be written from the terragrunt outputs\n' "$$name" >&2; exit 1; }; \
 		elif [ "$$kind" = "gcp" ]; then \
 			outputs_json=$$(terragrunt output -json) || { \
 				printf '%s\n' "$$outputs_json" >&2; \
@@ -1187,7 +1196,7 @@ instance-deploy:
 				printf '        then re-run: make instance-deploy INSTANCE=%s\n' "$$name" >&2; \
 				exit 1; \
 			}; \
-			printf '%s' "$$outputs_json" | PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "import json,sys; from pathlib import Path; from devcontainer_config import instances, repo; required=['instance_name','zone','project_id','region','secrets_prefix','state_bucket']; payload=json.load(sys.stdin); missing=[k for k in required if k not in payload]; sys.exit('missing required terragrunt outputs: '+', '.join(missing)) if missing else None; record={k: payload[k].get('value') for k in required}; unusable=[k for k,v in record.items() if not isinstance(v,str) or not v]; sys.exit('terragrunt outputs carry no usable string value for: '+', '.join(unusable)) if unusable else None; instances.write_engine_address(repo.find_root(Path.cwd()), '$$name', record); print('recorded the engine address for $$name from the terragrunt outputs')" || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be written from the terragrunt outputs\n' "$$name" >&2; exit 1; }; \
+			printf '%s' "$$outputs_json" | PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "import json,sys; from pathlib import Path; from devcontainer_config import instances, repo; required=['instance_name','zone','project_id','region','secrets_prefix','state_bucket']; payload=json.load(sys.stdin); missing=[k for k in required if k not in payload]; sys.exit('missing required terragrunt outputs: '+', '.join(missing)) if missing else None; record={k: payload[k].get('value') for k in required}; unusable=[k for k,v in record.items() if not isinstance(v,str) or not v]; sys.exit('terragrunt outputs carry no usable string value for: '+', '.join(unusable)) if unusable else None; instances.write_engine_address(repo.find_root(Path.cwd()), '$$name', record); print('recorded the engine address for $$name from the terragrunt outputs')" || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be written from the terragrunt outputs\n' "$$name" >&2; exit 1; }; \
 		else \
 			id=$$(terragrunt output -raw instance_id); \
 			[ -n "$$id" ] || { \
@@ -1195,10 +1204,10 @@ instance-deploy:
 				printf '        Did the apply above succeed? Inspect it: cd remote-instances/%s && terragrunt output\n' "$$name" >&2; \
 				exit 1; \
 			}; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-link "$$name" --instance-id "$$id" || exit 1; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-link "$$name" --instance-id "$$id" || exit 1; \
 		fi; \
 		cd "$(CURDIR)"; \
-		status_json=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-status "$$name" --json) || { \
+		status_json=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$$name" --json) || { \
 			printf '\033[0;31m[ERROR]\033[0m %s: instance-status --json failed; the trust chain cannot be inspected\n' "$$name" >&2; \
 			exit 1; \
 		}; \
@@ -1214,13 +1223,13 @@ instance-deploy:
 		install_needed=0; \
 		if [ "$$params_present" != "true" ] || [ ! -f "$$marker" ]; then install_needed=1; fi; \
 		if [ "$$install_needed" = "0" ] && [ "$$kind" = "azure" ]; then \
-			recorded_vm=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name').get('vm_resource_id', ''))") || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be read for the installed-marker check\n' "$$name" >&2; exit 1; }; \
+			recorded_vm=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name').get('vm_resource_id', ''))") || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be read for the installed-marker check\n' "$$name" >&2; exit 1; }; \
 			[ "$$(cat "$$marker")" = "$$recorded_vm" ] || install_needed=1; \
 		fi; \
 		if [ "$$install_needed" = "0" ] && [ "$$kind" = "gcp" ]; then \
-			gcp_vm=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['instance_name'])") || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be read for the installed-marker check\n' "$$name" >&2; exit 1; }; \
-			gcp_zone=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['zone'])") || exit 1; \
-			gcp_project=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['project_id'])") || exit 1; \
+			gcp_vm=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['instance_name'])") || { printf '\033[0;31m[ERROR]\033[0m %s: the engine address record could not be read for the installed-marker check\n' "$$name" >&2; exit 1; }; \
+			gcp_zone=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['zone'])") || exit 1; \
+			gcp_project=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$$name')['project_id'])") || exit 1; \
 			recorded_vm=$$(gcloud compute instances describe "$$gcp_vm" --zone "$$gcp_zone" --project "$$gcp_project" --format="value(id)") || { printf '\033[0;31m[ERROR]\033[0m %s: the VM could not be described for the installed-marker check; if gcloud reported an authentication failure, run gcloud auth login and retry\n' "$$name" >&2; exit 1; }; \
 			[ "$$(cat "$$marker")" = "$$recorded_vm" ] || install_needed=1; \
 		fi; \
@@ -1285,8 +1294,8 @@ instance-destroy:
 			printf '\033[0;36m[DESTROY]\033[0m %s: the EC2 instance and its volumes are deleted\n' "$$name"; \
 		fi; \
 		printf '  stopping any open forward first\n'; \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.forwards stop "$$name" || exit 1; \
-		ctx=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.docker_context(repo.find_root(Path.cwd()), '$$name'))"); \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards stop "$$name" || exit 1; \
+		ctx=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.docker_context(repo.find_root(Path.cwd()), '$$name'))"); \
 		docker_timeout="$${DOCKER_CHECK_TIMEOUT_SECONDS:-10}"; \
 		timer=""; \
 		if command -v timeout > /dev/null 2>&1; then timer="timeout"; elif command -v gtimeout > /dev/null 2>&1; then timer="gtimeout"; fi; \
@@ -1305,18 +1314,18 @@ instance-destroy:
 			cd "$(CURDIR)/remote-instances/$$name" || exit 1; \
 			terragrunt destroy -auto-approve; \
 			cd "$(CURDIR)"; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-cleanup "$$name"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-cleanup "$$name"; \
 		elif [ "$$kind" = "gcp" ]; then \
 			tg_init "$$name"; \
 			terragrunt destroy -auto-approve; \
 			cd "$(CURDIR)"; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-cleanup "$$name"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-cleanup "$$name"; \
 		else \
 			$(REMOTE_AWS_REGION_GUARD) \
 			tg_init "$$name"; \
 			terragrunt destroy -auto-approve; \
 			cd "$(CURDIR)"; \
-			PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-cleanup "$$name" --region "$$REMOTE_AWS_REGION"; \
+			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-cleanup "$$name" --region "$$REMOTE_AWS_REGION"; \
 		fi; \
 	) || exit 1; \
 	done <<< "$$names"
@@ -1344,7 +1353,7 @@ push-creds:
 # automation: make creds-init CREDS_INIT_ARGS="--stdin NAME" with the value
 # piped on stdin.
 creds-init:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli creds-init $(CREDS_INIT_ARGS)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init $(CREDS_INIT_ARGS)
 
 # Structural plus functional verification of the pushed credentials, through
 # docker exec against the active context, so it works identically on either
@@ -1377,7 +1386,7 @@ cert-status:
 		INSTANCE="$$name" rd_resolve_instance; \
 		case "$$(rd_engine_kind)" in ec2|azure|gcp) ;; *) rd_require_engine_kind ec2 "$(CERT_KIND_REMEDY)" ;; esac; \
 	done <<< "$$names"; \
-	PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.certs status
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.certs status
 
 # spec Section 4.5: the issuing half. Separate targets, not one idempotent
 # "ensure": each underlying operation refuses to overwrite existing material,
@@ -1428,14 +1437,14 @@ cert-install:
 	INSTANCE="$(INSTANCE)" rd_resolve_instance; \
 	kind="$$(rd_engine_kind)"; \
 	if [ "$$kind" = "azure" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli azure-wait-agent "$(INSTANCE)" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli azure-wait-agent "$(INSTANCE)" || exit 1; \
 	elif [ "$$kind" = "gcp" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instance_ops, instances, repo, transport_gcp; transport_gcp.wait_provisioned(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)'), instance_ops.subprocess_runner, instance='$(INSTANCE)')" \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instance_ops, instances, repo, transport_gcp; transport_gcp.wait_provisioned(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)'), instance_ops.subprocess_runner, instance='$(INSTANCE)')" \
 			|| { printf '\033[0;31m[ERROR]\033[0m %s: the VM never reported provisioning within the wait budget; the diagnostic the boot script recorded is named above. Re-run make cert-install once the VM finishes its first boot, or raise GCP_PROVISIONED_TIMEOUT\n' "$(INSTANCE)" >&2; exit 1; }; \
-		applied=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instance_ops, instances, repo, transport_gcp; name='$(INSTANCE)'; record=instances.engine_address(repo.find_root(Path.cwd()), name); print('applied' if transport_gcp.applied_checksum_matches(record, instance_ops.subprocess_runner, instance=name) else 'drifted')") || { printf '\033[0;31m[ERROR]\033[0m %s: the applied-checksum comparison could not run; the record and the gcloud session are named above\n' "$(INSTANCE)" >&2; exit 1; }; \
-		gcp_vm=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)')['instance_name'])") || exit 1; \
-		gcp_zone=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli gcp-zone "$(INSTANCE)") || exit 1; \
-		gcp_project=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli gcp-project-id "$(INSTANCE)") || exit 1; \
+		applied=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instance_ops, instances, repo, transport_gcp; name='$(INSTANCE)'; record=instances.engine_address(repo.find_root(Path.cwd()), name); print('applied' if transport_gcp.applied_checksum_matches(record, instance_ops.subprocess_runner, instance=name) else 'drifted')") || { printf '\033[0;31m[ERROR]\033[0m %s: the applied-checksum comparison could not run; the record and the gcloud session are named above\n' "$(INSTANCE)" >&2; exit 1; }; \
+		gcp_vm=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)')['instance_name'])") || exit 1; \
+		gcp_zone=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-zone "$(INSTANCE)") || exit 1; \
+		gcp_project=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-project-id "$(INSTANCE)") || exit 1; \
 		gcp_vm_id=$$(gcloud compute instances describe "$$gcp_vm" --zone "$$gcp_zone" --project "$$gcp_project" --format="value(id)") || { printf '\033[0;31m[ERROR]\033[0m %s: the VM could not be described; if gcloud reported an authentication failure, run gcloud auth login and retry\n' "$(INSTANCE)" >&2; exit 1; }; \
 		if [ -f "$$HOME/.docker/certs/$(INSTANCE)/installed" ] && [ "$$(cat "$$HOME/.docker/certs/$(INSTANCE)/installed")" != "$$gcp_vm_id" ]; then \
 			printf '\033[0;36m[APPLY]\033[0m %s: the marker names a different VM id than the one running (a replaced VM); reinstalling\n' "$(INSTANCE)"; \
@@ -1453,9 +1462,9 @@ cert-install:
 		else \
 			printf '\033[0;36m[APPLY]\033[0m %s: the applied material already matches the published checksum; no reboot\n' "$(INSTANCE)"; \
 		fi; \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli gcp-applied-checksum "$(INSTANCE)" || exit 1; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-applied-checksum "$(INSTANCE)" || exit 1; \
 	elif [ "$$kind" = "ec2" ]; then \
-		id=$$(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli instance-status "$(INSTANCE)" --json | python3 -c "import json,sys; print(json.loads(sys.stdin.read())['recorded_id'] or '')"); \
+		id=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$(INSTANCE)" --json | python3 -c "import json,sys; print(json.loads(sys.stdin.read())['recorded_id'] or '')"); \
 		[ -n "$$id" ] || { printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance '%s'. Link it first: make instance-link INSTANCE=<name>\n' "$(INSTANCE)" >&2; exit 2; }; \
 		ok=0; \
 		for i in $$(seq 1 60); do \
@@ -1472,7 +1481,7 @@ cert-install:
 	fi; \
 	mkdir -p "$$HOME/.docker/certs/$(INSTANCE)"; \
 	if [ "$$kind" = "azure" ]; then \
-		PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)').get('vm_resource_id', ''))" > "$$HOME/.docker/certs/$(INSTANCE)/installed"; \
+		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -c "from pathlib import Path; from devcontainer_config import instances, repo; print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)').get('vm_resource_id', ''))" > "$$HOME/.docker/certs/$(INSTANCE)/installed"; \
 	elif [ "$$kind" = "gcp" ]; then \
 		printf '%s\n' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed"; \
 	else \
@@ -1500,6 +1509,40 @@ lint: lint-private lint-nested lint-workspace lint-json lint-sh lint-python lint
 validate: lint test
 	@printf '\033[0;32m[DONE]\033[0m validate passed\n'
 
+# Release the plugin at the version the merged pull request titles call for: what
+# .github/workflows/release.yml runs, so a developer reproduces the runner's command. It
+# needs git, gh and GH_TOKEN (the workflow's token) and it pushes a tag, so it is for a
+# merge to the default branch and not for a feature branch.
+release:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.plugin_release
+
+# Check that the pull request title is an approved Conventional Commit title: what
+# .github/workflows/pr-title.yml runs. The title is read from the environment variable
+# PR_TITLE (`PR_TITLE='fix: a thing' make pr-title`) and is never expanded into the command
+# line, so no title can run as code. Give it in the environment only: make expands a
+# variable given as an argument (`make pr-title PR_TITLE=...`) before the recipe runs, so a
+# title holding a make function call would be evaluated by make. docs/gd-kit.md says the same.
+pr-title:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.conventional --title-env PR_TITLE
+
+# The declared GitHub settings (config/github-settings.json) against the live repository,
+# read-only. The module exits 1 on any difference, every one printed, and make then fails
+# the recipe with its own non-zero status.
+github-verify:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config config/github-settings.json
+
+# Write the declared settings to GitHub, the ruleset before auto-merge is enabled. The live
+# repository settings and ruleset are saved to RULESET_BACKUP first, so the target refuses to
+# run without a place to put them. It changes the real repository: run it only when that is
+# meant.
+github-apply:
+	@if [ -z "$(RULESET_BACKUP)" ]; then \
+		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
+		printf '        The live ruleset is saved there before anything is written.\n' >&2; \
+		exit 2; \
+	fi
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup "$(RULESET_BACKUP)"
+
 # Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop
 # over TEST_PREREQUISITE_TOOLS, before pytest ever runs, so a missing
@@ -1524,7 +1567,7 @@ test:
 # --cov-fail-under overrides pyproject.toml [tool.coverage.report] fail_under
 # should the two ever diverge; a red coverage step always reproduces here.
 coverage:
-	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config\n'
+	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config and gd_kit\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
 		case "$$tool" in \
@@ -1535,7 +1578,7 @@ coverage:
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov-fail-under=90
+	@$(PYTEST) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
 
 lint-nested:
 	@printf '\033[0;36m[LINT]\033[0m no nested repos tracked\n'
@@ -1600,13 +1643,12 @@ lint-python:
 	@$(PYTHON_LINT) check .
 	@$(PYTHON_LINT) format --check .
 
-# The devcontainer_config package, type-checked strictly. The package sits under
-# the plugin tree, not on the interpreter's path, so MYPYPATH names that tree the
-# way pytest's `pythonpath` setting does. A finding is fixed in the code; there
-# is no ignore list.
+# The devcontainer_config and gd_kit packages, type-checked strictly. Neither sits on the
+# interpreter's path, so MYPYPATH names both trees the way pytest's `pythonpath`
+# setting does. A finding is fixed in the code; there is no ignore list.
 lint-types:
-	@printf '\033[0;36m[LINT]\033[0m types, mypy strict over devcontainer_config\n'
-	@MYPYPATH=$(DEVCONTAINER_SCRIPTS_DIR) $(TYPE_LINT) --package devcontainer_config
+	@printf '\033[0;36m[LINT]\033[0m types, mypy strict over devcontainer_config and gd_kit\n'
+	@MYPYPATH=$(PYTHON_SRC_PATH) $(TYPE_LINT) --package devcontainer_config --package gd_kit
 
 # The security scan: bandit over SECURITY_FILES at every severity, with the rules
 # [tool.bandit] skips named in pyproject.toml, each tied to the issue that removes it.
@@ -1643,7 +1685,7 @@ lint-private:
 # commit in that range instead, oldest first (E2-F1-S2-T1). Exit 1 on any
 # finding; there is no ignore list.
 lint-secrets:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli lint-secrets $(if $(RANGE),--range $(RANGE),)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli lint-secrets $(if $(RANGE),--range $(RANGE),)
 
 format:
 	@printf '\033[0;36m[FORMAT]\033[0m markdown (%s files)\n' "$(words $(MD_FILES))"
@@ -1669,23 +1711,23 @@ hooks-run: lint
 # Runs on pre-push (E2-F2-S1-T1), now the full CI set in order: the same
 # lint pre-commit runs, then a secrets scan of every commit in the pushed
 # range, derived from git's own pre-push stdin and read by
-# devcontainer_config.githooks, then the same test and coverage steps the
+# gd_kit.githooks, then the same test and coverage steps the
 # CI test job runs. lint runs first so a pre-push failure never reaches the
 # (slower) history scan needlessly. stdin: git's ref list flows through the
 # range scan's recipe line unredirected, into hooks-pre-push, the one
 # reader; the two make invocations after it take < /dev/null so neither
 # pytest run can consume git's stdin.
 hooks-run-push: lint
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli hooks-pre-push
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli hooks-pre-push
 	@$(MAKE) --no-print-directory test < /dev/null
 	@$(MAKE) --no-print-directory coverage < /dev/null
 
-# Hook content lives in devcontainer_config.githooks, not here (E2-F2-S1-T1):
+# Hook content lives in gd_kit.githooks, not here (E2-F2-S1-T1):
 # this delegates instead of writing hook bodies inline, so that content has
 # exactly one source. install_hooks is idempotent and refuses to overwrite a
 # hook it did not author.
 hooks-install:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli hooks-install
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli hooks-install
 
 hooks-uninstall:
 	@rm -f .git/hooks/pre-commit .git/hooks/pre-push
@@ -1700,10 +1742,10 @@ hooks-uninstall:
 # the cli's argparse choices=). Native-Mac operations: no devcontainer,
 # docker or AWS involvement anywhere under these targets.
 skills-install:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli skills-install --agent "$(AGENT)" --scope "$(SCOPE)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-install --agent "$(AGENT)" --scope "$(SCOPE)"
 
 skills-remove:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli skills-remove --agent "$(AGENT)" --scope "$(SCOPE)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-remove --agent "$(AGENT)" --scope "$(SCOPE)"
 
 skills-list:
-	@PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR) python3 -m devcontainer_config.cli skills-list --agent "$(AGENT)" --scope "$(SCOPE)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-list --agent "$(AGENT)" --scope "$(SCOPE)"

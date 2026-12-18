@@ -1,0 +1,14 @@
+"""Release and repository tooling that more than one repository shares.
+
+Standard library only. The modules are independent of each other except where one names another:
+
+- `conventional`: which pull request titles are approved, and the release level each one makes;
+- `semver`: versions, the newest release tag for a prefix, the next version a set of titles calls
+  for, and the path filter that narrows which commits count;
+- `release`: tag, push and create the GitHub Release for the version the titles call for;
+- `secrets_scan`: generic secret detectors and the staged-index and commit-range scans;
+- `githooks`: pre-commit and pre-push hook content, installation and push-range derivation;
+- `github_settings`: the repository settings and branch ruleset a JSON file declares, verified
+  against the live repository and applied to it;
+- `runner` and `gitcmd`: the injected command runner and the one git subprocess wrapper.
+"""

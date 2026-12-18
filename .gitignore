@@ -49,6 +49,10 @@
 # nothing exists at that path for git to stat.
 !/provider/
 !/remote-instances/
+# The shared release and repository tooling, a small standard-library package the repository
+# reaches through PYTHONPATH, and the declared GitHub settings that tooling verifies and applies.
+!/packages/
+!/config/
 # The folder is tracked so it exists in a fresh clone; what you clone into
 # it is not. VS Code still finds those repositories, because its scan walks
 # directories rather than consulting .gitignore.

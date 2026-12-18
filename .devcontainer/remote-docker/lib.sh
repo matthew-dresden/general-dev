@@ -7,6 +7,11 @@ case "${BASH_SOURCE[0]}" in
   *) RD_DIR="$PWD" ;;
 esac
 
+# The two source trees every `python3 -m devcontainer_config...` runs from: the package itself,
+# and gd_kit, which it imports. Defined once here; each script that runs Python names it as
+# PYTHONPATH rather than rebuilding the path, so a third tree is one edit.
+RD_PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts:${RD_DIR}/../../packages/gd-kit/src"
+
 RD_RED=$'\033[0;31m'
 RD_GREEN=$'\033[0;32m'
 RD_CYAN=$'\033[0;36m'
@@ -152,9 +157,7 @@ rd_resolve_instance_quiet() {
   RD_INSTANCE_CALLER="${INSTANCE:-}"
   export RD_INSTANCE_CALLER
 
-  local repo_root scripts_dir block line resolver_env
-  repo_root="$(cd "${RD_DIR}/../.." && pwd)"
-  scripts_dir="${repo_root}/.claude/plugins/devcontainer/scripts"
+  local block line resolver_env
   resolver_env=()
 
   # ENGINE names one engine explicitly; when it names a remote instance, that
@@ -167,7 +170,7 @@ rd_resolve_instance_quiet() {
     resolver_env+=(INSTANCE="$ENGINE")
   fi
 
-  block="$(env ${resolver_env[@]+"${resolver_env[@]}"} PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli resolve-instance 2>&1)" \
+  block="$(env ${resolver_env[@]+"${resolver_env[@]}"} PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli resolve-instance 2>&1)" \
     || { RD_RESOLVE_DIAGNOSIS="$block"; return 1; }
 
   # Only KEY=VALUE lines are consumed; a warning the resolver printed to
@@ -335,15 +338,13 @@ rd_engine_context() {
     return 0
   fi
 
-  local repo_root scripts_dir resolved err candidates
-  repo_root="$(cd "${RD_DIR}/../.." && pwd)"
-  scripts_dir="${repo_root}/.claude/plugins/devcontainer/scripts"
+  local resolved err candidates
 
   if [ "$ENGINE" = "local" ]; then
     resolved="$LOCAL_DOCKER_CONTEXT"
   else
     err="$(mktemp "${TMPDIR:-/tmp}/rd-engine.XXXXXX")"
-    resolved="$(ENGINE_NAME="$ENGINE" PYTHONPATH="$scripts_dir" python3 - 2> "$err" <<'PY'
+    resolved="$(ENGINE_NAME="$ENGINE" PYTHONPATH="$RD_PYTHONPATH" python3 - 2> "$err" <<'PY'
 import os, sys
 from pathlib import Path
 

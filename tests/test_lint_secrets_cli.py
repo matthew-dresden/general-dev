@@ -1,7 +1,7 @@
 """Tests for devcontainer_config.cli: the `lint-secrets` command (spec Section 4.6).
 
 The `devcontainer_config` import is deferred into function bodies (via
-`gitfixtures.import_cli` / `gitfixtures.import_secrets`) instead of done once
+`gitfixtures.import_cli` / `gitfixtures.import_secrets_scan`) instead of done once
 at module scope, for the same reason documented in `tests/test_repo.py`: the
 TDD RED gate stashes this unit's production-source files and re-runs a
 single named test node, and a module-level
@@ -18,9 +18,9 @@ shared with `tests/test_repo.py`, `tests/test_cli.py` and
 `tests/test_secrets_range.py`, rather than being redefined here.
 
 No credential-shaped literal is ever stored pre-assembled in this file. A
-positive sample is built at run time from `devcontainer_config.secrets
+positive sample is built at run time from `gd_kit.secrets_scan
 .SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix, the same discipline
-`tests/test_secrets.py` documents for the scanner's own case table, so this
+`tests/test_secrets_scan.py` documents for the scanner's own case table, so this
 file itself never becomes something a future `make lint-secrets` run would
 flag.
 
@@ -51,7 +51,7 @@ from gitfixtures import (
     credential_line,
     generated_root,
     import_cli,
-    import_secrets,
+    import_secrets_scan,
     init_repo,
     rev_parse,
     run_cli,
@@ -73,6 +73,17 @@ def _plugin_scripts_module_path(*parts: str) -> Path:
         / "devcontainer"
         / "scripts"
         / "devcontainer_config"
+        / Path(*parts)
+    )
+
+
+def _gd_kit_module_path(*parts: str) -> Path:
+    return (
+        Path(__file__).resolve().parents[1]
+        / "packages"
+        / "gd-kit"
+        / "src"
+        / "gd_kit"
         / Path(*parts)
     )
 
@@ -180,7 +191,7 @@ def _write_hostcreds_manifest(root: Path, entries: dict[str, dict[str, str]]) ->
 class _QueuedHostCredsRunner:
     """The fake `hostcreds.subprocess_runner`: answers from a queue, spawns nothing.
 
-    `secrets` wires the production runner directly into `_scan_sources` (no
+    `secrets` wires the production runner directly into `_load_hostcreds` (no
     runner parameter threads through `run_staged_scan`, matching how the
     shell.env loaders are wired), so patching this module attribute is the
     seam: the real manifest and the real resolver dispatch run, but every
@@ -360,12 +371,12 @@ def test_outside_git_work_tree_errors(
 
 
 def test_staged_paths_raises_when_root_is_not_a_git_work_tree(tmp_path: Path) -> None:
-    """Error Handling Contract: `secrets.staged_paths` itself refuses a non-repository root."""
-    secrets = import_secrets()
+    """Error Handling Contract: `secrets_scan.staged_paths` itself refuses a non-repository root."""
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
 
-    with pytest.raises(secrets.SecretScanError, match="not a git work tree") as exc_info:
-        secrets.staged_paths(root)
+    with pytest.raises(secrets_scan.SecretScanError, match="not a git work tree") as exc_info:
+        secrets_scan.staged_paths(root)
 
     assert str(root) in str(exc_info.value)
 
@@ -373,13 +384,13 @@ def test_staged_paths_raises_when_root_is_not_a_git_work_tree(tmp_path: Path) ->
 def test_staged_paths_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Error Handling Contract: `secrets.staged_paths` names the missing `git` binary."""
-    secrets = import_secrets()
+    """Error Handling Contract: `secrets_scan.staged_paths` names the missing `git` binary."""
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     monkeypatch.setenv("PATH", "")
 
-    with pytest.raises(secrets.SecretScanError, match="git is not installed"):
-        secrets.staged_paths(root)
+    with pytest.raises(secrets_scan.SecretScanError, match="git is not installed"):
+        secrets_scan.staged_paths(root)
 
 
 def test_non_utf8_staged_blob_errors(
@@ -462,14 +473,14 @@ def test_staged_gitlink_errors_without_traceback(
 
 
 def test_staged_blob_raises_when_git_show_fails_on_a_gitlink(tmp_path: Path) -> None:
-    """Error Handling Contract: `secrets.staged_blob` itself converts the git failure."""
-    secrets = import_secrets()
+    """Error Handling Contract: `secrets_scan.staged_blob` itself converts the git failure."""
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     _stage_gitlink(root, "sub")
 
-    with pytest.raises(secrets.SecretScanError, match="cannot read staged content of sub"):
-        secrets.staged_blob(root, "sub")
+    with pytest.raises(secrets_scan.SecretScanError, match="cannot read staged content of sub"):
+        secrets_scan.staged_blob(root, "sub")
 
 
 def test_render_redacts_credential_bearing_finding(
@@ -501,8 +512,8 @@ def test_makefile_lint_secrets_is_a_lint_prerequisite() -> None:
     assert "lint-secrets" in prerequisites
 
 
-def test_makefile_lint_secrets_target_uses_the_scripts_directory_variable() -> None:
-    """The lint-secrets recipe names the CLI through a Makefile variable, not an inline path."""
+def test_makefile_lint_secrets_target_uses_the_source_path_variable() -> None:
+    """The lint-secrets recipe names the source trees through a Makefile variable, not a path."""
     makefile_text = (_repo_root() / "Makefile").read_text(encoding="utf-8")
 
     match = re.search(r"^lint-secrets:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE)
@@ -510,6 +521,7 @@ def test_makefile_lint_secrets_target_uses_the_scripts_directory_variable() -> N
     recipe = match.group(1)
 
     assert "devcontainer_config.cli" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
     assert ".claude/plugins/devcontainer/scripts" not in recipe
 
 
@@ -643,10 +655,16 @@ def test_sys_exit_call_sites_are_exactly_the_public_entry_points() -> None:
         assert last_statement.value is exit_calls_in_body[0]
 
 
-def test_secrets_module_never_calls_sys_exit() -> None:
-    """AC-FUNC-006: secrets.py raises SecretScanError and never exits."""
-    secrets_source = _plugin_scripts_module_path("secrets.py").read_text(encoding="utf-8")
-    secrets_tree = ast.parse(secrets_source)
+@pytest.mark.parametrize(
+    "module_path",
+    [
+        pytest.param(_plugin_scripts_module_path("secrets.py"), id="devcontainer_config.secrets"),
+        pytest.param(_gd_kit_module_path("secrets_scan.py"), id="gd_kit.secrets_scan"),
+    ],
+)
+def test_the_secrets_modules_never_call_sys_exit(module_path: Path) -> None:
+    """AC-FUNC-006: the secrets modules raise SecretScanError and never exit."""
+    secrets_tree = ast.parse(module_path.read_text(encoding="utf-8"))
 
     assert "sys" not in _imported_top_level_modules(secrets_tree)
     assert _sys_exit_call_sites(secrets_tree) == []

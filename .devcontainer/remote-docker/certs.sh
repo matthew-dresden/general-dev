@@ -49,15 +49,13 @@ if [ "$(rd_engine_kind)" = "ssh" ]; then
     "no TLS material exists for ssh engines; nothing to issue, publish or install for one. The engine's own surface: make engine-verify INSTANCE=${INSTANCE}"
 fi
 
-REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
-SCRIPTS_DIR="${REPO_ROOT}/.claude/plugins/devcontainer/scripts"
 # The resolver owns the certificate directory (spec Section 9); its parent is
 # the root the module takes, so an operator who sets DOCKER_CONFIG has both
 # halves agree rather than writing under one directory and reading another.
 CERTS_ROOT="$(dirname "$CERTS_DIR")"
 
 run_certs() {
-  PYTHONPATH="$SCRIPTS_DIR" python3 -m devcontainer_config.certs "$@" \
+  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.certs "$@" \
     --instance "$INSTANCE" --root "$CERTS_ROOT"
 }
 
@@ -78,7 +76,7 @@ case "$command" in
       # vault's secrets, never a value. The az CLI is ambiently logged in,
       # so no profile and no region ride the call.
       rd_require_cmd az "Install: brew install azure-cli"
-      PYTHONPATH="$SCRIPTS_DIR" python3 -m devcontainer_config.transport_azure install-material \
+      PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.transport_azure install-material \
         --instance "$INSTANCE" \
         --daemon-user "$REMOTE_DAEMON_USER"
       rd_ok "'${INSTANCE}' installed its TLS material and started its daemon."
@@ -96,7 +94,7 @@ case "$command" in
     else
       rd_require_cmd aws "Install: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
       rd_check_aws_auth
-      PYTHONPATH="$SCRIPTS_DIR" python3 -m devcontainer_config.transport install-material \
+      PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.transport install-material \
         --instance "$INSTANCE" \
         --instance-id "$REMOTE_INSTANCE_ID" \
         --profile "$REMOTE_AWS_PROFILE" \

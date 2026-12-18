@@ -242,5 +242,5 @@ def test_makefile_creds_init_runs_the_cli_subcommand_on_the_host() -> None:
     creds = re.search(r"^creds-init:\n((?:\t.*\n)+)", text, re.MULTILINE)
     assert creds is not None, "no creds-init target in the Makefile"
     recipe = creds.group(1)
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
     assert "python3 -m devcontainer_config.cli creds-init" in recipe

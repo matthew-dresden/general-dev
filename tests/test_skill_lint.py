@@ -94,8 +94,21 @@ _CHECKS_HEADER = "| Check | Prevents | Failure message | Remedy |"
 _INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE)
 # A bare cross-reference: `gd-` plus at least one name segment, not preceded
 # or followed by a character that would make it a different word or a longer
-# name. `gd-<name>` placeholders and a bare `gd-` prefix never match.
-_REFERENCE_PATTERN = re.compile(r"(?<![\w-])gd-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])")
+# name. `gd-<name>` placeholders and a bare `gd-` prefix never match. The shared
+# package is named like a skill without being one, so exactly two spellings of
+# `gd-kit` are not references: the directory `packages/gd-kit` and the page
+# `gd-kit.md`. Every other `gd-` name is still checked, whatever its directory
+# or extension, and a bare `gd-kit` in prose still is.
+_REFERENCE_PATTERN = re.compile(
+    r"""
+    (?<![\w-])                      # not the tail of a longer word or name
+    (?:(?<!packages/)|(?!gd-kit(?![\w-])))  # not the kit directory: `packages/` then `gd-kit`
+    (?!gd-kit\.md\b)                # not the kit page
+    gd-[a-z0-9]+(?:-[a-z0-9]+)*     # the name
+    (?![\w-])                       # not the head of a longer name
+    """,
+    re.VERBOSE,
+)
 
 
 def _parse_markdown_table(
@@ -1170,3 +1183,33 @@ def test_real_repository_has_no_findings() -> None:
         answers,
     )
     assert findings == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the package lives in packages/gd-kit",
+        "see `packages/gd-kit/src/gd_kit` for the code",
+        "[the kit](gd-kit.md) and docs/gd-kit.md",
+        "an absolute link ../docs/gd-kit.md#modules",
+    ],
+)
+def test_the_kit_directory_and_page_are_not_skill_references(text: str) -> None:
+    assert _REFERENCE_PATTERN.findall(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        pytest.param("packages/gd-other/src", ["gd-other"], id="another-package-directory"),
+        pytest.param("see docs/gd-other.md", ["gd-other"], id="another-page"),
+        pytest.param("the gd-kit package", ["gd-kit"], id="kit-named-as-a-skill-in-prose"),
+        pytest.param("packages/gd-kit-extra", ["gd-kit-extra"], id="longer-kit-name-directory"),
+        pytest.param("see gd-kit-extra.md", ["gd-kit-extra"], id="longer-kit-name-page"),
+        pytest.param("gd-kit.mdx", ["gd-kit"], id="another-extension"),
+        pytest.param("run gd-help then gd-quality", ["gd-help", "gd-quality"], id="skills"),
+        pytest.param("/gd-quality", ["gd-quality"], id="slash-prefixed-skill"),
+    ],
+)
+def test_every_other_gd_name_is_still_a_skill_reference(text: str, names: list[str]) -> None:
+    assert _REFERENCE_PATTERN.findall(text) == names

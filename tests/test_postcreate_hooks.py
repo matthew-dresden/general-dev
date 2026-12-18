@@ -36,8 +36,8 @@ from conftest import (
     _provisioning_flow_required_steps_prose,
     _provisioning_flow_table,
 )
-from devcontainer_config.githooks import HOOK_NAMES, hook_body
 from devcontainer_config.repo import find_root
+from gd_kit.githooks import HOOK_NAMES, hook_body
 
 _FORGIVING_SUFFIXES: tuple[str, ...] = ("|| true", "|| :", "; true", "2>/dev/null", "> /dev/null")
 
@@ -216,7 +216,7 @@ def test_host_and_container_share_one_hook_body_renderer() -> None:
     invoke the identical target name; since that target is the only place
     either installs hooks from -- and it delegates to
     `devcontainer_config.cli`, which renders content through
-    `devcontainer_config.githooks.hook_body` -- there is exactly one
+    `gd_kit.githooks.hook_body` -- there is exactly one
     renderer either install path can reach.
     """
     target = _hooks_install_target()
@@ -357,7 +357,7 @@ def test_render_helper_takes_no_shell_argument() -> None:
     """The block is the same text for bash and zsh; a shell argument would be dead."""
     body = _function_body("render_hostcreds_shell_block")
     assert "local shell" not in body
-    assert '"${DEVCONTAINER_SCRIPTS_DIR}"' in body
+    assert '"${DEVCONTAINER_SCRIPTS_DIR}:${GD_KIT_SRC_DIR}"' in body
 
 
 def test_configure_shell_env_appends_the_block_to_the_bash_startup_file() -> None:

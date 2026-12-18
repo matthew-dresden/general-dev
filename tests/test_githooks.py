@@ -1,4 +1,4 @@
-"""Tests for devcontainer_config.githooks: hook content, installation and
+"""Tests for gd_kit.githooks: hook content, installation and
 
 push-range derivation (spec Section 4.5).
 
@@ -13,12 +13,12 @@ below is a local, minimal primitive that stays local rather than joining
 Manifest, the same discipline `tests/test_cli.py` documents for its own
 local `_run_cli_with_stdin`.
 
-The `devcontainer_config` import is deferred into `import_githooks`, called
+The `gd_kit` import is deferred into `import_githooks`, called
 from inside each test body, for the same reason every other test file in
 this suite documents (see `tests/test_repo.py`'s module docstring in full):
 the TDD RED gate stashes this unit's production-source files and re-runs a
 single named test node, and a module-level
-`from devcontainer_config.githooks import ...` would fail COLLECTION for the
+`from gd_kit.githooks import ...` would fail COLLECTION for the
 whole file instead of failing the one test for the real reason. This helper
 is defined locally, not added to `tests/gitfixtures.py`, because that file
 is outside this task's Changes Manifest.
@@ -52,11 +52,11 @@ _ZERO_SHA = "0" * 40
 
 
 def import_githooks() -> ModuleType:
-    """Import devcontainer_config.githooks from inside a function body.
+    """Import gd_kit.githooks from inside a function body.
 
     See the module docstring for why this is not a module-level import.
     """
-    return importlib.import_module("devcontainer_config.githooks")
+    return importlib.import_module("gd_kit.githooks")
 
 
 def _fake_sha() -> str:
@@ -73,7 +73,7 @@ def _empty_tree_object_id_for_test(root: Path) -> str:
     """The empty-tree object id under `root`, derived independently of production code.
 
     Runs `git hash-object -t tree --stdin` directly rather than calling
-    `devcontainer_config.secrets.empty_tree_object_id` or any githooks
+    `gd_kit.gitcmd.empty_tree_object_id` or any githooks
     helper, so a wrong value returned by the function under test could not
     also make its own expectation wrong.
     """
@@ -122,7 +122,7 @@ def test_hook_body_execs_its_target_and_names_the_module(hook_name: str, exec_ta
 
     assert body.startswith("#!/usr/bin/env sh\n")
     assert f"exec make {exec_target}\n" in body
-    assert "devcontainer_config.githooks" in body
+    assert "# Written by gd_kit.githooks; do not hand-edit.\n" in body
 
 
 def test_hook_body_shares_one_template_between_both_hooks() -> None:
@@ -573,8 +573,84 @@ def test_install_hooks_refuses_a_hook_it_did_not_write(tmp_path: Path) -> None:
     message = str(exc_info.value)
     assert message.startswith("ERROR:")
     assert "pre-commit" in message
-    assert "not written by devcontainer_config.githooks" in message
+    assert "not written by gd_kit.githooks" in message
     assert "re-run" in message.lower()
+
+
+_CURRENT_MARKER = "# Written by gd_kit.githooks; do not hand-edit."
+_EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
+
+@pytest.mark.parametrize("marker", [_CURRENT_MARKER, _EARLIER_MARKER])
+def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
+    tmp_path: Path, marker: str
+) -> None:
+    """The two modules that ever wrote this hook are the only authors install recognizes.
+
+    The earlier marker is the line a previous release wrote, so a hook it left behind is upgraded;
+    a stale hook with the current marker is rewritten.
+    """
+    githooks = import_githooks()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    hooks_dir = root / ".git" / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    earlier = hooks_dir / "pre-commit"
+    earlier.write_text(
+        githooks.hook_body("pre-commit").replace(_CURRENT_MARKER, marker) + "# stale\n",
+        encoding="utf-8",
+    )
+
+    written = githooks.install_hooks(root)
+
+    assert earlier in written
+    assert earlier.read_text(encoding="utf-8") == githooks.hook_body("pre-commit")
+
+
+def test_the_marker_a_new_hook_carries_is_the_current_one() -> None:
+    githooks = import_githooks()
+
+    assert _CURRENT_MARKER in githooks.hook_body("pre-commit").splitlines()
+
+
+@pytest.mark.parametrize(
+    "marker_line",
+    [
+        pytest.param("# Written by hand; do not hand-edit.", id="not-a-module-name"),
+        pytest.param("# Written by gd_kit.githooks", id="no-suffix"),
+        pytest.param("# written by gd_kit.githooks; do not hand-edit.", id="lowercase"),
+        pytest.param("echo Written by gd_kit.githooks; do not hand-edit.", id="not-a-comment"),
+        pytest.param("# Written by acme.hookmgr; do not hand-edit.", id="another-tools-marker"),
+        pytest.param("# Written by an_earlier.githooks; do not hand-edit.", id="unknown-module"),
+        pytest.param("    # Written by gd_kit.githooks; do not hand-edit.", id="indented"),
+        pytest.param("\t# Written by gd_kit.githooks; do not hand-edit.", id="tab-indented"),
+        pytest.param("# Written by gd_kit.githooks; do not hand-edit. Extra.", id="trailing-text"),
+        pytest.param("# Written by gd_kit.githooks; do not hand-edit. ", id="trailing-space"),
+    ],
+)
+def test_a_hook_that_merely_resembles_the_marker_is_still_a_developers_own(
+    tmp_path: Path, marker_line: str
+) -> None:
+    githooks = import_githooks()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    hooks_dir = root / ".git" / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    (hooks_dir / "pre-commit").write_text(
+        f"#!/usr/bin/env sh\n{marker_line}\nexec make hooks-run\n", encoding="utf-8"
+    )
+
+    with pytest.raises(githooks.GitHooksError, match="not written by gd_kit.githooks"):
+        githooks.install_hooks(root)
+
+
+def test_each_hook_ends_by_exec_of_its_make_target_so_a_repository_needs_only_those_targets() -> (
+    None
+):
+    githooks = import_githooks()
+
+    for hook_name, target in (("pre-commit", "hooks-run"), ("pre-push", "hooks-run-push")):
+        assert githooks.hook_body(hook_name).splitlines()[-1] == f"exec make {target}"
 
 
 def test_ranges_from_push_refs_errors_on_a_malformed_line(tmp_path: Path) -> None:
@@ -623,7 +699,7 @@ def test_hooks_install_recipe_has_no_hook_body_text_of_its_own() -> None:
 def test_hooks_run_push_target_runs_the_full_ci_set_in_order() -> None:
     """AC-FUNC-004 / AC-TEST-005: hooks-run-push mirrors the CI set, in order.
 
-    The pre-push hook's body is unchanged -- devcontainer_config.githooks
+    The pre-push hook's body is unchanged -- gd_kit.githooks
     renders `exec make hooks-run-push` -- so this target is the one place
     the CI set is mirrored for a push: lint (the hook's prerequisite), then
     devcontainer_config.cli hooks-pre-push's range scan, then `make test`,

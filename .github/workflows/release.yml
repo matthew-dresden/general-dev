@@ -6,7 +6,9 @@ name: Release
 # the pr-title check holds every title to an approved Conventional Commit prefix,
 # so the titles merged since the last tag decide the version: `!` is a major
 # release, `feat` a minor one, any other type a patch. The decision lives in
-# devcontainer_config.plugin_release, which is tested; this workflow only runs it.
+# gd_kit.release and devcontainer_config.plugin_release, which are tested; this
+# workflow only runs `make release`, the same command a developer runs, so the
+# Makefile owns the Python path and this file holds none.
 
 on:
   push:
@@ -32,7 +34,6 @@ jobs:
       # The annotated tag records who made it.
       GIT_COMMITTER_NAME: github-actions[bot]
       GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-      PYTHONPATH: .claude/plugins/devcontainer/scripts
     steps:
       # The full history, so every existing release tag is present to compare against.
       - uses: actions/checkout@v4
@@ -41,4 +42,4 @@ jobs:
 
       - name: Tag and release the plugin when its version is new
         shell: bash
-        run: python3 -m devcontainer_config.plugin_release
+        run: make release

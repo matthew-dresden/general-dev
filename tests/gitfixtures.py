@@ -14,17 +14,18 @@ module under `tests/` importable by name, so no shared-fixture module needs
 to contest that path.
 
 The `devcontainer_config` import is deferred into the function bodies below
-(`import_cli` / `import_secrets`) instead of done once at module scope, for
+(`import_cli` / `import_secrets` / `import_secrets_scan`) instead of done once at module scope, for
 the reason every consumer's own module docstring documents: the TDD RED gate
 stashes a unit's production-source files and re-runs a single named test
-node, and a module-level `from devcontainer_config... import ...` here would
+node, and a module-level `from devcontainer_config... import ...` (or a
+`gd_kit` one) here would
 fail COLLECTION for every consumer that imports this module, instead of
 failing only the one test for the real reason.
 
 No credential-shaped literal is ever stored pre-assembled in this file.
 `credential_line` builds a positive sample at run time from
-`devcontainer_config.secrets.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
-the same discipline `tests/test_secrets.py` documents for the scanner's own
+`gd_kit.secrets_scan.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
+the same discipline `tests/test_secrets_scan.py` documents for the scanner's own
 case table, so this module itself never becomes something a future
 `make lint-secrets` run would flag.
 """
@@ -49,16 +50,66 @@ import pytest
 # `git config`, and the guard's hooks then refuse the fixture's commits.
 _GIT_CONFIG_VARIABLE = re.compile(r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$")
 
+_LOCAL_ENV_VARS_COMMAND = ("git", "rev-parse", "--local-env-vars")
+
+
+def git_local_env_variables() -> tuple[str, ...]:
+    """The variables git treats as local to one repository, as the installed git reports them.
+
+    `git rev-parse --local-env-vars` prints the names, one per line, and needs no repository to do
+    it. Asking git keeps the set in step with the git that runs the tests, which a copy kept here
+    would not be. This is the one place that produces it. It raises, naming the command, when git
+    cannot be run, exits non-zero or names nothing, because an empty set would scrub nothing and
+    leave the suite able to act on the repository that runs it.
+    """
+    shown = " ".join(_LOCAL_ENV_VARS_COMMAND)
+    try:
+        done = subprocess.run(_LOCAL_ENV_VARS_COMMAND, capture_output=True, text=True, check=False)
+    except OSError as error:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` could "
+            f"not be run ({error}); install git and put it on PATH"
+        ) from error
+    if done.returncode != 0:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` exited "
+            f"with status {done.returncode}: {done.stderr.strip()}"
+        )
+    names = tuple(done.stdout.split())
+    if not names:
+        raise RuntimeError(
+            f"cannot derive the variables git treats as local to a repository: `{shown}` printed "
+            "no variable names"
+        )
+    return names
+
+
+# The environment variables that name which repository, work tree and index `git` acts on, and the
+# rest that git itself calls local to a repository (`git_local_env_variables`). Git exports them to
+# every hook it runs: the pre-push hook starts with `GIT_DIR` set to the absolute git directory of
+# the repository being pushed from. A suite started from a hook therefore inherits them, and every
+# fixture `git init`, `git add` and `git commit` would act on the repository that runs the tests
+# instead of the temporary directory it was given, overwriting its index and rewriting its config.
+# Tests must never act on the repository that runs them, so they are dropped from every
+# environment this module hands to `git`, and the whole session runs without them. Derived once,
+# when this module is imported, so `hermetic_git_env` starts no process.
+REPOSITORY_LOCATING_VARIABLES: tuple[str, ...] = git_local_env_variables()
+
 
 def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
     """`env` with git configured by the repository alone, never by the process around it.
 
-    Every variable that injects git configuration is dropped, then the global config is pointed at
-    an empty file and the system config is switched off, so a fixture repository's own
-    `git config` is the only configuration `git` reads. Nothing else in `env` changes, and `env`
-    itself is not touched.
+    Every variable that injects git configuration or names the repository to act on
+    (`REPOSITORY_LOCATING_VARIABLES`) is dropped, then the global config is pointed at an empty
+    file and the system config is switched off, so a fixture repository's own `git config` is the
+    only configuration `git` reads, and `git` finds that repository from its working directory
+    alone. Nothing else in `env` changes, and `env` itself is not touched.
     """
-    kept = {name: value for name, value in env.items() if not _GIT_CONFIG_VARIABLE.match(name)}
+    kept = {
+        name: value
+        for name, value in env.items()
+        if not _GIT_CONFIG_VARIABLE.match(name) and name not in REPOSITORY_LOCATING_VARIABLES
+    }
     kept["GIT_CONFIG_GLOBAL"] = os.devnull
     kept["GIT_CONFIG_NOSYSTEM"] = "1"
     return kept
@@ -73,11 +124,19 @@ def import_cli() -> ModuleType:
 
 
 def import_secrets() -> ModuleType:
-    """Import devcontainer_config.secrets from inside a function body.
+    """Import devcontainer_config.secrets (the general-dev sources) from inside a function body.
 
     See the module docstring for why this is not a module-level import.
     """
     return importlib.import_module("devcontainer_config.secrets")
+
+
+def import_secrets_scan() -> ModuleType:
+    """Import gd_kit.secrets_scan (the generic scanner) from inside a function body.
+
+    See the module docstring for why this is not a module-level import.
+    """
+    return importlib.import_module("gd_kit.secrets_scan")
 
 
 def generated_root(tmp_path: Path) -> Path:
@@ -160,8 +219,8 @@ def credential_line() -> str:
     Composed from `SAMPLE_PREFIXES`, never stored pre-assembled: see the
     module docstring for why.
     """
-    secrets = import_secrets()
-    prefix = secrets.SAMPLE_PREFIXES["aws-access-key-id"][0]
+    secrets_scan = import_secrets_scan()
+    prefix = secrets_scan.SAMPLE_PREFIXES["aws-access-key-id"][0]
     suffix = uuid.uuid4().hex.upper()[:16]
     return f"CREDENTIAL={prefix}{suffix}\n"
 

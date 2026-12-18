@@ -46,8 +46,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 from conftest import _function_body
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -65,19 +65,6 @@ _RESOLVER_CONTEXT = "resolver-context-must-not-win"
 _RESOLVER_VAULT = "gd-test-vault"
 _DELIVERY_PROJECT = "general-dev"
 _DELIVERY_INSTANCE = "fake-inst"
-
-
-def _timeout_seconds() -> float:
-    raw = os.environ.get(_TIMEOUT_ENV_VAR)
-    if raw is None:
-        return _DEFAULT_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} is not a number")
-    if value <= 0:
-        pytest.fail(f"{_TIMEOUT_ENV_VAR}={raw!r} must be positive")
-    return value
 
 
 def _certs_text() -> str:
@@ -294,7 +281,7 @@ def _run_write_config_payload(tmp_path: Path) -> Path:
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=_timeout_seconds(),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
         f"the reference render must succeed; stderr={result.stderr[:400]!r}"
@@ -348,7 +335,7 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
         [_BASH_BIN, str(_PUSH_SECRETS_SH)],
         capture_output=True,
         text=True,
-        timeout=_timeout_seconds(),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 

@@ -176,7 +176,7 @@ The full schema, defaults and the scanner integration are in [environment-files.
 Verify (validates the whole manifest fail-fast, no container needed):
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts \
+PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src \
   python3 -m devcontainer_config.cli creds-fragments --print-git-hosts
 ```
 

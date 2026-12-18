@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 from conftest import _makefile_text
+from test_skill_lint import _REFERENCE_PATTERN
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _README = _REPO_ROOT / "README.md"
@@ -27,8 +28,8 @@ _SKILLS_DIR = _REPO_ROOT / ".agents" / "skills"
 
 # A bare cross-reference: `gd-` plus at least one name segment, not part of a
 # longer word. The README names skills in this bare form, the same form every
-# SKILL.md cross-reference uses.
-_SKILL_NAME_IN_TEXT = re.compile(r"(?<![\w-])gd-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])")
+# SKILL.md cross-reference uses, so the skill lint scanner is the one definition.
+_SKILL_NAME_IN_TEXT = _REFERENCE_PATTERN
 
 
 def _readme() -> str:

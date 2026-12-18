@@ -44,10 +44,11 @@ REPOS_PATH="${WORK_DIR}/${DEVCONTAINER_REPOS_DIR}"
 RESMON_DISKS="${WORK_DIR}/.devcontainer/resmon-disks.py"
 VSCODE_SETTINGS_SYNC="${WORK_DIR}/.devcontainer/vscode-settings-sync.py"
 
-# Where devcontainer_config lives (Makefile:15 holds the same value for
-# 'make hooks-install' and friends). Named once here so configure_shell_env
-# does not hardcode this path inline.
+# Where devcontainer_config lives, and where gd_kit, which it imports, lives (the Makefile
+# holds the same two values as PYTHON_SRC_PATH for 'make hooks-install' and friends). Named
+# once here so configure_shell_env does not hardcode either path inline.
 DEVCONTAINER_SCRIPTS_DIR="${WORK_DIR}/.claude/plugins/devcontainer/scripts"
+GD_KIT_SRC_DIR="${WORK_DIR}/packages/gd-kit/src"
 
 USER_BIN="${USER_HOME}/.local/bin"
 
@@ -64,7 +65,7 @@ export PATH="${DEVCONTAINER_EXTRA_PATH}:${USER_BIN}:${PATH}"
 # shell-agnostic, so one text serves bash and zsh, and it is rendered once
 # and appended to both startup files configure_shell_env wires below.
 render_hostcreds_shell_block() {
-  PYTHONPATH="${DEVCONTAINER_SCRIPTS_DIR}" python3 -m devcontainer_config.cli shell-block
+  PYTHONPATH="${DEVCONTAINER_SCRIPTS_DIR}:${GD_KIT_SRC_DIR}" python3 -m devcontainer_config.cli shell-block
 }
 
 configure_shell_env() {
@@ -90,7 +91,7 @@ configure_shell_env() {
   local startup_block
   startup_block="$(render_hostcreds_shell_block)" || exit_with_error "$(printf '%s\n' \
     "devcontainer_config.cli failed to render the hostcreds startup block." \
-    "Rerun 'PYTHONPATH=${DEVCONTAINER_SCRIPTS_DIR} python3 -m devcontainer_config.cli shell-block'" \
+    "Rerun 'PYTHONPATH=${DEVCONTAINER_SCRIPTS_DIR}:${GD_KIT_SRC_DIR} python3 -m devcontainer_config.cli shell-block'" \
     "from ${WORK_DIR} to see the underlying error.")"
 
   # Idempotent: a rebuild or a manual rerun of this function must not

@@ -85,9 +85,9 @@ def test_skills_recipe_delegates_to_the_cli_subcommand(target: str) -> None:
     recipe = _target_recipe_body(_makefile_text(), target)
     assert f"devcontainer_config.cli {target}" in recipe, (
         f"{target} must delegate to `devcontainer_config.cli {target}` "
-        "(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)), not re-implement it"
+        "(PYTHONPATH=$(PYTHON_SRC_PATH)), not re-implement it"
     )
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 @pytest.mark.parametrize("target", SKILLS_TARGETS)

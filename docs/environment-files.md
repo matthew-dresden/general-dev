@@ -437,7 +437,7 @@ The gcp kind's state store (one GCS bucket per instance, in the project the depl
 
 `.claude/plugins/devcontainer/scripts/devcontainer_config/instances.py` is the single module that turns an instance name into every artifact spec Section 9's addressing table names (the Terragrunt directory, the state key, the docker context, the Parameter Store prefix, the certificate directory, the recorded EC2 instance id, and the recorded forwarded port) and the single module that decides which instance a command means.
 
-- `resolve-instance` is its entry point (`PYTHONPATH=.claude/plugins/devcontainer/scripts python3 -m devcontainer_config.cli resolve-instance`): it prints the resolved name and the statically derivable half of the addressing block, everything except the forwarded port, which needs a real docker context, as one `KEY=value` line per artifact on stdout, so the shell layer reads values rather than re-deriving them.
+- `resolve-instance` is its entry point (`PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3 -m devcontainer_config.cli resolve-instance`): it prints the resolved name and the statically derivable half of the addressing block, everything except the forwarded port, which needs a real docker context, as one `KEY=value` line per artifact on stdout, so the shell layer reads values rather than re-deriving them.
 - It prints nothing to stdout and exits 1 with the operator-facing text on stderr on any resolution failure.
 
 The certificate-directory row honors `DOCKER_CONFIG`, the real docker CLI's own variable for relocating its configuration home, so an operator who has moved it also gets certificate material addressed under the same, moved location:
@@ -460,7 +460,7 @@ The block `resolve-instance` prints is resolver output, not a set of variables t
 
 `DEFAULT_REMOTE_INSTANCE` is the second step of the instance-resolution order, evaluated once per resolution by `instances.resolve`:
 
-1. `INSTANCE` in the process environment. Every remote make target accepts it (`make <target> INSTANCE=<name>`, or `INSTANCE=<name> make <target>`, both spellings travel to the recipes); outside make, set it directly in the environment the resolver runs in: `INSTANCE=<name> PYTHONPATH=.claude/plugins/devcontainer/scripts python3 -m devcontainer_config.cli resolve-instance`.
+1. `INSTANCE` in the process environment. Every remote make target accepts it (`make <target> INSTANCE=<name>`, or `INSTANCE=<name> make <target>`, both spellings travel to the recipes); outside make, set it directly in the environment the resolver runs in: `INSTANCE=<name> PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3 -m devcontainer_config.cli resolve-instance`.
 2. `DEFAULT_REMOTE_INSTANCE` from `shell.env`.
 3. The sole directory under `remote-instances/`, when exactly one is configured.
 4. Otherwise: failure.

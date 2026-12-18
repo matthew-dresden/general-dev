@@ -42,6 +42,7 @@ from pathlib import Path
 import pytest
 from conftest import _repo_root
 from devcontainer_config import state_store
+from markdown_blocks import records, strip_code
 
 _AZURE = _repo_root() / "provider" / "azure"
 _AZURE_REMOTE_INANCES_ROOT = _repo_root() / "remote-instances" / "root-azure.hcl"
@@ -638,15 +639,19 @@ def test_every_submodule_declares_the_version_floors() -> None:
 
 
 def test_the_readme_documents_every_root_input() -> None:
-    """Every root variable appears in the README's input table, and vice versa."""
+    """Every root variable appears in the README's input list, and vice versa."""
     variables_text = _read(_AZURE / "variables.tf")
     readme = _read(_AZURE / "README.md")
     declared = set(re.findall(r'^variable "([^"]+)"', variables_text, re.MULTILINE))
-    # Scoped to the Inputs section: the Outputs table's rows share the
-    # table syntax but name outputs, not inputs.
+    # Scoped to the Inputs section: the Outputs list's items share the list
+    # syntax but name outputs, not inputs.
     inputs_section = readme.split("## Inputs", 1)[1].split("## Outputs", 1)[0]
-    documented = set(re.findall(r"^\| `([a-z_]+)` \|", inputs_section, re.MULTILINE))
+    documented = {
+        strip_code(record.first)
+        for record in records(inputs_section)
+        if re.fullmatch(r"`[a-z_]+`", record.first)
+    }
     missing = sorted(declared - documented)
-    assert not missing, f"the README's input table is missing: {missing}"
+    assert not missing, f"the README's input list is missing: {missing}"
     stale = sorted(documented - declared)
-    assert not stale, f"the README's input table documents nonexistent inputs: {stale}"
+    assert not stale, f"the README's input list documents nonexistent inputs: {stale}"

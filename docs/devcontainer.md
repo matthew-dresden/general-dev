@@ -549,11 +549,11 @@ duplicated between the two `.git/hooks/*` files.
 
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files
   untracked, no nested repos, JSON parses, shellcheck over every tracked shell
-  script, ruff over the Python (lint rules and formatting), mypy over the
-  `devcontainer_config` and `gd_kit` packages, bandit over the tracked Python
-  outside the tests, actionlint over the workflows, markdown, US English
-  spelling, no em or en dash in any tracked file, and a secrets scan of whatever
-  is currently staged.
+  script, ruff over the Python (lint rules and formatting), mypy in strict
+  mode over every tracked Python file, bandit over the tracked Python outside
+  the tests, actionlint over the workflows, markdown, US English spelling, no
+  em or en dash in any tracked file, and a secrets scan of whatever is
+  currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint` first and then
   scans every commit in the pushed range, not just the tip.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>`
@@ -573,11 +573,9 @@ duplicated between the two `.git/hooks/*` files.
 Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
-  every tracked file it covers, except two scopes that are narrower than git
-  tracks: bandit skips `tests/` ([issue
-  #66](https://github.com/matthew-dresden/general-dev/issues/66)), and mypy
-  checks the `devcontainer_config` and `gd_kit` packages, not every tracked
-  Python file. A finding is fixed in the code or the document and never hidden.
+  every tracked file it covers, except bandit, which skips `tests/` ([issue
+  #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
+  fixed in the code or the document and never hidden.
 - The only skips are bandit's four, each approved by a human and each removed by
   an open issue.
 - Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most

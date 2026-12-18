@@ -831,16 +831,18 @@ def test_the_shell_lint_fails_on_an_info_level_finding_in(
 
 # One type error under each kind of Python file git tracks, each in a new file so the
 # seed is not hidden behind a `raise SystemExit` that ends a script (mypy does not read
-# code after one). The tests get a missing annotation, which only strict typing reports.
+# code after one). The file names differ because mypy refuses two files that would be
+# the same top-level module. The tests get a missing annotation, which only strict
+# typing reports.
 _MISSING_ANNOTATION = "def seeded(value):\n    return value\n"
 _WRONG_TYPE = 'SEEDED: int = "text"\n'
 _TYPE_SEEDS: dict[str, tuple[str, str, str]] = {
     "a test module": ("tests/seeded_types.py", _MISSING_ANNOTATION, "no-untyped-def"),
     "a test data module": ("tests/data/seeded_types.py", _WRONG_TYPE, "assignment"),
     "a devcontainer script": (".devcontainer/seeded-types.py", _WRONG_TYPE, "assignment"),
-    "a hook": (".claude/hooks/seeded_types.py", _WRONG_TYPE, "assignment"),
+    "a hook": (".claude/hooks/seeded_hook_types.py", _WRONG_TYPE, "assignment"),
     "a provider script": (
-        "provider/azure/modules/compute/seeded-types.py",
+        "provider/azure/modules/compute/seeded-provider-types.py",
         _WRONG_TYPE,
         "assignment",
     ),

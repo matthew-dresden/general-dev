@@ -440,6 +440,7 @@ def test_wrapped_rows_align_their_description_at_the_instruction_column(
         f"outgrew the {helpline.DESCRIPTION_MAX}-character cap: {wrapped}"
     )
 
+
 def test_make_help_snapshot_reports_a_unified_diff_naming_the_changed_line() -> None:
     """AC-TEST-003: one changed help row fails the comparison, naming the changed line in a diff.
 

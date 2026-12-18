@@ -43,9 +43,7 @@ def devcontainer_config(root):
 def main():
     root = os.environ.get("DEVCONTAINER_WORKSPACES_ROOT", "/workspaces")
     config = os.environ.get("DEVCONTAINER_CONFIG") or devcontainer_config(root)
-    default_settings = os.path.expanduser(
-        "~/.vscode-server/data/Machine/settings.json"
-    )
+    default_settings = os.path.expanduser("~/.vscode-server/data/Machine/settings.json")
     path = os.environ.get("VSCODE_MACHINE_SETTINGS", default_settings)
 
     if not os.path.exists(path):
@@ -68,14 +66,10 @@ def main():
 
     current = load(path)
     changed = {
-        key: value
-        for key, value in desired.items()
-        if key not in current or current[key] != value
+        key: value for key, value in desired.items() if key not in current or current[key] != value
     }
     if not changed:
-        print(
-            f"vscode-settings-sync: all {len(desired)} setting(s) from {config} already applied"
-        )
+        print(f"vscode-settings-sync: all {len(desired)} setting(s) from {config} already applied")
         return
 
     current.update(changed)

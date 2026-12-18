@@ -2263,8 +2263,7 @@ def test_cert_install_gcp_marker_carries_the_numeric_vm_id() -> None:
     ), "the marker records the numeric id the gate compares against"
     assert (
         "print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)')"
-        ".get('instance_name', ''))"
-        not in recipe
+        ".get('instance_name', ''))" not in recipe
     ), "the superseded instance_name marker write is gone, not dead code"
 
 

@@ -47,7 +47,6 @@ endif
 """
 
 
-
 def _make_environment() -> dict[str, str]:
     """The environment for a `make` this suite invokes itself.
 

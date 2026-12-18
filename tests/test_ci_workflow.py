@@ -60,14 +60,18 @@ import yaml
 from conftest import _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
 
-# Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1). The
+# Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
+# `devcontainer_config` package and the shared `gd_kit` package. The
 # CI coverage step no longer spells this path itself: its command is exactly
 # `make coverage`, and the Makefile-side pin in tests/test_makefile_contract.py
 # (which imports both constants from here) proves that target expands $(PYTEST)
 # with this exact path and the fail-under flag -- so CI, the Makefile and the
 # coverage tool's own configuration still cannot name different trees or
 # different thresholds.
-_PACKAGE_COVERAGE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config"
+_PACKAGE_COVERAGE_PATHS = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config",
+    "packages/gd-kit/src/gd_kit",
+)
 
 # Mirrors `[tool.coverage.report] fail_under` in pyproject.toml; see above.
 _COVERAGE_FAIL_UNDER_FLAG = "--cov-fail-under=90"

@@ -14,17 +14,18 @@ module under `tests/` importable by name, so no shared-fixture module needs
 to contest that path.
 
 The `devcontainer_config` import is deferred into the function bodies below
-(`import_cli` / `import_secrets`) instead of done once at module scope, for
+(`import_cli` / `import_secrets` / `import_secrets_scan`) instead of done once at module scope, for
 the reason every consumer's own module docstring documents: the TDD RED gate
 stashes a unit's production-source files and re-runs a single named test
-node, and a module-level `from devcontainer_config... import ...` here would
+node, and a module-level `from devcontainer_config... import ...` (or a
+`gd_kit` one) here would
 fail COLLECTION for every consumer that imports this module, instead of
 failing only the one test for the real reason.
 
 No credential-shaped literal is ever stored pre-assembled in this file.
 `credential_line` builds a positive sample at run time from
-`devcontainer_config.secrets.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
-the same discipline `tests/test_secrets.py` documents for the scanner's own
+`gd_kit.secrets_scan.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
+the same discipline `tests/test_secrets_scan.py` documents for the scanner's own
 case table, so this module itself never becomes something a future
 `make lint-secrets` run would flag.
 """
@@ -73,11 +74,19 @@ def import_cli() -> ModuleType:
 
 
 def import_secrets() -> ModuleType:
-    """Import devcontainer_config.secrets from inside a function body.
+    """Import devcontainer_config.secrets (the general-dev sources) from inside a function body.
 
     See the module docstring for why this is not a module-level import.
     """
     return importlib.import_module("devcontainer_config.secrets")
+
+
+def import_secrets_scan() -> ModuleType:
+    """Import gd_kit.secrets_scan (the generic scanner) from inside a function body.
+
+    See the module docstring for why this is not a module-level import.
+    """
+    return importlib.import_module("gd_kit.secrets_scan")
 
 
 def generated_root(tmp_path: Path) -> Path:
@@ -160,8 +169,8 @@ def credential_line() -> str:
     Composed from `SAMPLE_PREFIXES`, never stored pre-assembled: see the
     module docstring for why.
     """
-    secrets = import_secrets()
-    prefix = secrets.SAMPLE_PREFIXES["aws-access-key-id"][0]
+    secrets_scan = import_secrets_scan()
+    prefix = secrets_scan.SAMPLE_PREFIXES["aws-access-key-id"][0]
     suffix = uuid.uuid4().hex.upper()[:16]
     return f"CREDENTIAL={prefix}{suffix}\n"
 

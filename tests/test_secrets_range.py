@@ -1,26 +1,26 @@
-"""Tests for devcontainer_config.secrets: the range-scanning half (spec Section 4.6).
+"""Tests for gd_kit.secrets_scan: the range-scanning half (spec Section 4.6).
 
 Section 4.6 is explicit about why the tip alone is not enough: a credential
 introduced early in a pushed range and removed later still reaches the
 remote, in history, even though the tip is clean. These tests build real,
 disposable git repositories under `tmp_path` and drive `scan_range` and
-`render_range_report` against them, rather than mocking git, because the
-whole point of range mode -- walking a real commit graph and diffing each
+`render_range_report` against them, with the kit's own detectors, rather than
+mocking git, because the whole point of range mode -- walking a real commit graph and diffing each
 commit against its actual parent (or the empty tree for a root commit) -- is
 a distinction only a real git repository can prove.
 
-The `devcontainer_config` import is deferred into function bodies (via
-`import_secrets`), for the same reason documented in `tests/test_secrets.py`
-and `tests/test_lint_secrets_cli.py`: the TDD RED gate stashes this unit's
-production-source files and re-runs a single named test node, and a
-module-level `from devcontainer_config.secrets import ...` would fail
-COLLECTION for the whole file instead of failing the one test for the real
-reason.
+The `gd_kit` import is deferred into function bodies (via
+`import_secrets_scan`), for the same reason documented in
+`tests/test_secrets_scan.py` and `tests/test_lint_secrets_cli.py`: the TDD
+RED gate stashes this unit's production-source files and re-runs a single
+named test node, and a module-level `from gd_kit.secrets_scan import ...`
+would fail COLLECTION for the whole file instead of failing the one test
+for the real reason.
 
 No credential-shaped literal is ever stored pre-assembled in this file. A
 positive sample is built at run time from
-`devcontainer_config.secrets.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
-the same discipline `tests/test_secrets.py` documents for the scanner's own
+`gd_kit.secrets_scan.SAMPLE_PREFIXES` plus a `uuid.uuid4()` suffix,
+the same discipline `tests/test_secrets_scan.py` documents for the scanner's own
 case table, so this file itself never becomes something a future
 `make lint-secrets RANGE=<a>..<b>` run would flag.
 
@@ -36,6 +36,8 @@ from __future__ import annotations
 import subprocess
 import uuid
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 from gitfixtures import (
@@ -43,18 +45,23 @@ from gitfixtures import (
     commit_text,
     credential_line,
     generated_root,
-    import_secrets,
+    import_secrets_scan,
     init_repo,
     rev_parse,
     stage_text,
 )
 
 
+def _scan(secrets: ModuleType, root: Path, revision_range: str) -> Any:
+    """`scan_range` over `root` with every detector the kit ships."""
+    return secrets.scan_range(root, revision_range, secrets.select_detectors())
+
+
 def test_credential_added_then_removed_is_reported_against_the_adding_commit(
     tmp_path: Path,
 ) -> None:
     """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-003: added-then-removed is reported at commit one."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -66,7 +73,7 @@ def test_credential_added_then_removed_is_reported_against_the_adding_commit(
     commit_text(root, "src/config.py", "CREDENTIAL=removed\n", "remove credential")
     tip_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{tip_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{tip_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -79,7 +86,7 @@ def test_credential_added_then_removed_is_reported_against_the_adding_commit(
 
 def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
     """AC-TEST-002 / AC-FUNC-002: a root commit is scanned rather than skipped."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -99,7 +106,7 @@ def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
     )
     unrelated_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{unrelated_commit}..{main_root_commit}")
+    report = _scan(secrets, root, f"{unrelated_commit}..{main_root_commit}")
 
     assert report.commit_count == 1
     assert len(report.findings) == 1
@@ -113,7 +120,7 @@ def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content
     tmp_path: Path,
 ) -> None:
     """AC-TEST-003 / AC-FUNC-005: staged mode and range mode share one detector registry."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -124,8 +131,8 @@ def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content
     tip_commit = rev_parse(root, "HEAD")
     stage_text(root, "src/staged.py", line)
 
-    range_report = secrets.scan_range(root, f"{base_commit}..{tip_commit}")
-    staged_report = secrets.run_staged_scan(root)
+    range_report = _scan(secrets, root, f"{base_commit}..{tip_commit}")
+    staged_report = secrets.scan_staged(root, secrets.select_detectors())
 
     range_detector_ids = {item.finding.detector_id for item in range_report.findings}
     staged_detector_ids = {item.finding.detector_id for item in staged_report.findings}
@@ -137,7 +144,7 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
     tmp_path: Path,
 ) -> None:
     """AC-TEST-004 / AC-FUNC-004: header, commit attribution, in-history sentence, remedies."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -150,7 +157,7 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
     tip_commit = rev_parse(root, "HEAD")
 
     revision_range = f"{base_commit}..{tip_commit}"
-    report = secrets.scan_range(root, revision_range)
+    report = _scan(secrets, root, revision_range)
 
     rendered = secrets.render_range_report(report)
 
@@ -165,13 +172,13 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
 
 def test_empty_range_reports_zero_commits_and_no_findings(tmp_path: Path) -> None:
     """AC-TEST-006 / AC-FUNC-006: a range with no commits reports zero, not nothing."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     head = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{head}..{head}")
+    report = _scan(secrets, root, f"{head}..{head}")
 
     assert report.commit_count == 0
     assert report.findings == ()
@@ -182,19 +189,19 @@ def test_empty_range_reports_zero_commits_and_no_findings(tmp_path: Path) -> Non
 @pytest.mark.parametrize("bad_range", ["not-a-range", "a...b", "..b", "a..", ""])
 def test_scan_range_rejects_malformed_range_argument(tmp_path: Path, bad_range: str) -> None:
     """AC-TEST-005: a malformed range argument fails naming the expected shape."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
 
     with pytest.raises(secrets.SecretScanError, match="malformed") as exc_info:
-        secrets.scan_range(root, bad_range)
+        _scan(secrets, root, bad_range)
 
     assert "ERROR:" in str(exc_info.value)
 
 
 def test_scan_range_reports_when_revision_cannot_be_resolved(tmp_path: Path) -> None:
     """AC-TEST-005: a range naming a revision git cannot resolve fails naming it."""
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -202,7 +209,7 @@ def test_scan_range_reports_when_revision_cannot_be_resolved(tmp_path: Path) -> 
     missing_ref = f"does-not-exist-{uuid.uuid4().hex}"
 
     with pytest.raises(secrets.SecretScanError, match="cannot resolve range") as exc_info:
-        secrets.scan_range(root, f"{missing_ref}..{head}")
+        _scan(secrets, root, f"{missing_ref}..{head}")
 
     assert "ERROR:" in str(exc_info.value)
     assert missing_ref in str(exc_info.value)
@@ -220,7 +227,7 @@ def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -
     the different, NUL-bearing case git classifies as binary instead,
     where no bytes ever reach that decode at all.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -229,7 +236,7 @@ def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -
     tip_commit = rev_parse(root, "HEAD")
 
     with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
-        secrets.scan_range(root, f"{base_commit}..{tip_commit}")
+        _scan(secrets, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
     assert tip_commit in str(exc_info.value)
@@ -250,7 +257,7 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
     reports the same credential (AC-FUNC-005: staged mode and range mode
     must not diverge).
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -261,7 +268,7 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
         root, "blob.bin", line.encode("utf-8") + b"\x00BINARY\n", "add binary credential"
     )
 
-    report = secrets.scan_range(root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -283,7 +290,7 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     against `added_lines`'s own diff-text decode -- this is the decode
     inside `_binary_post_image_lines` failing instead.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -292,7 +299,7 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     tip_commit = rev_parse(root, "HEAD")
 
     with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
-        secrets.scan_range(root, f"{base_commit}..{tip_commit}")
+        _scan(secrets, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
     assert tip_commit in str(exc_info.value)
@@ -312,7 +319,7 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     to `None`), so the credential on the very next line went unreported with
     exit 0.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -324,7 +331,7 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     )
     adding_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -352,7 +359,7 @@ def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Pat
     `test_added_line_in_a_double_quote_named_path_is_still_scanned` and
     `test_added_line_in_a_backslash_named_path_is_still_scanned`.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -362,7 +369,7 @@ def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Pat
     commit_text(root, "src/café_config.py", line, "add credential in non-ascii path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -384,7 +391,7 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
     `core.quotepath`, so this proves that branch is both still reachable
     through a real diff and still correctly reversed.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -395,7 +402,7 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
     commit_text(root, quoted_relative, line, "add credential in double-quote-named path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -412,7 +419,7 @@ def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -
     character that forces git's C-quoted diff header form regardless of
     `core.quotepath`: a literal backslash.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -423,7 +430,7 @@ def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -
     commit_text(root, quoted_relative, line, "add credential in backslash-named path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -445,7 +452,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     credential in the first place, even though a deletion emits no `+`
     lines and so cannot itself hide anything.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -464,7 +471,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     )
     delete_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{delete_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{delete_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -486,7 +493,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Pat
     scan before the addition half -- which re-adds the credential under
     its new path and must be reported on its own -- was ever reached.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -507,7 +514,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Pat
     )
     rename_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{rename_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{rename_commit}")
 
     assert report.commit_count == 2
     findings_by_commit = {item.commit: item for item in report.findings}
@@ -530,7 +537,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
     section is left unresolved rather than read, since a deletion
     contributes no lines for either scanner to hide behind.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -550,7 +557,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
     )
     delete_commit = rev_parse(root, "HEAD")
 
-    report = secrets.scan_range(root, f"{base_commit}..{delete_commit}")
+    report = _scan(secrets, root, f"{base_commit}..{delete_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -568,7 +575,7 @@ def test_unescape_git_quoted_path_rejects_an_escape_token_git_never_emits() -> N
     escape token outside that set is unreachable through any real diff and
     is proven directly against `_unescape_git_quoted_path` here instead.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     header = '+++ "b/odd\\qpath.py"'
 
     with pytest.raises(secrets.SecretScanError, match="escape sequence") as exc_info:
@@ -588,7 +595,7 @@ def test_unescape_git_quoted_path_rejects_bytes_that_are_not_valid_utf8() -> Non
     cannot decode is unreachable through any real diff and is proven
     directly here instead.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     header = '+++ "b/bad\\377.py"'
 
     with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
@@ -607,7 +614,7 @@ def test_diff_new_file_path_rejects_a_header_matching_neither_form() -> None:
     function, so `_diff_new_file_path`'s final raise is unreachable
     through any real diff and is proven directly here instead.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     line = "+++ neither form matches this"
 
     with pytest.raises(secrets.SecretScanError, match="could not interpret") as exc_info:
@@ -626,7 +633,7 @@ def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(tmp_pat
     form, so a marker naming anything else on that side is unreachable
     through any real diff and is proven directly here instead.
     """
-    secrets = import_secrets()
+    secrets = import_secrets_scan()
     diff_text = "diff --git a/blob.bin c/blob.bin\nBinary files a/blob.bin and c/blob.bin differ\n"
 
     with pytest.raises(secrets.SecretScanError, match="could not interpret") as exc_info:

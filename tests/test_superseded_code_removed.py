@@ -1,0 +1,153 @@
+"""The code that moved into `gd_kit` is gone from `devcontainer_config`, and nothing refers to it.
+
+A function that moved is replaced in one change: every caller, test and document points at the new
+home, and the old definition is deleted rather than kept as a second copy that could drift. These
+cases are that rule made executable, in three parts:
+
+- the modules that moved whole no longer exist under `devcontainer_config`;
+- the modules that moved in part no longer define what moved;
+- no tracked file outside this one names a moved module or function by its old address.
+
+The old addresses are built from parts below, so this file does not itself contain one.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+from devcontainer_config.repo import find_root
+
+_PACKAGE = "devcontainer_config"
+_SCRIPTS = Path(".claude") / "plugins" / "devcontainer" / "scripts" / _PACKAGE
+_KIT = Path("packages") / "gd-kit" / "src" / "gd_kit"
+
+# Moved whole: the module file is the unit.
+_MOVED_WHOLE = ("conventional", "githooks")
+
+# Moved in part: the names the old module no longer defines.
+_MOVED_IN_PART = {
+    "plugin_release": (
+        "PluginRelease",
+        "INITIAL_VERSION",
+        "Version",
+        "bump",
+        "latest_release",
+        "next_release",
+    ),
+    "secrets": (
+        "PatternDetector",
+        "Detector",
+        "Finding",
+        "ScanSources",
+        "SecretScanError",
+        "SAMPLE_PREFIXES",
+        "PATTERNS",
+        "DETECTORS_BY_ID",
+        "build_registry",
+        "scan_lines",
+        "render_finding",
+        "run_git",
+        "staged_paths",
+        "staged_blob",
+        "StagedFinding",
+        "added_lines",
+        "commits_in_range",
+        "empty_tree_object_id",
+        "RangeFinding",
+    ),
+}
+
+
+def _root() -> Path:
+    return find_root(Path(__file__).resolve().parent)
+
+
+def _defined_names(relative: Path) -> set[str]:
+    """Every module-level name a file defines, whether by def, class or assignment."""
+    tree = ast.parse((_root() / relative).read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
+def _tracked_text_files() -> list[Path]:
+    done = subprocess.run(
+        ["git", "-C", str(_root()), "ls-files", "--cached", "--others", "--exclude-standard"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    files: list[Path] = []
+    for name in done.stdout.splitlines():
+        path = _root() / name
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or Path(name) == Path(__file__).relative_to(_root())
+        ):
+            continue
+        try:
+            path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        files.append(Path(name))
+    return files
+
+
+@pytest.mark.parametrize("module", _MOVED_WHOLE)
+def test_a_module_that_moved_whole_is_gone_from_the_old_package(module: str) -> None:
+    assert not (_root() / _SCRIPTS / f"{module}.py").exists()
+    assert (_root() / _KIT / f"{module}.py").is_file()
+
+
+@pytest.mark.parametrize(("module", "names"), sorted(_MOVED_IN_PART.items()))
+def test_a_module_that_moved_in_part_no_longer_defines_what_moved(
+    module: str, names: tuple[str, ...]
+) -> None:
+    defined = _defined_names(_SCRIPTS / f"{module}.py")
+
+    assert sorted(defined & set(names)) == []
+
+
+def test_no_file_names_a_moved_module_by_its_old_address() -> None:
+    old_addresses = [re.escape(f"{_PACKAGE}.{module}") + r"\b" for module in _MOVED_WHOLE] + [
+        rf"from {_PACKAGE} import [^\n]*\b{module}\b" for module in _MOVED_WHOLE
+    ]
+    pattern = re.compile("|".join(old_addresses))
+    offenders: list[str] = []
+    for relative in _tracked_text_files():
+        for number, line in enumerate(
+            (_root() / relative).read_text(encoding="utf-8").splitlines(), 1
+        ):
+            if pattern.search(line):
+                offenders.append(f"{relative}:{number}: {line.strip()[:120]}")
+
+    assert offenders == []
+
+
+def test_no_file_reads_a_moved_function_from_the_modules_it_left() -> None:
+    """`secrets.run_git` is an old address; `gd_kit.gitcmd.run_git` and `secrets_scan.X` are not."""
+    attribute_forms = [
+        rf"(?:(?<![\w.])|(?<={_PACKAGE}\.)){module}\.{name}\b"
+        for module, names in _MOVED_IN_PART.items()
+        for name in names
+    ]
+    pattern = re.compile("|".join(attribute_forms))
+    offenders: list[str] = []
+    for relative in _tracked_text_files():
+        for number, line in enumerate(
+            (_root() / relative).read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            offenders.extend(f"{relative}:{number}: {hit}" for hit in pattern.findall(line))
+
+    assert offenders == []

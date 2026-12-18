@@ -84,19 +84,25 @@ HOST PROXY                        only needed behind a corporate proxy; remote b
 QUALITY
   make lint               host    Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding.
   make lint-python        host    ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list.
-  make lint-types         host    mypy in strict mode over the devcontainer_config package. A finding is fixed in the code; there is no ignore list.
+  make lint-types         host    mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list.
   make lint-security      host    bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code.
   make lint-workflows     host    actionlint over .github/workflows, with shellcheck over the shell in each run step.
   make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list.
   make format             host    Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left.
   make lint-spell         host    US English spelling over this repo's markdown. SPELL_FILES overrides the set.
   make spell-fix          host    Auto-fix spelling, British-to-American included, in the same set. Rewrites the files.
-  make hooks-install      host    Install pre-commit and pre-push hooks via devcontainer_config.githooks. Refuses to clobber a hook it did not write.
+  make hooks-install      host    Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
   make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
   make test               host    Run the hermetic pytest suite in tests/. No docker, no AWS, no network.
-  make coverage           host    The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config enforced.
+  make coverage           host    The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced.
   make validate           host    The green-baseline contract automation depends on. Runs lint then test.
+
+RELEASE AND GITHUB
+  make release            host    Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN.
+  make pr-title           host    Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs.
+  make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Exit 1 on any difference, each one printed.
+  make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live ruleset first.
 
 SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved
   make skills-install     host    Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime

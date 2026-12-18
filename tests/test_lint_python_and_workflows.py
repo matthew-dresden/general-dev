@@ -7,8 +7,8 @@ in `make validate` and in the CI `lint` job, which runs `make lint`:
   ruff comes from the locked `dev` dependency group, so a developer and CI check
   against one version.
 - `lint-types` runs mypy, strict as `pyproject.toml` configures it, over the
-  `devcontainer_config` package, from the same locked group. The package is found
-  through `MYPYPATH`, as pytest finds it through its `pythonpath` setting.
+  `devcontainer_config` and `gd_kit` packages, from the same locked group. Both are
+  found through `MYPYPATH`, as pytest finds them through its `pythonpath` setting.
 - `lint-workflows` runs actionlint over `.github/workflows`, with shellcheck supplied
   to it so the shell in every `run` step is checked too. Both come through `uvx`, as
   every other lint tool here does, so `uv` stays the only host prerequisite.
@@ -79,14 +79,14 @@ def test_mypy_comes_from_the_locked_dev_group() -> None:
     assert _assignment("TYPE_LINT") == "uv run --group dev mypy"
 
 
-def test_the_types_recipe_checks_the_package_with_the_scripts_directory_on_mypypath() -> None:
+def test_the_types_recipe_checks_both_packages_with_both_source_trees_on_mypypath() -> None:
     commands = re.findall(
         r"^\t@(MYPYPATH=.*)$",
         _target_recipe_body(_makefile_text(), "lint-types"),
         re.MULTILINE,
     )
     assert commands == [
-        "MYPYPATH=$(DEVCONTAINER_SCRIPTS_DIR) $(TYPE_LINT) --package devcontainer_config"
+        "MYPYPATH=$(PYTHON_SRC_PATH) $(TYPE_LINT) --package devcontainer_config --package gd_kit"
     ]
 
 
@@ -169,18 +169,28 @@ def test_lint_python_fails_on_a_file_ruff_would_reformat(tmp_path: Path) -> None
     assert run.calls == ["check .", "format --check ."]
 
 
-def test_lint_types_checks_the_package_with_the_scripts_directory_on_mypypath(
+def test_lint_types_checks_both_packages_with_both_source_trees_on_mypypath(
     tmp_path: Path,
 ) -> None:
     run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
-    assert run.calls == ["--package devcontainer_config"]
+    assert run.calls == ["--package devcontainer_config --package gd_kit"]
     root = find_root(Path(__file__).resolve().parent)
-    assert run.mypypath == str(root / ".claude" / "plugins" / "devcontainer" / "scripts")
+    assert run.mypypath == os.pathsep.join(
+        [
+            str(root / ".claude" / "plugins" / "devcontainer" / "scripts"),
+            str(root / "packages" / "gd-kit" / "src"),
+        ]
+    )
 
 
 def test_lint_types_fails_when_mypy_reports_an_error(tmp_path: Path) -> None:
-    run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="--package devcontainer_config")
+    run = _Run(
+        tmp_path,
+        "lint-types",
+        "TYPE_LINT",
+        fail_on="--package devcontainer_config --package gd_kit",
+    )
     assert run.done.returncode != 0
     assert "the stub tool reports a finding" in run.done.stderr
 

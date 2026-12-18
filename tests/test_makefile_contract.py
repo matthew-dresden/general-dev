@@ -56,7 +56,7 @@ import pytest
 from conftest import _make_variable, _makefile_text, _removed_identifiers, _resolve_make_refs
 from devcontainer_config import helpline, instances
 from devcontainer_config.repo import find_root
-from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATH
+from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
 # Spec Section 4.1.2 requires the `make test` row to stay "no docker, no AWS,
 # no network"; this task's Approach step 2 derives the concrete tokens that
@@ -404,7 +404,8 @@ def test_coverage_target_is_phony() -> None:
 def test_coverage_recipe_expands_pytest_with_the_cov_gate() -> None:
     """The coverage recipe is the exact CI coverage command, through $(PYTEST)."""
     recipe = _coverage_recipe_body(_makefile_text())
-    expected = f"$(PYTEST) --cov={_PACKAGE_COVERAGE_PATH} {_COVERAGE_FAIL_UNDER_FLAG}"
+    sources = " ".join(f"--cov={path}" for path in _PACKAGE_COVERAGE_PATHS)
+    expected = f"$(PYTEST) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
     assert expected in recipe, (
         f"the coverage recipe must expand to {expected!r}; recipe was: {recipe!r}"
     )
@@ -576,7 +577,7 @@ def test_cert_status_recipe_invokes_the_certs_status_module() -> None:
     duplicated into the Makefile."""
     recipe = _cert_status_recipe_body(_makefile_text())
     assert "devcontainer_config.certs status" in recipe
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 def test_cert_status_help_row_matches_the_two_roles_the_command_reports() -> None:
@@ -1060,9 +1061,9 @@ def test_instance_recipe_delegates_to_the_cli_subcommand(target: str) -> None:
     subcommand = dict(_INSTANCE_TARGET_SUBCOMMANDS)[target]
     assert f"devcontainer_config.cli {subcommand}" in recipe, (
         f"{target} must delegate to `devcontainer_config.cli {subcommand}` "
-        "(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)), not re-implement it"
+        "(PYTHONPATH=$(PYTHON_SRC_PATH)), not re-implement it"
     )
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 @pytest.mark.parametrize("target", [t for t in INSTANCE_TARGETS if t != "list-instances"])
@@ -1600,9 +1601,9 @@ def test_engine_recipe_delegates_to_the_engine_of_the_same_concern(
     recipe = _target_recipe_body(_makefile_text(), target)
     assert delegate in recipe, (
         f"{target} must delegate to `{delegate}` "
-        "(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)), not re-implement it"
+        "(PYTHONPATH=$(PYTHON_SRC_PATH)), not re-implement it"
     )
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 def test_engine_init_recipe_guards_host_and_user() -> None:

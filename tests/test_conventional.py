@@ -1,4 +1,4 @@
-"""`devcontainer_config.conventional`: which pull request titles are approved, and their releases.
+"""`gd_kit.conventional`: which pull request titles are approved, and their releases.
 
 The `pr-title` check runs this module's command on every pull request, and the release reads the
 same rules from the subjects merged since the last tag, so a title the check approves is exactly a
@@ -15,8 +15,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from devcontainer_config import conventional, repo
-from devcontainer_config.conventional import (
+from devcontainer_config import repo
+from gd_kit import conventional
+from gd_kit.conventional import (
     MAX_TITLE_LENGTH,
     TYPES,
     Level,
@@ -212,14 +213,14 @@ def test_the_module_runs_as_a_command_and_treats_the_title_as_text(
     tmp_path: Path, title: str, code: int
 ) -> None:
     """The workflow's one call; a title holding shell syntax is only ever read, never run."""
-    scripts = Path(conventional.__file__).resolve().parent.parent
+    source = Path(conventional.__file__).resolve().parent.parent
     done = subprocess.run(
-        [sys.executable, "-m", "devcontainer_config.conventional", "--title-env", _ENV],
+        [sys.executable, "-m", "gd_kit.conventional", "--title-env", _ENV],
         capture_output=True,
         text=True,
         check=False,
         cwd=tmp_path,
-        env={**os.environ, "PYTHONPATH": str(scripts), _ENV: title},
+        env={**os.environ, "PYTHONPATH": str(source), _ENV: title},
     )
     assert done.returncode == code, done.stderr
     assert not (tmp_path / "pwned").exists()

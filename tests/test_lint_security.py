@@ -106,6 +106,8 @@ def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(tmp_path: Path
     files = call.removeprefix(prefix).split()
     assert ".devcontainer/resmon-disks.py" in files
     assert ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py" in files
+    assert "packages/gd-kit/src/gd_kit/secrets_scan.py" in files
+    assert "packages/gd-kit/src/gd_kit/github_settings.py" in files
     assert not [name for name in files if name.startswith("tests/")]
     assert all(name.endswith(".py") for name in files)
 

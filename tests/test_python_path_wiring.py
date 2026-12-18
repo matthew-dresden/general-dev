@@ -1,0 +1,194 @@
+"""Every place that runs `devcontainer_config` puts the `gd_kit` source tree on `PYTHONPATH` too.
+
+`devcontainer_config` imports `gd_kit` (the git hooks, the secret detectors, the shared command
+runner), and this repository reaches both packages through `PYTHONPATH` alone: the root is not a
+package and `make test` installs nothing. A caller that names only the scripts directory therefore
+fails at import time with `ModuleNotFoundError`, and only when that caller runs, which for a shell
+helper is the first time an operator uses it. These cases hold the callers to one definition:
+
+- `.devcontainer/remote-docker/lib.sh` defines `RD_PYTHONPATH` once, with both directories, and
+  every other remote-docker script uses it rather than rebuilding the path;
+- `.devcontainer/.devcontainer.postcreate.sh` names both directories;
+- no tracked file outside the test suite tells a reader to set `PYTHONPATH` to the scripts directory
+  alone.
+
+The cases that run shell run the real `lib.sh`, which only defines variables and functions when
+sourced.
+"""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from conftest import _function_body, _postcreate_text
+from devcontainer_config.repo import find_root
+
+_REMOTE_DOCKER = Path(".devcontainer") / "remote-docker"
+_SCRIPTS_RELATIVE = Path(".claude") / "plugins" / "devcontainer" / "scripts"
+_KIT_RELATIVE = Path("packages") / "gd-kit" / "src"
+_SHELL_SCRIPTS = ("container.sh", "certs.sh", "push-secrets.sh", "lib.sh")
+
+
+def _root() -> Path:
+    return find_root(Path(__file__).resolve().parent)
+
+
+def _text(relative: Path) -> str:
+    return (_root() / relative).read_text(encoding="utf-8")
+
+
+def _bash() -> str:
+    bash = shutil.which("bash")
+    assert bash is not None, "bash must be installed on the machine running this test suite"
+    return bash
+
+
+def _sourced_python_path() -> str:
+    """`RD_PYTHONPATH` as `lib.sh` leaves it once sourced."""
+    lib = _root() / _REMOTE_DOCKER / "lib.sh"
+    done = subprocess.run(
+        [_bash(), "-c", 'source "$1" && printf "%s" "$RD_PYTHONPATH"', "bash", str(lib)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def _tracked_text_files_outside_tests() -> list[Path]:
+    """Every file git tracks or would track, except the tests, that holds readable text."""
+    done = subprocess.run(
+        ["git", "-C", str(_root()), "ls-files", "--cached", "--others", "--exclude-standard"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    files: list[Path] = []
+    for name in done.stdout.splitlines():
+        path = _root() / name
+        if name.startswith("tests/") or not path.is_file() or path.is_symlink():
+            continue
+        try:
+            path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        files.append(Path(name))
+    return files
+
+
+# ---------------------------------------------------------------------------
+# the remote-docker shell scripts
+# ---------------------------------------------------------------------------
+
+
+def test_lib_defines_the_python_path_once() -> None:
+    assignments = re.findall(r"^RD_PYTHONPATH=", _text(_REMOTE_DOCKER / "lib.sh"), re.MULTILINE)
+
+    assert len(assignments) == 1
+
+
+def test_the_defined_path_holds_both_source_trees_and_both_import() -> None:
+    path = _sourced_python_path()
+    lib_dir = _root() / _REMOTE_DOCKER
+
+    directories = [(lib_dir / part).resolve() for part in path.split(":")]
+
+    assert directories == [
+        (_root() / _SCRIPTS_RELATIVE).resolve(),
+        (_root() / _KIT_RELATIVE).resolve(),
+    ]
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import sys; sys.path[:0] = sys.argv[1:]; "
+            "import devcontainer_config.cli, gd_kit.githooks, gd_kit.secrets_scan",
+            *map(str, directories),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("name", _SHELL_SCRIPTS)
+def test_every_python_path_assignment_in_a_remote_docker_script_uses_the_one_definition(
+    name: str,
+) -> None:
+    text = _text(_REMOTE_DOCKER / name)
+
+    values = re.findall(r'\bPYTHONPATH=("[^"]*"|\S+)', text)
+
+    assert values or name == "lib.sh", f"{name} no longer sets PYTHONPATH anywhere"
+    assert set(values) <= {'"$RD_PYTHONPATH"'}, f"{name} builds its own path: {sorted(set(values))}"
+
+
+@pytest.mark.parametrize("name", _SHELL_SCRIPTS)
+def test_no_remote_docker_script_keeps_a_private_copy_of_the_scripts_directory(name: str) -> None:
+    text = _text(_REMOTE_DOCKER / name)
+
+    assert not re.search(r"\bscripts_dir\b|\bSCRIPTS_DIR\b", text)
+    if name != "lib.sh":
+        assert "plugins/devcontainer/scripts" not in text
+
+
+def test_the_scripts_that_run_python_take_the_definition_from_lib() -> None:
+    for name in ("container.sh", "certs.sh", "push-secrets.sh"):
+        assert re.search(r"^source .*lib\.sh", _text(_REMOTE_DOCKER / name), re.MULTILINE), name
+
+
+# ---------------------------------------------------------------------------
+# postCreate
+# ---------------------------------------------------------------------------
+
+
+def test_postcreate_names_the_kit_source_directory_beside_the_scripts_directory() -> None:
+    text = _postcreate_text()
+
+    assert re.search(r'^GD_KIT_SRC_DIR="\$\{WORK_DIR\}/packages/gd-kit/src"$', text, re.MULTILINE)
+    assert re.search(
+        r'^DEVCONTAINER_SCRIPTS_DIR="\$\{WORK_DIR\}/\.claude/plugins/devcontainer/scripts"$',
+        text,
+        re.MULTILINE,
+    )
+
+
+def test_the_render_helper_and_its_hint_put_both_directories_on_the_path() -> None:
+    body = _function_body("render_hostcreds_shell_block")
+
+    paths = re.findall(r"PYTHONPATH=(\S+)", body)
+
+    assert paths, "render_hostcreds_shell_block no longer sets PYTHONPATH"
+    for path in paths:
+        assert "DEVCONTAINER_SCRIPTS_DIR" in path
+        assert "GD_KIT_SRC_DIR" in path
+
+
+# ---------------------------------------------------------------------------
+# examples and every other caller
+# ---------------------------------------------------------------------------
+
+
+def test_nothing_tells_a_reader_to_run_devcontainer_config_without_the_kit() -> None:
+    """A copied example that names the scripts directory alone fails with ModuleNotFoundError."""
+    offenders: list[str] = []
+    for relative in _tracked_text_files_outside_tests():
+        text = (_root() / relative).read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), start=1):
+            for value in re.findall(r"PYTHONPATH=(\S+)", line):
+                names_scripts = "devcontainer/scripts" in value or "SCRIPTS_DIR" in value
+                names_kit = "gd-kit/src" in value or "GD_KIT_SRC_DIR" in value
+                if names_scripts and not names_kit:
+                    offenders.append(f"{relative}:{number}: PYTHONPATH={value}")
+
+    assert not offenders, "\n".join(offenders)

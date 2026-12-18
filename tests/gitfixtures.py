@@ -50,16 +50,39 @@ import pytest
 # `git config`, and the guard's hooks then refuse the fixture's commits.
 _GIT_CONFIG_VARIABLE = re.compile(r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$")
 
+# The environment variables that name which repository, work tree and index `git` acts on. Git
+# exports them to every hook it runs: the pre-push hook starts with `GIT_DIR` set to the absolute
+# git directory of the repository being pushed from. A suite started from a hook therefore
+# inherits them, and every fixture `git init`, `git add` and `git commit` would act on the
+# repository that runs the tests instead of the temporary directory it was given, overwriting its
+# index. Tests must never act on the repository that runs them, so they are dropped from every
+# environment this module hands to `git`, and the whole session runs without them.
+REPOSITORY_LOCATING_VARIABLES: tuple[str, ...] = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+)
+
 
 def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
     """`env` with git configured by the repository alone, never by the process around it.
 
-    Every variable that injects git configuration is dropped, then the global config is pointed at
-    an empty file and the system config is switched off, so a fixture repository's own
-    `git config` is the only configuration `git` reads. Nothing else in `env` changes, and `env`
-    itself is not touched.
+    Every variable that injects git configuration or names the repository to act on
+    (`REPOSITORY_LOCATING_VARIABLES`) is dropped, then the global config is pointed at an empty
+    file and the system config is switched off, so a fixture repository's own `git config` is the
+    only configuration `git` reads, and `git` finds that repository from its working directory
+    alone. Nothing else in `env` changes, and `env` itself is not touched.
     """
-    kept = {name: value for name, value in env.items() if not _GIT_CONFIG_VARIABLE.match(name)}
+    kept = {
+        name: value
+        for name, value in env.items()
+        if not _GIT_CONFIG_VARIABLE.match(name) and name not in REPOSITORY_LOCATING_VARIABLES
+    }
     kept["GIT_CONFIG_GLOBAL"] = os.devnull
     kept["GIT_CONFIG_NOSYSTEM"] = "1"
     return kept

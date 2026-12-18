@@ -63,10 +63,13 @@ detector and its own "does this file exist" reader, which would have let a
 future strengthening of the detector land in one module while the other
 kept running the older, weaker check.
 
-`_hermetic_git` is the one autouse fixture. It runs the whole session with git configured by each
-fixture repository alone (`tests/gitfixtures.py` explains what is dropped and why), so a suite run
-inside a guarded Claude Code session, whose commit guard reaches `git` through the environment,
-behaves as it does on a CI runner.
+`pytest_configure` is the one place the environment of the session is made hermetic. It runs the
+whole session with git configured by each fixture repository alone and with no variable naming a
+repository to act on (`tests/gitfixtures.py` explains what is dropped and why), so a suite run
+inside a guarded Claude Code session, whose commit guard reaches `git` through the environment, or
+started by a git hook, which exports `GIT_DIR`, behaves as it does on a CI runner and never acts on
+the repository that runs it. It is a hook and not an autouse fixture because test modules ask git
+for the repository root while they are imported, and a fixture first runs after collection.
 """
 
 from __future__ import annotations
@@ -75,7 +78,7 @@ import ast
 import os
 import re
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -86,17 +89,17 @@ from gitfixtures import hermetic_git_env
 ROOT_HCL_RELATIVE = "remote-instances/root.hcl"
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _hermetic_git() -> Iterator[None]:
-    """Run every test with git configured by the fixture repository alone."""
+def pytest_configure(config: pytest.Config) -> None:
+    """Run the whole session, collection included, with git configured and found by each fixture
+    repository alone; the process environment is restored when the session ends."""
     hermetic = hermetic_git_env(os.environ)
-    with pytest.MonkeyPatch.context() as patch:
-        for name in sorted(set(os.environ) - set(hermetic)):
-            patch.delenv(name)
-        for name, value in hermetic.items():
-            if os.environ.get(name) != value:
-                patch.setenv(name, value)
-        yield
+    patch = pytest.MonkeyPatch()
+    config.add_cleanup(patch.undo)
+    for name in sorted(set(os.environ) - set(hermetic)):
+        patch.delenv(name)
+    for name, value in hermetic.items():
+        if os.environ.get(name) != value:
+            patch.setenv(name, value)
 
 
 def _repo_root() -> Path:

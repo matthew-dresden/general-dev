@@ -61,6 +61,7 @@ from pathlib import Path
 import pytest
 from conftest import _makefile_text
 from devcontainer_config import helpline
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from test_makefile_contract import _phony_targets
 
@@ -72,7 +73,11 @@ UNADVERTISED_FILE = FIXTURES_DIR / "help-unadvertised.txt"
 # (`make help`), not a readiness wait: `make help` prints and returns, it
 # never blocks on anything. Configurable per CLAUDE.md's no-hardcoded-timeout
 # rule, following the pattern `tests/test_makefile_contract.py` already uses.
-_MAKE_HELP_TIMEOUT_SECONDS = float(os.environ.get("HELP_SNAPSHOT_TEST_TIMEOUT_SECONDS", "30"))
+_MAKE_HELP_TIMEOUT_ENV_VAR = "HELP_SNAPSHOT_TEST_TIMEOUT_SECONDS"
+_MAKE_HELP_DEFAULT_TIMEOUT_SECONDS = 30.0
+_MAKE_HELP_TIMEOUT_SECONDS = read_positive_seconds(
+    _MAKE_HELP_TIMEOUT_ENV_VAR, _MAKE_HELP_DEFAULT_TIMEOUT_SECONDS
+)
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
 

@@ -25,10 +25,12 @@ from pathlib import Path
 
 import pytest
 from conftest import _makefile_text
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from test_makefile_contract import _phony_targets, _target_recipe_body
 
 _TIMEOUT_ENV_VAR = "REPO_TOOLING_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
 _TARGETS = ("release", "pr-title", "github-verify", "github-apply")
 
 
@@ -49,7 +51,7 @@ def _make(
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get(_TIMEOUT_ENV_VAR, "30")),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

@@ -34,9 +34,9 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-import conftest
 import gitfixtures
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, hermetic_git_env, init_repo, rev_parse
 
@@ -348,7 +348,7 @@ def _run_nested(command: list[str], env: Mapping[str, str]) -> subprocess.Comple
         capture_output=True,
         text=True,
         check=False,
-        timeout=conftest.timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
 
 

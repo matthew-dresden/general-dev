@@ -63,12 +63,6 @@ detector and its own "does this file exist" reader, which would have let a
 future strengthening of the detector land in one module while the other
 kept running the older, weaker check.
 
-`timeout_seconds` is the one reader of a test's subprocess timeout: a named environment
-variable, a named default, and a failure that names the variable on a value that is not a
-positive finite number. Seven test modules each carried a byte-identical copy of it before this
-extraction, and `tests/test_gitfixtures.py` a bare `float(...)` that accepted anything, so a
-change to what counts as a valid timeout would have had to be made in eight places.
-
 `pytest_configure` is the one place the environment of the session is made hermetic. It runs the
 whole session with git configured by each fixture repository alone and with no variable naming a
 repository to act on (`tests/gitfixtures.py` explains what is dropped and why), so a suite run
@@ -81,7 +75,6 @@ for the repository root while they are imported, and a fixture first runs after 
 from __future__ import annotations
 
 import ast
-import math
 import os
 import re
 import uuid
@@ -107,26 +100,6 @@ def pytest_configure(config: pytest.Config) -> None:
     for name, value in hermetic.items():
         if os.environ.get(name) != value:
             patch.setenv(name, value)
-
-
-def timeout_seconds(env_var: str, default: float) -> float:
-    """The timeout, in seconds, the environment variable `env_var` gives, else `default`.
-
-    A test that runs a subprocess names its variable and its default and calls this. A value that
-    is not a number, or is not positive and finite, fails the test naming the variable, because
-    `subprocess.run` would otherwise take `nan` or a negative as a timeout and misbehave far from
-    the cause.
-    """
-    raw = os.environ.get(env_var)
-    if raw is None:
-        return default
-    try:
-        value = float(raw)
-    except ValueError:
-        pytest.fail(f"{env_var}={raw!r} is not a number")
-    if not math.isfinite(value) or value <= 0:
-        pytest.fail(f"{env_var}={raw!r} must be a positive, finite number")
-    return value
 
 
 def _repo_root() -> Path:

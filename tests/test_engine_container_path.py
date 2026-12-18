@@ -66,7 +66,8 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from conftest import _function_body, _synthetic_instance_id, timeout_seconds
+from conftest import _function_body, _synthetic_instance_id
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -229,7 +230,7 @@ def _run_snippet(
         [_BASH_BIN, "-c", _lib_snippet_script(snippet)],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 
@@ -758,7 +759,7 @@ def _run_write_config_payload(
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 
@@ -971,7 +972,7 @@ def test_the_payload_heredoc_round_trips_values_with_quotes(tmp_path: Path) -> N
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
         f"the heredoc round trip must succeed; stderr={result.stderr[:400]!r}"
@@ -1193,7 +1194,7 @@ def _run_push_secrets(
         [_BASH_BIN, str(_PUSH_SECRETS_SH)],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
     return result, log.read_text(encoding="utf-8").splitlines(), capture
@@ -1389,7 +1390,7 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 

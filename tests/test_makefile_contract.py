@@ -55,6 +55,7 @@ from pathlib import Path
 import pytest
 from conftest import _make_variable, _makefile_text, _removed_identifiers, _resolve_make_refs
 from devcontainer_config import helpline, instances
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
@@ -288,6 +289,12 @@ def _minimal_path_missing_tool(tool: str, tmp_path: Path) -> str:
     return doctored_path
 
 
+# The variable and the default of the timeout every real `make` run in this file is
+# bounded by, unless the caller names a variable of its own.
+_GUARD_TIMEOUT_ENV_VAR = "MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+
+
 def _run_make(
     target: str, *, env: dict[str, str], timeout_env_var: str
 ) -> subprocess.CompletedProcess[str]:
@@ -308,7 +315,7 @@ def _run_make(
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
     assert make_path is not None, "make must be installed on the machine running this test suite"
-    timeout_seconds = float(os.environ.get(timeout_env_var, "30"))
+    timeout_seconds = read_positive_seconds(timeout_env_var, _DEFAULT_TIMEOUT_SECONDS)
     return subprocess.run(
         [make_path, target],
         cwd=root,
@@ -543,7 +550,7 @@ def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path:
     # a runaway process tree. Configurable so a slower CI runner is not penalized
     # by a bound tuned for a developer's machine (CLAUDE.md: no hardcoded
     # timeouts), following the pattern in tests/test_hostprobe.py.
-    result = _run_make("test", env=env, timeout_env_var="MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS")
+    result = _run_make("test", env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
     combined = result.stdout + result.stderr
     assert result.returncode != 0, f"make test must fail fast when {tool!r} is absent from PATH"
     assert tool in combined, f"the failure output must name the missing tool {tool!r}"
@@ -1646,7 +1653,7 @@ def test_engine_remove_without_confirm_refuses_before_anything_resolves() -> Non
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get("MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS", "30")),
+        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0
     combined = result.stdout + result.stderr
@@ -1675,7 +1682,7 @@ def test_engine_and_all_refuses_on_a_resolver_loop_target() -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get("MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS", "30")),
+        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0
     combined = result.stdout + result.stderr

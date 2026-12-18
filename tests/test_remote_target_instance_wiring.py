@@ -34,7 +34,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from conftest import timeout_seconds
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -104,7 +104,7 @@ def test_make_help_does_not_resolve_an_instance() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
         f"make help must work with no instance configured; stderr={result.stderr[:400]!r}"

@@ -31,7 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import timeout_seconds
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CONTAINER_SH = _REPO_ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -272,7 +272,7 @@ def _run_name_validation(
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_PROBE_TIMEOUT_ENV_VAR, _PROBE_DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_PROBE_TIMEOUT_ENV_VAR, _PROBE_DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
     if not log.exists():

@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from workflow_steps import (
     link_real_tool,
     run_script,
@@ -349,6 +350,7 @@ def test_the_azure_step_stops_at_once_when_a_wait_fails(azure: _AzureFixture) ->
 # the CLI gets as far as wanting a login: an argument error ends `az` with status 2, a missing
 # login with status 1. The step otherwise runs against the stub, so it completes.
 _AZ_TIMEOUT_ENV_VAR = "AZURE_STEP_TEST_TIMEOUT_SECONDS"
+_AZ_DEFAULT_TIMEOUT_SECONDS = 120.0
 _AZ_ARGUMENT_ERROR_STATUS = 2
 
 _AZ_PARSE_SHIM = """\
@@ -376,7 +378,7 @@ def _real_az() -> str:
 
 
 def _az_timeout() -> float:
-    return float(os.environ.get(_AZ_TIMEOUT_ENV_VAR, "120"))
+    return read_positive_seconds(_AZ_TIMEOUT_ENV_VAR, _AZ_DEFAULT_TIMEOUT_SECONDS)
 
 
 def test_the_installed_az_rejects_an_unknown_flag_with_the_status_the_parse_check_relies_on(

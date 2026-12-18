@@ -31,7 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import timeout_seconds
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _MAKEFILE = _REPO_ROOT / "Makefile"
@@ -61,7 +61,7 @@ def test_make_shell_reports_its_removal_and_exits_non_zero() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0, "make shell must fail; the capability is gone"
     combined = result.stdout + result.stderr

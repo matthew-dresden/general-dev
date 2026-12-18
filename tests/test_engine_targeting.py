@@ -89,7 +89,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import _function_body, _makefile_text, _synthetic_instance_id, timeout_seconds
+from conftest import _function_body, _makefile_text, _synthetic_instance_id
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -257,7 +258,7 @@ def test_help_advertises_the_engine_option() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, f"make help must succeed; stderr={result.stderr[:400]!r}"
     assert "ENGINE=local|<name>" in result.stdout, (
@@ -433,7 +434,7 @@ def _run_connect_start_against_fake_engine(
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
     return result, marker
@@ -459,7 +460,7 @@ def _run_lib_snippet(path_prepend: str, snippet: str) -> subprocess.CompletedPro
         ["bash", "-c", script],
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 
@@ -693,7 +694,7 @@ def _run_make(target: str, extra_env: dict[str, str]) -> subprocess.CompletedPro
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
 
@@ -795,7 +796,7 @@ def test_remote_passes_the_instance_through_to_connect_start() -> None:
         cwd=_REPO_ROOT,
         capture_output=True,
         text=True,
-        timeout=timeout_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         env={
             **{
                 k: v

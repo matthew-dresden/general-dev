@@ -171,8 +171,7 @@ def _json_parse_finding(relative: str, exc: json.JSONDecodeError) -> Finding:
             "consistency check that reads it"
         ),
         remedy=(
-            f"Fix the JSON syntax in {relative} at {exc}, or re-render it "
-            "via gd-env-setup-local."
+            f"Fix the JSON syntax in {relative} at {exc}, or re-render it via gd-env-setup-local."
         ),
     )
 

@@ -122,5 +122,3 @@ def test_scanner_detects_a_planted_reference(tmp_path: Path) -> None:
     planted = tmp_path / "planted.sh"
     planted.write_text("#!/usr/bin/env bash\nexec docker-tunnel.sh\n", encoding="utf-8")
     assert "docker-tunnel.sh" in planted.read_text(encoding="utf-8")
-
-

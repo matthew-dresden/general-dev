@@ -318,7 +318,6 @@ def _example_root(tmp_path: Path) -> Path:
     return root
 
 
-
 def _removed_identifiers() -> tuple[str, ...]:
     """The identifiers deleted at cutover, read from the one file that lists them.
 

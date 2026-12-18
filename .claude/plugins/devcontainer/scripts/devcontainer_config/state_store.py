@@ -660,7 +660,8 @@ def _ensure_state_blob_role(runner: Runner, name: str, group: str) -> str:
     if account_result.returncode != 0:
         raise StateStoreError(
             f"reading the state account id for {name!r} failed: "
-            f"{' '.join(account_argv)} exited {account_result.returncode}\n{_combined_output(account_result)}"
+            f"{' '.join(account_argv)} exited {account_result.returncode}\n"
+            f"{_combined_output(account_result)}"
         )
     scope = account_result.stdout.strip()
     principal = _signed_in_principal(runner)

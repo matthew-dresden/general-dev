@@ -302,7 +302,7 @@ def test_the_instance_updates_metadata_in_place() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_cloud_init_disables_and_asserts_the_rootful_daemon_and_enables_never_starts_the_rootless_one() -> (
+def test_cloud_init_disables_the_rootful_daemon_and_enables_but_never_starts_the_rootless_one() -> (
     None
 ):
     text = _read(_CLOUD_INIT)
@@ -338,7 +338,8 @@ def test_cloud_init_writes_the_marker_last() -> None:
 def test_cloud_init_binds_the_interface_address_with_tls_verify() -> None:
     text = _read(_CLOUD_INIT)
     match = re.search(
-        r"cat > /home/\$\{daemon_user\}/\.config/docker/daemon\.json <<DAEMON_JSON\n(.*?)\n\s*DAEMON_JSON",
+        r"cat > /home/\$\{daemon_user\}/\.config/docker/daemon\.json <<DAEMON_JSON\n"
+        r"(.*?)\n\s*DAEMON_JSON",
         text,
         re.DOTALL,
     )
@@ -427,7 +428,8 @@ def test_cloud_init_pins_the_rootlesskit_detach_netns_drop_in() -> None:
     enable_at = text.index("systemctl --user enable docker.service")
     assert drop_in_at < enable_at, "the drop-in must exist before the unit is enabled"
     chown_at = text.index(
-        "chown ${daemon_user}:${daemon_user} /home/${daemon_user}/.config/systemd/user/docker.service.d/rootlesskit.conf"
+        "chown ${daemon_user}:${daemon_user} "
+        "/home/${daemon_user}/.config/systemd/user/docker.service.d/rootlesskit.conf"
     )
     assert chown_at > drop_in_at
 

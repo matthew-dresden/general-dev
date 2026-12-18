@@ -1292,7 +1292,7 @@ def _run_connect(args: argparse.Namespace) -> int:
             try:
                 wait_tunnel_ready(local_port, process, tail, instance=args.name)
                 break
-            except GAPTunnelError as exc:
+            except GAPTunnelError:
                 attempts -= 1
                 still_refusing = process.poll() is not None and _tunnel_exit_is_backend_refusal(
                     tail.snapshot()

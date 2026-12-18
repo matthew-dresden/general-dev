@@ -145,5 +145,6 @@ def test_no_fleet_target_still_names_the_removed_host_shell() -> None:
         text = path.read_text(encoding="utf-8")
         assert "make shell," not in text and "make shell${RD_RESET}" not in text, (
             f"{path.name} still points a remedy at the removed host-shell target; "
-            "the in-container shell is 'make exec', engine diagnostics are context-scoped docker calls"
+            "the in-container shell is 'make exec', engine diagnostics are "
+            "context-scoped docker calls"
         )

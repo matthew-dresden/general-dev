@@ -244,8 +244,10 @@ Installing is idempotent: a second `make hooks-install` leaves the hooks byte-id
 To check for drift, whether an installed hook still matches what `make hooks-install` would write, without rewriting it, run:
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3 -m devcontainer_config.cli hooks-check
+make hooks-check
 ```
+
+It runs `python3 -m gd_kit.githooks check`, the one implementation of the check, with the install target `make hooks-install` names, and prints a `match` or `drift` line for each hook. It exits 1 when any hook has drifted or is not installed.
 
 - `make hooks-uninstall` removes both hooks.
 - Running that command (or any of the other patterns the Bypass denial section below lists) through Claude Code's `Bash` tool is itself a denied bypass.

@@ -6,13 +6,14 @@ the schema with one error that lists every problem, and turns a valid profile in
 the files a push writes. Standard library only, and only `loader` and `cli` touch the file system:
 
 - `model`: the frozen `Profile` and the values its fields take;
-- `fields`, `secret_entry`, `validate`: the format of each value, the rules for a secret entry
-  that a credentials manifest shares, and the validator that collects every problem;
+- `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a
+  secret entry that a credentials manifest shares, what an error may say about text that looks
+  like a credential, and the validator that collects every problem;
 - `loader`: `load_profile`, which reads a file and names the profile for its folder;
 - `render_git`, `render_aws`, `render_agents`: pure functions from a profile to the text of the
   git, AWS, Claude and opencode files;
 - `state`: `desired_state` and `diff`, which compare names and never a value;
-- `cli`: `python3 -m gd_kit.profile validate <path>`.
+- `cli`: `python3 -m gd_kit.profile validate <path>` or `validate --path-env NAME`.
 
 `docs/profiles.md` is the reference for the schema and for what each renderer writes.
 """
@@ -53,7 +54,7 @@ from gd_kit.profile.state import (
     desired_state,
     diff,
 )
-from gd_kit.profile.validate import ProfileError, parse_profile
+from gd_kit.profile.validate import ProfileError, UnreadableProfileError, parse_profile
 
 __all__ = [
     "DEFAULT_IDENTITY_SCOPE",
@@ -79,6 +80,7 @@ __all__ = [
     "RenderError",
     "Secret",
     "State",
+    "UnreadableProfileError",
     "desired_state",
     "diff",
     "ensure_identity_include",

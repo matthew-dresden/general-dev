@@ -59,7 +59,7 @@ from re import Pattern
 from types import MappingProxyType
 from typing import Protocol
 
-from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
+from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
 
 # The number of leading characters of a redacted match that are safe to print. Declared once and
 # reused by every credential-bearing detector below, so the redaction policy is one value instead of
@@ -621,6 +621,13 @@ def _parse_range(revision_range: str) -> tuple[str, str]:
     header both need one unambiguous base and one unambiguous tip, not a
     general git range expression this module would have to special-case.
 
+    An endpoint that starts with `-` is refused as well. Git reads such a
+    word as one of its own options (`--glob=*` made `rev-list` list nothing
+    and exit clean, and `--output=<path>` made it write a file), so a range
+    that carries one would scan nothing and report success. Every git call
+    that takes a revision also puts `--end-of-options` before it, so this
+    check is the first of two layers.
+
     Raises:
         SecretScanError: if `revision_range` does not have the `<a>..<b>`
             shape, naming what was received and what is expected instead.
@@ -637,6 +644,15 @@ def _parse_range(revision_range: str) -> tuple[str, str]:
     parts = revision_range.split(_RANGE_SEPARATOR)
     if len(parts) != 2 or not parts[0] or not parts[1]:
         raise malformed
+    for endpoint in parts:
+        if endpoint.startswith("-"):
+            raise SecretScanError(
+                f"ERROR: malformed range argument: {revision_range!r}\n"
+                f"The endpoint {endpoint!r} starts with '-', so git would read it as an option "
+                "and not as a revision.\n"
+                "Pass a range in the form '<a>..<b>' whose endpoints are commits, branches or "
+                "tags, for example 'main..HEAD'."
+            )
     return parts[0], parts[1]
 
 
@@ -656,7 +672,7 @@ def commits_in_range(root: Path, revision_range: str) -> tuple[str, ...]:
     """
     _parse_range(revision_range)
     stdout = run_git(
-        ["rev-list", "--reverse", revision_range],
+        ["rev-list", "--reverse", END_OF_OPTIONS, revision_range],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (
@@ -689,7 +705,7 @@ def _first_parent(root: Path, commit: str) -> str | None:
             cannot be inspected.
     """
     stdout = run_git(
-        ["rev-list", "--parents", "-n1", commit],
+        ["rev-list", "--parents", "-n1", END_OF_OPTIONS, commit],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (
@@ -805,7 +821,7 @@ def _binary_post_image_lines(root: Path, commit: str, path: str) -> tuple[str, .
             refuses the whole scan instead of narrowing it silently.
     """
     stdout = run_git(
-        ["show", f"{commit}:{path}"],
+        ["show", END_OF_OPTIONS, f"{commit}:{path}"],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (
@@ -993,7 +1009,7 @@ def added_lines(root: Path, commit: str) -> tuple[tuple[str, int, str], ...]:
     parent = _first_parent(root, commit)
     base = parent if parent is not None else empty_tree_object_id(root, error_type=SecretScanError)
     stdout = run_git(
-        ["diff-tree", "-p", "--no-color", "-U0", "-r", base, commit],
+        ["diff-tree", "-p", "--no-color", "-U0", "-r", END_OF_OPTIONS, base, commit],
         root=root,
         error_type=SecretScanError,
         config={"core.quotepath": "false"},
@@ -1067,7 +1083,7 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
             report it clean.
     """
     stdout = run_git(
-        ["log", "-1", "--format=format:%B", commit],
+        ["log", "-1", "--format=format:%B", END_OF_OPTIONS, commit],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (

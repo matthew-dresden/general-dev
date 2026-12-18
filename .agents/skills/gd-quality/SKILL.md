@@ -171,15 +171,18 @@ on the operator's behalf:
   commit, remove the value, continue), for a value that has not left the
   operator's own unpublished branch, or that the operator chooses to
   force-push despite having shared it.
-- **Rotate and push deliberately with a recorded approval**: replace the
-  exposed value at its real source, the credential's own issuer, so
-  the leaked value stops being valid, then store the replacement in the
-  keychain through the hostcreds manifest (`make creds-init`) and re-push
-  it into the container (`make push-creds`), the rotation
-  `gd-creds-setup` performs, with the rotation and the approval
-  recorded. Rewriting history does not remove the need for this remedy: a
-  value recoverable from earlier commits stays valid until its issuer
-  retires it.
+- **Rotate the exposed value**: replace the exposed value at its real
+  source, the credential's own issuer, so the leaked value stops being
+  valid, then store the replacement in the keychain through the hostcreds
+  manifest (`make creds-init`) and re-push it into the container
+  (`make push-creds`), the rotation `gd-creds-setup` performs, with the
+  rotation recorded. Rewriting history does not remove the need for this
+  remedy: a value recoverable from earlier commits stays valid until its
+  issuer retires it.
+
+The order of the two, and that a push never goes past the hook, are
+stated once, in `docs/environment-files.md` under "The secrets scanner",
+and this skill does not restate them.
 
 This skill never rewrites history and never rotates a value itself: both
 remedies change something outside the file that failed the check, and

@@ -229,7 +229,7 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `docs/azure-requirements.md` | Provisioning an azure instance by hand: network, identity and relay, host configuration |
 | `docs/gcp-requirements.md` | Provisioning a gcp instance by hand: network, security and IAM, host configuration |
 | `docs/skills.md` | The skill roster: families, flows, coverage guarantee, and installing it for an agent |
-| `docs/gd-kit.md` | The shared package: its modules, how this repository and another consume it, and the GitHub settings targets |
+| `docs/gd-kit.md` | The shared package: its modules, including the container profile module, the commands it runs as, how this repository and another consume it, and the GitHub settings targets |
 | `docs/profiles.md` | The container profile: the `profile.json` schema, what each renderer writes, the desired state and its difference from a container, and `make profile-check` |
 | `docs/adr/` | Decision records: the shared package ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge ([0002](docs/adr/0002-autonomous-merge.md)) and profiles ([0003](docs/adr/0003-profiles.md)) |
 | `docs/opencode.md` | The opencode install in the container: providers and toggles, the eight shipped MCP servers, the generated agent harness, the keep-alive model and the per-user seam |

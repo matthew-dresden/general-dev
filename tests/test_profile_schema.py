@@ -1068,7 +1068,8 @@ def test_bedrock_must_name_a_profile_the_mac_exports(tmp_path: Path) -> None:
 
     problems = problems_of(tmp_path, document)
 
-    assert mentioning(problems, "claude.bedrock.aws_profile", "example-prod", "aws.export")
+    assert mentioning(problems, "claude.bedrock.aws_profile", "is not one of aws.export")
+    assert all("example-prod" not in problem for problem in problems), problems
 
 
 def test_bedrock_is_not_checked_against_an_export_list_that_is_itself_broken(

@@ -1,6 +1,6 @@
 # gd-kit
 
-`packages/gd-kit` is the release and repository tooling that more than one repository needs, packaged on its own: standard library only, Python 3.11 or later, no runtime dependency. This repository uses it for the release, the title check, the secret scan, the git hooks and the GitHub settings; another repository installs it by tag and uses the same code. [ADR 0001](adr/0001-shared-gd-kit.md) records why it was extracted.
+`packages/gd-kit` is the release and repository tooling that more than one repository needs, packaged on its own: standard library only, Python 3.11 or later, no runtime dependency. This repository uses it for the release, the title check, the secret scan, the git hooks, the GitHub settings and the container profiles; another repository installs it by tag and uses the same code. The modules are listed below, and the [Commands](#commands) section covers the two that run as commands. [ADR 0001](adr/0001-shared-gd-kit.md) records why it was extracted.
 
 ## Modules
 
@@ -27,7 +27,7 @@ The `githooks` and `secrets_scan` modules run as commands, so a repository that 
 | `python3 -m gd_kit.githooks check --install-target <target>` | Prints `<hook>: match` or `<hook>: drift` for each hook, and writes nothing. |
 | `python3 -m gd_kit.githooks pre-push` | Reads git's pre-push standard input, derives the range of each ref and scans it with every generic detector. |
 | `python3 -m gd_kit.secrets_scan staged` | Scans the content staged for the next commit. |
-| `python3 -m gd_kit.secrets_scan range <a>..<b>` | Scans each commit in the range, its added lines and its message. |
+| `python3 -m gd_kit.secrets_scan range <a>..<b>` | Scans each commit in the range, its added lines and its message. An endpoint that starts with `-` is refused, because git would read it as an option and scan nothing. |
 
 The install command names no make target of its own. The hooks record the target that installed them in a comment, which is the repository's, so it is passed as `--install-target` and must be a plain target name. The hooks themselves run `make hooks-run` and `make hooks-run-push`, which the repository defines.
 
@@ -44,7 +44,9 @@ Through `PYTHONPATH` only. The repository root is neither a package nor a uv wor
 
 `tests/test_python_path_wiring.py` fails when a script or an example sets the path to the scripts directory alone. The kit's tests are in this repository's `tests/`, because `make test` runs that directory.
 
-`make hooks-install` runs the kit's install command with `--install-target hooks-install`. What only this repository knows stays in `devcontainer_config`. `plugin_release` reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds the two detectors that need this repository's data, every resolved hostcreds value and every line of `shell.env`, and hands them to the kit as extra detectors, so the output of `make lint-secrets` is the kit's report with those two count lines in it, and the closing remedy of a range finding, rotating the exposed value and pushing with a recorded approval, is this repository's.
+`make hooks-install` and `make hooks-check` run the kit's install and check commands, and both read the install target from the one Makefile variable `HOOKS_INSTALL_TARGET`, so the hooks name the target that wrote them and the check compares against that name. What only this repository knows stays in `devcontainer_config`. `plugin_release` reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds the two detectors that need this repository's data, every resolved hostcreds value and every line of `shell.env`, and hands them to the kit as extra detectors, so the output of `make lint-secrets` is the kit's report with those two count lines in it, and the closing remedy of a range finding is this repository's: rotate the exposed value first, then follow [the procedure in the environment files page](environment-files.md#the-secrets-scanner).
+
+`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not the kit's, because they add this repository's hostcreds and `shell.env` detectors and print their count lines, which only this repository can supply.
 
 This repository has one release tag class, `devcontainer--v<semver>`. The kit has no tag of its own: its version is the tag of the commit that holds it.
 
@@ -90,7 +92,7 @@ The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are
 The targets that act on the declaration:
 
 - `make github-verify` reads the live settings with `gh api` and prints every difference. It changes nothing, and make exits non-zero when the settings differ.
-- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the live value of every declared repository setting and the live ruleset to the path as JSON first, and refuses to run without a path. It writes only what differs, prints each step as it completes, and with auto-merge on it writes the ruleset first, reads it back and stops if it still differs, so auto-merge is never enabled before the checks that gate it are required. It reads the settings back at the end and fails if anything still differs. When a step fails it names the writes already made and the backup path.
+- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the live value of every declared repository setting and the live ruleset to the path as JSON first, and refuses to run without a path or with a path that already exists, since a backup is never overwritten. It refuses to turn auto-merge on unless the declared ruleset is active, includes `~DEFAULT_BRANCH` and requires at least one status check, because auto-merge would otherwise merge a pull request that nothing checked. It writes only what differs, prints each step as it completes, and with auto-merge on it writes the ruleset first, reads it back and stops if it still differs, so auto-merge is never enabled before the checks that gate it are required. It reads the settings back at the end and fails if anything still differs. When a step fails it names the writes already made and the backup path, and a write that was sent and not confirmed is reported as `attempted, outcome unknown: <write>` with the instruction to run `make github-verify`, which shows what GitHub holds now.
 
 Run as `python3 -m gd_kit.github_settings verify --config config/github-settings.json`, the module exits 1 on drift, 0 when the settings match and 2 for a bad declaration or a failed call; `apply` exits 2 for any failure, with the cause on standard error.
 

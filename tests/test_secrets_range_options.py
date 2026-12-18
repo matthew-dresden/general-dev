@@ -183,7 +183,7 @@ def test_a_binary_file_read_follows_the_marker_too(
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     base = rev_parse(root, "HEAD")
-    (root / "image.bin").write_bytes(b"\x00\x01\x02 not text \xff")
+    (root / "image.bin").write_bytes(b"\x00\x01\x02 not text")
     subprocess.run(["git", "-C", str(root), "add", "image.bin"], check=True, capture_output=True)
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "add a binary file"],

@@ -316,7 +316,7 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
 
 .DEFAULT_GOAL := help
 .PHONY: help connect-start disconnect status exec shell start stop restart rename check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
-        lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
+        lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
@@ -433,6 +433,7 @@ help:
 	row "make lint-spell"       "host"   "US English spelling over this repo's markdown. SPELL_FILES overrides the set."; \
 	row "make spell-fix"        "host"   "Auto-fix spelling, British-to-American included, in the same set. Rewrites the files."; \
 	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write."; \
+	row "make hooks-check"      "host"   "Check the installed hooks match what hooks-install writes. It writes nothing."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
 	row "make test"             "host"   "Run the hermetic pytest suite in tests/. No docker, no AWS, no network."; \
@@ -1544,22 +1545,21 @@ github-verify:
 github-apply:
 	@if [ -z "$(RULESET_BACKUP)" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
-		printf '        The live ruleset is saved there before anything is written.\n' >&2; \
+		printf '        The live repository settings and ruleset are saved there before anything is written.\n' >&2; \
 		exit 2; \
 	fi
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"
 
 # Validate one profile.json (docs/profiles.md): print `approved: <name>` and exit 0, or every
-# problem, one ERROR line each, and exit 1. The profile is named by its folder, so the path
-# is required, and the recipe refuses to run without one, the way github-apply refuses to run
-# without a backup path. Read-only, hermetic: it reads one file and changes nothing.
+# problem, one ERROR line each, and exit 1. The profile is named by its folder, so the path is
+# required. The path is read from the environment variable PROFILE_FILE by the command itself
+# (`--path-env`), the way pr-title reads PR_TITLE: it is never written into the recipe, so a path
+# that holds shell syntax is one path and runs nothing, and the command, not a guard here, refuses
+# a path that is not set or is empty. Give it as an argument (`make profile-check PROFILE_FILE=<path>`)
+# or in the environment; make expands a `$` in an argument before the recipe runs and passes an
+# environment value as it is. Read-only, hermetic: it reads one file and changes nothing.
 profile-check:
-	@if [ -z "$(PROFILE_FILE)" ]; then \
-		printf '\033[0;31m[ERROR]\033[0m PROFILE_FILE is required, e.g.: make profile-check PROFILE_FILE=<path>\n' >&2; \
-		printf '        It is the profile.json to check; the folder that holds it names the profile.\n' >&2; \
-		exit 2; \
-	fi
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate "$(PROFILE_FILE)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
 
 # Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop
@@ -1743,10 +1743,18 @@ hooks-run-push: lint
 # Hook content lives in gd_kit.githooks, not here (E2-F2-S1-T1):
 # this delegates instead of writing hook bodies inline, so that content has
 # exactly one source. The install is idempotent and refuses to overwrite a
-# hook it did not author. The hooks name this target in a comment, and the
-# kit names no make target of its own, so the target says its own name.
+# hook it did not author. The hooks name the target that installed them in a comment, and the
+# kit names no make target of its own, so this repository says it once, here, and both the install
+# and the drift check read it: the check compares what is installed with what that target writes.
+HOOKS_INSTALL_TARGET := hooks-install
+
 hooks-install:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target hooks-install
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target $(HOOKS_INSTALL_TARGET)
+
+# Report whether the installed hooks are the ones hooks-install writes, and name the remedy for
+# each one that is not. Read-only: it writes nothing, in this checkout or anywhere else.
+hooks-check:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks check --install-target $(HOOKS_INSTALL_TARGET)
 
 hooks-uninstall:
 	@rm -f .git/hooks/pre-commit .git/hooks/pre-push

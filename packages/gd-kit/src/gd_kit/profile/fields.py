@@ -1,13 +1,14 @@
 """The format of each value a profile holds as text, each a function from the value to its problem.
 
 A function returns None when the value is well formed and otherwise says what is wrong in a
-sentence that names the rule, with no place in it, so the validator puts the place first. Every
-format is a whole-string match: a value with a newline or a trailing space is not well formed,
-because a value is written into a line of a configuration file.
+sentence that names the rule, with no place in it, so the validator puts the place first. The
+sentence never repeats the value, which may be a credential pasted into the wrong field, and the
+place says which value it is. Every format is a whole-string match: a value with a newline or a
+trailing space is not well formed, because a value is written into a line of a configuration file.
 
 The GitHub formats are those of GitHub itself: a user name is letters and digits with single
-hyphens between them, at most 39 characters, and an enterprise managed user's name ends in an
-underscore and a short code; an organization name is the same without the underscore. The AWS
+hyphens between them, and an enterprise managed user's name ends in an underscore and a code, the
+whole name at most 39 characters; an organization name is the same without the underscore. The AWS
 formats are the ones the AWS CLI and SSO portal produce: a region such as `us-east-1`, a
 twelve-digit account id, and an IAM role name of at most 64 characters.
 """
@@ -41,9 +42,9 @@ _SSO_START_URL = re.compile(
 def github_username_problem(value: str) -> str | None:
     if len(value) > _GITHUB_MAX_LENGTH or _GITHUB_USER.fullmatch(value) is None:
         return (
-            f"{value!r} is not a valid GitHub username; it is letters and digits with single "
-            f"hyphens between them, at most {_GITHUB_MAX_LENGTH} characters, and an enterprise "
-            "managed user may end in an underscore and a short code"
+            "is not a valid GitHub username; it is letters and digits with single hyphens "
+            "between them, and an enterprise managed user may end in an underscore and a code; "
+            f"the whole name, code included, is at most {_GITHUB_MAX_LENGTH} characters"
         )
     return None
 
@@ -51,15 +52,15 @@ def github_username_problem(value: str) -> str | None:
 def github_org_problem(value: str) -> str | None:
     if len(value) > _GITHUB_MAX_LENGTH or _GITHUB_ORG.fullmatch(value) is None:
         return (
-            f"{value!r} is not a valid GitHub organization name; it is letters and digits with "
-            f"single hyphens between them, at most {_GITHUB_MAX_LENGTH} characters"
+            "is not a valid GitHub organization name; it is letters and digits with single "
+            f"hyphens between them, at most {_GITHUB_MAX_LENGTH} characters"
         )
     return None
 
 
 def email_problem(value: str) -> str | None:
     if len(value) > _EMAIL_MAX_LENGTH or _EMAIL.fullmatch(value) is None:
-        return f"{value!r} is not a plausible email address, such as name@example.com"
+        return "is not a plausible email address, such as name@example.com"
     return None
 
 
@@ -81,37 +82,34 @@ def single_line_problem(value: str) -> str | None:
 def aws_profile_name_problem(value: str) -> str | None:
     if _AWS_PROFILE_NAME.fullmatch(value) is None:
         return (
-            f"{value!r} is not a valid AWS profile name; it starts with a letter or digit and "
-            "holds only letters, digits, dots, underscores and hyphens"
+            "is not a valid AWS profile name; it starts with a letter or digit and holds only "
+            "letters, digits, dots, underscores and hyphens"
         )
     return None
 
 
 def aws_region_problem(value: str) -> str | None:
     if _AWS_REGION.fullmatch(value) is None:
-        return f"{value!r} is not an AWS region name, such as us-east-1"
+        return "is not an AWS region name, such as us-east-1"
     return None
 
 
 def aws_account_id_problem(value: str) -> str | None:
     if _AWS_ACCOUNT_ID.fullmatch(value) is None:
-        return f"{value!r} is not an AWS account id, which is exactly 12 digits"
+        return "is not an AWS account id, which is exactly 12 digits"
     return None
 
 
 def aws_role_name_problem(value: str) -> str | None:
     if _AWS_ROLE_NAME.fullmatch(value) is None:
-        return (
-            f"{value!r} is not an IAM role name; it is 1 to 64 letters, digits and the "
-            "characters + = , . @ _ -"
-        )
+        return "is not an IAM role name; it is 1 to 64 letters, digits and + = , . @ _ -"
     return None
 
 
 def sso_start_url_problem(value: str) -> str | None:
     if _SSO_START_URL.fullmatch(value) is None:
         return (
-            f"{value!r} is not an SSO start URL; it starts with https:// and has a host, with no "
-            "space or line break"
+            "is not an SSO start URL; it starts with https:// and has a host, with no space or "
+            "line break"
         )
     return None

@@ -19,7 +19,12 @@ says what is wrong. A section that is the wrong kind is reported once and the ch
 it are skipped, so one mistake is not reported as several.
 
 Nothing in a profile is a value. The profile holds only names: the schema has nowhere to put a
-secret.
+secret. So the validator never repeats a value in a problem, because it may be a credential pasted
+into the wrong field: the place in the line says which value is wrong, and the rule says why. A key
+or a name a person chose is named, since a mapping cannot be read without its keys, and
+`gd_kit.profile.redaction` replaces it with `<redacted>` when it looks like a credential. Every
+string of the document, keys included, is also checked for that, and one that does is a problem
+wherever it sits, reported as the kind of credential it looks like and never as its text.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ from gd_kit.profile.model import (
     Profile,
     Secret,
 )
+from gd_kit.profile.redaction import credential_kind, quoted, scrub, withhold
 from gd_kit.profile.secret_entry import (
     KEYCHAIN_LABEL_KEYS,
     PROFILE_RESERVED_SECRET_NAMES,
@@ -63,6 +69,15 @@ TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude", "ope
 _ROOT = ""
 _ROOT_LABEL = "profile"
 
+# The objects whose keys a person chooses, each key naming one entry. A path into one of them is
+# written `section['name']`, and a path into any other object, whose keys the schema fixes, is
+# written `section.key`.
+_ACCOUNTS = "github.accounts"
+_ORGS = "github.orgs"
+_SECRETS = "secrets"
+_AWS_PROFILES = "aws.profiles"
+_KEYED_SECTIONS = frozenset({_ACCOUNTS, _ORGS, _SECRETS, _AWS_PROFILES})
+
 
 class ProfileError(ValueError):
     """A profile that cannot be used. `problems` lists every one, and the message has a line each.
@@ -76,6 +91,16 @@ class ProfileError(ValueError):
         self.source = source
         prefix = f"ERROR: {source}: " if source else "ERROR: "
         super().__init__("\n".join(f"{prefix}{problem}" for problem in self.problems))
+
+
+class UnreadableProfileError(ProfileError):
+    """A profile file that cannot be read at all: it is missing, is a folder, is not allowed to be
+    read, or is not UTF-8 text.
+
+    It is a `ProfileError`, so a caller that handles every bad profile still does, and it is its
+    own kind because the file's content was never seen: nothing is known to be wrong with the
+    profile, and a person who ran the command in the wrong place needs to hear that first.
+    """
 
 
 class JsonObject(dict[str, Any]):
@@ -100,12 +125,8 @@ class JsonObject(dict[str, Any]):
         return result
 
 
-def _join(where: str, key: str) -> str:
-    return f"{where}.{key}" if where else key
-
-
 def _item(where: str, name: str) -> str:
-    return f"{where}[{name!r}]"
+    return f"{where}[{quoted(name)}]"
 
 
 def _index(where: str, position: int) -> str:
@@ -114,6 +135,11 @@ def _index(where: str, position: int) -> str:
 
 def _listed(names: Iterable[str]) -> str:
     return ", ".join(names)
+
+
+def _quoted_names(names: Iterable[str]) -> str:
+    """The names a person chose, quoted and in name order, for a message that lists them."""
+    return _listed(quoted(name) for name in sorted(names))
 
 
 class _Reader:
@@ -141,7 +167,7 @@ class _Reader:
         allowed = (*required, *optional)
         for key in found:
             if key not in allowed:
-                self.add(where, f"unknown key {key!r}; the keys are {_listed(allowed)}")
+                self.add(where, f"unknown key {quoted(key)}; the keys are {_listed(allowed)}")
         for key in required:
             if key not in found:
                 self.add(where, f"missing required key {key!r}")
@@ -155,7 +181,7 @@ class _Reader:
             self.add(where, f"must be {kind}")
             return None
         for key in getattr(value, "duplicates", ()):
-            self.add(where, f"the key {key!r} appears more than once")
+            self.add(where, f"the key {quoted(key)} appears more than once")
         return value
 
     def string(self, value: object, where: str) -> str | None:
@@ -206,7 +232,7 @@ class _Reader:
             if text is None:
                 continue
             if text in seen:
-                self.add(where, f"{text!r} is listed more than once")
+                self.add(where, f"{quoted(text)} is listed more than once")
             seen.append(text)
         return tuple(seen) if len(self.problems) == before else None
 
@@ -229,16 +255,57 @@ class _Reader:
         def parse(entry: object, here: str) -> str | None:
             if isinstance(entry, str) and entry in options:
                 return entry
-            self.add(here, f"must be one of {_listed(options)}; got {entry!r}")
+            self.add(here, f"must be one of {_listed(options)}")
             return None
 
         return self.unique(value, where, parse)
 
 
+def _looks_like(kind: str) -> str:
+    """The problem a string that looks like a credential is, naming its kind and never its text."""
+    return f"looks like a credential ({kind})"
+
+
+def _credential_problems(node: object, where: str) -> list[str]:
+    """A problem for every string in `node`, key or value, that looks like a credential.
+
+    A profile has nowhere to put a secret, so a string of that kind is wrong wherever it sits, even
+    in a field whose format it happens to fit. `where` is the path of `node`, in the form the other
+    problems use.
+    """
+    if isinstance(node, str):
+        kind = credential_kind(node)
+        return [] if kind is None else [f"{where or _ROOT_LABEL}: {_looks_like(kind)}"]
+    problems: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            key_kind = credential_kind(key) if isinstance(key, str) else None
+            if key_kind is not None:
+                problems.append(f"{where or _ROOT_LABEL}: a key {_looks_like(key_kind)}")
+            problems += _credential_problems(value, _entry(where, key))
+    elif isinstance(node, list):
+        for position, value in enumerate(node):
+            problems += _credential_problems(value, _index(where, position))
+    return problems
+
+
+def _entry(where: str, key: str) -> str:
+    """The path of the entry `key` of the object at `where`, written as the other problems do."""
+    if where in _KEYED_SECTIONS:
+        return _item(where, key)
+    return f"{where}.{key}" if where else key
+
+
 def name_problems(name: str) -> list[str]:
     """The problems with `name` as the name of a profile; empty when it can be one."""
+    problems: list[str] = []
     problem = grammar_problem(name, reserved=RESERVED_PROFILE_NAMES)
-    return [] if problem is None else [f"profile name: {problem}"]
+    if problem is not None:
+        problems.append(f"profile name: {scrub(problem, name)}")
+    kind = credential_kind(name)
+    if kind is not None:
+        problems.append(f"profile name: {_looks_like(kind)}")
+    return problems
 
 
 def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], what: str) -> None:
@@ -249,8 +316,8 @@ def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], wh
         if earlier != name:
             reader.add(
                 where,
-                f"{earlier!r} and {name!r} differ only by case, and GitHub treats them as "
-                f"one {what}",
+                f"{quoted(earlier)} and {quoted(name)} differ only by case, and GitHub treats "
+                f"them as one {what}",
             )
 
 
@@ -261,10 +328,12 @@ def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], wh
 
 def _schema(reader: _Reader, value: object) -> None:
     if type(value) is not int or value != SCHEMA_VERSION:
-        reader.add(
-            "schema",
-            f"must be the integer {SCHEMA_VERSION}, the version this tool reads; got {value!r}",
-        )
+        reader.add("schema", f"must be the integer {SCHEMA_VERSION}, the version this tool reads")
+
+
+def _instance_problem(text: str) -> str | None:
+    problem = grammar_problem(text, reserved=())
+    return None if problem is None else withhold(problem, text)
 
 
 def _engine(reader: _Reader, value: object) -> Engine | None:
@@ -277,16 +346,14 @@ def _engine(reader: _Reader, value: object) -> Engine | None:
     found = reader.record(value, "engine", required=("instance",))
     if found is None or "instance" not in found:
         return None
-    instance = reader.formatted(
-        found["instance"], "engine.instance", lambda text: grammar_problem(text, reserved=())
-    )
+    instance = reader.formatted(found["instance"], "engine.instance", _instance_problem)
     if len(reader.problems) > before or instance is None:
         return None
     return Engine(instance=instance)
 
 
 def _accounts(reader: _Reader, value: object) -> tuple[GitAccount, ...] | None:
-    where = "github.accounts"
+    where = _ACCOUNTS
     found = reader.mapping(value, where)
     if found is None:
         return None
@@ -326,7 +393,7 @@ def _account_name(
     if text is None or not known:
         return text
     if text not in known:
-        reader.add(where, f"{text!r} is not one of the accounts ({_listed(sorted(known))})")
+        reader.add(where, f"is not one of the accounts ({_quoted_names(known)})")
         return None
     return text
 
@@ -334,7 +401,7 @@ def _account_name(
 def _orgs(
     reader: _Reader, value: object, known: Collection[str] | None
 ) -> tuple[OrgRoute, ...] | None:
-    where = "github.orgs"
+    where = _ORGS
     found = reader.mapping(value, where)
     if found is None:
         return None
@@ -375,7 +442,7 @@ def _github(reader: _Reader, value: object) -> GitHub | None:
 
 
 def _secrets(reader: _Reader, value: object) -> tuple[Secret, ...] | None:
-    where = "secrets"
+    where = _SECRETS
     found = reader.mapping(value, where)
     if found is None:
         return None
@@ -385,7 +452,7 @@ def _secrets(reader: _Reader, value: object) -> tuple[Secret, ...] | None:
         here = _item(where, name)
         problem = name_problem(name, reserved=PROFILE_RESERVED_SECRET_NAMES)
         if problem is not None:
-            reader.add(here, problem)
+            reader.add(here, scrub(problem, name))
         keys = reader.record(
             entry, here, required=("source",), optional=sorted(KEYCHAIN_LABEL_KEYS)
         )
@@ -394,8 +461,7 @@ def _secrets(reader: _Reader, value: object) -> tuple[Secret, ...] | None:
         if "source" in keys and keys["source"] != SOURCE_KEYCHAIN:
             reader.add(
                 f"{here}.source",
-                f'must be "{SOURCE_KEYCHAIN}", the only source a profile may name; got '
-                f"{keys['source']!r}",
+                f'must be "{SOURCE_KEYCHAIN}", the only source a profile may name',
             )
         for label in sorted(KEYCHAIN_LABEL_KEYS & set(keys)):
             label_issue = label_problem(label, keys[label])
@@ -423,7 +489,7 @@ _AWS_PROFILE_FIELDS: tuple[tuple[str, Callable[[str], str | None]], ...] = (
 
 
 def _aws_profiles(reader: _Reader, value: object) -> tuple[AwsProfile, ...] | None:
-    where = "aws.profiles"
+    where = _AWS_PROFILES
     found = reader.mapping(value, where)
     if found is None:
         return None
@@ -463,7 +529,7 @@ def _aws(reader: _Reader, value: object) -> Aws | None:
     if "output" in found:
         output = found["output"]
         if output not in AWS_OUTPUTS:
-            reader.add("aws.output", f"must be one of {_listed(AWS_OUTPUTS)}; got {output!r}")
+            reader.add("aws.output", f"must be one of {_listed(AWS_OUTPUTS)}")
             output = None
     elif isinstance(found.get("profiles"), dict) and found["profiles"]:
         reader.add("aws.output", "required when aws.profiles is not empty")
@@ -519,10 +585,7 @@ def _claude(
     if "provider" in found:
         provider = found["provider"]
         if provider not in CLAUDE_PROVIDERS:
-            reader.add(
-                "claude.provider",
-                f"must be one of {_listed(CLAUDE_PROVIDERS)}; got {provider!r}",
-            )
+            reader.add("claude.provider", f"must be one of {_listed(CLAUDE_PROVIDERS)}")
             provider = None
     bedrock = _bedrock(reader, found["bedrock"]) if "bedrock" in found else None
     if provider is not None:
@@ -534,7 +597,7 @@ def _claude(
     if bedrock is not None and export is not None and bedrock.aws_profile not in export:
         reader.add(
             "claude.bedrock.aws_profile",
-            f"{bedrock.aws_profile!r} is not one of aws.export ({_listed(export) or 'empty'})",
+            f"is not one of aws.export ({_quoted_names(export) or 'empty'})",
         )
     if len(reader.problems) > before or provider is None:
         return None
@@ -575,6 +638,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     """
     reader = _Reader()
     reader.problems.extend(name_problems(name))
+    reader.problems.extend(_credential_problems(document, _ROOT))
     found = reader.record(document, _ROOT, required=TOP_LEVEL_KEYS, kind="a JSON object")
     if found is None:
         raise ProfileError(reader.problems, source)

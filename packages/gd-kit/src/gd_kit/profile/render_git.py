@@ -16,11 +16,16 @@ Three things come out of the section:
   value it reads, so a profile identity beats the `user.*` that `~/.gitconfig` may hold itself
   only if its `[include]` is the last thing in `~/.gitconfig`. `ensure_identity_include` puts the
   marker-delimited stanza there, exactly once, and leaves every other line as it was.
+
+Every name and value the first two write onto a line is checked first. `load_profile` refuses a
+control character, but a `Profile` is a plain record that anything can build, and a newline in a
+name would end its line and start another of the builder's own. So a renderer raises `RenderError`
+for one, naming the field and not repeating the value.
 """
 
 from __future__ import annotations
 
-from gd_kit.profile.model import GitAccount, Profile
+from gd_kit.profile.model import GitAccount, OrgRoute, Profile, without_control_characters
 
 GITHUB_HOST = "github.com"
 
@@ -45,7 +50,7 @@ class GitConfigError(ValueError):
 
 def account_identity_path(username: str) -> str:
     """The home-relative path of the identity file holding `username`'s `[user]`."""
-    return f"{_ACCOUNT_IDENTITY_PREFIX}{username}"
+    return f"{_ACCOUNT_IDENTITY_PREFIX}{without_control_characters(username, 'an account name')}"
 
 
 def render_credential_config(profile: Profile) -> str:
@@ -56,14 +61,20 @@ def render_credential_config(profile: Profile) -> str:
     person wrote them in.
     """
     lines = ["[credential]", "\thelper = store"]
-    rules = [(_HTTPS_URL, profile.github.default)]
-    rules += [
-        (f"{_HTTPS_URL}/{route.org}", route.account)
-        for route in sorted(profile.github.orgs, key=lambda route: route.org)
-    ]
+    default = without_control_characters(profile.github.default, "the default account")
+    rules = [(_HTTPS_URL, default)]
+    rules += [(f"{_HTTPS_URL}/{route.org}", route.account) for route in _routes(profile)]
     for url, username in rules:
         lines += [f'[credential "{url}"]', f"\tusername = {username}"]
     return "\n".join(lines) + "\n"
+
+
+def _routes(profile: Profile) -> list[OrgRoute]:
+    """The organization routes in name order, each name checked before it is written."""
+    for route in profile.github.orgs:
+        without_control_characters(route.org, "an organization name")
+        without_control_characters(route.account, "the account an organization routes to")
+    return sorted(profile.github.orgs, key=lambda route: route.org)
 
 
 def routed_accounts(profile: Profile) -> tuple[str, ...]:
@@ -84,7 +95,7 @@ def render_identity(profile: Profile) -> dict[str, str]:
     """
     github = profile.github
     lines = _user_section(github.account(github.default))
-    for route in sorted(github.orgs, key=lambda route: route.org):
+    for route in _routes(profile):
         for pattern in (f"{_HTTPS_URL}/{route.org}/**", f"{_SSH_URL}{route.org}/**"):
             lines += [
                 f'[includeIf "hasconfig:remote.*.url:{pattern}"]',
@@ -97,7 +108,9 @@ def render_identity(profile: Profile) -> dict[str, str]:
 
 
 def _user_section(account: GitAccount) -> list[str]:
-    return ["[user]", f"\tname = {_value(account.name)}", f"\temail = {_value(account.email)}"]
+    name = without_control_characters(account.name, "the display name of an account")
+    email = without_control_characters(account.email, "the email of an account")
+    return ["[user]", f"\tname = {_value(name)}", f"\temail = {_value(email)}"]
 
 
 def _text(lines: list[str]) -> str:

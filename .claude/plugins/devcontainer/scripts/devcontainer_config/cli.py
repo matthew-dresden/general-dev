@@ -54,11 +54,9 @@ seed ~/.git-credentials. No resolved value ever reaches stdout, stderr,
 argv or a log line on any of these paths: the fragment files are the only
 place a value is written down.
 
-`hooks-check` (spec Section 4.5) wraps `gd_kit.githooks.hooks_status`:
-it reports whether the installed hooks still match what `make hooks-install`
-would write, without rewriting them. The install itself is the kit's own
-command, `python3 -m gd_kit.githooks install`, which `make hooks-install`
-runs, so this module keeps no second copy of it. `hooks-pre-push` (spec Section 4.6) is what
+The hooks are installed and checked by the kit's own commands, `python3 -m gd_kit.githooks
+install` and `check`, which `make hooks-install` and `make hooks-check` run, so this module keeps
+no copy of either. `hooks-pre-push` (spec Section 4.6) is what
 the pre-push hook itself execs (via `make hooks-run-push`): it reads git's
 own pre-push stdin contract, derives the pushed range for every ref with
 `gd_kit.githooks.ranges_from_push_refs`, and scans each range
@@ -123,12 +121,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from gd_kit.githooks import (
-    HOOK_NAMES,
-    GitHooksError,
-    hooks_status,
-    ranges_from_push_refs,
-)
+from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -179,16 +172,6 @@ _LINT_SECRETS_RANGE_HELP = (
 _LINT_SECRETS_STAGED_HELP = (
     "Scan the content staged for the next commit (the git index). This is "
     "the default when neither --staged nor --range is given."
-)
-
-# The make target of this repository that installs the hooks: the one the hooks name in their
-# comment, so a check compares against hooks installed under it.
-HOOKS_INSTALL_TARGET = "hooks-install"
-
-_HOOKS_CHECK_DESCRIPTION = (
-    "Reports, for each hook, whether the installed content still matches "
-    f"what 'make {HOOKS_INSTALL_TARGET}' would write, without rewriting it. Exits 1 if any "
-    "hook has drifted or is not installed, 0 if every hook matches."
 )
 
 _HOOKS_PRE_PUSH_DESCRIPTION = (
@@ -408,13 +391,6 @@ def _build_parser() -> argparse.ArgumentParser:
     mode_group.add_argument("--staged", action="store_true", help=_LINT_SECRETS_STAGED_HELP)
     mode_group.add_argument("--range", metavar="<a>..<b>", help=_LINT_SECRETS_RANGE_HELP)
     lint_secrets_parser.set_defaults(handler=_run_lint_secrets)
-
-    hooks_check_parser = subparsers.add_parser(
-        "hooks-check",
-        help=f"Report whether the installed hooks match what {HOOKS_INSTALL_TARGET} would write.",
-        description=_HOOKS_CHECK_DESCRIPTION,
-    )
-    hooks_check_parser.set_defaults(handler=_run_hooks_check)
 
     hooks_pre_push_parser = subparsers.add_parser(
         "hooks-pre-push",
@@ -1265,21 +1241,6 @@ def _run_lint_secrets(args: argparse.Namespace) -> int:
     report = run_staged_scan(root)
     print(render_lint_report(report))
     return 1 if report.findings else 0
-
-
-def _run_hooks_check(args: argparse.Namespace) -> int:
-    """Report each hook's drift status under the current repository root.
-
-    Exits 1 if any hook is missing or does not match what `install_hooks`
-    would write under `HOOKS_INSTALL_TARGET`, 0 if every hook matches
-    (AC-FUNC-003).
-    """
-    root = repo.find_root(Path.cwd())
-    status = hooks_status(root, install_target=HOOKS_INSTALL_TARGET)
-    for hook_name in HOOK_NAMES:
-        state = "match" if status[hook_name] else "drift"
-        print(f"[HOOKS] {hook_name}: {state}")
-    return 0 if all(status.values()) else 1
 
 
 def _run_hooks_pre_push(args: argparse.Namespace) -> int:

@@ -6,7 +6,7 @@ The `gd_kit.profile` package reads a profile into a typed, frozen `Profile`, ref
 
 ## Example profile
 
-This is a complete, valid profile. The account numbers are placeholders, `<account-id-dev>` and `<account-id-prod>`, because the secret scan this repository runs on every commit refuses a twelve-digit number in a tracked file. A real profile holds the twelve digits.
+This profile is valid once each placeholder is replaced with twelve digits. The account numbers are placeholders, `<account-id-dev>` and `<account-id-prod>`, because the secret scan this repository runs on every commit refuses a twelve-digit number in a tracked file. A real profile holds the twelve digits.
 
 ```json
 {
@@ -45,7 +45,7 @@ This is a complete, valid profile. The account numbers are placeholders, `<accou
         "sso_start_url": "https://example-sso.identitycenter.example.com/start",
         "sso_region": "us-east-1",
         "account_id": "<account-id-dev>",
-        "account_name": "example-dev",
+        "account_name": "Example Development Account",
         "role_name": "ExamplePermissionSet",
         "region": "us-west-2"
       },
@@ -53,7 +53,7 @@ This is a complete, valid profile. The account numbers are placeholders, `<accou
         "sso_start_url": "https://example-sso.identitycenter.example.com/start",
         "sso_region": "us-east-1",
         "account_id": "<account-id-prod>",
-        "account_name": "example-prod",
+        "account_name": "Example Production Account",
         "role_name": "ExamplePermissionSet",
         "region": "eu-central-1"
       }
@@ -96,7 +96,7 @@ A profile for a container on a remote instance that calls Claude through Bedrock
         "sso_start_url": "https://example-sso.identitycenter.example.com/start",
         "sso_region": "us-east-1",
         "account_id": "<account-id-dev>",
-        "account_name": "example-dev",
+        "account_name": "Example Development Account",
         "role_name": "ExamplePermissionSet",
         "region": "us-west-2"
       }
@@ -144,13 +144,13 @@ The profile's name is the name of the folder that holds `profile.json`. It follo
 | `orgs` | An object from a GitHub organization name to the user name of the account that reaches it. It may be empty. |
 | `gh` | `true` when `gh` is signed in as every account, `false` when it is not signed in. |
 
-A user name is letters and digits with single hyphens between them, at most 39 characters, and an enterprise managed user may end in an underscore and a short code. An organization name is the same without the underscore. Two names that differ only by case are one name to GitHub, so they are refused. A display name is one printable line with no space at either end, and an email is a plausible address.
+A user name is letters and digits with single hyphens between them, and an enterprise managed user may end in an underscore and a code; the whole name, code included, is at most 39 characters. An organization name is the same without the underscore. Two names that differ only by case are one name to GitHub, so they are refused. A display name is one printable line with no space at either end, and an email is a plausible address.
 
 ### `secrets`
 
 Each key is the name of a credential and each value is an object with `source`, which is always `keychain`, and the optional `service` and `account` labels that say which keychain item holds the value. A label is a non-empty string with no newline, carriage return or quote.
 
-A name matches `[A-Z][A-Z0-9_]*`, because it becomes a shell variable and a file name. These names are reserved, because a credential with one would shadow something else at shell startup: `PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN`. The last two are `gh`'s own variables, which would override the accounts the profile signs `gh` in as. The same rules, in one place, also check the hostcreds manifest, which accepts `GH_TOKEN` and `GITHUB_TOKEN`.
+A name matches `[A-Z][A-Z0-9_]*`, because it becomes a shell variable and a file name. A profile refuses the reserved names that [the credentials manifest](environment-files.md#the-manifest-schema) lists, because a credential with one would shadow something else at shell startup, and it refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`, which are `gh`'s own variables and would override the accounts the profile signs `gh` in as. The manifest accepts those two. The same rules, in one place, check both.
 
 ### `aws`
 
@@ -188,7 +188,7 @@ When a section is the wrong kind, such as a list where an object belongs, it is 
 
 ## What the renderers write
 
-Each renderer is a pure function of the profile: it reads nothing, writes nothing, and gives the same bytes on every run. The files below are what the examples above render to, and the tab that indents a line of a git config file is shown as four spaces. `load_profile` reads a file and `parse_profile` takes a document that is already parsed, and both return the same `Profile`.
+Each renderer is a pure function of the profile: it reads nothing, writes nothing, and gives the same bytes on every run. The git and AWS renderers write each name and value onto a line, so they raise `RenderError`, naming the field and not repeating the value, when one holds a control character such as a newline, which `load_profile` never lets through but a `Profile` built by hand can hold. The files below are what the examples above render to, and the tab that indents a line of a git config file is shown as four spaces. `load_profile` reads a file and `parse_profile` takes a document that is already parsed, and both return the same `Profile`.
 
 ### `~/.config/git/config`
 
@@ -246,7 +246,7 @@ Git reads `~/.gitconfig` after `~/.config/git/config` and keeps the last value i
 [profile example-dev]
 sso_start_url = https://example-sso.identitycenter.example.com/start
 sso_region = us-east-1
-sso_account_name = example-dev
+sso_account_name = Example Development Account
 sso_account_id = <account-id-dev>
 sso_role_name = ExamplePermissionSet
 region = us-west-2
@@ -256,7 +256,7 @@ sso_auto_populated = true
 [profile example-prod]
 sso_start_url = https://example-sso.identitycenter.example.com/start
 sso_region = us-east-1
-sso_account_name = example-prod
+sso_account_name = Example Production Account
 sso_account_id = <account-id-prod>
 sso_role_name = ExamplePermissionSet
 region = eu-central-1
@@ -286,11 +286,15 @@ sso_auto_populated = true
 
 ## Checking a profile
 
-`make profile-check PROFILE_FILE=<path>` validates one `profile.json`, and is the same command as `python3 -m gd_kit.profile validate <path>` with the source on the path. It prints `approved: <name>` and exits 0 when the profile is valid. Otherwise it prints one `ERROR:` line for each problem on standard error, each naming the file and where in the document the problem is, and exits 1. A wrong command line exits 2.
+`make profile-check PROFILE_FILE=<path>` validates one `profile.json`, and is the same command as `python3 -m gd_kit.profile validate <path>` with the source on the path. The target hands the path to the command in the environment variable `PROFILE_FILE`, as `validate --path-env PROFILE_FILE`, and never writes it into a shell command, so a path that holds shell syntax is one path and runs nothing. Set `PROFILE_FILE` in the environment when the path holds a `$`, because make expands a `$` in a variable given as an argument and passes an environment value as it is.
+
+The command prints `approved: <name>` and exits 0 when the profile is valid. It tells two failures apart, because they call for different action: a profile that is read and is not valid exits 1, with one `ERROR:` line for each problem on standard error, each naming the file and where in the document the problem is, and JSON that does not parse is such a problem; a run whose file cannot be read, or the path is not supplied, exits 2, with one `ERROR:` line saying which, because there is no profile to check. A wrong command line exits 2 as well.
 
 ```text
-ERROR: example/profile.json: github.default: 'nobody' is not one of the accounts (personal-user, work-user)
-ERROR: example/profile.json: claude.provider: must be one of anthropic-oauth, anthropic-api-key, bedrock, zai, openrouter; got 'magic'
+ERROR: example/profile.json: github.default: is not one of the accounts ('personal-user', 'work-user')
+ERROR: example/profile.json: claude.provider: must be one of anthropic-oauth, anthropic-api-key, bedrock, zai, openrouter
 ```
 
-A repository that holds profiles runs the command over each one in CI. Another caller imports `gd_kit.profile` and calls `load_profile`, which raises `ProfileError` with the same lines in its `problems`.
+A line never repeats a value, because a value may be a credential pasted into the wrong field and an error reaches terminals and CI logs: the place in the line says which value is wrong and the rule says why. A key or a name the profile chose is named, since a mapping cannot be read without its keys, and is written `<redacted>` when it looks like a credential. A string that looks like a credential is a problem wherever it sits, keys included, and the line gives the kind of credential it looks like and never its text.
+
+A repository that holds profiles runs the command over each one in CI. Another caller imports `gd_kit.profile` and calls `load_profile`, which raises `ProfileError`, or `UnreadableProfileError` for a file that cannot be read. The `problems` of the error hold the same lines without the `ERROR: <file>:` prefix.

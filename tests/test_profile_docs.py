@@ -155,7 +155,7 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
         *model.CLAUDE_PROVIDERS,
         *model.OPENCODE_PROVIDERS,
         *model.AWS_OUTPUTS,
-        *secret_entry.PROFILE_RESERVED_SECRET_NAMES,
+        *secret_entry.GITHUB_TOKEN_NAMES,
         *model.PROVIDER_SECRETS.values(),
         secret_entry.SOURCE_KEYCHAIN,
         secret_entry.SECRET_NAME_GRAMMAR,
@@ -165,6 +165,22 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
     missing = sorted(value for value in fixed if f"`{value}`" not in page)
 
     assert missing == []
+
+
+def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:
+    """The page names the two a profile adds and links the rest, so the rest are on that page."""
+    manifest = _text(Path("docs") / "environment-files.md")
+    secret_entry = profile_module("secret_entry")
+
+    missing = sorted(
+        name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" not in manifest
+    )
+
+    assert missing == []
+    assert set(secret_entry.PROFILE_RESERVED_SECRET_NAMES) == {
+        *secret_entry.RESERVED_SECRET_NAMES,
+        *secret_entry.GITHUB_TOKEN_NAMES,
+    }
 
 
 def test_the_grammars_the_code_enforces_are_stated() -> None:
@@ -325,7 +341,7 @@ def test_the_record_keeps_the_decisions_it_exists_to_keep() -> None:
         "names only",
         "never a value",
         "declarative",
-        "anthropic oauth",
+        "anthropic-oauth",
         "default",
     ):
         assert fact in text, fact

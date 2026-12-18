@@ -8,6 +8,14 @@ digest on the list is a finding. A token that holds dots or `@` is also read as 
 dot-or-at separated parts, so a denied domain is found inside an address (`user@<domain>`), a
 subdomain and a file name, and a name followed by a full stop at the end of a sentence is found too.
 
+A name is also found when it is written some other way than as itself. Each line is read as written
+and again after each decoding that turns another spelling into the characters a name is made of:
+percent-encoding (`%40` for `@`, the form `.git-credentials` uses, `%2E`, `%5F`), HTML references
+(`&#64;`), the backslash-u and backslash-x escapes, and the removal of backslashes, alone and one
+after the other, and a finding in any of those readings counts once. A file that is not UTF-8 is
+decoded rather than skipped, as UTF-16 when it starts with a byte order mark and as Latin-1
+otherwise, and a symlink is read as the text of its target, since a name can be the target.
+
 A finding names the file, the line and the first characters of the digest, and never the token, so
 the failure of this test on a public runner cannot publish what it found. The cases below run the
 scanner over synthetic tokens whose digests they compute, which proves the scanner and the tree walk
@@ -18,11 +26,13 @@ from __future__ import annotations
 
 import codecs
 import hashlib
+import html
 import os
 import re
 import subprocess
+import urllib.parse
 import uuid
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -86,25 +96,58 @@ def candidates(token: str) -> Iterator[str]:
                 yield "".join(run)
 
 
+_ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2}))")
+
+
+def _decode_escapes(line: str) -> str:
+    return _ESCAPE.sub(lambda match: chr(int(match.group(1) or match.group(2), 16)), line)
+
+
+def _drop_backslashes(line: str) -> str:
+    return line.replace("\\", "")
+
+
+# The decodings, in the order they are chained: a `%5Cu0040` is a backslash escape once unquoted.
+_DECODINGS: tuple[Callable[[str], str], ...] = (
+    urllib.parse.unquote,
+    html.unescape,
+    _decode_escapes,
+    _drop_backslashes,
+)
+
+
+def views(line: str) -> tuple[str, ...]:
+    """`line` as written, after each decoding alone, and after the decodings one after another."""
+    found = [line, *(decoding(line) for decoding in _DECODINGS)]
+    chained = line
+    for decoding in _DECODINGS:
+        chained = decoding(chained)
+        found.append(chained)
+    return tuple(dict.fromkeys(found))
+
+
 def findings_in(path: str, text: str, denied: Collection[str]) -> list[Finding]:
     found: list[Finding] = []
     for number, line in enumerate(text.splitlines(), start=1):
         seen: set[str] = set()
-        for token in filter(None, _OUTSIDE_A_TOKEN.split(line)):
-            for candidate in candidates(token):
-                value = digest(candidate)
-                if value in denied and value not in seen:
-                    seen.add(value)
-                    found.append(Finding(path, number, value[:_DIGEST_PREFIX]))
+        for view in views(line):
+            for token in filter(None, _OUTSIDE_A_TOKEN.split(view)):
+                for candidate in candidates(token):
+                    value = digest(candidate)
+                    if value in denied and value not in seen:
+                        seen.add(value)
+                        found.append(Finding(path, number, value[:_DIGEST_PREFIX]))
     return found
 
 
-def views(line: str) -> tuple[str, ...]:
-    return (line,)
-
-
 def decode(data: bytes) -> str:
-    return data.decode("utf-8")
+    """`data` as text: UTF-16 with a byte order mark, else UTF-8, else Latin-1 (never fails)."""
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
 
 
 def _git_env(home: Path | None = None) -> dict[str, str]:
@@ -125,15 +168,19 @@ def _listed_files(root: Path) -> list[str]:
 
 
 def scan_tree(root: Path, denied: Collection[str]) -> list[Finding]:
-    """Every denied token in every text file git lists under `root`, tracked or not yet added."""
+    """Every denied token in every file git lists under `root`, tracked or not yet added.
+
+    A symlink is read as the text of its target, never followed; any other file is decoded by
+    `decode`, so no file is skipped for the way it is encoded.
+    """
     found: list[Finding] = []
     for name in _listed_files(root):
         path = root / name
-        if path.is_symlink() or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
+        if path.is_symlink():
+            text = os.readlink(path)
+        elif path.is_file():
+            text = decode(path.read_bytes())
+        else:
             continue
         found.extend(findings_in(name, text, denied))
     return found

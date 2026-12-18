@@ -279,6 +279,9 @@ An `aws-export` fragment carries the session's `Expiration`, so its exports are 
 - `make lint-secrets` (staged content by default, `RANGE=<a>..<b>` for a commit range) additionally compares every scanned line against the hostcreds values resolved live from this machine's manifest, so a real credential value is caught even when it matches no generic pattern.
 - A credential whose source command fails is reported by name as unavailable rather than failing the scan, and a resolved value never reaches stdout, stderr or the report: the finding names the credential, never the value.
 - There is no ignore list and no suppression annotation.
+- A finding in a commit range means the value is in history, and a later commit that deletes it leaves it in every commit before. Rotate the value first, at its issuer, so what was exposed stops being valid, and store and deliver the replacement with `make creds-init` and `make push-creds`.
+- Then remove the value from the commits: `git rebase -i <before>` for commits that have not been shared, `git rebase -i --root` when the range is the whole history and there is no commit to rebase onto, or `git filter-repo` to rewrite a history that holds the value in many commits.
+- Never push past the hook. The pre-push hook is what stops the value reaching the remote, and no flag or setting is the way around it; push once the range scans clean.
 
 `AWS_PROFILE` selects the profile the aws CLI resolves credentials through on the host-side cert publishing path: `certs.py`'s Parameter Store client takes no profile argument, so `make cert-publish` passes the profile the way the aws CLI reads it, and the CLI's own resolution, including an already-valid SSO session for that profile, applies. It defaults to `default` when unset and is never set by this repository.
 

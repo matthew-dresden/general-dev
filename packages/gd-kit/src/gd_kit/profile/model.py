@@ -3,11 +3,14 @@
 A profile names what a container is built with and holds no value, so every field here is a name, a
 setting or a pattern a person chose, never a secret. Every class is frozen and every collection is a
 tuple, in the order the file declared it, so a profile cannot change after it was checked and two
-loads of one file are equal. The loader is what makes a `Profile` valid; nothing here checks.
+loads of one file are equal. The loader is what makes a `Profile` valid; nothing here checks a
+profile. The one check is `without_control_characters`, for a renderer to make of a value before
+it writes it onto a line, since a `Profile` is a plain record that anything can build.
 """
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -41,8 +44,28 @@ class RenderError(ValueError):
     """A profile or a template that a renderer cannot turn into text.
 
     A profile `load_profile` returned never raises it for the profile. It is for what only the
-    renderer can know: a template that is not an object, or one that sets a value the profile owns.
+    renderer can know: a template that is not an object, or one that sets a value the profile owns,
+    or, for a `Profile` built without the loader, text that cannot be written on one line.
     """
+
+
+def without_control_characters(text: str, field: str) -> str:
+    """`text`, which a renderer is about to write onto a line, when it holds no control character.
+
+    A newline in a name would end the line it is written on and start another, so a `Profile` built
+    by hand could add a `[includeIf]` block or a second `[profile]` block of its own. `field` says
+    what the text is, and the error never repeats it.
+
+    Raises:
+        RenderError: `text` holds a control character: a newline, a tab, an escape and the rest of
+            Unicode category Cc.
+    """
+    if any(unicodedata.category(character) == "Cc" for character in text):
+        raise RenderError(
+            f"cannot write {field}: it has a control character, which would end the line it is "
+            "written on and start another"
+        )
+    return text
 
 
 @dataclass(frozen=True)

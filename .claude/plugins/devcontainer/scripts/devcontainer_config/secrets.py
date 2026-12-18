@@ -68,7 +68,10 @@ _REDACTED_SAFE_PREFIX_LEN = 4
 
 # The way out of a range finding this repository names beside the kit's rebase hint: the kit names
 # none of its own, because which one is right belongs to the repository that runs the scan.
-_RANGE_REMEDY = "rotate the exposed value and push deliberately with a recorded approval."
+_RANGE_REMEDY = (
+    "rotate the exposed value, then remove it from history as "
+    "docs/environment-files.md#the-secrets-scanner describes."
+)
 
 # The shortest fragment of a multi-line hostcreds value the detector below
 # compares a scanned line against. Segments shorter than this are dropped:

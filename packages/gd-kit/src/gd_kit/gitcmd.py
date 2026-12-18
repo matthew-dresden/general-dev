@@ -17,6 +17,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import overload
 
+# What ends the options of a git command. A call that passes a revision a person or a ref supplied
+# puts this before it, so a value that starts with a dash is read as a revision, never as an option.
+END_OF_OPTIONS = "--end-of-options"
+
 
 @overload
 def run_git(

@@ -18,7 +18,7 @@ A container is described by one profile, a JSON file kept in a private profiles 
 - The rules for a secret entry are written once, in the shared package, and both a profile and the hostcreds manifest read them, so two lists of reserved names cannot disagree. A profile reserves two names more than the manifest does, the two variables `gh` reads in place of its own sign-in, because a profile also signs `gh` in as each of its accounts.
 - Rendering is pure. The renderers turn a profile into the text of each file and touch no file, so the same profile gives the same bytes anywhere and a later step decides where the text is written.
 - Git identity is routed by remote, in a file that wins over the machine's own settings. Git keeps the last value it reads, so the identity is an include written last in `~/.gitconfig`, between two marker lines that make it safe to rewrite.
-- The default Claude provider is Anthropic OAuth, which needs no secret. The other providers each name the secret they read, and a profile that selects one without that secret is refused.
+- `anthropic-oauth` is the provider that needs no secret and no AWS profile, since it signs in interactively, and `bedrock` reads an AWS profile in place of a secret. The other providers each name the secret they read, and a profile that selects one without that secret is refused.
 - The profile is named by its folder, in the same grammar the release names follow, and `repo` is reserved for changes that belong to no profile.
 
 ## Consequences
@@ -26,4 +26,4 @@ A container is described by one profile, a JSON file kept in a private profiles 
 - A change to the schema is a change to one validator and one reference page, and a repository that holds profiles checks each with `make profile-check` or the module command, so a bad profile never merges.
 - The shared package now holds a second kind of thing, a data format with its own renderers, beside the release and repository tooling. It stays standard library only, and only its loader and its command line touch the file system.
 - The state a profile declares can be compared with a container by name before anything is written, so a report of what would change can be shown to a person without a value in it.
-- The account numbers in the examples are placeholders, because the secret scan this repository runs refuses a twelve-digit number in a tracked file. A real profile lives in the private profiles repository, never here.
+- The account numbers in the examples are placeholders, for the reason [the example profile](../profiles.md#example-profile) gives. A real profile lives in the private profiles repository, never here.

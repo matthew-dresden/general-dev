@@ -92,7 +92,7 @@ QUALITY
   make lint-spell         host    US English spelling over this repo's markdown. SPELL_FILES overrides the set.
   make spell-fix          host    Auto-fix spelling, British-to-American included, in the same set. Rewrites the files.
   make hooks-install      host    Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write.
-  make hooks-check        host    Check the installed hooks match what hooks-install writes. Writes nothing.
+  make hooks-check        host    Check the installed hooks match what hooks-install writes. It writes nothing.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
   make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
   make test               host    Run the hermetic pytest suite in tests/. No docker, no AWS, no network.

@@ -67,7 +67,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from gd_kit import secrets_scan
-from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
+from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
 
 # The order `install_hooks` writes hooks in and `hooks_status` reports on;
 # also the order the former Makefile inline loop used, preserved here so
@@ -364,7 +364,7 @@ def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, .
     if not remote_ids:
         return empty_tree_object_id(root, error_type=GitHooksError)
     stdout = run_git(
-        ["merge-base", local_sha, *remote_ids],
+        ["merge-base", END_OF_OPTIONS, local_sha, *remote_ids],
         root=root,
         error_type=GitHooksError,
         tolerated_exit_code=_MERGE_BASE_NO_COMMON_ANCESTOR_EXIT_CODE,

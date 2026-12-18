@@ -286,7 +286,7 @@ def test_the_procedure_the_remedy_links_to_is_stated_once_where_the_scanner_is_d
     holders = [
         str(path.relative_to(root))
         for path in sorted(root.rglob("*.md"))
-        if ".claude/worktrees" not in str(path)
+        if ".claude/worktrees" not in str(path.relative_to(root))
         and "git filter-repo" in path.read_text(encoding="utf-8")
     ]
     assert holders == ["docs/environment-files.md"]

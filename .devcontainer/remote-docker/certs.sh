@@ -15,6 +15,7 @@
 # pair no longer trusts.
 
 set -euo pipefail
+# shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 usage() {

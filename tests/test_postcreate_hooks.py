@@ -804,13 +804,15 @@ def _configure_opencode_matrix_assertion() -> str:
     (jq, the same interpreter the postcreate uses) rather than through a
     Python reimplementation that could drift from the shipped one. The
     extraction is the only copy: the program lives in exactly one
-    single-quoted `local matrix_assert=` assignment in the script.
+    quoted-heredoc `matrix_assert=` assignment in the script (a heredoc, so the
+    jq variables sit in the source unescaped and shellcheck has no single-quoted
+    `$` to refuse).
     """
     body = _configure_opencode_body()
-    match = re.search(r"local matrix_assert='(.*?)'", body, re.DOTALL)
+    match = re.search(r"matrix_assert=\"\$\(cat <<'JQ'\n(.*?)\nJQ\n\)\"", body, re.DOTALL)
     assert match, (
         "configure_opencode no longer carries the matrix_assert jq program in one "
-        "single-quoted local assignment; update this extraction"
+        "quoted-heredoc assignment; update this extraction"
     )
     return match.group(1)
 

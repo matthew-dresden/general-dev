@@ -260,7 +260,10 @@ SCOPE ?= global
 export UV_PROJECT_ENVIRONMENT ?= $(HOME)/.venvs/$(notdir $(CURDIR))
 MARKDOWN_LINT ?= $(UVX) pymarkdownlnt --config .pymarkdown.json
 SPELL_LINT ?= $(UVX) codespell --builtin clear,rare,en-GB_to_en-US
-SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck
+# -x lets shellcheck follow each file a script sources, which it reads from the
+# `# shellcheck source=<path>` hint above the source line; it adds checking and
+# narrows nothing.
+SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck -x
 # ruff comes from the locked dev group, so a developer and CI check against one
 # version; its rules and line length are in pyproject.toml [tool.ruff].
 PYTHON_LINT ?= uv run --group dev ruff
@@ -280,12 +283,14 @@ PYTEST ?= uv run --group dev pytest
 TEST_PREREQUISITE_TOOLS := uv zsh
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
-# repos/ holds clones of other repositories. Their contents are not this
-# repo's to lint, and an unparseable file in one of them failed the build here.
-LINT_EXCLUDES ?= -not -path './.git/*' -not -path './devbench/*' -not -path './node_modules/*' -not -path './repos/*'
-MD_FILES = $(shell find . -name '*.md' $(LINT_EXCLUDES))
-SH_FILES = $(shell find . -name '*.sh' $(LINT_EXCLUDES))
-JSON_FILES = $(shell find . -name '*.json' $(LINT_EXCLUDES))
+# Every linter is handed every file git tracks of its kind, so there is no exclusion
+# list and no path is left out. A clone under repos/, a node_modules tree or any other
+# untracked directory is not part of this repository and is never listed. A shell
+# script is a tracked *.sh file or a tracked file whose first line is a sh, bash, dash
+# or ksh shebang, so the scripts with no suffix are checked too.
+MD_FILES = $(shell git ls-files '*.md')
+SH_FILES = $(sort $(shell git ls-files '*.sh') $(shell git ls-files -z | xargs -0 awk 'FNR == 1 && $$0 ~ "^\#!.*[ /](ba|da|k)?sh( |$$)" { print FILENAME } { nextfile }'))
+JSON_FILES = $(shell git ls-files '*.json')
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
 # under repos/:  make lint-spell SPELL_FILES="repos/<name>/*.md"
 SPELL_FILES ?= $(MD_FILES)
@@ -1624,7 +1629,7 @@ lint-dispatch:
 
 lint-sh:
 	@printf '\033[0;36m[LINT]\033[0m shell (%s files)\n' "$(words $(SH_FILES))"
-	@$(SHELL_LINT) -S warning $(SH_FILES)
+	@$(SHELL_LINT) $(SH_FILES)
 
 # Python: the lint rules, then the formatter's verdict, over the files ruff
 # finds from here (it honors .gitignore, so a clone under repos/ is not

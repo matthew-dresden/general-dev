@@ -93,7 +93,7 @@ def _read(root: Path, relative: str) -> str:
     return (root / relative).read_text(encoding="utf-8")
 
 
-_SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|z|da|k)?sh\b")
+_SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|da|k)?sh\b")
 
 
 def _is_shell_script(root: Path, relative: str) -> bool:
@@ -248,7 +248,7 @@ def test_the_makefile_keeps_no_exclusion_list() -> None:
     assert "LINT_EXCLUDES" not in _makefile()
 
 
-_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "SPELL_FILES", "PROSE_FILES")
+_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "PROSE_FILES")
 
 # What would narrow a file set: a find exclusion, a grep filter, a pathspec exclusion, or
 # a tree named for skipping.
@@ -264,15 +264,51 @@ def test_each_file_set_comes_from_git_and_names_no_exclusion(variable: str) -> N
     assert not named, f"{variable} names an exclusion: {named}"
 
 
-# Flags that switch a rule off, floor its severity, skip a path or hide a finding, per tool.
-_NARROWING_FLAGS = re.compile(
-    r"(?<![\w-])(?:"
-    r"--severity|--exclude|--extend-exclude|--ignore|--extend-ignore|--skip|--disable|"
-    r"--disable-rules|--ignore-words|--ignore-words-list|--ignore-regex|--ignore-multiline-regex|"
-    r"--select-none|--no-strict|--set|--ignore-missing-imports|--exit-zero|--exit-code=0|"
-    r"-S|-e|-d|-L|-I|-x|-X"
-    r")(?![\w-])"
+def test_the_spelling_check_reads_the_same_files_as_the_markdown_check() -> None:
+    """SPELL_FILES is the one override a caller may set, to check a set the repo does not own."""
+    assert _assignment("SPELL_FILES") == "$(MD_FILES)"
+
+
+# Flags that switch a rule off, floor its severity, skip a path or hide a finding. The
+# long forms mean the same wherever they appear, the short forms belong to one tool each.
+_NARROWING_FLAGS = (
+    "--severity",
+    "--exclude",
+    "--extend-exclude",
+    "--exclude-file",
+    "--ignore",
+    "--extend-ignore",
+    "--ignore-words",
+    "--ignore-words-list",
+    "--ignore-regex",
+    "--ignore-multiline-regex",
+    "--skip",
+    "--disable",
+    "--disable-rules",
+    "--include",
+    "--no-strict",
+    "--set",
+    "--ignore-missing-imports",
+    "--exit-zero",
+    "--exit-code=0",
+    "-ignore",
+    "-shellcheck=",
+    "-pyflakes=",
 )
+_TOOL_NARROWING_FLAGS = {
+    "MARKDOWN_LINT": ("-d",),
+    "SPELL_LINT": ("-S", "-x", "-L", "-I"),
+    "SHELL_LINT": ("-S", "-e", "-i"),
+    "SECURITY_LINT": ("-s", "-x", "-t", "-l", "-ll", "-lll", "-i", "-ii", "-iii"),
+}
+
+
+def _narrowing(text: str, variable: str) -> list[str]:
+    """The flags in `text` that would narrow the tool `variable` names."""
+    flags = _NARROWING_FLAGS + _TOOL_NARROWING_FLAGS.get(variable, ())
+    alternatives = "|".join(re.escape(flag) for flag in flags)
+    return re.findall(rf"(?<![\w-])(?:{alternatives})(?![\w-])", text)
+
 
 _LINT_COMMAND_VARIABLES = (
     "MARKDOWN_LINT",
@@ -288,7 +324,7 @@ _LINT_COMMAND_VARIABLES = (
 @pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
 def test_no_lint_command_carries_a_flag_that_narrows_it(variable: str) -> None:
     command = _assignment(variable)
-    assert _NARROWING_FLAGS.search(command) is None, f"{variable} is `{command}`"
+    assert _narrowing(command, variable) == [], f"{variable} is `{command}`"
 
 
 def _recipe(target: str) -> str:
@@ -297,30 +333,33 @@ def _recipe(target: str) -> str:
     return match.group(1)
 
 
-_LINT_TARGETS = (
-    "lint-md",
-    "lint-sh",
-    "lint-json",
-    "lint-spell",
-    "lint-prose",
-    "lint-python",
-    "lint-types",
-    "lint-security",
-    "lint-workflows",
-)
+# Each lint target, with the command variable of the tool it runs (none for the two
+# checkers this repository wrote itself, whose only flags are the file names).
+_LINT_TARGETS = {
+    "lint-md": "MARKDOWN_LINT",
+    "lint-sh": "SHELL_LINT",
+    "lint-json": "",
+    "lint-spell": "SPELL_LINT",
+    "lint-prose": "",
+    "lint-python": "PYTHON_LINT",
+    "lint-types": "TYPE_LINT",
+    "lint-security": "SECURITY_LINT",
+    "lint-workflows": "WORKFLOW_LINT",
+}
 
 
-@pytest.mark.parametrize("target", _LINT_TARGETS)
-def test_no_lint_recipe_swallows_a_failure_or_passes_a_narrowing_flag(target: str) -> None:
+@pytest.mark.parametrize(("target", "variable"), sorted(_LINT_TARGETS.items()))
+def test_no_lint_recipe_swallows_a_failure_or_passes_a_narrowing_flag(
+    target: str, variable: str
+) -> None:
     recipe = _recipe(target)
     assert "|| true" not in recipe, f"{target} swallows a failure"
     assert "|| :" not in recipe, f"{target} swallows a failure"
-    flags = _NARROWING_FLAGS.findall(recipe)
-    assert not flags, f"{target} passes {flags}"
+    assert _narrowing(recipe, variable) == [], f"{target} passes a narrowing flag"
 
 
-def test_the_shell_check_runs_at_shellchecks_default_severity() -> None:
-    assert _assignment("SHELL_LINT") == "$(UVX) --from shellcheck-py shellcheck"
+def test_the_shell_check_follows_sourced_files_and_runs_at_default_severity() -> None:
+    assert _assignment("SHELL_LINT") == "$(UVX) --from shellcheck-py shellcheck -x"
     assert re.search(r"^\t@\$\(SHELL_LINT\) \$\(SH_FILES\)$", _recipe("lint-sh"), re.M)
 
 
@@ -341,7 +380,12 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
     known_set = set(known)
     tokens = shlex.split(commands[0])
     first = next(index for index, token in enumerate(tokens) if token.endswith(tool))
-    return [token for token in tokens[first + 1 :] if token in known_set]
+    # The value of --config is the tool's own configuration, not a file it checks.
+    return [
+        token
+        for index, token in enumerate(tokens[first + 1 :], start=first + 1)
+        if token in known_set and tokens[index - 1] != "--config"
+    ]
 
 
 _FILE_SET_TARGETS = (

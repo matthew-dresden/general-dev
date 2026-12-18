@@ -228,7 +228,7 @@ Every target checks its own prerequisites and fails with the install command for
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.
 
 - `make push-creds` (run automatically by `make build`) resolves every entry on the host and pushes one `<NAME>.env` fragment per credential into the container under `~/.hostcreds/`, where shell startup sources it, so each credential arrives as an environment variable and a value never reaches the process table.
-- Git entries also seed `~/.git-credentials` inside the container.
+- Git entries also seed `~/.git-credentials` and `~/.config/git/config` inside the container, one credential per account; the Git credentials section of [devcontainer.md](devcontainer.md) explains how.
 - A credential whose source command fails fails the push: there is no fallback to a local copy, and a container is never shipped a subset of the manifest.
 - `make verify-container` re-checks the pushed credentials inside the container.
 
@@ -250,7 +250,7 @@ The manifest is a JSON object mapping a credential name to an entry with a `sour
 | Source | Labels | Defaults | Resolves on the host through | Reaches the container as |
 |---|---|---|---|---|
 | `keychain` | `service`, `account` (both optional) | `service` `devcontainer/<project>/<NAME>`; `account` unset | `security find-generic-password -w -s <service>` (`-a <account>` only when the manifest set one) | `export <NAME>=…` |
-| `git` | `host` (required: a bare hostname, no scheme, path, port or user part) | none | `git credential fill`, fed the host on stdin | a line in `~/.git-credentials`; no environment variable |
+| `git` | `host` (required: a bare hostname, no scheme, path, port or user part) | none | `git credential fill`, fed the host on stdin, once for the default account and once per account the machine's `credential.<url>.username` rules name | a line per account in `~/.git-credentials`, and the rules in `~/.config/git/config`; no environment variable |
 | `aws-export` | `profile` (optional) | `profile` `default` | `aws configure export-credentials --profile <profile>` | the three standard AWS variables, plus the raw JSON document under `<NAME>` |
 
 - The default keychain service names this project and this credential, so one checkout's items cannot collide with another's without the operator choosing an explicit `service` label.
@@ -271,7 +271,7 @@ The provider keys this repository's committed configuration interpolates, both o
 An `aws-export` fragment carries the session's `Expiration`, so its exports are wrapped in a guard comparing that expiry against the wall clock.
 
 - While the session is live the variables export normally, and past it nothing exports and one notice line goes to stderr when a shell opens, `notice: <NAME> expired; refresh with: make push-creds`, naming the refresh command.
-- A git entry's fragment is comment-only: the credential lives in `~/.git-credentials` (seeded by the same push, with `credential.helper` reset to exactly `store` and the result proven with `git ls-remote origin`) and git reads it through its own helper.
+- A git entry's fragment is comment-only: the credentials live in `~/.git-credentials`, seeded by the same push with `credential.helper store` and the username rules in `~/.config/git/config`, and git reads them through its own helper.
 - Copying it into an environment variable would widen its exposure to every process in the container without giving git anything it does not already have.
 
 #### The secrets scanner
@@ -495,4 +495,4 @@ A gcp engine's record has the same filename, the same single writer, the same re
 
 - `shell.env` is still published to Parameter Store by `make push-secrets` so remote containers can bootstrap themselves.
 - `build` and `rebuild` publish `shell.env` themselves when it is newer than the stored copy, so editing it is enough, no separate step to remember.
-- The container's **git credential** does not come from `shell.env`. It is copied from the credential helper already working on your machine by the git half of `make push-creds`, which `make build` runs automatically, whenever the manifest names a git-source entry.
+- The container's **git credential** does not come from `shell.env`. It is copied from the credential helper already working on your machine by the git half of `make push-creds`, which `make build` runs automatically, whenever the manifest names a git-source entry, one credential for each account your machine routes the host to.

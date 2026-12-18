@@ -14,8 +14,9 @@ when they run:
 - a resolved value never rides a docker exec's argv: each fragment is
   piped from the host-side file over stdin, and the git credential still
   travels inside the heredoc the original fix shipped;
-- the `--replace-all` credential.helper fix survives the generalization
-  (it is load-bearing: a plain `set` breaks on the second attach);
+- the git half seeds every account the machine routes origin's host to through
+  the tested `gitcreds` CLI, and never writes `credential.helper` itself, which
+  the VS Code extension would undo on its next attach;
 - every name the CLI prints is re-validated in shell before it becomes
   part of a path, defense in depth against a corrupted list;
 - `make verify-container`'s checks exist and are gated exactly as
@@ -160,17 +161,30 @@ def test_git_seeding_is_gated_on_the_manifests_git_hosts() -> None:
     assert "rdc_seed_git_credentials" in body
 
 
-def test_replace_all_credential_fix_and_its_probe_survive_the_generalization() -> None:
-    """The load-bearing fix: --replace-all, not a plain set, plus the
-    ls-remote probe that proves the credential actually works."""
+def test_the_git_seed_is_the_tested_cli_for_every_routed_account() -> None:
+    """The seed is `gitcreds` through the CLI, then the origin probe, then the detached check.
+
+    The script no longer writes `credential.helper` itself: the VS Code extension rewrites
+    that key in `~/.gitconfig` on every attach, so `gitcreds` puts `store` in
+    `~/.config/git/config` instead (pinned by `tests/test_gitcreds.py`).
+    """
     body = _sh_function_body("rdc_seed_git_credentials")
-    assert "git config --global --replace-all credential.helper store" in body
-    assert "--replace-all" in body
-    assert "cannot overwrite multiple values" in body, (
-        "the comment explaining why --replace-all is load-bearing must stay"
-    )
+    assert 'git-creds-seed --container "$id" --user "$CONTAINER_USER" --host "$host"' in body
     assert "git ls-remote origin" in body
-    assert ".git-credentials" in body
+    assert 'git-creds-verify --container "$id" --user "$CONTAINER_USER" --host "$host"' in body
+    assert body.index("git-creds-seed") < body.index("git ls-remote origin")
+    assert body.index("git ls-remote origin") < body.index("git-creds-verify")
+
+
+def test_nothing_in_container_sh_writes_the_credential_helper_key() -> None:
+    """A `credential.helper` write in `~/.gitconfig` is undone by the next VS Code attach."""
+    assert not re.search(r"git config[^\n]*credential\.helper", _container_sh_text())
+
+
+def test_the_remote_clone_asks_for_the_credential_by_the_whole_url() -> None:
+    """The URL carries the repository path, so the machine's per-org username rule applies."""
+    assert "printf 'url=%s\\n\\n'" in _sh_function_body("rdc_git_credentials")
+    assert 'creds="$(rdc_git_credentials "$url")"' in _sh_function_body("rdc_seed_volume")
 
 
 def test_verify_checks_store_and_fragment_modes() -> None:
@@ -199,6 +213,7 @@ def test_verify_gates_git_on_print_git_hosts_and_aws_on_fragment_presence() -> N
     assert "creds-fragments --print-git-hosts" in body
     assert re.search(r'if \[ -n "\$git_hosts" \]; then', body)
     assert "git ls-remote origin" in body
+    assert "git-creds-verify" in body, "verify must prove every account answers detached"
     # aws: presence of an aws-export fragment detected by variable NAME only
     assert "grep -l AWS_ACCESS_KEY_ID" in body
     assert "aws sts get-caller-identity --output text --no-cli-pager" in body

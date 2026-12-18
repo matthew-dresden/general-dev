@@ -70,7 +70,7 @@ The tooling is macOS-first: the keychain credential source, the OrbStack context
 Two of those need one more step beyond installation:
 
 - The aws CLI needs a profile you can log into, because the `aws-export` credential source resolves through the host's own session: `aws sso login --profile <profile>` must succeed for every profile an `aws-export` manifest entry will name.
-- gh needs its login because the `git` credential source resolves through git's credential helper on this machine, and `gh auth login` is what feeds that helper for github.com.
+- gh needs its login because the `git` credential source resolves through git's credential helper on this machine, and `gh auth login` is one way to feed that helper for github.com. Git Credential Manager and the macOS keychain helper work the same way. Every account the helper holds for the host, and that your `credential.<url>.username` rules route to, reaches the container; the Git credentials section of [devcontainer.md](devcontainer.md) explains how.
 
 The azure CLI row is needed only when azure engines are in play; a machine that never targets one never runs it.
 
@@ -153,8 +153,8 @@ What each source does:
   - Optional `service` and `account` labels override that default for a credential that already lives somewhere else.
   - In the container the credential is exported under its manifest name.
   - Store the item with `make creds-init` in the next step.
-- `git`: the password git's own credential helper holds for the bare hostname in its required `host` label (`gh auth login` feeds that helper for github.com).
-  - Inside the container it seeds `~/.git-credentials` and exports no variable.
+- `git`: the credential git's own helper holds for the bare hostname in its required `host` label, for the host's default account and for every account your `credential.<url>.username` rules name for that host.
+  - Inside the container it seeds `~/.git-credentials` and `~/.config/git/config` and exports no variable.
   - Git reads it through its own helper; copying it into the environment would only widen its exposure.
 - `aws-export`: the session credentials `aws configure export-credentials` prints on this machine, for the optional `profile` label's profile (`default` when unset).
   - In the container it becomes the three standard AWS variables, so every SDK and the aws CLI pick the session up.
@@ -235,7 +235,7 @@ make build
 ```
 
 - Builds the image, runs postCreate, and, as its last step, pushes every credential the manifest names.
-- The push resolves each entry on this machine, writes one `<NAME>.env` fragment per credential into `~/.hostcreds/` inside the container (directory mode 700, fragments mode 600), seeds `~/.git-credentials` for git-source entries, and proves the git credential with `git ls-remote origin` before reporting success.
+- The push resolves each entry on this machine, writes one `<NAME>.env` fragment per credential into `~/.hostcreds/` inside the container (directory mode 700, fragments mode 600), seeds every git account for git-source entries, and proves them with `git ls-remote origin` and a detached check of every stored account before reporting success.
 - The build refuses to start if a container for this project already exists on the engine (`make rebuild` replaces one deliberately), and blocks, exit code and all, until the container is actually up.
 
 A rebuild wipes the credentials by design: `~/.hostcreds` lives in the container's own filesystem, not a volume, so a rebuilt container starts with none.

@@ -183,15 +183,44 @@ How this workspace's container is defined, provisioned, and supplied with secret
 
 ## Git credentials
 
+Git in the container reaches a git host by two routes. The first is VS Code's own forwarding, which works only while a window is attached. The second is the credentials `make push-creds` writes into the container, which work whether a window is attached or not. Both carry every account you hold on the host, so a personal account and a work account that alone can read the work organizations both work in the container.
+
+### VS Code's forwarding, while a window is attached
+
+The Dev Containers extension does not copy any secret into the container. It forwards each git credential request to this machine:
+
+- When a window attaches, it copies `~/.gitconfig` into the container if the container has none (`dev.containers.copyGitConfig`, on by default). It then runs `git config --replace-all credential.helper` in `/etc/gitconfig` and `~/.gitconfig` to install its own helper, a small node script.
+- That helper sends git's request (protocol, host, path, username) over a Unix socket named by `REMOTE_CONTAINERS_IPC` to the extension. The extension runs `git credential fill` (or `approve`, `reject`) on this machine and returns the answer. Whatever helper this machine uses answers it: Git Credential Manager, the macOS keychain helper, or gh.
+- `REMOTE_CONTAINERS_IPC` is set only in processes VS Code starts. The socket works only while a window is attached. A `docker exec` from this machine, or a process still running after the window closed, has no working socket, and the helper fails.
+- The same channel forwards the ssh agent (`SSH_AUTH_SOCK`, a `/tmp/vscode-ssh-auth-*.sock`) and the gpg agent. `dev.containers.githubCLILoginWithToken`, off by default, would also log `gh` in with this machine's token.
+
+### What `make push-creds` writes, for every account
+
 The container holds no credential of its own until one is pushed to it.
 
-- postCreate only sets `credential.helper store` and the SSH→HTTPS URL rewrite.
+- postCreate sets `credential.helper store` and the SSH→HTTPS URL rewrite in `~/.gitconfig`.
 - Pushing is `make push-creds`'s job, and `make build` runs it as its last step.
-- The push resolves every entry the hostcreds manifest names; the git half is gated by the manifest itself and runs only when an entry carries `"source": "git"`.
-- It copies in the credential that already works on the developer's machine for origin's host, obtained through `git credential fill` so it works with any configured helper (osxkeychain, libsecret, gh, store), written to `~/.git-credentials` at mode 600 inside the container.
-- The step resets `credential.helper` with `git config --replace-all`, because the Dev Containers extension copies the host's `~/.gitconfig` into the container when a window attaches (a rebuild usually has one already attached to the previous container), and that copy leaves several helper values in place, against which a plain `git config` set fails with "cannot overwrite multiple values" after the container is otherwise complete.
-- One helper, `store`, is the intended state, and the push proves the credential answers by running `git ls-remote origin` inside the container before reporting success.
-- `make verify-container` re-checks that state on demand, on either engine.
+- The push resolves every entry the hostcreds manifest names. The git half runs only when an entry carries `"source": "git"`.
+- The git half is `devcontainer_config.gitcreds`. It reads this machine's username rules for origin's host: `credential.https://github.com.username` for the default account and `credential.https://github.com/<org>.username` per organization. It asks this machine's helper, through `git credential fill`, for the default account and for every account the rules name.
+- It writes one line per account to `~/.git-credentials` (mode 600). It writes `credential.helper store` and the same username rules to `~/.config/git/config` (mode 600).
+- `~/.config/git/config`, not `~/.gitconfig`, because the extension rewrites `credential.helper` in `~/.gitconfig` on every attach. Git reads `~/.config/git/config` as part of the global scope, after `/etc/gitconfig` and before `~/.gitconfig`, and the extension leaves it alone.
+- The push proves the result twice before reporting success: `git ls-remote origin` inside the container, then `git credential fill` for every stored account with `REMOTE_CONTAINERS_IPC` removed, which is how a detached process sees git.
+- `make verify-container` repeats both checks on demand, on either engine.
+- A remote engine's first clone asks this machine for the credential by the whole origin URL, so the username rule for origin's organization picks the account.
+
+### How the two fit together
+
+The container ends with the extension's helper first and `store` after it. While a window is attached, the extension's helper answers, and git hands the answer to `store` as well, which keeps `~/.git-credentials` current. With no window attached, the extension's helper has nothing to forward to, and `store` answers with the right account for each organization, because the username rules travel with it.
+
+| State | Personal repository | Work organization repository |
+|---|---|---|
+| Window attached | the extension forwards to this machine | the extension forwards to this machine |
+| No window attached (an agent, a `docker exec`) | `store` | `store`, through the org's username rule |
+| Window reattached (it rewrites `~/.gitconfig`) | both of the above, unchanged | both of the above, unchanged |
+| Container restarted | `store` | `store` |
+| Container rebuilt | `make build` pushes again | `make build` pushes again |
+
+A credential that is revoked or rotated on this machine stays stale in the container until `make push-creds` runs again, or until an attached window refreshes it through git's own `approve` step.
 
 This mechanism replaced `GIT_AUTH_METHOD` / `GIT_TOKEN` / ssh-key handling driven by `shell.env`, which had two problems.
 

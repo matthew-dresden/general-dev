@@ -174,10 +174,11 @@ make push-creds
 - `make build` runs this as its final step, so a freshly built container already has one.
 - Run it again whenever the credential on your machine changes or is revoked.
 
-It copies whatever credential already works **on this machine**, asked for via `git credential fill`, so it uses your configured helper (osxkeychain on macOS, libsecret / gh / store on Linux) with no separate token to maintain.
+It copies whatever credentials already work **on this machine**, asked for via `git credential fill`, so it uses your configured helper (Git Credential Manager or osxkeychain on macOS, libsecret / gh / store on Linux) with no separate token to maintain. It copies one for the host's default account and one for each account your `credential.<url>.username` rules name, so a work account that alone can read the work organizations comes along.
 
-- The secret travels on stdin, so it appears in neither the exec's arguments nor its inspect output, and lands in `~/.git-credentials` mode 600.
-- The command then proves it works with `git ls-remote` and fails if the remote rejects it.
+- The secrets travel on stdin, so they appear in neither the exec's arguments nor its inspect output, and land in `~/.git-credentials` mode 600, with the username rules in `~/.config/git/config`.
+- The command then proves it works with `git ls-remote origin` and a detached check of every stored account, and fails if either is rejected.
+- Why those files, and how this coexists with VS Code's own forwarding: the Git credentials section of [docs/devcontainer.md](../../docs/devcontainer.md).
 
 > The credential is stored in a file on the shared engine. Anyone with docker
 > access to that instance can read it.

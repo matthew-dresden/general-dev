@@ -36,6 +36,7 @@ keychain value, `aws sso login` to refresh the session, then
 
 | Check | Prevents | Failure message | Remedy |
 |---|---|---|---|
+| git works for every account with no VS Code window attached | git that works only while a window is attached, which fails the moment an agent or a `docker exec` runs without one, or a work-organization repository that fails while personal ones work | `make verify-container` reports `[FAIL] the git store answers for every account with no VS Code attached` | `make push-creds`. If an account fails to resolve, the message names it: sign that account in to this machine's credential helper and check its `credential.<url>.username` rule here, then push again. Never set `credential.helper` in the container's `~/.gitconfig`: VS Code rewrites it on every attach (the Git credentials section of `docs/devcontainer.md`). |
 | every finding from the read step is either green or repaired | reporting a credential path healthy while a finding stands | the closing re-read still reports a finding | Name the finding, the target that fixes it, and stop; never report a clean bill from the pre-repair read. |
 | no repair widened the manifest | a "fix" that adds entries the operator never asked for | the manifest changed during the run | Restore the manifest (it is the operator's file; `git diff` shows no tracked change, so report the edit and let the operator decide) and re-run the read. |
 

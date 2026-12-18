@@ -260,3 +260,74 @@ def test_this_repositorys_range_report_keeps_the_remedy_it_always_gave(tmp_path:
         "  Or:       rotate the exposed value and push deliberately with a recorded approval."
         in rendered.splitlines()
     )
+
+
+# ---------------------------------------------------------------------------
+# a message that cannot be read is refused, not skipped (item 18)
+# ---------------------------------------------------------------------------
+
+
+def test_the_message_of_a_commit_is_read_line_by_line_from_one(tmp_path: Path) -> None:
+    secrets_scan = import_secrets_scan()
+    root, base = _history(tmp_path)
+    _commit_with_message(root, "a.py", "fix: a thing\n\nthe body\n")
+
+    lines = secrets_scan.commit_message_lines(root, rev_parse(root, "HEAD"))
+
+    assert lines == ((1, "fix: a thing"), (2, ""), (3, "the body"))
+    assert base != rev_parse(root, "HEAD")
+
+
+def _git_output(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args], input=input_bytes, capture_output=True, check=True
+    )
+    return done.stdout.decode("utf-8").strip()
+
+
+def _commit_with_raw_message(root: Path, message: bytes) -> str:
+    """A commit on top of HEAD whose message is exactly `message`, written as the object it is.
+
+    `git commit` and `git commit-tree` both repair a message that is not UTF-8 before storing it, so
+    the only way to hold one is to write the commit object itself.
+    """
+    header = (
+        f"tree {rev_parse(root, 'HEAD^{tree}')}\n"
+        f"parent {rev_parse(root, 'HEAD')}\n"
+        f"author {_git_output(root, 'var', 'GIT_AUTHOR_IDENT')}\n"
+        f"committer {_git_output(root, 'var', 'GIT_COMMITTER_IDENT')}\n\n"
+    )
+    return _git_output(
+        root, "hash-object", "-t", "commit", "-w", "--stdin", input_bytes=header.encode() + message
+    )
+
+
+def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(tmp_path: Path) -> None:
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    commit = _commit_with_raw_message(root, b"fix: \xff\xfe not utf-8\n")
+
+    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as raised:
+        secrets_scan.commit_message_lines(root, commit)
+
+    assert commit in str(raised.value)
+
+
+def test_a_commit_that_does_not_exist_is_refused_with_git_s_message(tmp_path: Path) -> None:
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    absent = "1" * len(rev_parse(root, "HEAD"))
+
+    with pytest.raises(secrets_scan.SecretScanError, match="cannot read the message of commit"):
+        secrets_scan.commit_message_lines(root, absent)
+
+
+def test_reading_a_message_without_git_on_the_path_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    monkeypatch.setenv("PATH", "")
+
+    with pytest.raises(secrets_scan.SecretScanError, match="git is not installed"):
+        secrets_scan.commit_message_lines(root, "HEAD")

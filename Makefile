@@ -1742,10 +1742,11 @@ hooks-run-push: lint
 
 # Hook content lives in gd_kit.githooks, not here (E2-F2-S1-T1):
 # this delegates instead of writing hook bodies inline, so that content has
-# exactly one source. install_hooks is idempotent and refuses to overwrite a
-# hook it did not author.
+# exactly one source. The install is idempotent and refuses to overwrite a
+# hook it did not author. The hooks name this target in a comment, and the
+# kit names no make target of its own, so the target says its own name.
 hooks-install:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli hooks-install
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target hooks-install
 
 hooks-uninstall:
 	@rm -f .git/hooks/pre-commit .git/hooks/pre-push

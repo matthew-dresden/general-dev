@@ -230,13 +230,13 @@ This mechanism replaced `GIT_AUTH_METHOD` / `GIT_TOKEN` / ssh-key handling drive
 
 ## Git hooks
 
-`make hooks-install` installs a pre-commit and a pre-push hook, both written by `gd_kit.githooks`, so hook content has exactly one source instead of being duplicated between the two `.git/hooks/*` files.
+`make hooks-install` installs a pre-commit and a pre-push hook, both written by `gd_kit.githooks`, so hook content has exactly one source instead of being duplicated between the two `.git/hooks/*` files. The command behind it is in [the kit page](gd-kit.md#commands).
 
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files untracked, no nested repos, JSON parses, shellcheck, ruff over the Python (lint rules and formatting), mypy over the `devcontainer_config` and `gd_kit` packages, bandit over the tracked Python outside the tests, actionlint over the workflows, markdown, US English spelling, and a secrets scan of whatever is currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint` first and then scans every commit in the pushed range, not just the tip.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed on stdin.
   - `gd_kit.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range per ref: an all-zero remote id (a branch the remote has never seen) becomes every commit reachable from the local tip that is not already reachable from a remote-tracking ref this checkout knows about, so a branch forked from `main` scans only its own new commits, not `main`'s history too; an all-zero local id (a delete) contributes nothing to scan.
-  - Each range is scanned with the same detectors staged mode uses.
+  - Each range is scanned with the same detectors staged mode uses, over each commit's added lines and its message, since the squash commit that lands on the default branch carries the pull request title.
   - The whole range is scanned, not just the tip, because a credential introduced early and removed later still reaches the remote in history the moment the commit that added it is pushed; scanning only the tip would miss it.
 
 Installing is idempotent: a second `make hooks-install` leaves the hooks byte-identical, and it refuses to overwrite a hook it did not write, in case a developer already has their own pre-commit or pre-push hook.

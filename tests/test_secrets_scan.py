@@ -534,10 +534,66 @@ def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
     assert offending == set()
 
 
-def test_module_never_exits_the_process() -> None:
+def _is_the_program_guard(node: ast.stmt) -> bool:
+    """Whether `node` is the module's `if __name__ == "__main__":` block."""
+    return (
+        isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name)
+        and node.test.left.id == "__name__"
+    )
+
+
+def _exit_sites_outside_the_program_guard(tree: ast.Module) -> list[int]:
+    """Line numbers of every way to end the process, other than in the program guard.
+
+    A call to `exit`, `quit`, `_exit` or any `.exit` attribute, and a `raise SystemExit`. The
+    scanner is a library first: only the command's own guard may end the process, so a function
+    that is called by another program raises `SecretScanError` and never exits.
+    """
+    exit_names = {"exit", "quit", "_exit"}
+    lines: list[int] = []
+    for statement in tree.body:
+        if _is_the_program_guard(statement):
+            continue
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Call):
+                function = node.func
+                if isinstance(function, ast.Attribute) and function.attr in exit_names:
+                    lines.append(node.lineno)
+                elif isinstance(function, ast.Name) and function.id in exit_names:
+                    lines.append(node.lineno)
+            elif isinstance(node, ast.Raise) and node.exc is not None:
+                raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+                if isinstance(raised, ast.Name) and raised.id == "SystemExit":
+                    lines.append(node.lineno)
+    return lines
+
+
+def test_module_exits_the_process_only_from_its_program_guard() -> None:
     tree = ast.parse(_module_path().read_text(encoding="utf-8"))
 
-    assert "sys" not in _imported_top_level_modules(tree)
+    assert _exit_sites_outside_the_program_guard(tree) == []
+    guards = [statement for statement in tree.body if _is_the_program_guard(statement)]
+    assert len(guards) == 1
+    assert any(
+        isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
+        for node in ast.walk(guards[0])
+    )
+
+
+def test_the_exit_check_sees_an_exit_outside_the_guard() -> None:
+    """The check above can fail: each way of ending the process outside the guard is found."""
+    source = (
+        "import sys\n"
+        "def a():\n    sys.exit(1)\n"
+        "def b():\n    raise SystemExit(2)\n"
+        "def c():\n    raise SystemExit\n"
+        "def d():\n    exit(3)\n"
+        "if __name__ == '__main__':\n    raise SystemExit(a())\n"
+    )
+
+    assert _exit_sites_outside_the_program_guard(ast.parse(source)) == [3, 5, 7, 9]
 
 
 def test_render_finding_of_a_finding_from_another_policy_still_uses_its_own() -> None:

@@ -206,7 +206,7 @@ def test_postcreate_contains_no_hook_body_text() -> None:
     """AC-FUNC-006 / AC-TEST-005: the container renders content from githooks, not a copy."""
     text = _postcreate_text()
     for hook_name in HOOK_NAMES:
-        assert hook_body(hook_name) not in text
+        assert hook_body(hook_name, install_target=_hooks_install_target()) not in text
 
 
 def test_host_and_container_share_one_hook_body_renderer() -> None:
@@ -214,8 +214,8 @@ def test_host_and_container_share_one_hook_body_renderer() -> None:
 
     Both the `Makefile`'s `hooks-install` recipe and the container's step
     invoke the identical target name; since that target is the only place
-    either installs hooks from -- and it delegates to
-    `devcontainer_config.cli`, which renders content through
+    either installs hooks from -- and it delegates to the kit's own
+    `python3 -m gd_kit.githooks install`, which renders content through
     `gd_kit.githooks.hook_body` -- there is exactly one
     renderer either install path can reach.
     """
@@ -224,7 +224,7 @@ def test_host_and_container_share_one_hook_body_renderer() -> None:
         rf"^{re.escape(target)}:.*\n((?:\t.*\n?)*)", _makefile_text(), re.MULTILINE
     )
     assert makefile_recipe_match is not None
-    assert "devcontainer_config.cli hooks-install" in makefile_recipe_match.group(1)
+    assert "python3 -m gd_kit.githooks install" in makefile_recipe_match.group(1)
     assert re.search(rf"\bmake\s+{re.escape(target)}\b", _git_hooks_step())
 
 

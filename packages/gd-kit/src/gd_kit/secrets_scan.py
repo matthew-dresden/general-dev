@@ -27,11 +27,21 @@ print it.
 `staged_paths` and `staged_blob` read the git index, never the working tree, and `scan_staged`
 scans every staged path with them. `commits_in_range` and `added_lines` walk a pushed range instead
 of the index, so a credential introduced early and removed later is still scanned rather than missed
-because the tip is clean, and `scan_range` scans each commit's added lines on its own. An
+because the tip is clean, and `scan_range` scans each commit's added lines on its own. It scans each
+commit's message too, since a squash commit that lands on the default branch carries the pull
+request title, and reports a finding in one against `COMMIT_MESSAGE_PATH`. A range whose base is the
+empty tree covers the whole history and the report says so (`RangeScan.full_history`). An
 unreadable or undecodable source is a `SecretScanError`, never an empty result standing in for one.
 `render_staged_report` and `render_range_report` turn the results into text; each takes optional
 context lines that a caller places between the counts and the findings, such as how many values a
-detector of its own compared against.
+detector of its own compared against. The range report closes a finding with the way out the caller
+names (`remedy`), because which way out is right belongs to the repository that runs the scan.
+
+The module is also a command, `python3 -m gd_kit.secrets_scan`, so a repository calls the kit and
+writes no glue: `staged` scans the index and `range <a>..<b>` scans a commit range, each with every
+generic detector. `--root` names the repository and defaults to the one the working directory is
+in. An exit of 0 is clean, 1 is a finding, and 2 is a scan that could not run, with `ERROR:` and a
+remedy on standard error.
 
 Every git call goes through `gd_kit.gitcmd.run_git`, the one subprocess wrapper the kit's modules
 share, with `SecretScanError` as the error type.
@@ -39,7 +49,9 @@ share, with `SecretScanError` as the error type.
 
 from __future__ import annotations
 
+import argparse
 import re
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +59,7 @@ from re import Pattern
 from types import MappingProxyType
 from typing import Protocol
 
-from gd_kit.gitcmd import empty_tree_object_id, run_git
+from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
 
 # The number of leading characters of a redacted match that are safe to print. Declared once and
 # reused by every credential-bearing detector below, so the redaction policy is one value instead of
@@ -382,17 +394,17 @@ def render_finding(finding: Finding) -> str:
 def staged_paths(root: Path) -> tuple[str, ...]:
     """Repo-relative paths staged for the next commit under `root`.
 
-    Reads `git diff --cached --name-only -z --diff-filter=ACMR`: the `-z` terminator survives any
+    Reads `git diff --cached --name-only -z --diff-filter=ACMRT`: the `-z` terminator survives any
     path, including one containing a newline, and the filter is restricted to added, copied,
-    modified and renamed entries because a staged deletion leaves no index blob for `staged_blob`
-    to read.
+    modified, renamed and type-changed entries, a symlink replaced by a file or the reverse, because
+    a staged deletion leaves no index blob for `staged_blob` to read.
 
     Raises:
         SecretScanError: if the `git` binary is not on PATH, or if `root` is not inside a git work
             tree.
     """
     stdout = run_git(
-        ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR"],
+        ["diff", "--cached", "--name-only", "-z", "--diff-filter=ACMRT"],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (
@@ -1023,12 +1035,64 @@ class RangeFinding:
 
 @dataclass(frozen=True)
 class RangeScan:
-    """The range scanned, how many commits it held, and every finding from `scan_range`."""
+    """The range scanned, how many commits it held, and every finding from `scan_range`.
+
+    `full_history` is true when the range's base is the empty tree: every commit reachable from the
+    tip was scanned, which is not a pushed range and cannot be rebased onto its own base.
+    """
 
     revision_range: str
     range_base: str
     commit_count: int
     findings: tuple[RangeFinding, ...]
+    full_history: bool
+
+
+# The path a finding in a commit message is reported against. It is not a path in the repository,
+# so it is written the way no file name is likely to be, and a file of that name is scanned apart
+# from the message and never merged into it.
+COMMIT_MESSAGE_PATH = "(commit message)"
+
+
+def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]:
+    """Numbered lines (from 1) of `commit`'s message, subject first.
+
+    Reads `git log -1 --format=format:%B`, the raw message with no terminator of git's own, so a
+    secret in the subject or the body is found on the line it is written on.
+
+    Raises:
+        SecretScanError: if the `git` binary is not on PATH, if `commit` cannot be read, or if the
+            message does not decode as UTF-8. A message that cannot be read is refused rather than
+            skipped, for the reason `staged_blob` gives: a scan that declines to read content would
+            report it clean.
+    """
+    stdout = run_git(
+        ["log", "-1", "--format=format:%B", commit],
+        root=root,
+        error_type=SecretScanError,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"commit_message_lines needs the git binary to read the message of {commit} under "
+            f"{root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot read the message of commit {commit}\n"
+            f"commit_message_lines ran 'git log -1 --format=format:%B {commit}' in {root} and git "
+            f"reported: {stderr}\n"
+            f"Confirm {commit} exists in this repository."
+        ),
+    )
+    try:
+        message = stdout.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SecretScanError(
+            f"ERROR: the message of commit {commit} is not valid UTF-8\n"
+            f"commit_message_lines could not decode it: {exc}\n"
+            "This scanner reads text only; review the message by hand, and reword the commit "
+            "in valid UTF-8 before this range is pushed."
+        ) from exc
+    return tuple(enumerate(message.splitlines(), start=1))
 
 
 def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -> RangeScan:
@@ -1038,11 +1102,12 @@ def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -
     `scan_lines` staged mode uses: no second detector set exists for history. A credential added in
     one commit and removed in a later commit is still reported, attributed to the commit that added
     it, because each commit is diffed and scanned independently rather than the range being
-    collapsed into one net diff.
+    collapsed into one net diff. The commit's message is scanned the same way and reported against
+    `COMMIT_MESSAGE_PATH`, on the line of the message that holds the value.
 
     Raises:
         SecretScanError: `detectors` is empty, the range is malformed or cannot be resolved, git is
-            missing, or a commit holds content that cannot be read as text.
+            missing, or a commit holds content or a message that cannot be read as text.
     """
     active = _require_detectors(detectors)
     base, _tip = _parse_range(revision_range)
@@ -1050,12 +1115,16 @@ def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -
 
     findings: list[RangeFinding] = []
     for commit in commits:
+        message_lines = {COMMIT_MESSAGE_PATH: commit_message_lines(root, commit)}
         lines_by_path: dict[str, list[tuple[int, str]]] = {}
         for path, line_number, text in added_lines(root, commit):
             lines_by_path.setdefault(path, []).append((line_number, text))
         findings.extend(
             RangeFinding(commit=commit, path=path, finding=finding)
-            for path, finding in _grouped_findings(lines_by_path, active)
+            for path, finding in (
+                *_grouped_findings(message_lines, active),
+                *_grouped_findings(lines_by_path, active),
+            )
         )
 
     return RangeScan(
@@ -1063,26 +1132,52 @@ def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -
         range_base=base,
         commit_count=len(commits),
         findings=tuple(findings),
+        full_history=base == empty_tree_object_id(root, error_type=SecretScanError),
     )
 
 
-def render_range_report(scan: RangeScan, *, context_lines: Sequence[str] = ()) -> str:
+def _require_one_line_remedy(remedy: str | None) -> None:
+    """Refuse a `remedy` that is blank or spans lines, since it is printed as one report line.
+
+    Raises:
+        SecretScanError: if `remedy` is given and is blank or holds a line break.
+    """
+    if remedy is not None and (not remedy.strip() or "\n" in remedy or "\r" in remedy):
+        raise SecretScanError(
+            f"ERROR: the remedy must be one non-blank line, got {remedy!r}\n"
+            "render_range_report prints it as the last line of the report.\n"
+            "Pass one line of text, or None to print no remedy line."
+        )
+
+
+def render_range_report(
+    scan: RangeScan, *, context_lines: Sequence[str] = (), remedy: str | None = None
+) -> str:
     """The `[LINT]` range report text for `scan`: a header, the count, any context, each finding.
 
     The header names the scanned range and how many commits it held, even when the range is empty,
     so "zero commits were scanned" is a fact the report states rather than an empty screen the
-    operator has to interpret. Each finding names the commit, the path, the line and the detector
-    description; the value itself comes from `render_finding`, so redaction cannot diverge between
-    staged mode and range mode. When any finding exists, the report closes with the sentence that
-    matters, the value is in history, so removing it now is not enough, followed by both remedies:
-    an interactive rebase to edit the offending commit out, or rotating the exposed value and
-    pushing deliberately with a recorded approval.
+    operator has to interpret. A scan of the whole history (`RangeScan.full_history`) is headed as
+    that and names its tip, never the empty tree it started from. Each finding names the commit, the
+    path, the line and the detector description; the value itself comes from `render_finding`, so
+    redaction cannot diverge between staged mode and range mode. When any finding exists, the
+    report closes with the sentence that matters, the value is in history, so removing it now is not
+    enough, followed by the interactive rebase that edits the offending commit out: onto the range's
+    base, or `--root` when the base is the empty tree. `remedy`, when the caller supplies one, is
+    added as a last `Or:` line; the kit names no way out of its own.
+
+    Raises:
+        SecretScanError: if `remedy` is blank or spans more than one line.
     """
-    lines = [
-        f"[LINT] secrets in pushed range {scan.revision_range}",
-        f"  commits scanned: {scan.commit_count}",
-        *context_lines,
-    ]
+    _require_one_line_remedy(remedy)
+    if scan.full_history:
+        _base, tip = _parse_range(scan.revision_range)
+        header = f"[LINT] secrets in the full history up to {tip}"
+        rebase_target = "--root"
+    else:
+        header = f"[LINT] secrets in pushed range {scan.revision_range}"
+        rebase_target = scan.range_base
+    lines = [header, f"  commits scanned: {scan.commit_count}", *context_lines]
     for item in scan.findings:
         finding = item.finding
         lines.append(
@@ -1093,10 +1188,81 @@ def render_range_report(scan: RangeScan, *, context_lines: Sequence[str] = ()) -
     if scan.findings:
         lines.append("  The value is in history, so removing it now is not enough.")
         lines.append(
-            f"  Rewrite:  git rebase -i {scan.range_base}    "
+            f"  Rewrite:  git rebase -i {rebase_target}    "
             "(edit the offending commit, remove, continue)"
         )
-        lines.append(
-            "  Or:       rotate the exposed value and push deliberately with a recorded approval."
-        )
+        if remedy is not None:
+            lines.append(f"  Or:       {remedy}")
     return "\n".join(lines)
+
+
+# --- The command ---
+#
+# `python3 -m gd_kit.secrets_scan` runs the two scans with every generic detector, so a repository
+# that has no detector of its own calls the kit instead of writing glue. A repository that has
+# detectors of its own composes `select_detectors`, the scans and the renderers itself.
+
+_EXIT_CLEAN = 0
+_EXIT_FINDING = 1
+_EXIT_ERROR = 2
+
+_COMMAND_STAGED = "staged"
+_COMMAND_RANGE = "range"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m gd_kit.secrets_scan",
+        description=(
+            "Scan content for secrets with every generic detector. Exit 0 if clean, 1 if "
+            "anything was found, 2 if the scan could not run. There is no ignore list."
+        ),
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    staged = commands.add_parser(
+        _COMMAND_STAGED,
+        help="scan the content staged for the next commit",
+        description="Scan the git index, never the working tree, so an edit after staging "
+        "does not hide what will be committed.",
+    )
+    scan_range_parser = commands.add_parser(
+        _COMMAND_RANGE,
+        help="scan every commit in <a>..<b>, oldest first",
+        description="Scan each commit in the range, its added lines and its message, so a "
+        "secret added and later removed is still reported against the commit that added it.",
+    )
+    scan_range_parser.add_argument(
+        "revision_range", metavar="<a>..<b>", help="two git revisions separated by '..'"
+    )
+    for command in (staged, scan_range_parser):
+        command.add_argument(
+            "--root",
+            type=Path,
+            default=None,
+            help="a directory inside the repository to scan (default: the working directory)",
+        )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line and return its exit status; see the module docstring."""
+    arguments = _parser().parse_args(argv)
+    try:
+        root = repository_root(arguments.root or Path.cwd(), error_type=SecretScanError)
+        detectors = select_detectors()
+        if arguments.command == _COMMAND_STAGED:
+            staged_scan = scan_staged(root, detectors)
+            print(render_staged_report(staged_scan))
+            found = bool(staged_scan.findings)
+        else:
+            range_scan = scan_range(root, arguments.revision_range, detectors)
+            print(render_range_report(range_scan))
+            found = bool(range_scan.findings)
+    except SecretScanError as error:
+        print(error, file=sys.stderr)
+        return _EXIT_ERROR
+    return _EXIT_FINDING if found else _EXIT_CLEAN
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

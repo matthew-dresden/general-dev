@@ -8,14 +8,30 @@ Each module has one job. The import name is `gd_kit`.
 
 | Module | What it does |
 |---|---|
-| `conventional` | Which pull request titles are approved (`type(scope)!: description`, an approved type, at most 100 characters) and the release level each one makes: `!` is major, `feat` is minor, anything else is a patch. |
+| `conventional` | Which pull request titles are approved (`type(scope)!: description`, an approved type, at most 100 characters) and the release level each one makes: `!` is major, `feat` is minor, anything else is a patch. A scope admits `.`, `_` and `/`, so it is not a name, and a caller that uses one as a name validates it itself. |
 | `semver` | Strict `major.minor.patch` versions and their bumps, the newest release tag for a tag prefix (chosen by value, ignoring every other tag form), the next version a list of titles calls for, and `PathFilter`, which narrows the commits that count to those touching some paths: an include is a plain path, and an exclude is exactly `:(exclude)<path>`. Also the name grammar `[a-z0-9]+(-[a-z0-9]+)*` and a caller-supplied set of reserved names. |
 | `release` | Tag, push and create the GitHub Release at the version the merged titles call for, for any prefix and release name, and heal a tag whose GitHub Release is missing. |
-| `secrets_scan` | Nine generic detectors selectable by name, extra detectors a caller supplies, and the staged-index and commit-range scans. There is no ignore list. |
-| `githooks` | Pre-commit and pre-push hook content, installation that refuses to overwrite a hook it did not write, and the push-range derivation the pre-push hook needs. |
+| `secrets_scan` | Nine generic detectors selectable by name, extra detectors a caller supplies, and the staged-index and commit-range scans. A range scan reads each commit's message as well as its added lines, says when it covers the whole history, and closes a finding with the way out the caller names. There is no ignore list. |
+| `githooks` | Pre-commit and pre-push hook content, installation that refuses to overwrite a hook it did not write, and the push-range derivation the pre-push hook needs. The make target that installs the hooks is the caller's. |
 | `github_settings` | A declared repository and branch ruleset, verified against the live repository and applied to it. |
 | `profile` | Container profiles: a `profile.json` read into a typed, frozen profile and validated completely, the pure renderers from a profile to the text of the files a container is built with, and the comparison of a profile with a container by name. The schema and each rendered file are in [profiles.md](profiles.md). |
 | `runner` and `gitcmd` | The injected command runner every function that runs `git` or `gh` takes, and the one git subprocess wrapper the rest share. |
+
+## Commands
+
+The `githooks` and `secrets_scan` modules run as commands, so a repository that has no detector of its own calls the kit and writes no glue. Each takes `--root`, a directory inside the repository, and uses the repository the working directory is in without it. An exit of 0 is clean, 1 is a finding or a drifted hook, and 2 is a command that could not run, with `ERROR:` and a remedy on standard error.
+
+| Command | What it does |
+|---|---|
+| `python3 -m gd_kit.githooks install --install-target <target>` | Writes the pre-commit and pre-push hooks, and refuses a hook the kit did not write. |
+| `python3 -m gd_kit.githooks check --install-target <target>` | Prints `<hook>: match` or `<hook>: drift` for each hook, and writes nothing. |
+| `python3 -m gd_kit.githooks pre-push` | Reads git's pre-push standard input, derives the range of each ref and scans it with every generic detector. |
+| `python3 -m gd_kit.secrets_scan staged` | Scans the content staged for the next commit. |
+| `python3 -m gd_kit.secrets_scan range <a>..<b>` | Scans each commit in the range, its added lines and its message. |
+
+The install command names no make target of its own. The hooks record the target that installed them in a comment, which is the repository's, so it is passed as `--install-target` and must be a plain target name. The hooks themselves run `make hooks-run` and `make hooks-run-push`, which the repository defines.
+
+A scan of a range whose base is the empty tree, which is what a first push with no remote-tracking ref scans, is headed as the full history and hints at `git rebase -i --root`, since there is no commit to rebase onto. The report ends by naming a way out only when the caller passes one to `render_range_report` as `remedy`: the kit names none of its own, because which one is right belongs to the repository that runs the scan.
 
 ## How this repository consumes it
 
@@ -28,7 +44,7 @@ Through `PYTHONPATH` only. The repository root is neither a package nor a uv wor
 
 `tests/test_python_path_wiring.py` fails when a script or an example sets the path to the scripts directory alone. The kit's tests are in this repository's `tests/`, because `make test` runs that directory.
 
-What only this repository knows stays in `devcontainer_config`. `plugin_release` reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds the two detectors that need this repository's data, every resolved hostcreds value and every line of `shell.env`, and hands them to the kit as extra detectors, so the output of `make lint-secrets` is the kit's report with those two count lines in it.
+`make hooks-install` runs the kit's install command with `--install-target hooks-install`. What only this repository knows stays in `devcontainer_config`. `plugin_release` reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds the two detectors that need this repository's data, every resolved hostcreds value and every line of `shell.env`, and hands them to the kit as extra detectors, so the output of `make lint-secrets` is the kit's report with those two count lines in it, and the closing remedy of a range finding, rotating the exposed value and pushing with a recorded approval, is this repository's.
 
 This repository has one release tag class, `devcontainer--v<semver>`. The kit has no tag of its own: its version is the tag of the commit that holds it.
 

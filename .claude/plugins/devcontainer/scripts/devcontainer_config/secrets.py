@@ -66,6 +66,10 @@ from devcontainer_config import hostcreds, repo
 # credential-bearing detectors below; the kit's own detectors declare theirs beside their patterns.
 _REDACTED_SAFE_PREFIX_LEN = 4
 
+# The way out of a range finding this repository names beside the kit's rebase hint: the kit names
+# none of its own, because which one is right belongs to the repository that runs the scan.
+_RANGE_REMEDY = "rotate the exposed value and push deliberately with a recorded approval."
+
 # The shortest fragment of a multi-line hostcreds value the detector below
 # compares a scanned line against. Segments shorter than this are dropped:
 # a fragment this small matches ordinary content (a stray word, a brace, a
@@ -687,6 +691,7 @@ def scan_range(root: Path, revision_range: str) -> RangeReport:
         range_base=scan.range_base,
         commit_count=scan.commit_count,
         findings=scan.findings,
+        full_history=scan.full_history,
         hostcreds_value_count=len(creds.values),
         hostcreds_unavailable_names=creds.unavailable_names,
         hostcreds_manifest_present=creds.manifest_present,
@@ -708,4 +713,5 @@ def render_range_report(report: RangeReport) -> str:
                 report.hostcreds_manifest_present,
             ),
         ),
+        remedy=_RANGE_REMEDY,
     )

@@ -10,6 +10,7 @@ operator should do about it.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -120,3 +121,33 @@ def empty_tree_object_id(root: Path, *, error_type: type[Exception]) -> str:
         ),
     )
     return stdout.decode("utf-8").strip()
+
+
+def repository_root(start: Path, *, error_type: type[Exception]) -> Path:
+    """The top of the git work tree that contains `start`.
+
+    A command run from a subdirectory, or given a directory that is not a repository at all, must
+    not write into or scan whatever `start` happens to be, so each module command resolves its
+    root through this one call: `git rev-parse --show-toplevel`.
+
+    Raises:
+        error_type: if the `git` binary is not on PATH, or if `start` is not inside a git work
+            tree.
+    """
+    stdout = run_git(
+        ["rev-parse", "--show-toplevel"],
+        root=start,
+        error_type=error_type,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"repository_root needs the git binary to find the repository containing {start} "
+            "and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: {start} is not inside a git work tree\n"
+            f"'git rev-parse --show-toplevel' reported: {stderr}\n"
+            "Run this from inside a git checkout, or name one with --root."
+        ),
+    )
+    return Path(os.fsdecode(stdout).removesuffix("\n"))

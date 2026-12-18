@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from gd_kit.gitcmd import empty_tree_object_id, run_git
+from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
 from gitfixtures import generated_root, init_repo
 
 
@@ -190,3 +190,39 @@ def test_empty_tree_object_id_matches_an_independently_invoked_git_hash_object(
         .strip()
     )
     assert empty_tree_object_id(root, error_type=_CallerError) == independent
+
+
+def test_repository_root_of_a_subdirectory_is_the_top_of_its_work_tree(tmp_path: Path) -> None:
+    root = generated_root(tmp_path)
+    init_repo(root)
+    nested = root / "src" / "nested"
+    nested.mkdir(parents=True)
+
+    assert repository_root(nested, error_type=_CallerError).samefile(root)
+    assert repository_root(root, error_type=_CallerError).samefile(root)
+
+
+def test_repository_root_of_a_directory_outside_any_repository_is_the_callers_error(
+    tmp_path: Path,
+) -> None:
+    outside = generated_root(tmp_path)
+
+    with pytest.raises(_CallerError, match="not inside a git work tree") as exc_info:
+        repository_root(outside, error_type=_CallerError)
+
+    assert str(outside) in str(exc_info.value)
+
+
+def test_repository_root_forwards_the_caller_supplied_error_type_when_git_is_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _raise_from_run(monkeypatch, FileNotFoundError())
+
+    with pytest.raises(_CallerError, match="git is not installed"):
+        repository_root(tmp_path, error_type=_CallerError)
+
+
+def test_repository_root_requires_an_explicit_error_type(tmp_path: Path) -> None:
+    arguments: dict[str, object] = {}
+    with pytest.raises(TypeError, match="error_type"):
+        repository_root(tmp_path, **arguments)

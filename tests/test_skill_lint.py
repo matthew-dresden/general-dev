@@ -15,7 +15,7 @@ machine-checkable at the document level.
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md` (every name
 `gd-`-prefixed), the directory the released plugin's root manifest names, so
-this module lints that directory against the roster table in
+this module lints that directory against the roster in
 `docs/skills.md`.
 
 `check_plugin` is the checker. It takes the canonical skills root, the two
@@ -40,9 +40,9 @@ the spec section it enforces:
    True, "host_proxy": True})` (Section 5.1's bidirectional correspondence),
    and `<backend>` is one of `answers.BACKENDS`.
 4. A `## Checks` list has one item per check, each carrying exactly the
-   `Prevents`, `Failure message` and `Remedy` cells nested under it, with
+   `Prevents`, `Failure message` and `Remedy` labels nested under it, with
    unique check names, unique `Failure message` values, and a non-empty
-   `Remedy` cell in every item (Section 4.2.1, 4.2.2, AC-4.1's
+   `Remedy` label in every item (Section 4.2.1, 4.2.2, AC-4.1's
    distinctness requirement).
 5. Every bare `gd-<name>` cross-reference, in any `SKILL.md`, in
    `docs/skills.md`, or in `docs/devcontainer.md`, names a skill present in
@@ -52,11 +52,12 @@ the spec section it enforces:
 
 The roster, the questions and the checks are lists, not tables, because a
 table row that long would not fit the 80-column line the markdown lint
-enforces. `markdown_blocks.records` reads them: `- first: second` is a
-two-column row, and `- first` with nested `- Header: cell` items is a wider
-one. Their descriptions are folded for the same reason: a `description` too
-long for one line is written `description: >-` with its words on indented
-lines, and `_read_frontmatter` joins them with single spaces.
+enforces. `markdown_blocks.records` reads them: `- first: second` is an
+item with one value, and `- first` with nested `- Header: value` items is one
+with several. Their descriptions are folded for the same reason: a
+`description` too long for one line is written `description: >-` with its
+words on indented lines, and `_read_frontmatter` joins them with single
+spaces.
 
 Frontmatter is parsed by `_read_frontmatter`, restricted to scalar
 `key: value` lines (a value folded with `>-` or `>` onto indented lines
@@ -108,7 +109,7 @@ _ROSTER_HEADING = "## The roster"
 _ROSTER_NAME_TOKEN = re.compile(r"[\w-]+")
 _QUESTIONS_HEADING = "## Questions"
 _CHECKS_HEADING = "## Checks"
-# The cells nested under each check item of a `## Checks` list.
+# The labels nested under each check item of a `## Checks` list.
 _CHECKS_FIELDS = frozenset({"Prevents", "Failure message", "Remedy"})
 
 _INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE)
@@ -326,7 +327,7 @@ def _roster_names(docs_skills_path: Path, text: str) -> tuple[set[str], list[str
     file and risking its own copy of a decode-failure finding.
 
     A roster item is `- <skill name>: <invocation text>`; an item of the
-    section whose first cell is not a single name token (prose has spaces) is
+    section whose text before the first colon is not a single name token (prose has spaces) is
     skipped, and a name that breaks the roster pattern is still a roster item,
     so the frontmatter rule reports it once, not twice. An
     item that names a skill and says nothing after it is a finding: the
@@ -1183,8 +1184,8 @@ def _roster_item_without_invocation_text_mutate(spec: dict[str, Any]) -> None:
     )
 
 
-def _checks_item_missing_a_cell_mutate(spec: dict[str, Any]) -> None:
-    """A `## Checks` item with a `Prevents` and a `Failure message` cell but no `Remedy`."""
+def _checks_item_missing_a_label_mutate(spec: dict[str, Any]) -> None:
+    """A `## Checks` item with a `Prevents` and a `Failure message` label but no `Remedy`."""
     raw = "\n".join(
         [
             _FRONTMATTER_DELIMITER,
@@ -1245,14 +1246,14 @@ def _no_roster_section_mutate(spec: dict[str, Any]) -> None:
             id="roster-item-without-invocation-text",
         ),
         pytest.param(
-            _checks_item_missing_a_cell_mutate,
+            _checks_item_missing_a_label_mutate,
             (
                 "SKILL.md",
                 "'## Checks' item 'check-a'",
                 "['Failure message', 'Prevents']",
                 "expected ['Failure message', 'Prevents', 'Remedy']",
             ),
-            id="checks-item-missing-a-cell",
+            id="checks-item-missing-a-label",
         ),
         pytest.param(
             _checks_item_with_no_labels_mutate,
@@ -1391,7 +1392,7 @@ def test_real_repository_has_no_findings() -> None:
     """Rules 1 through 5 hold over the real checkout: the canonical roster at
     `.agents/skills`, the roster list in `docs/skills.md`, and the two
     documents that carry bare-name references all agree. This is also the
-    suite a later work unit observes fail the moment it adds a roster row
+    suite a later work unit observes fail the moment it adds a roster entry
     before adding the directory (or vice versa), and observes pass once both
     land together.
     """

@@ -35,7 +35,7 @@ How this workspace's container is defined, provisioned, and supplied with secret
   - The CLI writes it when it resolves a feature it has no entry for, so a tracked copy left `.devcontainer` dirty after the first build with a new feature, and the build guard then refused the next build: it clones from origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags in `devcontainer.json` without it.
   - Feature versions are pinned there instead.
-- uv is a feature because `make lint` runs every linter through `uvx`, so without it the target fails at the tool rather than on findings, and nothing else installed it: not a feature, not `project-setup.sh`.
+- uv is a feature because `make lint` runs every linter through `uvx` or `uv run`, so without it the target fails at the tool rather than on findings, and nothing else installed it: not a feature, not `project-setup.sh`.
   - The feature installs the release tarball from `astral-sh/uv` directly, and both `uv` and `uvx` land in `/usr/local/bin` for the container user.
 - `"shutdownAction": "none"`: the container is NOT stopped when the VS Code window closes or the connection drops.
   - Applies in both modes; on the remote engine this is what makes sessions survive laptop shutdowns.
@@ -203,7 +203,7 @@ This mechanism replaced `GIT_AUTH_METHOD` / `GIT_TOKEN` / ssh-key handling drive
 
 `make hooks-install` installs a pre-commit and a pre-push hook, both written by `devcontainer_config.githooks`, so hook content has exactly one source instead of being duplicated between the two `.git/hooks/*` files.
 
-- **pre-commit** execs `make hooks-run`, which is `make lint`: private files untracked, no nested repos, JSON parses, shellcheck, markdown, US English spelling, and a secrets scan of whatever is currently staged.
+- **pre-commit** execs `make hooks-run`, which is `make lint`: private files untracked, no nested repos, JSON parses, shellcheck, ruff over the Python (lint rules and formatting), actionlint over the workflows, markdown, US English spelling, and a secrets scan of whatever is currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint` first and then scans every commit in the pushed range, not just the tip.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed on stdin.
   - `devcontainer_config.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range per ref: an all-zero remote id (a branch the remote has never seen) becomes every commit reachable from the local tip that is not already reachable from a remote-tracking ref this checkout knows about, so a branch forked from `main` scans only its own new commits, not `main`'s history too; an all-zero local id (a delete) contributes nothing to scan.

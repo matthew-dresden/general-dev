@@ -257,6 +257,12 @@ export UV_PROJECT_ENVIRONMENT ?= $(HOME)/.venvs/$(notdir $(CURDIR))
 MARKDOWN_LINT ?= $(UVX) pymarkdownlnt --config .pymarkdown.json
 SPELL_LINT ?= $(UVX) codespell --builtin clear,rare,en-GB_to_en-US
 SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck
+# ruff comes from the locked dev group, so a developer and CI check against one
+# version; its rules and line length are in pyproject.toml [tool.ruff].
+PYTHON_LINT ?= uv run --group dev ruff
+# actionlint checks the shell in each workflow `run` step with shellcheck, so
+# the same uvx environment supplies one rather than relying on the host's.
+WORKFLOW_LINT ?= $(UVX) --from actionlint-py --with shellcheck-py actionlint
 PYTEST ?= uv run --group dev pytest
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
@@ -298,7 +304,7 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
 
 .DEFAULT_GOAL := help
 .PHONY: help connect-start disconnect status exec shell start stop restart rename check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
-        lint lint-md lint-sh lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
+        lint lint-md lint-sh lint-python lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
@@ -404,9 +410,11 @@ help:
 	row "make proxy-restart"    "local"  "Stop then start, picking up changed settings."; \
 	row "make proxy-stop"       "local"  "Stop it. Settings come from $(CONFIG); set HOST_PROXY=true in shell.env to make the container use it."; \
 	printf '\n\033[1mQUALITY\033[0m\n'; \
-	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv in the workspace, JSON parses, shellcheck, markdown, US English, prose rules, staged secrets. Non-zero on any finding."; \
-	row "make lint-secrets"     "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
-	row "make format"           "host"   "Auto-fix what the markdown tooling can fix, then report what is left."; \
+	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON parses, shellcheck, ruff, actionlint, markdown, US English, prose rules, staged secrets. Non-zero on any finding."; \
+	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
+	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
+	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
+	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
 	row "make lint-spell"       "host"   "US English spelling over this repo's markdown. SPELL_FILES overrides the set."; \
 	row "make spell-fix"        "host"   "Auto-fix spelling, British-to-American included, in the same set. Rewrites the files."; \
 	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via devcontainer_config.githooks. Refuses to clobber a hook it did not write."; \
@@ -1473,7 +1481,7 @@ proxy-restart:
 proxy-status:
 	@$(PROXY_ENV) $(PROXY_SH) status
 
-lint: lint-private lint-nested lint-workspace lint-json lint-sh lint-dispatch lint-md lint-spell lint-prose lint-secrets
+lint: lint-private lint-nested lint-workspace lint-json lint-sh lint-python lint-workflows lint-dispatch lint-md lint-spell lint-prose lint-secrets
 	@printf '\033[0;32m[DONE]\033[0m all checks passed\n'
 
 # The single entry point external automation calls to decide whether this
@@ -1573,6 +1581,20 @@ lint-sh:
 	@printf '\033[0;36m[LINT]\033[0m shell (%s files)\n' "$(words $(SH_FILES))"
 	@$(SHELL_LINT) -S warning $(SH_FILES)
 
+# Python: the lint rules, then the formatter's verdict, over the files ruff
+# finds from here (it honors .gitignore, so a clone under repos/ is not
+# this repo's to lint). Findings are fixed in the code; there is no ignore
+# list. `make format` applies the formatter's rewrite.
+lint-python:
+	@printf '\033[0;36m[LINT]\033[0m python, ruff check and ruff format --check\n'
+	@$(PYTHON_LINT) check .
+	@$(PYTHON_LINT) format --check .
+
+# Every workflow under .github/workflows, found from the repository root.
+lint-workflows:
+	@printf '\033[0;36m[LINT]\033[0m workflows, actionlint with shellcheck over each run step\n'
+	@$(WORKFLOW_LINT)
+
 lint-json:
 	@printf '\033[0;36m[LINT]\033[0m json (%s files)\n' "$(words $(JSON_FILES))"
 	@python3 .devcontainer/lint-json.py $(JSON_FILES)
@@ -1596,6 +1618,8 @@ lint-secrets:
 format:
 	@printf '\033[0;36m[FORMAT]\033[0m markdown (%s files)\n' "$(words $(MD_FILES))"
 	@$(MARKDOWN_LINT) fix $(MD_FILES) || true
+	@printf '\033[0;36m[FORMAT]\033[0m python, ruff format\n'
+	@$(PYTHON_LINT) format .
 	@printf '\033[0;32m[DONE]\033[0m formatted, re-run "make lint" to see what remains\n'
 
 # Separate from format: a dictionary rewrite can be wrong on a proper noun, so

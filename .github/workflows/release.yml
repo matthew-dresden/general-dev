@@ -1,11 +1,12 @@
 name: Release
 
 # Claude Code resolves a consumer's version range on the plugin against the tags
-# `<name>--v<version>`, so a merge that raises `version` in .claude-plugin/plugin.json
-# must leave that tag and a GitHub Release behind. The decision lives in
+# `<name>--v<version>`, so every merge leaves the next tag and its GitHub Release
+# behind. A pull request merges by squash with its title as the commit subject, and
+# the pr-title check holds every title to an approved Conventional Commit prefix,
+# so the titles merged since the last tag decide the version: `!` is a major
+# release, `feat` a minor one, any other type a patch. The decision lives in
 # devcontainer_config.plugin_release, which is tested; this workflow only runs it.
-# A merge that does not raise the version finds its tag and release already there
-# and changes nothing.
 
 on:
   push:

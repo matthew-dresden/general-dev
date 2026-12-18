@@ -1,18 +1,23 @@
-"""Tag and release the plugin when the version in its manifest is new.
+"""Release the plugin after every merge, at the version the merged pull request titles call for.
 
 Claude Code installs this repository's plugin from its git repository and finds a release by the
 tag `<name>--v<version>`. A consumer that declares a semver range on the plugin gets the highest tag
-inside the range, so a release that never gets its tag never reaches anyone. This module is the
-whole release step: it reads `name` and `version` from the root manifest,
-`.claude-plugin/plugin.json`, and makes sure the tag and a GitHub Release for it exist.
+inside the range, so the tag is the plugin's version and the only one: the root manifest,
+`.claude-plugin/plugin.json`, carries `name` and no `version`, because a `version` there is only a
+label Claude Code displays, and one that disagreed with the tag would mislabel the release.
 
-- The tag is new when nobody has made it yet. It is created annotated on the commit being built and
-  pushed, after a check that its version is above every release already tagged, so a pull request
-  that lowers the version fails instead of publishing an older release.
-- The GitHub Release is created when the tag has none. A run that pushed the tag and then failed to
-  create the release is therefore healed by running again.
-- A merge that does not raise the version finds its tag and its release already there and changes
-  nothing.
+A pull request merges by squash with its title as the commit's subject, so the subjects on `main`
+since the last release tag are the titles merged since then. `devcontainer_config.conventional`
+reads them, and this module releases at the highest level among them:
+
+- a subject with `!` makes a major release, `feat` a minor one, and every other approved type a
+  patch; a subject without an approved prefix is not a release;
+- with no release tag yet, the first release is `INITIAL_VERSION`;
+- the new tag is created annotated on the commit being built and pushed, then its GitHub Release is
+  created with generated notes;
+- when the newest tag has no GitHub Release, which happens when a run pushed the tag and then
+  failed, it is created, so running again heals that run;
+- a run with nothing merged since the last release changes nothing.
 
 Every git and gh call goes through an injected `Runner`, the shape
 `devcontainer_config.instance_ops` defines, so the unit suite drives the decisions with a fake and
@@ -38,6 +43,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from devcontainer_config.conventional import Level, release_level
 from devcontainer_config.instance_ops import Runner, subprocess_runner
 
 MANIFEST_RELATIVE = ".claude-plugin/plugin.json"
@@ -45,10 +51,12 @@ MANIFEST_RELATIVE = ".claude-plugin/plugin.json"
 # The environment variable GitHub Actions sets to `owner/name`.
 REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
 
+Version = tuple[int, int, int]
+
+INITIAL_VERSION: Version = (0, 1, 0)
+
 _NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _VERSION = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
-
-Version = tuple[int, int, int]
 
 
 class ReleaseError(RuntimeError):
@@ -57,12 +65,14 @@ class ReleaseError(RuntimeError):
 
 @dataclass(frozen=True)
 class PluginRelease:
-    """What the manifest says is being released."""
+    """One release of the plugin."""
 
     name: str
-    version: str
-    # `version` as numbers, so releases compare by value and not as text.
     numbers: Version
+
+    @property
+    def version(self) -> str:
+        return ".".join(map(str, self.numbers))
 
     @property
     def tag(self) -> str:
@@ -75,12 +85,22 @@ def _version_of(text: str) -> Version | None:
     return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
 
 
-def read_release(manifest: Path) -> PluginRelease:
-    """The release the manifest at `manifest` names.
+def bump(numbers: Version, level: Level) -> Version:
+    """The version after `numbers` at `level`."""
+    major, minor, patch = numbers
+    if level is Level.MAJOR:
+        return (major + 1, 0, 0)
+    if level is Level.MINOR:
+        return (major, minor + 1, 0)
+    return (major, minor, patch + 1)
+
+
+def read_name(manifest: Path) -> str:
+    """The plugin name the manifest at `manifest` declares.
 
     Raises:
-        ReleaseError: the file is missing or unreadable, is not a JSON object, or its `name` is not
-            a lowercase hyphenated name or its `version` is not a plain `major.minor.patch`.
+        ReleaseError: the file is missing or unreadable, is not a JSON object, its `name` is not a
+            lowercase hyphenated name, or it carries a `version`, which the release tag replaces.
     """
     try:
         parsed = json.loads(manifest.read_text(encoding="utf-8"))
@@ -90,18 +110,17 @@ def read_release(manifest: Path) -> PluginRelease:
         raise ReleaseError(f"ERROR: {manifest} is not valid JSON ({exc})") from exc
     if not isinstance(parsed, dict):
         raise ReleaseError(f"ERROR: {manifest} must hold a JSON object")
-    name, version = parsed.get("name"), parsed.get("version")
+    name = parsed.get("name")
     if not isinstance(name, str) or not _NAME.match(name):
         raise ReleaseError(
             f"ERROR: {manifest} 'name' is {name!r}; it must be a lowercase hyphenated name"
         )
-    numbers = _version_of(version) if isinstance(version, str) else None
-    if not isinstance(version, str) or numbers is None:
+    if "version" in parsed:
         raise ReleaseError(
-            f"ERROR: {manifest} 'version' is {version!r}; it must be a plain major.minor.patch, "
-            "the only form a release tag and a consumer's version range compare"
+            f"ERROR: {manifest} carries 'version'; remove it. The release tag is the plugin's "
+            "version, and a 'version' here would label each release with a stale number"
         )
-    return PluginRelease(name=name, version=version, numbers=numbers)
+    return name
 
 
 def _run(runner: Runner, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
@@ -122,39 +141,60 @@ def _run_checked(runner: Runner, argv: Sequence[str]) -> str:
     return done.stdout
 
 
-def _released_versions(runner: Runner, root: Path, release: PluginRelease) -> dict[Version, str]:
-    """The versions already tagged `<name>--v<version>`, each with its tag."""
-    listed = _run_checked(runner, ["git", "-C", str(root), "tag", "--list", f"{release.name}--v*"])
-    versions: dict[Version, str] = {}
-    prefix = f"{release.name}--v"
-    for tag in listed.split():
-        version = _version_of(tag.removeprefix(prefix)) if tag.startswith(prefix) else None
-        if version is not None:
-            versions[version] = tag
-    return versions
+def latest_release(runner: Runner, root: Path, name: str) -> PluginRelease | None:
+    """The highest release already tagged `<name>--v<version>`, or None before the first."""
+    listed = _run_checked(runner, ["git", "-C", str(root), "tag", "--list", f"{name}--v*"])
+    prefix = f"{name}--v"
+    versions = [
+        version
+        for tag in listed.split()
+        if tag.startswith(prefix) and (version := _version_of(tag.removeprefix(prefix)))
+    ]
+    return PluginRelease(name, max(versions)) if versions else None
 
 
-def _tag(
-    runner: Runner,
-    root: Path,
-    release: PluginRelease,
-    remote: str,
-    released: Mapping[Version, str],
-) -> None:
-    """Create the annotated tag on HEAD and push it, after checking its version is the highest."""
-    above = [tag for version, tag in released.items() if version > release.numbers]
-    if above:
-        raise ReleaseError(
-            f"ERROR: {release.tag} is not a new highest release: {sorted(above)[-1]} is already "
-            "tagged. Raise 'version' in .claude-plugin/plugin.json above every released version."
-        )
-    message = f"{release.name} {release.version}"
-    _run_checked(runner, ["git", "-C", str(root), "tag", "-a", release.tag, "-m", message])
-    _run_checked(runner, ["git", "-C", str(root), "push", remote, f"refs/tags/{release.tag}"])
+def _subjects_since(runner: Runner, root: Path, latest: PluginRelease | None) -> list[str]:
+    """The subject of every commit on HEAD after `latest`, or of every commit before a release."""
+    revisions = "HEAD" if latest is None else f"refs/tags/{latest.tag}..HEAD"
+    listed = _run_checked(runner, ["git", "-C", str(root), "log", "--format=%s", revisions])
+    return listed.splitlines()
+
+
+def next_release(
+    name: str, latest: PluginRelease | None, subjects: Sequence[str]
+) -> PluginRelease | None:
+    """The release the subjects since `latest` call for, or None when none of them is a release."""
+    level = release_level(subjects)
+    if level is None:
+        return None
+    if latest is None:
+        return PluginRelease(name, INITIAL_VERSION)
+    return PluginRelease(name, bump(latest.numbers, level))
 
 
 def _repository_args(repository: str | None) -> list[str]:
     return [] if not repository else ["--repo", repository]
+
+
+def _ensure_github_release(runner: Runner, release: PluginRelease, repo_args: list[str]) -> bool:
+    """Create the GitHub Release for the tag when it has none; say whether one was created."""
+    if _run(runner, ["gh", "release", "view", release.tag, *repo_args]).returncode == 0:
+        return False
+    _run_checked(
+        runner,
+        [
+            "gh",
+            "release",
+            "create",
+            release.tag,
+            "--title",
+            f"{release.name} {release.version}",
+            "--generate-notes",
+            "--verify-tag",
+            *repo_args,
+        ],
+    )
+    return True
 
 
 def publish(
@@ -164,39 +204,32 @@ def publish(
     runner: Runner,
     repository: str | None = None,
 ) -> str:
-    """Make the tag and the GitHub Release for the manifest's version exist; say what was done.
+    """Release what was merged since the last release; say what was done.
 
     Raises:
-        ReleaseError: the manifest is unusable, the version is not above every release already
-            tagged, or a git or gh command fails.
+        ReleaseError: the manifest is unusable, or a git or gh command fails.
     """
-    release = read_release(root / MANIFEST_RELATIVE)
-    released = _released_versions(runner, root, release)
-    done: list[str] = []
-    if release.tag not in released.values():
-        _tag(runner, root, release, remote, released)
-        done.append(f"tagged {release.tag}")
-
+    name = read_name(root / MANIFEST_RELATIVE)
+    latest = latest_release(runner, root, name)
     repo_args = _repository_args(repository)
-    has_release = _run(runner, ["gh", "release", "view", release.tag, *repo_args]).returncode == 0
-    if not has_release:
-        _run_checked(
-            runner,
-            [
-                "gh",
-                "release",
-                "create",
-                release.tag,
-                "--title",
-                f"{release.name} {release.version}",
-                "--generate-notes",
-                "--verify-tag",
-                *repo_args,
-            ],
-        )
-        done.append(f"released {release.tag}")
+    done: list[str] = []
 
-    return ", ".join(done) if done else f"{release.tag} is already released; nothing to do"
+    if latest is not None and _ensure_github_release(runner, latest, repo_args):
+        done.append(f"released {latest.tag}")
+
+    release = next_release(name, latest, _subjects_since(runner, root, latest))
+    if release is not None:
+        message = f"{release.name} {release.version}"
+        _run_checked(runner, ["git", "-C", str(root), "tag", "-a", release.tag, "-m", message])
+        _run_checked(runner, ["git", "-C", str(root), "push", remote, f"refs/tags/{release.tag}"])
+        done.append(f"tagged {release.tag}")
+        if _ensure_github_release(runner, release, repo_args):
+            done.append(f"released {release.tag}")
+
+    if done:
+        return ", ".join(done)
+    since = "the first commit" if latest is None else latest.tag
+    return f"no approved title merged since {since}; nothing to release"
 
 
 def main(
@@ -208,7 +241,7 @@ def main(
     """The command line: publish from `--root`, report on stdout, errors on stderr, exit 0 or 1."""
     parser = argparse.ArgumentParser(
         prog="plugin_release",
-        description="Tag and release the plugin when the version in its manifest is new.",
+        description="Release the plugin at the version the merged pull request titles call for.",
     )
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the repository root")
     parser.add_argument("--remote", default="origin", help="the git remote that receives the tag")

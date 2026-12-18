@@ -1,0 +1,393 @@
+"""`desired_state` and `diff`: what a profile declares, and how a container differs from it.
+
+The desired state holds names and nothing else: the names of the secrets, the AWS profiles the Mac
+exports, the accounts `gh` and git are signed in as, the account each scope commits as, the Claude
+provider, the opencode toggles and the paths of the files the push manages. The `actual` side is
+the same type, collected from a container by a later unit. `diff` says what the push would add,
+change and remove, again by name only, so a report of a difference never holds a value.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import uuid
+from typing import Any
+
+import pytest
+from profile_support import changed, fixture_document, golden, profile_module
+
+
+def _profile(*edits: tuple[tuple[str, ...], object]) -> Any:
+    return profile_module().parse_profile(changed(fixture_document(), *edits), name="demo")
+
+
+def _empty_state() -> Any:
+    return profile_module().State(
+        secrets=frozenset(),
+        aws_export=frozenset(),
+        gh_accounts=frozenset(),
+        git_accounts=frozenset(),
+        identity={},
+        provider=None,
+        opencode={},
+        files=frozenset(),
+    )
+
+
+def _as_json(state: Any) -> dict[str, Any]:
+    return {
+        "secrets": sorted(state.secrets),
+        "aws_export": sorted(state.aws_export),
+        "gh_accounts": sorted(state.gh_accounts),
+        "git_accounts": sorted(state.git_accounts),
+        "identity": dict(sorted(state.identity.items())),
+        "provider": state.provider,
+        "opencode": dict(sorted(state.opencode.items())),
+        "files": sorted(state.files),
+    }
+
+
+def _entries(found: Any) -> list[tuple[str, str]]:
+    return [(entry.section, entry.name) for entry in found]
+
+
+def _assign(target: object, attribute: str, value: object) -> None:
+    setattr(target, attribute, value)
+
+
+# ---------------------------------------------------------------------------
+# the desired state
+# ---------------------------------------------------------------------------
+
+
+def test_the_desired_state_of_the_fixture_is_the_golden_one() -> None:
+    state = profile_module().desired_state(_profile())
+
+    assert _as_json(state) == json.loads(golden("desired-state.json"))
+
+
+def test_the_state_is_made_of_names_only() -> None:
+    document = fixture_document()
+    state = profile_module().desired_state(_profile())
+    text = repr(state)
+
+    values = [
+        document["github"]["accounts"]["personal-user"]["email"],
+        document["github"]["accounts"]["work-user"]["email"],
+        document["github"]["accounts"]["personal-user"]["name"],
+        document["secrets"]["ZAI_API_KEY"]["service"],
+        document["aws"]["profiles"]["example-dev"]["sso_start_url"],
+        document["aws"]["profiles"]["example-dev"]["account_id"],
+        document["aws"]["profiles"]["example-dev"]["role_name"],
+    ]
+    for value in values:
+        assert value not in text, value
+
+
+def test_the_state_is_frozen_and_needs_every_field() -> None:
+    module = profile_module()
+    state = module.desired_state(_profile())
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        _assign(state, "provider", "other")
+    with pytest.raises(TypeError):
+        module.State()
+
+
+def test_the_same_profile_gives_an_equal_state() -> None:
+    module = profile_module()
+
+    assert module.desired_state(_profile()) == module.desired_state(_profile())
+
+
+def test_a_profile_without_gh_has_no_gh_account_and_no_hosts_file() -> None:
+    state = profile_module().desired_state(_profile((("github", "gh"), False)))
+
+    assert state.gh_accounts == frozenset()
+    assert ".config/gh/hosts.yml" not in state.files
+
+
+def test_gh_signs_in_every_account_while_git_needs_only_the_ones_a_rule_uses() -> None:
+    document = fixture_document()
+    document["github"]["accounts"]["spare-user"] = {"name": "Spare", "email": "spare@example.com"}
+
+    state = profile_module().desired_state(profile_module().parse_profile(document, name="demo"))
+
+    assert "spare-user" in state.gh_accounts
+    assert "spare-user" not in state.git_accounts
+    assert state.git_accounts == {"personal-user", "work-user"}
+
+
+def test_the_default_account_is_a_git_account_even_when_no_org_routes_to_it() -> None:
+    state = profile_module().desired_state(_profile((("github", "orgs"), {})))
+
+    assert state.git_accounts == {"personal-user"}
+    assert state.identity == {"(default)": "personal-user"}
+
+
+def test_each_org_has_an_identity_and_the_default_one_is_its_own_scope() -> None:
+    orgs = {"alpha-org": "work-user", "beta-org": "personal-user"}
+
+    state = profile_module().desired_state(_profile((("github", "orgs"), orgs)))
+
+    assert dict(state.identity) == {"(default)": "personal-user", **orgs}
+
+
+def test_the_default_scope_cannot_be_the_name_of_an_org() -> None:
+    """The scope key is not a name GitHub allows, so no org can collide with it."""
+    module = profile_module()
+
+    assert module.DEFAULT_IDENTITY_SCOPE == "(default)"
+    with pytest.raises(module.ProfileError):
+        module.parse_profile(
+            changed(fixture_document(), (("github", "orgs"), {"(default)": "work-user"})),
+            name="demo",
+        )
+
+
+def test_the_managed_files_follow_what_the_profile_declares() -> None:
+    state = profile_module().desired_state(
+        _profile(
+            (("aws", "profiles"), {}),
+            (("aws", "export"), []),
+            (("github", "orgs"), {}),
+            (("github", "gh"), False),
+        )
+    )
+
+    assert state.files == {
+        "/etc/claude-code/managed-settings.json",
+        ".config/git/config",
+        ".config/git/profile-identity",
+        ".git-credentials",
+    }
+
+
+def test_the_managed_files_include_one_identity_file_per_routed_account() -> None:
+    orgs = {"alpha-org": "work-user", "beta-org": "work-user", "gamma-org": "personal-user"}
+
+    state = profile_module().desired_state(_profile((("github", "orgs"), orgs)))
+
+    assert {file for file in state.files if "identity-" in file} == {
+        ".config/git/identity-work-user",
+        ".config/git/identity-personal-user",
+    }
+
+
+def test_the_provider_and_toggles_are_the_profiles() -> None:
+    module = profile_module()
+    document = fixture_document()
+    document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
+    document["opencode"]["providers"] = ["openrouter"]
+    profile = module.parse_profile(document, name="demo")
+
+    state = module.desired_state(profile)
+
+    assert state.provider == profile.claude.provider
+    assert dict(state.opencode) == module.render_opencode_toggles(profile)
+
+
+def test_the_secrets_and_exports_are_the_names_the_profile_lists() -> None:
+    state = profile_module().desired_state(_profile())
+    document = fixture_document()
+
+    assert state.secrets == set(document["secrets"])
+    assert state.aws_export == set(document["aws"]["export"])
+
+
+def test_every_managed_file_path_is_home_relative_or_absolute_and_never_blank() -> None:
+    state = profile_module().desired_state(_profile())
+
+    assert all(path.strip() and "\n" not in path for path in state.files)
+    absolute = {path for path in state.files if path.startswith("/")}
+    assert absolute == {"/etc/claude-code/managed-settings.json"}
+
+
+# ---------------------------------------------------------------------------
+# the difference
+# ---------------------------------------------------------------------------
+
+
+def test_a_container_that_matches_has_no_difference() -> None:
+    module = profile_module()
+    state = module.desired_state(_profile())
+
+    found = module.diff(state, state)
+
+    assert found.is_empty
+    assert (found.added, found.changed, found.removed) == ((), (), ())
+
+
+def test_a_fresh_container_is_missing_everything_the_profile_declares() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+
+    found = module.diff(desired, _empty_state())
+
+    assert found.changed == ()
+    assert found.removed == ()
+    assert _entries(found.added) == sorted(
+        [
+            *(("secrets", name) for name in desired.secrets),
+            *(("aws.export", name) for name in desired.aws_export),
+            *(("gh.accounts", name) for name in desired.gh_accounts),
+            *(("git.accounts", name) for name in desired.git_accounts),
+            *(("identity", scope) for scope in desired.identity),
+            ("claude", "provider"),
+            *(("opencode", name) for name in desired.opencode),
+            *(("files", path) for path in desired.files),
+        ]
+    )
+
+
+def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    stale = dataclasses.replace(
+        desired,
+        secrets=desired.secrets | {"OLD_TOKEN"},
+        aws_export=desired.aws_export | {"old-profile"},
+        gh_accounts=desired.gh_accounts | {"old-user"},
+        git_accounts=desired.git_accounts | {"old-user"},
+        identity={**desired.identity, "old-org": "old-user"},
+        opencode={**desired.opencode, "OLD_ENABLED": "1"},
+        files=desired.files | {".config/old", "/etc/old.json"},
+    )
+
+    found = module.diff(desired, stale)
+
+    assert found.added == () and found.changed == ()
+    assert _entries(found.removed) == sorted(
+        [
+            ("secrets", "OLD_TOKEN"),
+            ("aws.export", "old-profile"),
+            ("gh.accounts", "old-user"),
+            ("git.accounts", "old-user"),
+            ("identity", "old-org"),
+            ("opencode", "OLD_ENABLED"),
+            ("files", ".config/old"),
+            ("files", "/etc/old.json"),
+        ]
+    )
+
+
+def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    drifted = dataclasses.replace(
+        desired, identity={**desired.identity, "example-org": "personal-user"}
+    )
+
+    found = module.diff(desired, drifted)
+
+    assert _entries(found.changed) == [("identity", "example-org")]
+    assert found.added == () and found.removed == ()
+
+
+def test_a_different_provider_and_a_different_toggle_are_changes() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    drifted = dataclasses.replace(
+        desired,
+        provider="zai",
+        opencode={**desired.opencode, "ZAI_ENABLED": "0"},
+    )
+
+    found = module.diff(desired, drifted)
+
+    assert _entries(found.changed) == [("claude", "provider"), ("opencode", "ZAI_ENABLED")]
+
+
+def test_a_container_with_no_provider_is_missing_it_rather_than_changed() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+
+    found = module.diff(desired, dataclasses.replace(desired, provider=None))
+
+    assert _entries(found.added) == [("claude", "provider")]
+    assert found.changed == ()
+
+
+def test_the_difference_names_what_differs_and_never_a_value() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    other_account = f"account-{uuid.uuid4().hex}"
+    other_provider = f"provider-{uuid.uuid4().hex}"
+    actual = dataclasses.replace(
+        desired,
+        identity={**desired.identity, "example-org": other_account},
+        provider=other_provider,
+        secrets=desired.secrets | {"NAME_ONLY"},
+    )
+
+    found = module.diff(desired, actual)
+
+    text = repr(found)
+    for value in (other_account, other_provider, "work-user", "anthropic-oauth"):
+        assert value not in text, value
+    assert {field.name for field in dataclasses.fields(module.Entry)} == {"section", "name"}
+
+
+def test_the_entries_come_back_in_one_order_whatever_order_the_input_was_built_in() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    names = [f"SECRET_{index}" for index in range(8)]
+    forward = dataclasses.replace(_empty_state(), secrets=frozenset(names))
+    backward = dataclasses.replace(_empty_state(), secrets=frozenset(reversed(names)))
+
+    first = module.diff(forward, desired)
+    second = module.diff(backward, desired)
+
+    assert first == second
+    assert _entries(first.added) == sorted(_entries(first.added))
+    assert _entries(first.removed) == sorted(_entries(first.removed))
+
+
+def test_the_difference_in_one_direction_is_the_other_directions_opposite() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    actual = dataclasses.replace(
+        desired,
+        secrets=desired.secrets | {"EXTRA"},
+        identity={**desired.identity, "example-org": "personal-user"},
+        files=desired.files - {".aws/config"},
+    )
+
+    forward = module.diff(desired, actual)
+    backward = module.diff(actual, desired)
+
+    assert forward.added == backward.removed
+    assert forward.removed == backward.added
+    assert forward.changed == backward.changed
+
+
+def test_every_entry_belongs_to_a_known_section() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+
+    found = module.diff(desired, _empty_state())
+
+    sections = {entry.section for entry in (*found.added, *found.changed, *found.removed)}
+    assert sections <= set(module.SECTIONS)
+    assert set(module.SECTIONS) == {
+        "secrets",
+        "aws.export",
+        "gh.accounts",
+        "git.accounts",
+        "identity",
+        "claude",
+        "opencode",
+        "files",
+    }
+
+
+def test_the_difference_is_a_frozen_value() -> None:
+    module = profile_module()
+    found = module.diff(module.desired_state(_profile()), _empty_state())
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        _assign(found, "added", ())
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        _assign(found.added[0], "name", "x")
+    assert not found.is_empty

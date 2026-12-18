@@ -34,6 +34,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from gitfixtures import commit_text, generated_root, init_repo, stage_bytes, stage_text
@@ -272,6 +273,47 @@ def test_a_scan_with_no_detector_is_refused_rather_than_reporting_a_clean_result
     message = str(exc_info.value)
     assert message.startswith("ERROR:")
     assert "select_detectors" in message
+
+
+def _scan_nothing(entry_point: str, detectors: object, tmp_path: Path) -> Any:
+    """Run a repository scan entry point where there is nothing to scan: an empty index, and a
+    range that holds no commit. Only the entry point's own guard can notice the empty detectors."""
+    scan = _import_scan()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    if entry_point == "scan_staged":
+        return scan.scan_staged(root, detectors)
+    tip = commit_text(root, "a.txt", "base\n", "base")
+    return scan.scan_range(root, f"{tip}..{tip}", detectors)
+
+
+@pytest.mark.parametrize("entry_point", ["scan_staged", "scan_range"])
+@pytest.mark.parametrize(
+    "empty",
+    [pytest.param((), id="empty-tuple"), pytest.param(iter(()), id="exhausted-iterator")],
+)
+def test_the_repository_scans_refuse_no_detector_even_with_nothing_to_scan(
+    tmp_path: Path, entry_point: str, empty: object
+) -> None:
+    """The guard sits at the entry point, so it is not the line scanner that refuses here."""
+    scan = _import_scan()
+
+    with pytest.raises(scan.SecretScanError, match="no detector") as exc_info:
+        _scan_nothing(entry_point, empty, tmp_path)
+
+    assert str(exc_info.value).startswith("ERROR:")
+    assert "select_detectors" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("entry_point", ["scan_staged", "scan_range"])
+def test_the_repository_scans_with_a_detector_and_nothing_to_scan_are_clean(
+    tmp_path: Path, entry_point: str
+) -> None:
+    scan = _import_scan()
+
+    result = _scan_nothing(entry_point, scan.select_detectors(), tmp_path)
+
+    assert result.findings == ()
 
 
 def test_every_scan_entry_point_refuses_an_empty_detector_set_with_the_same_message(

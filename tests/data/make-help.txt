@@ -104,6 +104,9 @@ RELEASE AND GITHUB
   make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed.
   make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first.
 
+PROFILES
+  make profile-check      host    Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid.
+
 SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved
   make skills-install     host    Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime
   make skills-remove      host    Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime

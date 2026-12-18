@@ -1,0 +1,7 @@
+[user]
+	name = Personal User
+	email = personal-user@example.com
+[includeIf "hasconfig:remote.*.url:https://github.com/example-org/**"]
+	path = ~/.config/git/identity-work-user
+[includeIf "hasconfig:remote.*.url:git@github.com:example-org/**"]
+	path = ~/.config/git/identity-work-user

@@ -247,6 +247,18 @@ def test_the_settings_file_the_targets_name_is_the_one_in_the_repository() -> No
     assert (_root() / "config" / "github-settings.json").is_file()
 
 
+def test_the_settings_file_is_named_once_and_both_targets_read_it_from_that_variable() -> None:
+    makefile = _makefile_text()
+
+    definitions = re.findall(r"^GITHUB_SETTINGS_FILE := (\S+)$", makefile, re.MULTILINE)
+
+    assert definitions == ["config/github-settings.json"]
+    for target in ("github-verify", "github-apply"):
+        recipe = _target_recipe_body(makefile, target)
+        assert "$(GITHUB_SETTINGS_FILE)" in recipe, target
+        assert "config/github-settings.json" not in recipe, target
+
+
 # ---------------------------------------------------------------------------
 # make pr-title, for real
 # ---------------------------------------------------------------------------

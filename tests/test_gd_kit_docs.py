@@ -31,6 +31,7 @@ _MODULES = (
     "secrets_scan",
     "githooks",
     "github_settings",
+    "profile",
 )
 
 
@@ -243,3 +244,50 @@ def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> Non
 
     assert "[a-z0-9]+(-[a-z0-9]+)*" in text
     assert "admits a name with a trailing or doubled hyphen" not in text
+
+
+def test_the_package_docstring_lists_every_module_group_including_the_profile_package() -> None:
+    import gd_kit
+
+    assert gd_kit.__doc__ is not None
+    assert "- `profile`:" in gd_kit.__doc__
+
+
+def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_ruleset() -> None:
+    text = _text(_ADR_MERGE)
+
+    assert "the backup of the live repository settings and ruleset" in text
+    assert "the backup of the live ruleset" not in text
+
+
+def test_the_skills_page_links_the_merge_method_instead_of_restating_it() -> None:
+    section = _text(Path("docs") / "skills.md").split("## Releasing the plugin", 1)[1]
+    (bullet,) = [
+        line for line in section.splitlines() if line.startswith("- A pull request merges")
+    ]
+
+    assert "gd-kit.md#github-settings" in bullet
+    assert "empty body" not in bullet
+    assert "no other merge method" not in bullet
+
+
+def test_the_conventional_module_says_semver_calculates_and_release_publishes() -> None:
+    from gd_kit import conventional
+
+    doc = " ".join((conventional.__doc__ or "").split())
+
+    assert (
+        "`gd_kit.semver`, which reads the subjects merged since the last release and calculates"
+        in doc
+    )
+    assert "`gd_kit.release` then publishes" in doc
+
+
+def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error_code() -> None:
+    from gd_kit import gitcmd
+
+    doc = " ".join((gitcmd.run_git.__doc__ or "").split())
+
+    assert "reserves" in doc
+    assert "cat-file" in doc
+    assert "merge-base" in doc

@@ -45,7 +45,8 @@ def _project() -> dict[str, Any]:
 
 
 def _modules() -> list[Path]:
-    return sorted(_source().glob("*.py"))
+    """Every module of the kit, the modules of its `profile` package included."""
+    return sorted(_source().rglob("*.py"))
 
 
 def _imported_top_level_names(path: Path) -> set[str]:
@@ -100,6 +101,34 @@ def test_the_project_has_a_readme_and_the_package_is_typed() -> None:
 @pytest.mark.parametrize("module", _EXPECTED_MODULES)
 def test_the_kit_carries_the_module(module: str) -> None:
     assert (_source() / f"{module}.py").is_file()
+
+
+# The `profile` package: the schema, the validator, the pure renderers and the command line.
+_PROFILE_MODULES = (
+    "__init__",
+    "__main__",
+    "cli",
+    "fields",
+    "loader",
+    "model",
+    "render_agents",
+    "render_aws",
+    "render_git",
+    "secret_entry",
+    "state",
+    "validate",
+)
+
+
+@pytest.mark.parametrize("module", _PROFILE_MODULES)
+def test_the_kit_carries_the_profile_module(module: str) -> None:
+    assert (_source() / "profile" / f"{module}.py").is_file()
+
+
+def test_the_checks_below_read_the_profile_package_too() -> None:
+    names = {str(module.relative_to(_source())) for module in _modules()}
+
+    assert {f"profile/{module}.py" for module in _PROFILE_MODULES} <= names
 
 
 def test_the_kit_imports_only_the_standard_library_and_itself() -> None:

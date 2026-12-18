@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "engine": "local",
+  "github": {
+    "accounts": {
+      "personal-user": {
+        "name": "Personal User",
+        "email": "personal-user@example.com"
+      },
+      "work-user": {
+        "name": "Work User",
+        "email": "work-user@example.com"
+      }
+    },
+    "default": "personal-user",
+    "orgs": {
+      "example-org": "work-user"
+    },
+    "gh": true
+  },
+  "secrets": {
+    "EXAMPLE_API_TOKEN": {
+      "source": "keychain"
+    },
+    "ZAI_API_KEY": {
+      "source": "keychain",
+      "service": "example-service",
+      "account": "personal-user"
+    }
+  },
+  "aws": {
+    "profiles": {
+      "example-dev": {
+        "sso_start_url": "https://example-sso.identitycenter.example.com/start",
+        "sso_region": "us-east-1",
+        "account_id": "<account-id-dev>",
+        "account_name": "example-dev",
+        "role_name": "ExamplePermissionSet",
+        "region": "us-west-2"
+      },
+      "example-prod": {
+        "sso_start_url": "https://example-sso.identitycenter.example.com/start",
+        "sso_region": "us-east-1",
+        "account_id": "<account-id-prod>",
+        "account_name": "example-prod",
+        "role_name": "ExamplePermissionSet",
+        "region": "eu-central-1"
+      }
+    },
+    "output": "json",
+    "export": ["example-dev"]
+  },
+  "claude": {
+    "provider": "anthropic-oauth"
+  },
+  "opencode": {
+    "providers": ["zai"]
+  }
+}

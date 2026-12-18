@@ -1,0 +1,216 @@
+"""Versions, the newest release for a tag prefix, and the next version the merged titles call for.
+
+A release is a git tag `<prefix><major>.<minor>.<patch>`. The prefix is what makes one repository
+able to hold several release series side by side: `demo--v1.2.0` and `core--v3.0.1` are releases
+of different things, and each is found and bumped on its own. Only a tag of exactly that shape and
+that prefix is a release of the series, so a tag of another prefix, a pre-release, or a tag that
+merely starts the same way is ignored, and the newest is chosen by value (0.10.0 is newer than
+0.9.0), never by text.
+
+A pull request merges by squash with its title as the commit's subject, so the subjects on the
+default branch since the last release tag are the titles merged since then, and
+`gd_kit.conventional` says what each one means for the version. `PathFilter` narrows which commits
+count to those that touch some paths, so one repository can release a part of itself from the
+commits that changed that part. It becomes the pathspecs after `--` in `git log`; an exclusion
+needs an inclusion beside it, because git has no meaning for an exclusion alone.
+
+`validate_name` is the grammar a release name must follow, `[a-z0-9][a-z0-9-]*`, with the words a
+caller reserves refused so a name cannot collide with something the caller already uses.
+
+Every git call goes through an injected `Runner`, so the decisions are driven with a fake.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from gd_kit.conventional import Level, release_level
+from gd_kit.runner import Runner, run_checked
+
+Version = tuple[int, int, int]
+
+INITIAL_VERSION: Version = (0, 1, 0)
+
+_VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+# A prefix is literal text git is asked to match with a trailing `*`, so it holds no glob
+# character, no space and no leading hyphen that git would read as an option.
+_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+
+NAME_GRAMMAR = "[a-z0-9][a-z0-9-]*"
+_NAME = re.compile(NAME_GRAMMAR)
+
+_EXCLUSION = ":(exclude)"
+
+
+class SemverError(ValueError):
+    """Raised for a version, prefix, name or path filter that cannot be used as given."""
+
+
+def parse_version(text: str) -> Version | None:
+    """The three numbers of strict `major.minor.patch` text, or None for anything else.
+
+    Strict means no leading zero, no pre-release, no build metadata, no `v`, and no whitespace.
+    """
+    match = _VERSION.fullmatch(text)
+    return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
+
+
+def format_version(numbers: Version) -> str:
+    """The `major.minor.patch` text of `numbers`."""
+    return ".".join(map(str, numbers))
+
+
+def bump(numbers: Version, level: Level) -> Version:
+    """The version after `numbers` at `level`; the parts below the bumped one reset to zero."""
+    major, minor, patch = numbers
+    if level is Level.MAJOR:
+        return (major + 1, 0, 0)
+    if level is Level.MINOR:
+        return (major, minor + 1, 0)
+    return (major, minor, patch + 1)
+
+
+def validate_prefix(prefix: str) -> str:
+    """`prefix`, once it is known to be safe to hand to `git tag --list <prefix>*`.
+
+    Raises:
+        SemverError: the prefix is empty, holds a glob character, a space or a newline, or starts
+            with a hyphen.
+    """
+    if _PREFIX.fullmatch(prefix) is None:
+        raise SemverError(
+            f"ERROR: {prefix!r} is not a usable tag prefix; it must start with a letter or digit "
+            "and hold only letters, digits and . _ / -, so git reads it as literal text"
+        )
+    return prefix
+
+
+def validate_name(name: str, *, reserved: Collection[str]) -> str:
+    """`name`, once it is known to follow `NAME_GRAMMAR` and not to be a reserved word.
+
+    Raises:
+        SemverError: the name is outside the grammar, or equals one of the `reserved` words.
+    """
+    if _NAME.fullmatch(name) is None:
+        raise SemverError(f"ERROR: {name!r} is not a valid name; it must match {NAME_GRAMMAR}")
+    if name in reserved:
+        raise SemverError(
+            f"ERROR: {name!r} is a reserved name; the reserved names are "
+            f"{', '.join(sorted(reserved))}"
+        )
+    return name
+
+
+@dataclass(frozen=True)
+class Release:
+    """One release of a series: the tag prefix and the version."""
+
+    prefix: str
+    numbers: Version
+
+    def __post_init__(self) -> None:
+        validate_prefix(self.prefix)
+
+    @property
+    def version(self) -> str:
+        return format_version(self.numbers)
+
+    @property
+    def tag(self) -> str:
+        return f"{self.prefix}{self.version}"
+
+
+@dataclass(frozen=True)
+class PathFilter:
+    """Which paths a commit must touch to count: git pathspecs, includes then excludes.
+
+    An include is a plain pathspec, and `.` means the whole tree. An exclude is an exclusion
+    pathspec, `:(exclude)<path>`. An exclusion with no inclusion is refused, so the scope of a
+    series is always written down and never implied.
+    """
+
+    include: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for spec in (*self.include, *self.exclude):
+            if not spec.strip():
+                raise SemverError("ERROR: a path filter holds a blank pathspec")
+        if self.exclude and not self.include:
+            raise SemverError(
+                "ERROR: a path filter with excludes needs at least one include; "
+                "use '.' to include the whole tree"
+            )
+        for spec in self.exclude:
+            if not spec.startswith(_EXCLUSION):
+                raise SemverError(
+                    f"ERROR: {spec!r} is not an exclusion pathspec; an exclude must start with "
+                    f"{_EXCLUSION!r}"
+                )
+        for spec in self.include:
+            if spec.startswith(_EXCLUSION):
+                raise SemverError(
+                    f"ERROR: {spec!r} must not be an exclusion; list it under exclude instead"
+                )
+
+    def pathspecs(self) -> tuple[str, ...]:
+        """The includes then the excludes, as `git log` takes them after `--`."""
+        return (*self.include, *self.exclude)
+
+
+# The default for a caller that wants every commit. A module-level value rather than a call in a
+# signature, so no mutable default is built at definition time.
+NO_PATH_FILTER = PathFilter()
+
+
+def latest_release(runner: Runner, root: Path, prefix: str) -> Release | None:
+    """The highest release already tagged with `prefix`, or None before the first.
+
+    Raises:
+        SemverError: `prefix` is not usable. Nothing has run by then.
+        CommandError: git is missing or cannot list the tags.
+    """
+    validate_prefix(prefix)
+    listed = run_checked(runner, ["git", "-C", str(root), "tag", "--list", f"{prefix}*"])
+    versions = [
+        version
+        for tag in listed.split()
+        if tag.startswith(prefix) and (version := parse_version(tag.removeprefix(prefix)))
+    ]
+    return Release(prefix, max(versions)) if versions else None
+
+
+def subjects_since(
+    runner: Runner,
+    root: Path,
+    latest: Release | None,
+    path_filter: PathFilter = NO_PATH_FILTER,
+) -> list[str]:
+    """The subject of every commit on HEAD after `latest` that `path_filter` admits.
+
+    Before a release exists, every commit counts. With no filter the command line carries no
+    `--`, so it is the plain history walk.
+
+    Raises:
+        CommandError: git is missing or cannot read the history.
+    """
+    revisions = "HEAD" if latest is None else f"refs/tags/{latest.tag}..HEAD"
+    command = ["git", "-C", str(root), "log", "--format=%s", revisions]
+    specs = path_filter.pathspecs()
+    if specs:
+        command += ["--", *specs]
+    return run_checked(runner, command).splitlines()
+
+
+def next_release(prefix: str, latest: Release | None, subjects: Sequence[str]) -> Release | None:
+    """The release the subjects since `latest` call for, or None when none of them is a release."""
+    level = release_level(subjects)
+    if level is None:
+        return None
+    if latest is None:
+        return Release(prefix, INITIAL_VERSION)
+    return Release(prefix, bump(latest.numbers, level))

@@ -372,11 +372,11 @@ def test_outside_git_work_tree_errors(
 
 def test_staged_paths_raises_when_root_is_not_a_git_work_tree(tmp_path: Path) -> None:
     """Error Handling Contract: `secrets_scan.staged_paths` itself refuses a non-repository root."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
 
-    with pytest.raises(secrets.SecretScanError, match="not a git work tree") as exc_info:
-        secrets.staged_paths(root)
+    with pytest.raises(secrets_scan.SecretScanError, match="not a git work tree") as exc_info:
+        secrets_scan.staged_paths(root)
 
     assert str(root) in str(exc_info.value)
 
@@ -385,12 +385,12 @@ def test_staged_paths_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Error Handling Contract: `secrets_scan.staged_paths` names the missing `git` binary."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     monkeypatch.setenv("PATH", "")
 
-    with pytest.raises(secrets.SecretScanError, match="git is not installed"):
-        secrets.staged_paths(root)
+    with pytest.raises(secrets_scan.SecretScanError, match="git is not installed"):
+        secrets_scan.staged_paths(root)
 
 
 def test_non_utf8_staged_blob_errors(
@@ -474,13 +474,13 @@ def test_staged_gitlink_errors_without_traceback(
 
 def test_staged_blob_raises_when_git_show_fails_on_a_gitlink(tmp_path: Path) -> None:
     """Error Handling Contract: `secrets_scan.staged_blob` itself converts the git failure."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     _stage_gitlink(root, "sub")
 
-    with pytest.raises(secrets.SecretScanError, match="cannot read staged content of sub"):
-        secrets.staged_blob(root, "sub")
+    with pytest.raises(secrets_scan.SecretScanError, match="cannot read staged content of sub"):
+        secrets_scan.staged_blob(root, "sub")
 
 
 def test_render_redacts_credential_bearing_finding(

@@ -121,10 +121,9 @@ fi
 # argument -- the same invariant devcontainer_config.certs' KeyVaultClient
 # enforces for every secret set it issues, applied at this script's level.
 rd_publish_config_payload_to_key_vault() {
-  local vault scripts_dir
-  scripts_dir="${REPO_ROOT}/.claude/plugins/devcontainer/scripts"
+  local vault
   rd_require_cmd az "Install: brew install azure-cli"
-  vault="$(PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
+  vault="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
     || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
       "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
       "" \
@@ -179,15 +178,14 @@ fi
 # second version where the secret did not exist or fail one that did --
 # the same probe-before-mutate discipline the state stores apply.
 rd_publish_config_payload_to_secret_manager() {
-  local prefix project scripts_dir
-  scripts_dir="${REPO_ROOT}/.claude/plugins/devcontainer/scripts"
+  local prefix project
   rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
-  prefix="$(PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
+  prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
     || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
       "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
       "" \
       "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-  project="$(PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
+  project="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
     || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
       "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
       "" \

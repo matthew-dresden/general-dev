@@ -1,61 +1,45 @@
-"""Hook content, installation and push-range derivation (spec Section 4.5).
+"""Hook content, installation and push-range derivation for a git repository.
 
-Section 4.5 gives this module one job: hook content and installation.
-`hook_body` renders both the pre-commit and the pre-push hook from one
-template, each carrying an authorship marker naming this module, so
-`install_hooks` can tell its own work apart from a developer's own hook
-later. Pre-commit execs `make hooks-run`, which is `lint`, which includes
-`lint-secrets` over staged content (E2-F1-S1-T2). Pre-push execs a
-different target, `make hooks-run-push`, because it has to scan a range
-that only pre-push knows: `ranges_from_push_refs` reads git's own pre-push
-stdin contract, one `<local ref> <local sha> <remote ref> <remote sha>`
-line per ref being pushed, and turns it into the `<a>..<b>` ranges
-`devcontainer_config.secrets.scan_range` (E2-F1-S2-T1) understands.
+`hook_body` renders both the pre-commit and the pre-push hook from one template, each carrying an
+authorship marker naming this module, so `install_hooks` can tell its own work apart from a
+developer's own hook later. Each hook does one thing, `exec make <target>`, so a repository needs
+only those two make targets and nothing else from this package: pre-commit execs `make hooks-run`,
+and pre-push execs `make hooks-run-push`, a different target, because it has to scan a range that
+only pre-push knows. `ranges_from_push_refs` reads git's own pre-push stdin contract, one
+`<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed, and turns it into the
+`<a>..<b>` ranges `gd_kit.secrets_scan.scan_range` understands.
 
-Two of git's four fields carry a signal beyond "a ref moved": an all-zero
-local object id means the ref is being deleted, so there is nothing to
-scan; an all-zero remote object id means the remote has never seen this
-branch, so there is no single remote object to subtract. The correct range
-for that case is every commit reachable from the local tip that is not
-already reachable from some remote-tracking ref this repository knows
-about (AC-FUNC-005) -- not, as an earlier version of this module got
-wrong, every commit reachable from the local tip outright, which would
-re-scan a new branch's entire inherited history on its first push. That
-base is the merge base of the local tip with every local remote-tracking
-ref together: a commit derived that way is, by construction, an ancestor
-of every one of those refs, so excluding its ancestors never excludes a
-commit that is not, in fact, already on some remote. When this repository
-knows no remote-tracking ref at all, or shares no ancestry with any of
-them, nothing is provably already pushed, and the base falls back to the
-empty tree object id -- the same "nothing to diff against" idiom
-`devcontainer_config.secrets.empty_tree_object_id` uses for a root commit,
-because two-dot range syntax needs a real revision on its left side and the
-empty-tree object id is exactly that: the tree with nothing in it, always
-reachable from nowhere. That fallback is deliberately the conservative
-direction: it scans more than strictly necessary rather than risking a
-skip, because the first push of a branch is precisely the one carrying the
-most unreviewed history.
+Two of git's four fields carry a signal beyond "a ref moved": an all-zero local object id means the
+ref is being deleted, so there is nothing to scan; an all-zero remote object id means the remote has
+never seen this branch, so there is no single remote object to subtract. The correct range for that
+case is every commit reachable from the local tip that is not already reachable from some
+remote-tracking ref this repository knows about, not every commit reachable from the local tip
+outright, which would re-scan a new branch's entire inherited history on its first push. That base
+is the merge base of the local tip with every local remote-tracking ref together: a commit derived
+that way is, by construction, an ancestor of every one of those refs, so excluding its ancestors
+never excludes a commit that is not, in fact, already on some remote. When this repository knows no
+remote-tracking ref at all, or shares no ancestry with any of them, nothing is provably already
+pushed, and the base falls back to the empty tree object id, the "nothing to diff against" idiom
+`gd_kit.gitcmd.empty_tree_object_id` derives, because two-dot range syntax needs a real revision on
+its left side and the empty tree is exactly that. That fallback is deliberately the conservative
+direction: it scans more than strictly necessary rather than risking a skip, because the first push
+of a branch is precisely the one carrying the most unreviewed history.
 
-`install_hooks` renders the expected content for both hooks and writes
-only what is not already there, which is what makes a second install
-idempotent (AC-FUNC-002) instead of an unconditional rewrite. It refuses
-to overwrite a hook that does not carry this module's authorship marker: a
-developer's own pre-commit hook is their work, and clobbering it to
-install a security control is the kind of surprise that gets the control
-uninstalled. `hooks_status` answers the same "does this match" question
-without ever writing, so a drift check cannot itself introduce drift
-(AC-FUNC-003). A hook already on disk is not guaranteed to be valid UTF-8
--- it is a developer's own file until this module's marker says otherwise
--- so both functions read it through `_read_hook_text`, which turns an
-undecodable file into a `GitHooksError` instead of letting a bare
-`UnicodeDecodeError` escape.
+`install_hooks` renders the expected content for both hooks and writes only what is not already
+there, which is what makes a second install idempotent instead of an unconditional rewrite. It
+refuses to overwrite a hook that does not carry an authorship marker of this family: a developer's
+own pre-commit hook is their work, and clobbering it to install a security control is the kind of
+surprise that gets the control uninstalled. The marker is recognized by its shape, not by the exact
+module name in it, so a hook an earlier release wrote under another module name is upgraded rather
+than refused. `hooks_status` answers the same "does this match" question without ever writing, so a
+drift check cannot itself introduce drift. A hook already on disk is not guaranteed to be valid
+UTF-8, it is a developer's own file until the marker says otherwise, so both functions read it
+through `_read_hook_text`, which turns an undecodable file into a `GitHooksError` instead of
+letting a bare `UnicodeDecodeError` escape.
 
-The subprocess wrapper and the empty-tree derivation are not reimplemented
-here: both are shared with `devcontainer_config.secrets`
-(`secrets.run_git`, `secrets.empty_tree_object_id`), which already spawns
-`git` and turns a failure into an exception the same shape this module
-needs, parameterized by `error_type` so this module's failures still come
-back as `GitHooksError` rather than `secrets.SecretScanError`.
+The subprocess wrapper and the empty-tree derivation are not reimplemented here: both are
+`gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back as
+`GitHooksError`.
 """
 
 from __future__ import annotations
@@ -64,7 +48,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from devcontainer_config.secrets import empty_tree_object_id, run_git
+from gd_kit.gitcmd import empty_tree_object_id, run_git
 
 # The order `install_hooks` writes hooks in and `hooks_status` reports on;
 # also the order the former Makefile inline loop used, preserved here so
@@ -79,10 +63,19 @@ _HOOK_TARGETS: dict[str, str] = {
     "pre-push": "hooks-run-push",
 }
 
-# Named once and reused by both `hook_body` (to write it) and
-# `install_hooks` (to recognize it on an existing file), so the two never
-# drift into checking for different text.
-_AUTHOR_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+# The module that writes hooks, named once: the marker line below is built from it, and so is the
+# refusal that names it.
+_MODULE_NAME = "gd_kit.githooks"
+
+# Named once and reused by both `hook_body` (to write it) and `install_hooks` (to recognize it on
+# an existing file), so the two never drift into checking for different text.
+_AUTHOR_MARKER = f"# Written by {_MODULE_NAME}; do not hand-edit."
+
+# What marks a hook as written by this family of modules: a whole comment line of this shape, naming
+# any module. A hook written by an earlier release under another module name still matches, so
+# installing upgrades it; a line that only resembles it (another wording, not a comment, a missing
+# suffix) does not, and its hook stays a developer's own.
+_AUTHOR_MARKER_SHAPE = re.compile(r"^# Written by \w+(?:\.\w+)+; do not hand-edit\.$", re.MULTILINE)
 
 _HOOK_TEMPLATE = (
     "#!/usr/bin/env sh\n"
@@ -109,8 +102,8 @@ class GitHooksError(RuntimeError):
 
     Every raise site in this module names what it was doing and what the
     operator should do about it, the same `ERROR:` / remediation shape
-    `devcontainer_config.secrets.SecretScanError` uses, so a caller (the
-    CLI) can convert either into an exit code and a message the same way.
+    `gd_kit.secrets_scan.SecretScanError` uses, so a caller (a CLI) can
+    convert either into an exit code and a message the same way.
     """
 
 
@@ -118,7 +111,7 @@ def hook_body(hook_name: str) -> str:
     """The full text of the `hook_name` hook, rendered from one shared template.
 
     Both `pre-commit` and `pre-push` come from `_HOOK_TEMPLATE`, differing
-    only in which make target they exec (AC-FUNC-001); nothing about the
+    only in which make target they exec; nothing about the
     shebang, the authorship marker, or the installed-by comment can drift
     between the two, because there is only one place either is written.
 
@@ -171,7 +164,7 @@ def _read_hook_text(path: Path, *, make_target: str) -> str | None:
 def install_hooks(root: Path) -> tuple[Path, ...]:
     """Write both hooks under `root`'s `.git/hooks`, executable; the paths written.
 
-    Idempotent (AC-FUNC-002): a hook already holding exactly the content
+    Idempotent: a hook already holding exactly the content
     `hook_body` would render is left untouched rather than rewritten, so a
     second install leaves byte-identical content and a byte-identical
     mtime.
@@ -206,9 +199,9 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
             if existing == expected:
                 written.append(path)
                 continue
-            if _AUTHOR_MARKER not in existing:
+            if _AUTHOR_MARKER_SHAPE.search(existing) is None:
                 raise GitHooksError(
-                    f"ERROR: {path} was not written by devcontainer_config.githooks\n"
+                    f"ERROR: {path} was not written by {_MODULE_NAME}\n"
                     "install_hooks refuses to overwrite a hook it did not author, "
                     "in case it is a developer's own hook.\n"
                     f"Move {path} aside or remove it yourself, then re-run "
@@ -231,7 +224,7 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
 def hooks_status(root: Path) -> dict[str, bool]:
     """Whether each hook under `root` currently matches what `install_hooks` would write.
 
-    Read-only (AC-FUNC-003): this never writes, so running it to look for
+    Read-only: this never writes, so running it to look for
     drift cannot itself introduce drift. A missing hook counts as not
     matching, the same as one whose content has been edited.
 
@@ -345,14 +338,14 @@ def ranges_from_push_refs(stdin_text: str, root: Path) -> tuple[str, ...]:
 
     `stdin_text` is exactly what git's pre-push hook contract puts on
     stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per
-    ref being pushed (AC-FUNC-005). For an ordinary update this yields
+    ref being pushed. For an ordinary update this yields
     `<remote sha>..<local sha>`; for a ref the remote has never seen (an
     all-zero remote object id) it yields the not-on-any-remote form instead
     (`_not_on_any_remote_base`, see the module docstring), because there is
     no single remote object to subtract; for a deleted ref (an all-zero
     local object id) it yields nothing, because there is no local tip to
     scan. Several refs in one push yield one range per ref, in the order
-    git supplied them (AC-FUNC-006); the remote-tracking refs this
+    git supplied them; the remote-tracking refs this
     repository knows about are looked up at most once per call, reused for
     every all-zero-remote line in the same push.
 

@@ -487,7 +487,7 @@ def test_shell_env_example_lines_raises_when_git_is_not_installed(
     secrets = _import_secrets()
     _monkeypatch_subprocess_run_raises(monkeypatch, FileNotFoundError())
 
-    with pytest.raises(secrets.SecretScanError, match="git is not installed"):
+    with pytest.raises(_import_scan().SecretScanError, match="git is not installed"):
         secrets.shell_env_example_lines(tmp_path)
 
 
@@ -499,7 +499,7 @@ def test_shell_env_example_lines_raises_on_non_utf8_staged_content(tmp_path: Pat
     init_repo(root)
     stage_bytes(root, "shell.env.example", b"\xff\xfe\x00not-utf8")
 
-    with pytest.raises(secrets.SecretScanError, match="not valid UTF-8"):
+    with pytest.raises(_import_scan().SecretScanError, match="not valid UTF-8"):
         secrets.shell_env_example_lines(root)
 
 
@@ -518,7 +518,7 @@ def test_shell_env_example_lines_raises_on_a_genuine_git_failure_not_a_missing_p
     # invocation against `root` fails the same way `staged_paths` fails against a
     # non-work-tree root, not the way a legitimately untracked path fails.
 
-    with pytest.raises(secrets.SecretScanError, match="cannot determine whether"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot determine whether"):
         secrets.shell_env_example_lines(root)
 
 
@@ -549,7 +549,7 @@ def test_committed_text_raises_when_git_show_fails_after_rev_parse_confirms_exis
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    with pytest.raises(secrets.SecretScanError, match="cannot read tracked content"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot read tracked content"):
         secrets.shell_env_example_lines(root)
 
 
@@ -758,7 +758,7 @@ def test_hostcreds_values_fails_fast_on_a_manifest_that_cannot_be_loaded(
     secrets = _import_secrets()
     _write_hostcreds_manifest(tmp_path, "{ not json")
 
-    with pytest.raises(secrets.SecretScanError, match="cannot load the hostcreds manifest"):
+    with pytest.raises(_import_scan().SecretScanError, match="cannot load the hostcreds manifest"):
         secrets.hostcreds_values(tmp_path, _QueuedRunner())
 
 

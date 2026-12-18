@@ -230,12 +230,12 @@ This mechanism replaced `GIT_AUTH_METHOD` / `GIT_TOKEN` / ssh-key handling drive
 
 ## Git hooks
 
-`make hooks-install` installs a pre-commit and a pre-push hook, both written by `devcontainer_config.githooks`, so hook content has exactly one source instead of being duplicated between the two `.git/hooks/*` files.
+`make hooks-install` installs a pre-commit and a pre-push hook, both written by `gd_kit.githooks`, so hook content has exactly one source instead of being duplicated between the two `.git/hooks/*` files.
 
-- **pre-commit** execs `make hooks-run`, which is `make lint`: private files untracked, no nested repos, JSON parses, shellcheck, ruff over the Python (lint rules and formatting), mypy over the `devcontainer_config` package, bandit over the tracked Python outside the tests, actionlint over the workflows, markdown, US English spelling, and a secrets scan of whatever is currently staged.
+- **pre-commit** execs `make hooks-run`, which is `make lint`: private files untracked, no nested repos, JSON parses, shellcheck, ruff over the Python (lint rules and formatting), mypy over the `devcontainer_config` and `gd_kit` packages, bandit over the tracked Python outside the tests, actionlint over the workflows, markdown, US English spelling, and a secrets scan of whatever is currently staged.
 - **pre-push** execs `make hooks-run-push`, which runs `lint` first and then scans every commit in the pushed range, not just the tip.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed on stdin.
-  - `devcontainer_config.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range per ref: an all-zero remote id (a branch the remote has never seen) becomes every commit reachable from the local tip that is not already reachable from a remote-tracking ref this checkout knows about, so a branch forked from `main` scans only its own new commits, not `main`'s history too; an all-zero local id (a delete) contributes nothing to scan.
+  - `gd_kit.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range per ref: an all-zero remote id (a branch the remote has never seen) becomes every commit reachable from the local tip that is not already reachable from a remote-tracking ref this checkout knows about, so a branch forked from `main` scans only its own new commits, not `main`'s history too; an all-zero local id (a delete) contributes nothing to scan.
   - Each range is scanned with the same detectors staged mode uses.
   - The whole range is scanned, not just the tip, because a credential introduced early and removed later still reaches the remote in history the moment the commit that added it is pushed; scanning only the tip would miss it.
 
@@ -244,7 +244,7 @@ Installing is idempotent: a second `make hooks-install` leaves the hooks byte-id
 To check for drift, whether an installed hook still matches what `make hooks-install` would write, without rewriting it, run:
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts python3 -m devcontainer_config.cli hooks-check
+PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3 -m devcontainer_config.cli hooks-check
 ```
 
 - `make hooks-uninstall` removes both hooks.
@@ -253,7 +253,7 @@ PYTHONPATH=.claude/plugins/devcontainer/scripts python3 -m devcontainer_config.c
 On the remote engine the workspace is cloned into a volume, so the container has its own `.git` directory, one `make hooks-install` on the host never touches.
 
 - Without a second install, a commit made from a container terminal, where most work in this repository happens, would run no secret scan at all, the unguarded path becoming the common one instead of the exception.
-- postCreate closes that gap: after the workspace and its `.git` directory are in place, it runs the identical `make hooks-install` the host uses, so the container renders the same hook content from the same `devcontainer_config.githooks` module rather than a second copy.
+- postCreate closes that gap: after the workspace and its `.git` directory are in place, it runs the identical `make hooks-install` the host uses, so the container renders the same hook content from the same `gd_kit.githooks` module rather than a second copy.
 - A failed install aborts postCreate rather than continuing with no hooks in place: a container that reached the prompt with no guard would run `git commit` with no secret scan, at the moment a developer is least likely to be reading the setup log.
 
 ## Bypass denial
@@ -378,7 +378,7 @@ Once the forward answers, `transport.ensure_context` creates or updates the dock
 An EC2 instance, or no instance named at all, runs
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts python3 -m devcontainer_config.forwards \
+PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src python3 -m devcontainer_config.forwards \
   open --instance-id <id> --context <context> --profile <profile> --region <region>
 ```
 
@@ -536,7 +536,7 @@ The full manifest reference (sources, labels, defaults, reserved names, the scan
 
 - The Claude Code plugin is an inbound integration, and it is the repository root: its one manifest is `.claude-plugin/plugin.json` (`name: devcontainer`), and its `skills` field names `.agents/skills`.
 - The manifest enumerates no skill: the skill set is discovered from that directory, so the manifest never drifts from what is actually present there. `tests/test_release_manifest.py` fails a malformed manifest.
-- `.claude/plugins/devcontainer/` holds only `scripts/`, the `devcontainer_config` Python package the make targets run. It is not a plugin and carries no manifest.
+- `.claude/plugins/devcontainer/` holds only `scripts/`, the `devcontainer_config` Python package the make targets run. It is not a plugin and carries no manifest. It imports `gd_kit`, the shared release and repository tooling in `packages/gd-kit`, so every command that runs it puts both source trees on `PYTHONPATH`; [gd-kit.md](gd-kit.md) describes the package.
 - `.claude/settings.json` registers no marketplace for the plugin: it installs from its release tag, never from this folder, because a folder registration would load a second copy of it. `tests/test_release_manifest.py` fails a `directory` registration of this checkout.
 
 The slash commands `/devcontainer:gd-<name>` come from the released plugin. [Releasing the plugin](skills.md#releasing-the-plugin) describes the release that carries them.

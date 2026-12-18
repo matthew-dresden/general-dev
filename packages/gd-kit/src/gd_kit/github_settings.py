@@ -1,0 +1,478 @@
+"""The GitHub repository settings and branch ruleset a JSON file declares, verified and applied.
+
+Whether a pull request may merge on its own, by which method, and behind which checks is GitHub
+configuration, and configuration nobody wrote down drifts. A JSON file, such as
+`config/github-settings.json`, declares it in one place:
+
+- `repository`: the merge methods, the squash commit title and message, auto-merge, and deletion of
+  the branch after a merge, each a key of the `PATCH repos/{owner}/{repo}` call;
+- `ruleset`: one branch ruleset, in the shape of the rulesets API, with its rules and the status
+  checks it requires.
+
+`verify` reads the live settings through `gh api` and reports every difference, so one run shows all
+the drift and not only the first. `apply` writes the declaration and then reads it back, and fails
+if anything still differs. Order matters when it writes: auto-merge merges a pull request the moment
+its required checks pass, so with auto-merge on, the ruleset that requires the checks is written
+first and auto-merge is enabled after it; with auto-merge off, auto-merge is disabled first and the
+ruleset is changed after it. Only what differs is written. Before it writes anything it saves the
+live ruleset as JSON at a path the caller gives, so a ruleset it changes can be restored.
+
+Comparison is by what the declaration names. A key the API adds, such as an id or a link, is not a
+difference. A collection keyed by a name, the rules by type and the required checks by context, is
+compared by key and ignores order, and a key live and not declared is a difference there, because
+an extra rule or an extra required check changes what can merge. A list of plain strings is
+compared as a set of values.
+
+The `gh` runner is injected, so every case is driven with a fake and nothing here touches the
+network. The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else gh resolves it from the
+checkout it runs in.
+
+    python3 -m gd_kit.github_settings verify --config config/github-settings.json
+    python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup <path>
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from gd_kit.runner import CommandError, Runner, run_checked, subprocess_runner
+
+REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
+
+# The keys of the `repository` object, and the type each holds. Every key is required, so the file
+# states every merge decision and none is left to a default.
+_BOOLEAN_KEYS = (
+    "allow_squash_merge",
+    "allow_merge_commit",
+    "allow_rebase_merge",
+    "allow_auto_merge",
+    "delete_branch_on_merge",
+)
+_STRING_KEYS = ("squash_merge_commit_title", "squash_merge_commit_message")
+_REPOSITORY_KEYS = frozenset((*_BOOLEAN_KEYS, *_STRING_KEYS))
+
+_TOP_LEVEL_KEYS = frozenset(("repository", "ruleset"))
+
+_STATUS_CHECKS_RULE = "required_status_checks"
+
+# The page size asked of the rulesets listing; the listing is not paged through.
+_RULESETS_PER_PAGE = 100
+
+
+class GitHubSettingsError(RuntimeError):
+    """The declaration or an answer from GitHub cannot be used; the message names the cause."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What the file declares: the repository settings and the one ruleset."""
+
+    repository: dict[str, Any]
+    ruleset: dict[str, Any]
+
+    @property
+    def ruleset_name(self) -> str:
+        return str(self.ruleset["name"])
+
+
+@dataclass(frozen=True)
+class Live:
+    """What GitHub answered: the repository, and the ruleset of the declared name if it exists."""
+
+    repository: dict[str, Any]
+    ruleset_id: int | None
+    ruleset: dict[str, Any] | None
+
+
+# ---------------------------------------------------------------------------
+# the declaration
+# ---------------------------------------------------------------------------
+
+
+def _keys_error(path: Path, where: str, expected: frozenset[str], actual: set[str]) -> str:
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    return (
+        f"ERROR: {path} {where} must declare exactly {', '.join(sorted(expected))}; "
+        f"missing: {', '.join(missing) or 'none'}; unexpected: {', '.join(unexpected) or 'none'}"
+    )
+
+
+def _validate_repository(path: Path, repository: Any) -> None:
+    if not isinstance(repository, dict):
+        raise GitHubSettingsError(f"ERROR: {path} 'repository' must be an object")
+    if set(repository) != _REPOSITORY_KEYS:
+        raise GitHubSettingsError(
+            _keys_error(path, "'repository'", _REPOSITORY_KEYS, set(repository))
+        )
+    for key in _BOOLEAN_KEYS:
+        if not isinstance(repository[key], bool):
+            raise GitHubSettingsError(
+                f"ERROR: {path} repository.{key} must be a boolean, not {repository[key]!r}"
+            )
+    for key in _STRING_KEYS:
+        if not isinstance(repository[key], str):
+            raise GitHubSettingsError(
+                f"ERROR: {path} repository.{key} must be a string, not {repository[key]!r}"
+            )
+
+
+def _validate_required_checks(path: Path, checks: Any) -> None:
+    if not isinstance(checks, list):
+        raise GitHubSettingsError(
+            f"ERROR: {path} required_status_checks.parameters.required_status_checks must be a list"
+        )
+    seen: set[str] = set()
+    for index, check in enumerate(checks):
+        if not isinstance(check, dict) or not isinstance(check.get("context"), str):
+            raise GitHubSettingsError(
+                f"ERROR: {path} required check {index} must be an object with a string 'context'"
+            )
+        context = check["context"]
+        integration_id = check.get("integration_id")
+        if not isinstance(integration_id, int) or isinstance(integration_id, bool):
+            raise GitHubSettingsError(
+                f"ERROR: {path} required check {context!r} needs an 'integration_id' that is an "
+                f"integer, not {integration_id!r}; it binds the check to the app that reports it"
+            )
+        if context in seen:
+            raise GitHubSettingsError(f"ERROR: {path} requires a check more than once: {context!r}")
+        seen.add(context)
+
+
+def _validate_ruleset(path: Path, ruleset: Any) -> None:
+    if not isinstance(ruleset, dict):
+        raise GitHubSettingsError(f"ERROR: {path} 'ruleset' must be an object")
+    name = ruleset.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise GitHubSettingsError(f"ERROR: {path} ruleset must have a non-blank 'name'")
+    rules = ruleset.get("rules")
+    if not isinstance(rules, list):
+        raise GitHubSettingsError(f"ERROR: {path} ruleset.rules must be a list of rules")
+    seen: set[str] = set()
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, dict):
+            raise GitHubSettingsError(f"ERROR: {path} rule {index} must be an object")
+        rule_type = rule.get("type")
+        if not isinstance(rule_type, str):
+            raise GitHubSettingsError(f"ERROR: {path} rule {index} must have a string 'type'")
+        if rule_type in seen:
+            raise GitHubSettingsError(
+                f"ERROR: {path} declares more than one rule of type {rule_type!r}"
+            )
+        seen.add(rule_type)
+        parameters = rule.get("parameters")
+        if rule_type == _STATUS_CHECKS_RULE and isinstance(parameters, dict):
+            _validate_required_checks(path, parameters.get("required_status_checks", []))
+
+
+def load_settings(path: Path) -> Settings:
+    """The declaration at `path`, once it is known to hold exactly what `apply` can write.
+
+    Raises:
+        GitHubSettingsError: the file cannot be read, is not JSON, or does not have the shape
+            above; the message names the first thing wrong.
+    """
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise GitHubSettingsError(f"ERROR: cannot read {path} ({exc})") from exc
+    except json.JSONDecodeError as exc:
+        raise GitHubSettingsError(f"ERROR: {path} is not valid JSON ({exc})") from exc
+    if not isinstance(parsed, dict) or set(parsed) != _TOP_LEVEL_KEYS:
+        raise GitHubSettingsError(
+            _keys_error(
+                path,
+                "the file",
+                _TOP_LEVEL_KEYS,
+                set(parsed) if isinstance(parsed, dict) else set(),
+            )
+        )
+    _validate_repository(path, parsed["repository"])
+    _validate_ruleset(path, parsed["ruleset"])
+    return Settings(repository=parsed["repository"], ruleset=parsed["ruleset"])
+
+
+# ---------------------------------------------------------------------------
+# the live settings
+# ---------------------------------------------------------------------------
+
+
+def _base(repository: str | None) -> str:
+    """The API path of the repository: named, or the placeholders gh fills from its checkout."""
+    return f"repos/{repository}" if repository else "repos/{owner}/{repo}"
+
+
+def _json(runner: Runner, path: str, expected: type) -> Any:
+    """The JSON answer of `gh api <path>`, which must be of the `expected` kind."""
+    text = run_checked(runner, ["gh", "api", path])
+    try:
+        answer = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GitHubSettingsError(
+            f"ERROR: the answer of gh api {path} is not valid JSON ({exc})"
+        ) from exc
+    if not isinstance(answer, expected):
+        kind = "object" if expected is dict else "list"
+        raise GitHubSettingsError(
+            f"ERROR: gh api {path} answered {answer!r}; expected a JSON {kind}"
+        )
+    return answer
+
+
+def read_live(runner: Runner, repository: str | None, ruleset_name: str) -> Live:
+    """The live repository and the ruleset named `ruleset_name`, three read-only `gh api` calls.
+
+    Raises:
+        GitHubSettingsError: an answer is not the JSON it should be, or two rulesets share the name.
+        CommandError: gh is missing or a call fails.
+    """
+    base = _base(repository)
+    repository_answer = _json(runner, base, dict)
+    listing = _json(runner, f"{base}/rulesets?per_page={_RULESETS_PER_PAGE}", list)
+    matches = [
+        entry for entry in listing if isinstance(entry, dict) and entry.get("name") == ruleset_name
+    ]
+    if len(matches) > 1:
+        raise GitHubSettingsError(
+            f"ERROR: more than one ruleset named {ruleset_name!r} exists; remove the extras so the "
+            "name identifies one"
+        )
+    if not matches:
+        return Live(repository=repository_answer, ruleset_id=None, ruleset=None)
+    ruleset_id = int(matches[0]["id"])
+    ruleset = _json(runner, f"{base}/rulesets/{ruleset_id}", dict)
+    return Live(repository=repository_answer, ruleset_id=ruleset_id, ruleset=ruleset)
+
+
+# ---------------------------------------------------------------------------
+# comparison
+# ---------------------------------------------------------------------------
+
+
+class _Keyed(dict[str, Any]):
+    """A collection compared by key, order ignored, where a key only live is also a difference."""
+
+
+def _dump(value: Any) -> str:
+    return json.dumps(value, sort_keys=True)
+
+
+def _canonical_rules(rules: Sequence[Mapping[str, Any]]) -> _Keyed:
+    """The rules keyed by type, each holding everything but the type, required checks by context."""
+    keyed = _Keyed()
+    for rule in rules:
+        body = {key: value for key, value in rule.items() if key != "type"}
+        parameters = body.get("parameters")
+        if isinstance(parameters, dict) and isinstance(parameters.get(_STATUS_CHECKS_RULE), list):
+            checks = _Keyed({check["context"]: check for check in parameters[_STATUS_CHECKS_RULE]})
+            body["parameters"] = {**parameters, _STATUS_CHECKS_RULE: checks}
+        keyed[rule["type"]] = body
+    return keyed
+
+
+def _canonical_ruleset(ruleset: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        key: _canonical_rules(value) if key == "rules" else value for key, value in ruleset.items()
+    }
+
+
+def _compare(path: str, declared: Any, live: Any) -> list[str]:
+    """Every way `live` fails to match `declared` at or below `path`."""
+    if isinstance(declared, dict):
+        if not isinstance(live, dict):
+            return [f"{path}: live {_dump(live)}, declared {_dump(declared)}"]
+        found: list[str] = []
+        for key, wanted in declared.items():
+            if key not in live:
+                found.append(f"{path}.{key}: missing live, declared {_dump(wanted)}")
+            else:
+                found.extend(_compare(f"{path}.{key}", wanted, live[key]))
+        if isinstance(declared, _Keyed):
+            found.extend(
+                f"{path}.{key}: not declared, live {_dump(value)}"
+                for key, value in live.items()
+                if key not in declared
+            )
+        return found
+    if isinstance(declared, list) and isinstance(live, list) and _all_strings(declared, live):
+        declared, live = sorted(declared), sorted(live)
+    if declared != live:
+        return [f"{path}: live {_dump(live)}, declared {_dump(declared)}"]
+    return []
+
+
+def _all_strings(*lists: Sequence[Any]) -> bool:
+    return all(isinstance(item, str) for items in lists for item in items)
+
+
+def _repository_differences(settings: Settings, live: Live) -> list[str]:
+    return _compare("repository", settings.repository, live.repository)
+
+
+def _ruleset_differences(settings: Settings, live: Live) -> list[str]:
+    path = f"ruleset {settings.ruleset_name}"
+    if live.ruleset is None:
+        return [f"{path}: does not exist"]
+    return _compare(path, _canonical_ruleset(settings.ruleset), _canonical_ruleset(live.ruleset))
+
+
+def differences(settings: Settings, live: Live) -> list[str]:
+    """Every difference between the declaration and the live settings; empty when they match.
+
+    The repository settings come first, then the ruleset, each in the order the file declares
+    them. Pure: it reads nothing but its two arguments.
+    """
+    return [*_repository_differences(settings, live), *_ruleset_differences(settings, live)]
+
+
+def verify(settings: Settings, runner: Runner, repository: str | None) -> list[str]:
+    """Read the live settings and return every difference from the declaration.
+
+    Raises:
+        GitHubSettingsError: an answer from GitHub is not the JSON it should be.
+        CommandError: gh is missing or a call fails.
+    """
+    return differences(settings, read_live(runner, repository, settings.ruleset_name))
+
+
+# ---------------------------------------------------------------------------
+# apply
+# ---------------------------------------------------------------------------
+
+
+def _write_backup(backup: Path, ruleset: Mapping[str, Any]) -> None:
+    try:
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        backup.write_text(json.dumps(ruleset, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise GitHubSettingsError(
+            f"ERROR: cannot write the backup {backup} ({exc}); nothing was changed"
+        ) from exc
+
+
+def _send(runner: Runner, method: str, path: str, body: Mapping[str, Any]) -> None:
+    run_checked(runner, ["gh", "api", "--method", method, path, "--input", "-"], json.dumps(body))
+
+
+def apply(settings: Settings, runner: Runner, repository: str | None, backup: Path) -> list[str]:
+    """Write the declaration to GitHub, back the live ruleset up first, and verify the result.
+
+    Returns a message for each step, in order. Only the part that differs is written, the ruleset
+    before auto-merge is enabled and after it is disabled (see the module docstring).
+
+    Raises:
+        GitHubSettingsError: the backup cannot be written (nothing has been changed by then), an
+            answer is not the JSON it should be, or the live settings still differ afterwards.
+        CommandError: gh is missing or a call fails; writes already made stay made.
+    """
+    name = settings.ruleset_name
+    base = _base(repository)
+    live = read_live(runner, repository, name)
+    messages: list[str] = []
+
+    if live.ruleset is None:
+        messages.append(f"no ruleset {name} exists, so there is nothing to back up")
+    else:
+        _write_backup(backup, live.ruleset)
+        messages.append(f"backed up ruleset {name} to {backup}")
+
+    def write_ruleset() -> None:
+        if not _ruleset_differences(settings, live):
+            return
+        if live.ruleset_id is None:
+            _send(runner, "POST", f"{base}/rulesets", settings.ruleset)
+            messages.append(f"created ruleset {name}")
+        else:
+            _send(runner, "PUT", f"{base}/rulesets/{live.ruleset_id}", settings.ruleset)
+            messages.append(f"updated ruleset {name}")
+
+    def write_repository() -> None:
+        if not _repository_differences(settings, live):
+            return
+        _send(runner, "PATCH", base, settings.repository)
+        messages.append("updated repository settings")
+
+    steps = (
+        (write_ruleset, write_repository)
+        if settings.repository["allow_auto_merge"]
+        else (write_repository, write_ruleset)
+    )
+    for step in steps:
+        step()
+
+    remaining = verify(settings, runner, repository)
+    if remaining:
+        listed = "\n".join(f"  {line}" for line in remaining)
+        raise GitHubSettingsError(f"ERROR: the live settings still differ after apply:\n{listed}")
+    messages.append("verified: the live settings match the declaration")
+    return messages
+
+
+# ---------------------------------------------------------------------------
+# the command line
+# ---------------------------------------------------------------------------
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="github_settings",
+        description="Verify or apply the GitHub settings a JSON file declares.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    def common(command: argparse.ArgumentParser) -> None:
+        command.add_argument("--config", type=Path, required=True, help="the declaration (JSON)")
+        command.add_argument(
+            "--repo",
+            help=f"OWNER/NAME; else ${REPOSITORY_ENV_VAR}; else gh uses the checkout it runs in",
+        )
+
+    common(commands.add_parser("verify", help="report every difference from the live settings"))
+    applying = commands.add_parser("apply", help="write the declaration, then verify it")
+    common(applying)
+    applying.add_argument(
+        "--backup", type=Path, required=True, help="where to save the live ruleset first"
+    )
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    runner: Runner = subprocess_runner,
+) -> int:
+    """The command line. Exit 0 when the settings match (or were applied), 1 when `verify` finds
+    drift, 2 for a bad declaration, a failed call, or settings that still differ after `apply`."""
+    args = _parser().parse_args(argv)
+    environment = os.environ if env is None else env
+    repository = args.repo or environment.get(REPOSITORY_ENV_VAR) or None
+    try:
+        settings = load_settings(args.config)
+        if args.command == "apply":
+            for message in apply(settings, runner, repository, args.backup):
+                print(message)
+            return 0
+        found = verify(settings, runner, repository)
+    except (GitHubSettingsError, CommandError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if not found:
+        print("the live settings match the declaration")
+        return 0
+    print("the live settings differ from the declaration:")
+    for line in found:
+        print(f"  {line}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

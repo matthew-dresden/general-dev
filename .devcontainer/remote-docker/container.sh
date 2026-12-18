@@ -518,7 +518,7 @@ rdc_ensure_secrets_current() {
     return 0
   fi
 
-  local local_env published store_label vault prefix project scripts_dir
+  local local_env published store_label vault prefix project
   local_env="${REPO_ROOT}/shell.env"
   [ -f "$local_env" ] || rd_fail "shell.env not found at ${local_env}" \
     "postCreate bootstraps the container from the copy of this file in the engine's store," \
@@ -540,7 +540,7 @@ rdc_ensure_secrets_current() {
   if [ "$(rd_engine_kind)" = "azure" ]; then
     rd_require_cmd az "Install: brew install azure-cli"
     store_label="Key Vault"
-    vault="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+    vault="$(PYTHONPATH="$RD_PYTHONPATH" \
       python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
       || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
         "The engine address record names it, and the deploy writes that record." \
@@ -554,13 +554,12 @@ rdc_ensure_secrets_current() {
   elif [ "$(rd_engine_kind)" = "gcp" ]; then
     rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
     store_label="Secret Manager"
-    scripts_dir="${RD_DIR}/../../.claude/plugins/devcontainer/scripts"
-    prefix="$(PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
+    prefix="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
       || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
         "The engine address record names it, and the deploy writes that record." \
         "" \
         "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    project="$(PYTHONPATH="$scripts_dir" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
+    project="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
       || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
         "The engine address record names it, and the deploy writes that record." \
         "" \
@@ -732,7 +731,7 @@ SEED
 rdc_seed_git_credentials() {
   local id="$1" host
   host="$(rdc_remote_host "$(git -C "$REPO_ROOT" remote get-url origin)")"
-  PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+  PYTHONPATH="$RD_PYTHONPATH" \
     python3 -m devcontainer_config.cli git-creds-seed --container "$id" --user "$CONTAINER_USER" --host "$host" \
     || rd_fail "The git credentials for ${host} could not be written into the container" \
       "The message above names the account and what to do. Nothing was written." \
@@ -749,7 +748,7 @@ rdc_seed_git_credentials() {
       "" \
       "Then sign in again through this machine's credential helper and run:" \
       "  ${RD_BOLD}make push-creds${RD_RESET}"
-  PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+  PYTHONPATH="$RD_PYTHONPATH" \
     python3 -m devcontainer_config.cli git-creds-verify --container "$id" --user "$CONTAINER_USER" --host "$host" \
     || rd_fail "The container's git store does not answer for every account on its own" \
       "The message above names the account. Push again:  ${RD_BOLD}make push-creds${RD_RESET}"
@@ -779,7 +778,7 @@ rdc_push_creds() {
     trap 'rm -rf "$frag_dir"' EXIT
 
     rd_log "resolving hostcreds fragments on this machine"
-    if ! names="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+    if ! names="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli creds-fragments --output-dir "$frag_dir")"; then
       rd_fail "hostcreds could not be resolved on this machine" \
         "The message above already names the credential that failed and its remedy." \
@@ -830,7 +829,7 @@ rdc_push_creds() {
     # The git-source hosts from the same manifest, printed by the same CLI:
     # hostnames are labels, never values, so printing them is safe, and a
     # non-empty answer is what gates the ~/.git-credentials seeding above.
-    git_hosts="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+    git_hosts="$(PYTHONPATH="$RD_PYTHONPATH" \
       python3 -m devcontainer_config.cli creds-fragments --print-git-hosts)" \
       || rd_fail "The hostcreds manifest could not be read for its git hosts" \
         "The message above names the problem; the same manifest resolved a moment ago."
@@ -897,7 +896,7 @@ rdc_verify_container() {
 
   # git: only when the manifest names a git-source credential, decided by
   # the same --print-git-hosts mode the push used.
-  git_hosts="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+  git_hosts="$(PYTHONPATH="$RD_PYTHONPATH" \
     python3 -m devcontainer_config.cli creds-fragments --print-git-hosts)" \
     || rd_fail "The hostcreds manifest could not be read for its git hosts" \
       "The message above names the problem."
@@ -905,7 +904,7 @@ rdc_verify_container() {
     rdc_verify_one "$id" "git authenticates to origin on its own (ls-remote)" \
       sh -c "cd '${CONTAINER_WORKSPACE}' && GIT_TERMINAL_PROMPT=0 git ls-remote origin > /dev/null 2>&1" \
       || failures=$(( failures + 1 ))
-    if PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" python3 -m devcontainer_config.cli \
+    if PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli \
       git-creds-verify --container "$id" --user "$CONTAINER_USER" \
       --host "$(rdc_remote_host "$(git -C "$REPO_ROOT" remote get-url origin)")"; then
       rd_ok "PASS the git store answers for every account with no VS Code attached"
@@ -1169,7 +1168,7 @@ rdc_up() {
           ;;
       esac
       rd_log "remote engine is not answering, opening the ssh forward"
-      PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.forwards open \
         --name "$INSTANCE" --host "$ENGINE_HOST" --port "$ENGINE_PORT" \
         --user "$ENGINE_USER" --docker-addr "$ENGINE_DOCKER_ADDR" \
@@ -1189,7 +1188,7 @@ rdc_up() {
       # authentication remedy the relay transport's own 401 diagnosis
       # names, then the recorded-command refresh both tunnels share.
       rd_log "remote engine is not answering, opening the azure relay forward"
-      PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.forwards open \
         --name "$INSTANCE" --context "$REMOTE_DOCKER_CONTEXT" > /dev/null \
         || rd_fail "The azure relay forward could not be opened, so the remote engine stays unreachable" \
@@ -1212,13 +1211,13 @@ rdc_up() {
       # diagnosis names, then the recorded-command refresh both tunnels
       # share.
       rd_log "remote engine is not answering, opening the gcp IAP tunnel forward"
-      gcp_zone="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      gcp_zone="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli gcp-zone "$INSTANCE")" \
         || rd_fail "The gcp zone for instance '${INSTANCE}' could not be read" \
           "The engine address record names it, and the deploy writes that record." \
           "" \
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-      PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.forwards open \
         --name "$INSTANCE" --zone "$gcp_zone" --context "$REMOTE_DOCKER_CONTEXT" > /dev/null \
         || rd_fail "The gcp IAP tunnel forward could not be opened, so the remote engine stays unreachable" \
@@ -1238,7 +1237,7 @@ rdc_up() {
       # once the docker context answers through the forward, and carries its
       # own diagnosis on failure, the same invocation connect-start runs.
       rd_log "remote engine is not answering, opening the ssm port forward"
-      PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" python3 -m devcontainer_config.forwards open \
+      PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.forwards open \
         --instance-id "$REMOTE_INSTANCE_ID" --context "$REMOTE_DOCKER_CONTEXT" \
         --profile "$REMOTE_AWS_PROFILE" --region "$REMOTE_AWS_REGION" > /dev/null \
         || rd_fail "The port forward could not be refreshed, so the remote engine stays unreachable" \
@@ -1554,7 +1553,7 @@ if command -v docker > /dev/null 2>&1; then
       unset DEVCONTAINER_SSM_PREFIX
       DEVCONTAINER_ENGINE_KIND=azure
       export DEVCONTAINER_ENGINE_KIND
-      DEVCONTAINER_VAULT_NAME="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      DEVCONTAINER_VAULT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli secrets-vault "$INSTANCE")" \
         || rd_fail "The Key Vault for instance '${INSTANCE}' could not be read" \
           "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
@@ -1573,14 +1572,14 @@ if command -v docker > /dev/null 2>&1; then
       unset DEVCONTAINER_SSM_PREFIX
       DEVCONTAINER_ENGINE_KIND=gcp
       export DEVCONTAINER_ENGINE_KIND
-      DEVCONTAINER_GCP_PROJECT="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      DEVCONTAINER_GCP_PROJECT="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli gcp-project-id "$INSTANCE")" \
         || rd_fail "The gcp project for instance '${INSTANCE}' could not be read" \
           "The engine address record names it, and the deploy writes that record; the reader's own message is above." \
           "" \
           "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
       export DEVCONTAINER_GCP_PROJECT
-      DEVCONTAINER_SECRETS_PREFIX="$(PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+      DEVCONTAINER_SECRETS_PREFIX="$(PYTHONPATH="$RD_PYTHONPATH" \
         python3 -m devcontainer_config.cli gcp-secrets-prefix "$INSTANCE")" \
         || rd_fail "The Secret Manager prefix for instance '${INSTANCE}' could not be read" \
           "The engine address record names it, and the deploy writes that record; the reader's own message is above." \

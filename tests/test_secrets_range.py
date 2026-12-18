@@ -52,16 +52,16 @@ from gitfixtures import (
 )
 
 
-def _scan(secrets: ModuleType, root: Path, revision_range: str) -> Any:
+def _scan(secrets_scan: ModuleType, root: Path, revision_range: str) -> Any:
     """`scan_range` over `root` with every detector the kit ships."""
-    return secrets.scan_range(root, revision_range, secrets.select_detectors())
+    return secrets_scan.scan_range(root, revision_range, secrets_scan.select_detectors())
 
 
 def test_credential_added_then_removed_is_reported_against_the_adding_commit(
     tmp_path: Path,
 ) -> None:
     """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-003: added-then-removed is reported at commit one."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -73,7 +73,7 @@ def test_credential_added_then_removed_is_reported_against_the_adding_commit(
     commit_text(root, "src/config.py", "CREDENTIAL=removed\n", "remove credential")
     tip_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{tip_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -86,7 +86,7 @@ def test_credential_added_then_removed_is_reported_against_the_adding_commit(
 
 def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
     """AC-TEST-002 / AC-FUNC-002: a root commit is scanned rather than skipped."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -106,7 +106,7 @@ def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
     )
     unrelated_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{unrelated_commit}..{main_root_commit}")
+    report = _scan(secrets_scan, root, f"{unrelated_commit}..{main_root_commit}")
 
     assert report.commit_count == 1
     assert len(report.findings) == 1
@@ -120,7 +120,7 @@ def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content
     tmp_path: Path,
 ) -> None:
     """AC-TEST-003 / AC-FUNC-005: staged mode and range mode share one detector registry."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -131,8 +131,8 @@ def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content
     tip_commit = rev_parse(root, "HEAD")
     stage_text(root, "src/staged.py", line)
 
-    range_report = _scan(secrets, root, f"{base_commit}..{tip_commit}")
-    staged_report = secrets.scan_staged(root, secrets.select_detectors())
+    range_report = _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
+    staged_report = secrets_scan.scan_staged(root, secrets_scan.select_detectors())
 
     range_detector_ids = {item.finding.detector_id for item in range_report.findings}
     staged_detector_ids = {item.finding.detector_id for item in staged_report.findings}
@@ -144,7 +144,7 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
     tmp_path: Path,
 ) -> None:
     """AC-TEST-004 / AC-FUNC-004: header, commit attribution, in-history sentence, remedies."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -157,9 +157,9 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
     tip_commit = rev_parse(root, "HEAD")
 
     revision_range = f"{base_commit}..{tip_commit}"
-    report = _scan(secrets, root, revision_range)
+    report = _scan(secrets_scan, root, revision_range)
 
-    rendered = secrets.render_range_report(report)
+    rendered = secrets_scan.render_range_report(report)
 
     assert rendered.splitlines()[0] == f"[LINT] secrets in pushed range {revision_range}"
     assert credential_commit in rendered
@@ -172,44 +172,44 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
 
 def test_empty_range_reports_zero_commits_and_no_findings(tmp_path: Path) -> None:
     """AC-TEST-006 / AC-FUNC-006: a range with no commits reports zero, not nothing."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     head = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{head}..{head}")
+    report = _scan(secrets_scan, root, f"{head}..{head}")
 
     assert report.commit_count == 0
     assert report.findings == ()
-    rendered = secrets.render_range_report(report)
+    rendered = secrets_scan.render_range_report(report)
     assert "commits scanned: 0" in rendered
 
 
 @pytest.mark.parametrize("bad_range", ["not-a-range", "a...b", "..b", "a..", ""])
 def test_scan_range_rejects_malformed_range_argument(tmp_path: Path, bad_range: str) -> None:
     """AC-TEST-005: a malformed range argument fails naming the expected shape."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
 
-    with pytest.raises(secrets.SecretScanError, match="malformed") as exc_info:
-        _scan(secrets, root, bad_range)
+    with pytest.raises(secrets_scan.SecretScanError, match="malformed") as exc_info:
+        _scan(secrets_scan, root, bad_range)
 
     assert "ERROR:" in str(exc_info.value)
 
 
 def test_scan_range_reports_when_revision_cannot_be_resolved(tmp_path: Path) -> None:
     """AC-TEST-005: a range naming a revision git cannot resolve fails naming it."""
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     head = rev_parse(root, "HEAD")
     missing_ref = f"does-not-exist-{uuid.uuid4().hex}"
 
-    with pytest.raises(secrets.SecretScanError, match="cannot resolve range") as exc_info:
-        _scan(secrets, root, f"{missing_ref}..{head}")
+    with pytest.raises(secrets_scan.SecretScanError, match="cannot resolve range") as exc_info:
+        _scan(secrets_scan, root, f"{missing_ref}..{head}")
 
     assert "ERROR:" in str(exc_info.value)
     assert missing_ref in str(exc_info.value)
@@ -227,7 +227,7 @@ def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -
     the different, NUL-bearing case git classifies as binary instead,
     where no bytes ever reach that decode at all.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -235,8 +235,8 @@ def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -
     commit_bytes(root, "notes.txt", b"CREDENTIAL=\xff\xfe not valid utf8\n", "non-utf8 commit")
     tip_commit = rev_parse(root, "HEAD")
 
-    with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
-        _scan(secrets, root, f"{base_commit}..{tip_commit}")
+    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
+        _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
     assert tip_commit in str(exc_info.value)
@@ -257,7 +257,7 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
     reports the same credential (AC-FUNC-005: staged mode and range mode
     must not diverge).
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -268,7 +268,7 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
         root, "blob.bin", line.encode("utf-8") + b"\x00BINARY\n", "add binary credential"
     )
 
-    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -290,7 +290,7 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     against `added_lines`'s own diff-text decode -- this is the decode
     inside `_binary_post_image_lines` failing instead.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -298,8 +298,8 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     commit_bytes(root, "blob.bin", b"CREDENTIAL=\xff\xfe\x00BINARY\n", "non-utf8 binary commit")
     tip_commit = rev_parse(root, "HEAD")
 
-    with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
-        _scan(secrets, root, f"{base_commit}..{tip_commit}")
+    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
+        _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
     assert tip_commit in str(exc_info.value)
@@ -319,7 +319,7 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     to `None`), so the credential on the very next line went unreported with
     exit 0.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -331,7 +331,7 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     )
     adding_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -359,7 +359,7 @@ def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Pat
     `test_added_line_in_a_double_quote_named_path_is_still_scanned` and
     `test_added_line_in_a_backslash_named_path_is_still_scanned`.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -369,7 +369,7 @@ def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Pat
     commit_text(root, "src/café_config.py", line, "add credential in non-ascii path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -391,7 +391,7 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
     `core.quotepath`, so this proves that branch is both still reachable
     through a real diff and still correctly reversed.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -402,7 +402,7 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
     commit_text(root, quoted_relative, line, "add credential in double-quote-named path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -419,7 +419,7 @@ def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -
     character that forces git's C-quoted diff header form regardless of
     `core.quotepath`: a literal backslash.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -430,7 +430,7 @@ def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -
     commit_text(root, quoted_relative, line, "add credential in backslash-named path")
     adding_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{adding_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
 
     assert len(report.findings) == 1
     finding_record = report.findings[0]
@@ -452,7 +452,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     credential in the first place, even though a deletion emits no `+`
     lines and so cannot itself hide anything.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -471,7 +471,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     )
     delete_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{delete_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{delete_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -493,7 +493,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Pat
     scan before the addition half -- which re-adds the credential under
     its new path and must be reported on its own -- was ever reached.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -514,7 +514,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Pat
     )
     rename_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{rename_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{rename_commit}")
 
     assert report.commit_count == 2
     findings_by_commit = {item.commit: item for item in report.findings}
@@ -537,7 +537,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
     section is left unresolved rather than read, since a deletion
     contributes no lines for either scanner to hide behind.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -557,7 +557,7 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
     )
     delete_commit = rev_parse(root, "HEAD")
 
-    report = _scan(secrets, root, f"{base_commit}..{delete_commit}")
+    report = _scan(secrets_scan, root, f"{base_commit}..{delete_commit}")
 
     assert report.commit_count == 2
     assert len(report.findings) == 1
@@ -575,11 +575,11 @@ def test_unescape_git_quoted_path_rejects_an_escape_token_git_never_emits() -> N
     escape token outside that set is unreachable through any real diff and
     is proven directly against `_unescape_git_quoted_path` here instead.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     header = '+++ "b/odd\\qpath.py"'
 
-    with pytest.raises(secrets.SecretScanError, match="escape sequence") as exc_info:
-        secrets._unescape_git_quoted_path("b/odd\\qpath.py", commit="deadbeef", header=header)
+    with pytest.raises(secrets_scan.SecretScanError, match="escape sequence") as exc_info:
+        secrets_scan._unescape_git_quoted_path("b/odd\\qpath.py", commit="deadbeef", header=header)
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
@@ -595,11 +595,11 @@ def test_unescape_git_quoted_path_rejects_bytes_that_are_not_valid_utf8() -> Non
     cannot decode is unreachable through any real diff and is proven
     directly here instead.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     header = '+++ "b/bad\\377.py"'
 
-    with pytest.raises(secrets.SecretScanError, match="not valid UTF-8") as exc_info:
-        secrets._unescape_git_quoted_path("b/bad\\377.py", commit="deadbeef", header=header)
+    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
+        secrets_scan._unescape_git_quoted_path("b/bad\\377.py", commit="deadbeef", header=header)
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
@@ -614,11 +614,11 @@ def test_diff_new_file_path_rejects_a_header_matching_neither_form() -> None:
     function, so `_diff_new_file_path`'s final raise is unreachable
     through any real diff and is proven directly here instead.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     line = "+++ neither form matches this"
 
-    with pytest.raises(secrets.SecretScanError, match="could not interpret") as exc_info:
-        secrets._diff_new_file_path(line, commit="deadbeef")
+    with pytest.raises(secrets_scan.SecretScanError, match="could not interpret") as exc_info:
+        secrets_scan._diff_new_file_path(line, commit="deadbeef")
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
@@ -633,11 +633,11 @@ def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(tmp_pat
     form, so a marker naming anything else on that side is unreachable
     through any real diff and is proven directly here instead.
     """
-    secrets = import_secrets_scan()
+    secrets_scan = import_secrets_scan()
     diff_text = "diff --git a/blob.bin c/blob.bin\nBinary files a/blob.bin and c/blob.bin differ\n"
 
-    with pytest.raises(secrets.SecretScanError, match="could not interpret") as exc_info:
-        secrets._parse_added_lines(diff_text, commit="deadbeef", root=tmp_path)
+    with pytest.raises(secrets_scan.SecretScanError, match="could not interpret") as exc_info:
+        secrets_scan._parse_added_lines(diff_text, commit="deadbeef", root=tmp_path)
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)

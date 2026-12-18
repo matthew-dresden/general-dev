@@ -141,10 +141,11 @@ def test_run_git_still_raises_for_every_other_exit_code(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     with pytest.raises(_CallerError, match="ERROR: not-a-command"):
+        # git exits 1 for a command it does not know, so tolerating 2 leaves that exit a failure.
         run_git(
             ["not-a-git-command"],
             root=root,
-            tolerated_exit_code=1,
+            tolerated_exit_code=2,
             not_installed_message=lambda: "ERROR: git is not installed",
             failure_message=lambda stderr: "ERROR: not-a-command",
             error_type=_CallerError,
@@ -166,9 +167,10 @@ def test_empty_tree_object_id_requires_an_explicit_error_type(tmp_path: Path) ->
 
 
 def test_empty_tree_object_id_reports_a_failure_naming_the_checkout(tmp_path: Path) -> None:
-    root = generated_root(tmp_path)
-    with pytest.raises(_CallerError, match="cannot derive the empty tree object id"):
-        empty_tree_object_id(root, error_type=_CallerError)
+    absent = tmp_path / uuid.uuid4().hex
+    with pytest.raises(_CallerError, match="cannot derive the empty tree object id") as exc_info:
+        empty_tree_object_id(absent, error_type=_CallerError)
+    assert str(absent) in str(exc_info.value)
 
 
 def test_empty_tree_object_id_matches_an_independently_invoked_git_hash_object(

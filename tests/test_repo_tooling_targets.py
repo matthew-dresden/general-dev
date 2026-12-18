@@ -54,11 +54,13 @@ def _make(
 
 
 def _dry_run_command(target: str, *args: str) -> str:
-    """The one command line `make -n <target>` prints, which is what the recipe would run."""
+    """The command `make -n <target>` prints last, which is what the recipe would finally run.
+
+    A recipe with a guard prints the guard first; the command it protects is always the last line.
+    """
     done = _make("-n", target, *args)
     assert done.returncode == 0, done.stderr
-    (command,) = [line for line in done.stdout.splitlines() if line.strip()]
-    return command
+    return [line for line in done.stdout.splitlines() if line.strip()][-1]
 
 
 def _python_path_from(command: str) -> list[Path]:
@@ -229,8 +231,10 @@ def test_a_missing_title_fails_the_target_naming_the_variable() -> None:
 
 
 def test_a_title_holding_shell_syntax_is_read_as_text_and_never_run(tmp_path: Path) -> None:
-    marker = f"pwned-{uuid.uuid4().hex}"
-    title = f"fix: a $(touch {marker}) `touch {marker}` ; touch {marker}"
+    # Short, so the whole title stays inside the length the check allows and the run reaches the
+    # point where it would have executed the shell syntax.
+    marker = f"pwned-{uuid.uuid4().hex[:12]}"
+    title = f"fix: a $(shell touch {marker}) `touch {marker}` ; touch {marker}"
     try:
         done = _make("pr-title", env={"PR_TITLE": title}, cwd=tmp_path)
         assert done.returncode == 0, done.stderr

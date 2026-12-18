@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gd-kit"
+# A placeholder, never the release version. A release of this package is the git tag of the
+# repository that holds it, and a consumer pins that tag in the install URL (see the README), so a
+# number here would only be a second version that goes stale at the next release.
+version = "0.0.0"
+description = "Release and repository tooling shared by more than one repository: semver, tagging, secret scanning, git hooks and GitHub settings."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/gd_kit"]

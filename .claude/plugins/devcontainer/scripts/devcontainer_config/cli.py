@@ -55,13 +55,13 @@ argv or a log line on any of these paths: the fragment files are the only
 place a value is written down.
 
 `hooks-install` and `hooks-check` (spec Section 4.5) wrap
-`devcontainer_config.githooks.install_hooks` and `.hooks_status`:
+`gd_kit.githooks.install_hooks` and `.hooks_status`:
 `hooks-install` writes the pre-commit and pre-push hooks and `hooks-check`
 reports whether the installed hooks still match what `hooks-install` would
 write, without rewriting them. `hooks-pre-push` (spec Section 4.6) is what
 the pre-push hook itself execs (via `make hooks-run-push`): it reads git's
 own pre-push stdin contract, derives the pushed range for every ref with
-`devcontainer_config.githooks.ranges_from_push_refs`, and scans each range
+`gd_kit.githooks.ranges_from_push_refs`, and scans each range
 with `scan_range`, exiting 1 if any of them found something.
 
 `instance-init`, `instance-list`, `instance-status`, `instance-stop`,
@@ -123,6 +123,15 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
+from gd_kit.githooks import (
+    HOOK_NAMES,
+    GitHooksError,
+    hooks_status,
+    install_hooks,
+    ranges_from_push_refs,
+)
+from gd_kit.secrets_scan import SecretScanError
+
 from devcontainer_config import (
     containers,
     forwards,
@@ -136,15 +145,7 @@ from devcontainer_config import (
     transport_azure,
     transport_gcp,
 )
-from devcontainer_config.githooks import (
-    HOOK_NAMES,
-    GitHooksError,
-    hooks_status,
-    install_hooks,
-    ranges_from_push_refs,
-)
 from devcontainer_config.secrets import (
-    SecretScanError,
     render_lint_report,
     render_range_report,
     run_staged_scan,

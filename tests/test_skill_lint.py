@@ -94,8 +94,12 @@ _CHECKS_HEADER = "| Check | Prevents | Failure message | Remedy |"
 _INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE)
 # A bare cross-reference: `gd-` plus at least one name segment, not preceded
 # or followed by a character that would make it a different word or a longer
-# name. `gd-<name>` placeholders and a bare `gd-` prefix never match.
-_REFERENCE_PATTERN = re.compile(r"(?<![\w-])gd-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])")
+# name. `gd-<name>` placeholders and a bare `gd-` prefix never match. The shared
+# package is named like a skill without being one, so the directory
+# `packages/gd-kit` and the page `gd-kit.md` are not references.
+_REFERENCE_PATTERN = re.compile(
+    r"(?<![\w-])(?<!packages/)gd-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])(?!\.md\b)"
+)
 
 
 def _parse_markdown_table(

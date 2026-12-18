@@ -218,6 +218,8 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `repos/` | Where project repositories are cloned. Only its `.gitkeep` is tracked |
 | `.agents/skills/` | Canonical agent-agnostic skills home (roster prefixed `gd-`); wired into an agent on this Mac by the `skills-*` make targets |
 | `.claude-plugin/` | The released Claude Code plugin's manifest, whose `skills` field names `.agents/skills`; see [Releasing the plugin](docs/skills.md#releasing-the-plugin) |
+| `packages/gd-kit/` | The shared release and repository tooling, a standard-library Python package other repositories install by tag; see [docs/gd-kit.md](docs/gd-kit.md) |
+| `config/github-settings.json` | The declared GitHub settings (squash-only merge, auto-merge, the `main-protection` ruleset and its required checks) that `make github-verify` and `make github-apply` use |
 | `.vscode/settings.json` | Workspace git-repo detection (nested clones) |
 | `docs/devcontainer.md` | Deep dive: setup flow, secrets, nested repositories, the devcontainer file contract |
 | `docs/environment-setup.md` | Ordered runbook: fresh machine to verified container, one verification per step |
@@ -226,5 +228,7 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `docs/azure-requirements.md` | Provisioning an azure instance by hand: network, identity and relay, host configuration |
 | `docs/gcp-requirements.md` | Provisioning a gcp instance by hand: network, security and IAM, host configuration |
 | `docs/skills.md` | The skill roster: families, flows, coverage guarantee, and installing it for an agent |
+| `docs/gd-kit.md` | The shared package: its modules, how this repository and another consume it, and the GitHub settings targets |
+| `docs/adr/` | Decision records: the shared package ([0001](docs/adr/0001-shared-gd-kit.md)) and autonomous merge ([0002](docs/adr/0002-autonomous-merge.md)) |
 | `docs/opencode.md` | The opencode install in the container: providers and toggles, the eight shipped MCP servers, the generated agent harness, the keep-alive model and the per-user seam |
 | `CLAUDE.md` | Engineering standards for AI-assisted work in this repo (opencode reads the same content as `AGENTS.md`, a symlink to it) |

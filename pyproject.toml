@@ -12,10 +12,13 @@ requires-python = ">=3.11"
 # `python3 -m devcontainer_config.cli` (the form `make creds-init`,
 # `make lint-secrets` and the postCreate startup-block render all invoke),
 # resolved through PYTHONPATH the same way every other module in this
-# package is. `[tool.uv] package = false` (below) still keeps `uv run` and
-# `uv sync` from ever attempting to build this project or fetch a backend,
-# so `make test` and `make validate` stay hermetic and network-free
-# (AC-10.14).
+# package is. `packages/gd-kit` is the same: a standard-library package of
+# release and repository tooling that other repositories install on their own,
+# but that this repository reaches through PYTHONPATH and never installs, so
+# the root is neither a package nor a uv workspace. `[tool.uv] package =
+# false` (below) still keeps `uv run` and `uv sync` from ever attempting to
+# build this project or fetch a backend, so `make test` and `make validate`
+# stay hermetic and network-free (AC-10.14).
 
 [tool.uv]
 # `package = false` keeps `uv run`/`uv sync` from ever attempting to build
@@ -42,20 +45,26 @@ dev = [
 ]
 
 # pythonpath is required because devcontainer_config lives inside the plugin
-# tree at .claude/plugins/devcontainer/scripts, not on a conventional source
-# path such as src/ or the repository root (E1-F2-S1-T1 created the package
-# there). pytest resolves pythonpath at collection time, so every test that
-# does `import devcontainer_config` resolves it without a ModuleNotFoundError.
+# tree at .claude/plugins/devcontainer/scripts, and gd_kit under
+# packages/gd-kit/src, neither on a conventional source path such as the
+# repository root (E1-F2-S1-T1 created the first package there). pytest
+# resolves pythonpath at collection time, so every test that does
+# `import devcontainer_config` or `import gd_kit` resolves it without a
+# ModuleNotFoundError. The same two directories are `PYTHON_SRC_PATH` in the
+# Makefile.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".claude/plugins/devcontainer/scripts"]
+pythonpath = [".claude/plugins/devcontainer/scripts", "packages/gd-kit/src"]
 
-# devcontainer_config exists at this path (E1-F2-S1-T1 created the package).
-# coverage resolves `source` at run time and measures its statements against
-# this entry, not a typo or a placeholder for source that has yet to land.
+# Both packages exist at these paths. coverage resolves `source` at run time and
+# measures its statements against these entries, not a typo or a placeholder
+# for source that has yet to land.
 [tool.coverage.run]
 branch = true
-source = [".claude/plugins/devcontainer/scripts/devcontainer_config"]
+source = [
+    ".claude/plugins/devcontainer/scripts/devcontainer_config",
+    "packages/gd-kit/src/gd_kit",
+]
 
 [tool.coverage.report]
 fail_under = 90

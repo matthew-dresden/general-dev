@@ -111,6 +111,7 @@ _PROFILE_MODULES = (
     "fields",
     "loader",
     "model",
+    "redaction",
     "render_agents",
     "render_aws",
     "render_git",
@@ -214,3 +215,32 @@ def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets()
     from gd_kit import runner
 
     assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"
+
+
+def test_no_private_function_of_the_kit_is_defined_and_never_used() -> None:
+    """Dead code is code nothing calls: a module-level helper that no name in the kit refers to."""
+    trees = {module: ast.parse(module.read_text(encoding="utf-8")) for module in _modules()}
+    defined = {
+        (module, node.name)
+        for module, tree in trees.items()
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name.startswith("_")
+        and not node.name.startswith("__")
+    }
+    used = {
+        name
+        for tree in trees.values()
+        for node in ast.walk(tree)
+        for name in (
+            [node.id]
+            if isinstance(node, ast.Name)
+            else [node.attr]
+            if isinstance(node, ast.Attribute)
+            else []
+        )
+    }
+
+    unused = sorted(f"{module.name}:{name}" for module, name in defined if name not in used)
+
+    assert unused == []

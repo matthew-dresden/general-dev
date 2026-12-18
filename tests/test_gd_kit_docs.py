@@ -328,3 +328,85 @@ def test_the_title_says_the_same_about_its_scope() -> None:
 
     assert "not a name" in doc
     assert "validate" in doc
+
+
+# ---------------------------------------------------------------------------
+# what `make github-apply` does, as the page says it
+# ---------------------------------------------------------------------------
+
+
+def _github_apply_bullet() -> str:
+    lines = [
+        line
+        for line in _text(_PAGE).splitlines()
+        if line.startswith("- `make github-apply RULESET_BACKUP=<path>`")
+    ]
+    assert len(lines) == 1
+    return " ".join(lines[0].split())
+
+
+def test_the_apply_bullet_says_an_existing_backup_path_is_refused() -> None:
+    assert "with a path that already exists" in _github_apply_bullet()
+
+
+def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> None:
+    bullet = _github_apply_bullet()
+
+    assert (
+        "refuses to turn auto-merge on unless the declared ruleset is active, includes "
+        "`~DEFAULT_BRANCH` and requires at least one status check"
+    ) in bullet
+
+
+def test_the_apply_bullet_says_what_a_failed_write_reports_and_what_to_run() -> None:
+    bullet = _github_apply_bullet()
+
+    assert "attempted, outcome unknown: <write>" in bullet
+    assert "`make github-verify`" in bullet
+
+
+def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> None:
+    makefile = _makefile_text()
+
+    assert (
+        "The live repository settings and ruleset are saved there before anything is written."
+        in makefile
+    )
+    assert "The live ruleset is saved there" not in makefile
+
+
+# ---------------------------------------------------------------------------
+# the page says why two targets keep their own glue, and says it once
+# ---------------------------------------------------------------------------
+
+
+def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> None:
+    text = " ".join(_text(_PAGE).split())
+
+    assert (
+        "`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not "
+        "the kit's, because they add this repository's hostcreds and `shell.env` detectors and "
+        "print their count lines, which only this repository can supply."
+    ) in text
+    assert text.count("run `devcontainer_config` commands and not the kit's") == 1
+
+
+# ---------------------------------------------------------------------------
+# the entry points reach the whole page
+# ---------------------------------------------------------------------------
+
+
+def test_the_readme_row_and_the_page_introduction_mention_the_commands_and_the_profile_module() -> (
+    None
+):
+    row = next(
+        line
+        for line in _text(Path("README.md")).splitlines()
+        if line.startswith("| `docs/gd-kit.md`")
+    )
+    introduction = _text(_PAGE).split("## Modules")[0]
+
+    for text in (row, introduction):
+        assert "commands" in text.lower(), text
+        assert "profile" in text.lower(), text
+    assert "[Commands](#commands)" in introduction

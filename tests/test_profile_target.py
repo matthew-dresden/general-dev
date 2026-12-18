@@ -2,9 +2,11 @@
 
 The recipe only names a module, `python3 -m gd_kit.profile validate`, so the decisions live in
 `gd_kit.profile`, which its own suites test. What these cases pin is the wiring: both source trees
-are on `PYTHONPATH` through the one variable every target shares, a path is passed as exactly one
-argument, the target refuses to run without a path, and `make help` advertises it as a host target.
-The recipe is hermetic, so the behavior cases run it for real over the fixture profile.
+are on `PYTHONPATH` through the one variable every target shares, the path reaches the command
+through the environment and never through shell text, so no character of a path can be read as
+shell syntax, the command itself refuses a missing or empty path, and `make help` advertises it as
+a host target. The recipe is hermetic, so the behavior cases run it for real over the fixture
+profile.
 """
 
 from __future__ import annotations
@@ -22,13 +24,11 @@ _TARGET = "profile-check"
 
 
 def _dry_run_command(*args: str) -> str:
-    """The command `make -n profile-check` prints last: the guard's `if` block comes first."""
+    """The one command `make -n profile-check` prints: a recipe that grew a step fails here."""
     done = _make("-n", _TARGET, *args)
     assert done.returncode == 0, done.stderr
     *earlier, last = [line for line in done.stdout.splitlines() if line.strip()]
-    assert earlier[0].startswith("if [ -z "), earlier
-    assert earlier[-1].strip() == "fi", earlier
-    assert all("printf" in line or "exit 2" in line for line in earlier[1:-1]), earlier
+    assert earlier == [], f"make -n {_TARGET} printed more than its one command: {earlier}"
     return last
 
 
@@ -46,18 +46,42 @@ def test_the_target_has_one_help_row_and_it_is_a_host_target_that_names_its_vari
     assert "PROFILE_FILE" in rows[0]
 
 
-def test_the_recipe_runs_the_validator_over_the_path_it_is_given() -> None:
+def test_the_recipe_runs_the_validator_over_the_path_in_the_environment() -> None:
     path = f"/nowhere/{uuid.uuid4().hex}/profile.json"
 
     command = _dry_run_command(f"PROFILE_FILE={path}")
 
-    assert command.endswith(f'python3 -m gd_kit.profile validate "{path}"')
+    assert command.endswith("python3 -m gd_kit.profile validate --path-env PROFILE_FILE")
+    assert path not in command
 
 
-def test_a_path_with_a_space_stays_one_argument() -> None:
-    path = f"/nowhere/a folder {uuid.uuid4().hex}/profile.json"
+def test_the_recipe_text_holds_no_expansion_of_the_path_and_no_guard_of_its_own() -> None:
+    recipe = _target_recipe_body(_makefile_text(), _TARGET)
 
-    assert _dry_run_command(f"PROFILE_FILE={path}").endswith(f'validate "{path}"')
+    assert "$(PROFILE_FILE)" not in recipe
+    assert "${PROFILE_FILE}" not in recipe
+    assert "if [ -z" not in recipe
+    assert "--path-env PROFILE_FILE" in recipe
+
+
+def test_a_path_with_shell_syntax_in_it_is_one_path_and_runs_nothing(tmp_path: Path) -> None:
+    """The path goes in the environment, which make passes on verbatim. On the command line make
+    would expand a dollar sign itself, which is why the recipe never expands the variable."""
+    sentinel = f"ran-{uuid.uuid4().hex}"
+    folder = f"a folder $(touch {sentinel}) `touch {sentinel}` ' \" ; touch {sentinel}"
+    profile = tmp_path / folder / "demo" / "profile.json"
+    profile.parent.mkdir(parents=True)
+    profile.write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+
+    try:
+        done = _make(_TARGET, env={"PROFILE_FILE": str(profile)})
+        ran = (_root() / sentinel).exists()
+    finally:
+        (_root() / sentinel).unlink(missing_ok=True)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "approved: demo\n"
+    assert not ran
 
 
 def test_both_source_trees_are_on_the_path_the_recipe_sets() -> None:
@@ -72,19 +96,26 @@ def test_both_source_trees_are_on_the_path_the_recipe_sets() -> None:
     assert (directories[1] / "gd_kit" / "profile" / "__main__.py").is_file()
 
 
-def test_the_recipe_refuses_to_run_without_a_path() -> None:
+def test_the_command_refuses_to_run_without_a_path() -> None:
     done = _make(_TARGET, env={})
 
     assert done.returncode == 2
-    assert "PROFILE_FILE is required" in done.stderr
-    assert f"make {_TARGET} PROFILE_FILE=" in done.stderr
+    assert "ERROR: the environment variable PROFILE_FILE is not set" in done.stderr
+    assert done.stdout == ""
 
 
-def test_the_recipe_refuses_an_empty_path() -> None:
+def test_the_command_refuses_an_empty_path() -> None:
     done = _make(_TARGET, "PROFILE_FILE=", env={})
 
     assert done.returncode == 2
-    assert "PROFILE_FILE is required" in done.stderr
+    assert "ERROR: the environment variable PROFILE_FILE is empty" in done.stderr
+
+
+def test_a_file_that_cannot_be_read_fails_the_target_with_the_cause(tmp_path: Path) -> None:
+    done = _make(_TARGET, f"PROFILE_FILE={tmp_path / 'demo' / 'profile.json'}")
+
+    assert done.returncode != 0
+    assert "cannot read the file" in done.stderr
 
 
 def test_the_fixture_profile_is_approved_through_make() -> None:

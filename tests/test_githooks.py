@@ -713,7 +713,7 @@ def test_hooks_install_recipe_has_no_hook_body_text_of_its_own() -> None:
     assert "#!/usr/bin/env sh" not in recipe
     assert "exec make hooks-run" not in recipe
     assert "python3 -m gd_kit.githooks install" in recipe
-    assert "--install-target hooks-install" in recipe
+    assert "--install-target $(HOOKS_INSTALL_TARGET)" in recipe
 
 
 def test_hooks_run_push_target_runs_the_full_ci_set_in_order() -> None:

@@ -1004,7 +1004,21 @@ _KEY_FOR = {
 }
 
 
-@pytest.mark.parametrize("provider", ["magic", "Bedrock", "anthropic", "", None, 5, ["zai"]])
+@pytest.mark.parametrize(
+    "provider",
+    [
+        "magic",
+        "Bedrock",
+        "anthropic",
+        "",
+        None,
+        5,
+        ["zai"],
+        "azure-foundry",
+        "foundry",
+        "azure",
+    ],
+)
 def test_the_provider_must_be_one_of_the_five(tmp_path: Path, provider: object) -> None:
     problems = problems_of(
         tmp_path, changed(fixture_document(), (("claude", "provider"), provider))

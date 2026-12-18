@@ -16,6 +16,7 @@ without writing a denied name anywhere; the one case that reads the real tree us
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import os
 import re
@@ -96,6 +97,14 @@ def findings_in(path: str, text: str, denied: Collection[str]) -> list[Finding]:
                     seen.add(value)
                     found.append(Finding(path, number, value[:_DIGEST_PREFIX]))
     return found
+
+
+def views(line: str) -> tuple[str, ...]:
+    return (line,)
+
+
+def decode(data: bytes) -> str:
+    return data.decode("utf-8")
 
 
 def _git_env(home: Path | None = None) -> dict[str, str]:
@@ -310,21 +319,55 @@ def test_the_walk_catches_a_token_planted_in_a_copy_of_a_clean_tree(tmp_path: Pa
     assert [(f.path, f.line) for f in scan_tree(root, denied)] == [("docs/a.md", 2)]
 
 
-def test_the_walk_skips_binary_files_and_symlinks_and_files_git_ignores(tmp_path: Path) -> None:
+def test_the_walk_skips_files_git_ignores_and_does_not_follow_a_symlink(tmp_path: Path) -> None:
     token, denied = _synthetic()
     outside = tmp_path / "outside.txt"
     outside.write_text(f"{token}\n", encoding="utf-8")
     root = _repository(
-        tmp_path / "repo",
-        {
-            ".gitignore": "ignored.md\n",
-            "ignored.md": f"{token}\n",
-            "blob.bin": b"\xff\xfe\x00" + token.encode(),
-        },
+        tmp_path / "repo", {".gitignore": "ignored.md\n", "ignored.md": f"{token}\n"}
     )
     (root / "link.md").symlink_to(outside)
 
     assert scan_tree(root, denied) == []
+
+
+def test_the_walk_reads_a_symlink_as_the_text_of_its_target(tmp_path: Path) -> None:
+    token, denied = _synthetic()
+    root = _repository(tmp_path / "repo", {"clean.md": "nothing\n"})
+    (root / "link.md").symlink_to(f"elsewhere/{token}/file")
+
+    found = scan_tree(root, denied)
+
+    assert [(finding.path, finding.line) for finding in found] == [("link.md", 1)]
+
+
+def test_the_walk_reads_a_latin_1_file_instead_of_skipping_it(tmp_path: Path) -> None:
+    token, denied = _synthetic()
+    content = b"caf\xe9 and a name: " + token.encode("ascii") + b"\n"
+    root = _repository(tmp_path / "repo", {"legacy.txt": content})
+
+    assert [(f.path, f.line) for f in scan_tree(root, denied)] == [("legacy.txt", 1)]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_the_walk_reads_a_utf_16_file_that_starts_with_a_byte_order_mark(
+    tmp_path: Path, encoding: str
+) -> None:
+    token, denied = _synthetic()
+    data = f"first line\nthe name {token} here\n".encode(encoding)
+    if encoding == "utf-16-le":
+        data = codecs.BOM_UTF16_LE + data
+    elif encoding == "utf-16-be":
+        data = codecs.BOM_UTF16_BE + data
+    root = _repository(tmp_path / "repo", {"doc.txt": data})
+
+    assert [(f.path, f.line) for f in scan_tree(root, denied)] == [("doc.txt", 2)]
+
+
+def test_decoding_a_file_never_fails() -> None:
+    assert decode(b"\xff\xfe\x00\x00\xd8") != ""
+    assert decode(b"plain") == "plain"
+    assert decode(b"\xe9") == "\xe9"
 
 
 def test_the_walk_reports_files_in_the_order_git_lists_them(tmp_path: Path) -> None:
@@ -332,3 +375,111 @@ def test_the_walk_reports_files_in_the_order_git_lists_them(tmp_path: Path) -> N
     root = _repository(tmp_path / "repo", {"b.md": f"{token}\n", "a.md": f"{token}\n"})
 
     assert [finding.path for finding in scan_tree(root, denied)] == ["a.md", "b.md"]
+
+
+# ---------------------------------------------------------------------------
+# a name written some other way than as itself
+# ---------------------------------------------------------------------------
+
+# (case id, the denied name, how a line writes it). `{h}` is the run-time part of the name.
+_DISGUISES = [
+    ("percent-at", "someone@x{h}", "someone%40x{h}"),
+    ("percent-at-in-a-credentials-line", "someone@x{h}", "https://someone%40x{h}:pw@host/"),
+    ("percent-dot", "a.x{h}", "a%2Ex{h}"),
+    ("percent-dot-lowercase", "a.x{h}", "a%2ex{h}"),
+    ("percent-underscore", "x_{h}", "x%5F{h}"),
+    ("percent-hyphen", "a-x{h}", "a%2Dx{h}"),
+    ("backslash-dot", "a.x{h}", "a\\.x{h}"),
+    ("backslash-underscore", "x_{h}", "x\\_{h}"),
+    ("unicode-escape-at", "someone@x{h}", "someone\\u0040x{h}"),
+    ("hex-escape-at", "someone@x{h}", "someone\\x40x{h}"),
+    ("unicode-escape-dot", "a.x{h}", "a\\u002ex{h}"),
+    ("html-decimal-at", "someone@x{h}", "someone&#64;x{h}"),
+    ("html-hex-dot", "a.x{h}", "a&#x2e;x{h}"),
+    ("html-named-period", "a.x{h}", "a&period;x{h}"),
+    ("percent-encoded-backslash-escape", "someone@x{h}", "someone%5Cu0040x{h}"),
+    ("percent-encoded-then-html", "a.x{h}", "a%26%2346%3Bx{h}"),
+]
+
+
+@pytest.mark.parametrize(
+    ("denied_template", "written_template"),
+    [(denied, written) for _, denied, written in _DISGUISES],
+    ids=[case for case, _, _ in _DISGUISES],
+)
+def test_a_denied_name_written_another_way_is_found(
+    denied_template: str, written_template: str
+) -> None:
+    unique = uuid.uuid4().hex
+    denied_name = denied_template.format(h=unique)
+    line = f"before {written_template.format(h=unique)} after"
+
+    found = findings_in("f", line, frozenset({digest(denied_name)}))
+
+    assert [(finding.path, finding.line) for finding in found] == [("f", 1)]
+    assert found[0].digest_prefix == digest(denied_name)[:_DIGEST_PREFIX]
+
+
+@pytest.mark.parametrize(
+    ("denied_template", "written_template"),
+    [(denied, written) for _, denied, written in _DISGUISES],
+    ids=[case for case, _, _ in _DISGUISES],
+)
+def test_a_disguise_is_what_the_raw_reading_misses(
+    denied_template: str, written_template: str
+) -> None:
+    """The cases above would pass on a scanner that never decodes if the raw reading found them."""
+    unique = uuid.uuid4().hex
+    denied = frozenset({digest(denied_template.format(h=unique))})
+    line = written_template.format(h=unique)
+
+    raw = [
+        candidate
+        for token in filter(None, _OUTSIDE_A_TOKEN.split(line))
+        for candidate in candidates(token)
+        if digest(candidate) in denied
+    ]
+
+    assert raw == []
+
+
+def test_two_names_on_one_line_one_plain_and_one_disguised_are_two_findings() -> None:
+    plain, plain_denied = _synthetic()
+    other = f"y{uuid.uuid4().hex}"
+    denied = plain_denied | {digest(f"someone@{other}")}
+
+    found = findings_in("f", f"{plain} and someone%40{other}", denied)
+
+    assert len(found) == 2
+
+
+def test_a_name_that_reads_the_same_in_every_view_is_one_finding() -> None:
+    token, denied = _synthetic()
+
+    assert len(findings_in("f", f"{token} %41 &amp; {token}", denied)) == 1
+
+
+def test_a_line_that_decodes_to_nothing_denied_has_no_finding() -> None:
+    _, denied = _synthetic()
+    line = "mail%40example.test &#64; \\u0040 \\x40 a\\.b%2Ec %5F"
+
+    assert findings_in("f", line, denied) == []
+
+
+def test_the_views_of_a_line_with_nothing_to_decode_are_the_line_itself() -> None:
+    assert views("plain text") == ("plain text",)
+
+
+def test_a_disguised_name_is_found_in_a_tree_and_the_report_still_hides_it(
+    tmp_path: Path,
+) -> None:
+    unique = uuid.uuid4().hex
+    name = f"someone@x{unique}"
+    root = _repository(
+        tmp_path / "repo", {".git-credentials": f"https://someone%40x{unique}:pw@github.com\n"}
+    )
+
+    found = scan_tree(root, frozenset({digest(name)}))
+
+    assert [(finding.path, finding.line) for finding in found] == [(".git-credentials", 1)]
+    assert unique not in str(found[0])

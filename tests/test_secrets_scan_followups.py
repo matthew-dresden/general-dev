@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from devcontainer_config.repo import find_root
 from gitfixtures import (
     commit_text,
     credential_line,
@@ -249,17 +250,54 @@ def test_a_remedy_that_is_blank_or_not_one_line_is_refused(tmp_path: Path, remed
         secrets_scan.render_range_report(scan, remedy=remedy)
 
 
-def test_this_repositorys_range_report_keeps_the_remedy_it_always_gave(tmp_path: Path) -> None:
+def test_this_repositorys_range_report_names_the_leaked_secret_procedure(
+    tmp_path: Path,
+) -> None:
+    """The way out is to rotate, rewrite and push, and never to push past the hook."""
     secrets = import_secrets()
     root, base = _history(tmp_path)
     commit_text(root, "src/config.py", credential_line(), "add a credential")
 
     rendered = secrets.render_range_report(secrets.scan_range(root, f"{base}..HEAD"))
 
-    assert (
-        "  Or:       rotate the exposed value and push deliberately with a recorded approval."
-        in rendered.splitlines()
-    )
+    (remedy,) = [line for line in rendered.splitlines() if line.startswith("  Or:")]
+    assert remedy.startswith("  Or:       rotate the exposed value")
+    assert "docs/environment-files.md#the-secrets-scanner" in remedy
+    assert "recorded approval" not in rendered
+    assert "push deliberately" not in rendered
+    assert "\n" not in remedy
+
+
+def test_the_procedure_the_remedy_links_to_is_stated_once_where_the_scanner_is_documented() -> None:
+    root = find_root(Path(__file__).resolve().parent)
+    page = " ".join((root / "docs" / "environment-files.md").read_text(encoding="utf-8").split())
+    heading = "#### The secrets scanner"
+
+    assert heading in (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
+    section = page[page.index(heading) :]
+    for step in (
+        "Rotate the value first",
+        "git rebase -i",
+        "git rebase -i --root",
+        "git filter-repo",
+        "Never push past the hook",
+    ):
+        assert step in section, step
+    holders = [
+        str(path.relative_to(root))
+        for path in sorted(root.rglob("*.md"))
+        if ".claude/worktrees" not in str(path)
+        and "git filter-repo" in path.read_text(encoding="utf-8")
+    ]
+    assert holders == ["docs/environment-files.md"]
+
+
+def test_the_quality_skill_does_not_tell_an_operator_to_push_past_the_hook() -> None:
+    root = find_root(Path(__file__).resolve().parent)
+    skill = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(encoding="utf-8")
+
+    assert "recorded approval" not in skill
+    assert "push deliberately" not in skill
 
 
 # ---------------------------------------------------------------------------

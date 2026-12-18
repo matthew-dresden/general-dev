@@ -1,7 +1,7 @@
 [profile example-dev]
 sso_start_url = https://example-sso.identitycenter.example.com/start
 sso_region = us-east-1
-sso_account_name = example-dev
+sso_account_name = Example Development Account
 sso_account_id = <account-id-dev>
 sso_role_name = ExamplePermissionSet
 region = us-west-2
@@ -11,7 +11,7 @@ sso_auto_populated = true
 [profile example-prod]
 sso_start_url = https://example-sso.identitycenter.example.com/start
 sso_region = us-east-1
-sso_account_name = example-prod
+sso_account_name = Example Production Account
 sso_account_id = <account-id-prod>
 sso_role_name = ExamplePermissionSet
 region = eu-central-1

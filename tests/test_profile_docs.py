@@ -359,3 +359,76 @@ def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_num
 
     for path in tracked:
         assert re.search(r"\b\d{12}\b", path.read_text(encoding="utf-8")) is None, path
+
+
+# ---------------------------------------------------------------------------
+# what each sentence says is what the code does
+# ---------------------------------------------------------------------------
+
+
+def _squashed(relative: Path) -> str:
+    return " ".join(_text(relative).split())
+
+
+_ADR = Path("docs") / "adr" / "0003-profiles.md"
+
+
+def test_the_example_is_said_to_be_valid_once_its_placeholders_are_replaced() -> None:
+    text = _squashed(_PAGE)
+
+    assert "valid once each placeholder is replaced with twelve digits" in text
+    assert "This is a complete, valid profile." not in text
+
+
+def test_the_page_states_the_bound_on_a_user_name_and_not_a_short_code() -> None:
+    text = _squashed(_PAGE)
+
+    assert "the whole name, code included, is at most 39 characters" in text
+    assert "short code" not in text
+
+
+def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds() -> None:
+    text = _squashed(_PAGE)
+
+    assert "(environment-files.md#the-manifest-schema)" in text
+    assert "LD_PRELOAD" not in text
+    assert "DYLD_INSERT_LIBRARIES" not in text
+    assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
+
+
+def test_the_manifest_schema_the_page_links_to_holds_the_reserved_names() -> None:
+    page = _squashed(Path("docs") / "environment-files.md")
+
+    assert "#### The manifest schema" in _text(Path("docs") / "environment-files.md")
+    assert "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
+
+
+def test_the_page_says_what_the_problems_of_the_error_hold() -> None:
+    text = _squashed(_PAGE)
+
+    assert "without the `ERROR: <file>:` prefix" in text
+    assert "with the same lines in its `problems`" not in text
+
+
+def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one() -> None:
+    section = _squashed(_PAGE).split("## Checking a profile")[1]
+
+    assert "cannot be read, or the path is not supplied, exits 2" in section
+    assert "a profile that is read and is not valid exits 1" in section
+    assert "PROFILE_FILE" in section
+    assert "in the environment" in section
+
+
+def test_the_decision_record_does_not_call_a_provider_the_default() -> None:
+    text = _squashed(_ADR)
+
+    assert "The default Claude provider" not in text
+    assert "`anthropic-oauth` is the provider that needs no secret" in text
+
+
+def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_it() -> None:
+    text = _squashed(_ADR)
+
+    assert "twelve-digit" not in text
+    assert "(../profiles.md#example-profile)" in text
+    assert "## Example profile" in _text(_PAGE)

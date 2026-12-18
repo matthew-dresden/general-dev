@@ -34,7 +34,7 @@
         "sso_start_url": "https://example-sso.identitycenter.example.com/start",
         "sso_region": "us-east-1",
         "account_id": "<account-id-dev>",
-        "account_name": "example-dev",
+        "account_name": "Example Development Account",
         "role_name": "ExamplePermissionSet",
         "region": "us-west-2"
       },
@@ -42,7 +42,7 @@
         "sso_start_url": "https://example-sso.identitycenter.example.com/start",
         "sso_region": "us-east-1",
         "account_id": "<account-id-prod>",
-        "account_name": "example-prod",
+        "account_name": "Example Production Account",
         "role_name": "ExamplePermissionSet",
         "region": "eu-central-1"
       }

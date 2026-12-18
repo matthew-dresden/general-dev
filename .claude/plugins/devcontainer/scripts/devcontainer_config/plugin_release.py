@@ -31,13 +31,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from gd_kit import release
-from gd_kit.runner import CommandError, Runner, subprocess_runner
+from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, Runner, subprocess_runner
 from gd_kit.semver import NAME_GRAMMAR, SemverError, validate_name
 
 MANIFEST_RELATIVE = ".claude-plugin/plugin.json"
-
-# The environment variable GitHub Actions sets to `owner/name`.
-REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
 
 
 class ReleaseError(RuntimeError):

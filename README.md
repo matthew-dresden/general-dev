@@ -219,7 +219,7 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 | `.agents/skills/` | Canonical agent-agnostic skills home (roster prefixed `gd-`); wired into an agent on this Mac by the `skills-*` make targets |
 | `.claude-plugin/` | The released Claude Code plugin's manifest, whose `skills` field names `.agents/skills`; see [Releasing the plugin](docs/skills.md#releasing-the-plugin) |
 | `packages/gd-kit/` | The shared release and repository tooling, a standard-library Python package other repositories install by tag; see [docs/gd-kit.md](docs/gd-kit.md) |
-| `config/github-settings.json` | The declared GitHub settings (squash-only merge, auto-merge, the `main-protection` ruleset and its required checks) that `make github-verify` and `make github-apply` use |
+| `config/github-settings.json` | The declared GitHub settings that `make github-verify` and `make github-apply` use, listed in [docs/gd-kit.md](docs/gd-kit.md#github-settings) |
 | `.vscode/settings.json` | Workspace git-repo detection (nested clones) |
 | `docs/devcontainer.md` | Deep dive: setup flow, secrets, nested repositories, the devcontainer file contract |
 | `docs/environment-setup.md` | Ordered runbook: fresh machine to verified container, one verification per step |

@@ -440,8 +440,8 @@ help:
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
 	row "make release"          "host"   "Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN."; \
 	row "make pr-title"         "host"   "Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs."; \
-	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Exit 1 on any difference, each one printed."; \
-	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live ruleset first."; \
+	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
+	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
@@ -1518,27 +1518,30 @@ release:
 
 # Check that the pull request title is an approved Conventional Commit title: what
 # .github/workflows/pr-title.yml runs. The title is read from the environment variable
-# PR_TITLE (`PR_TITLE='fix: a thing' make pr-title`, or the same as a make variable, which
-# make passes to the recipe's environment) and is never expanded into the command line, so
-# no title can run as code.
+# PR_TITLE (`PR_TITLE='fix: a thing' make pr-title`) and is never expanded into the command
+# line, so no title can run as code. Give it in the environment only: make expands a
+# variable given as an argument (`make pr-title PR_TITLE=...`) before the recipe runs, so a
+# title holding a make function call would be evaluated by make. docs/gd-kit.md says the same.
 pr-title:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.conventional --title-env PR_TITLE
 
 # The declared GitHub settings (config/github-settings.json) against the live repository,
-# read-only. Exit 1 on any difference, every one printed.
+# read-only. The module exits 1 on any difference, every one printed, and make then fails
+# the recipe with its own non-zero status.
 github-verify:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config config/github-settings.json
 
 # Write the declared settings to GitHub, the ruleset before auto-merge is enabled. The live
-# ruleset is saved to RULESET_BACKUP first, so the target refuses to run without a place to
-# put it. It changes the real repository: run it only when that is meant.
+# repository settings and ruleset are saved to RULESET_BACKUP first, so the target refuses to
+# run without a place to put them. It changes the real repository: run it only when that is
+# meant.
 github-apply:
 	@if [ -z "$(RULESET_BACKUP)" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
 		printf '        The live ruleset is saved there before anything is written.\n' >&2; \
 		exit 2; \
 	fi
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup $(RULESET_BACKUP)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup "$(RULESET_BACKUP)"
 
 # Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop

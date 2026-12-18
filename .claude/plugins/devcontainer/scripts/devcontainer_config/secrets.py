@@ -51,9 +51,11 @@ from gd_kit.secrets_scan import (
     RangeScan,
     SecretScanError,
     StagedScan,
+    commits_in_range,
     render_staged_report,
     scan_staged,
     select_detectors,
+    staged_paths,
 )
 from gd_kit.secrets_scan import render_range_report as render_kit_range_report
 from gd_kit.secrets_scan import scan_range as scan_kit_range
@@ -366,8 +368,8 @@ def _shell_env_comparison_lines(root: Path) -> tuple[tuple[str, ...], int]:
     `shell.env.example` shares between the index and `HEAD` removed, paired with
     how many lines that removal excluded.
 
-    Shared by `shell_env_lines` (the tuple `run_staged_scan` / `scan_range` inject
-    into `ScanSources`) and `run_staged_scan` (the excluded-line count
+    Shared by `shell_env_lines` (the tuple `run_staged_scan` / `scan_range` hand
+    to `source_detectors`) and `run_staged_scan` (the excluded-line count
     `LintReport` / `render_lint_report` surfaces to the operator, E2-F1-S1-T4
     security review round 4 LOW), so both read `shell.env` once and agree on what
     "excluded" means instead of computing the split twice.
@@ -430,8 +432,8 @@ class HostCredsSource:
     """One hostcreds load's outcome: the resolved values plus the printable record.
 
     `values` holds `(name, value)` pairs whose second element is the
-    secret itself: it exists in memory only, feeds
-    `ScanSources.hostcreds_values`, and never reaches a report, an
+    secret itself: it exists in memory only, feeds the `hostcreds_values`
+    argument of `source_detectors`, and never reaches a report, an
     exception message or a log line. `unavailable_names` (credentials
     whose resolution was skipped) and `manifest_present` (whether a
     manifest existed at all) are everything about this load a report may
@@ -467,11 +469,11 @@ def hostcreds_values(root: Path, runner: hostcreds.Runner) -> HostCredsSource:
 
     A resolution that succeeds but yields an empty or whitespace-only
     value is treated the same way as a `ResolutionError` -- skipped, with
-    its name recorded in `unavailable_names`: `ScanSources` rejects a
-    blank value outright, and that rejection's remedy (remove the entry
-    from `ScanSources`) names a place this loader's callers cannot reach,
-    so the blank value must be resolved away here instead, under the same
-    skip-and-name policy.
+    its name recorded in `unavailable_names`: `source_detectors` rejects a
+    blank value outright with a `SecretScanError`, and that rejection's
+    remedy (remove the entry) names a place this loader's callers cannot
+    reach, so the blank value must be resolved away here instead, under the
+    same skip-and-name policy.
 
     Resolved values live in memory only, in this record's `values`: they
     never appear in a report, an exception message or any other printed
@@ -591,7 +593,12 @@ def run_staged_scan(root: Path) -> LintReport:
     whose resolved count, unavailable names and manifest presence the report carries so an
     operator can tell "nothing to resolve" apart from "could not resolve" apart from "fresh clone,
     no manifest".
+
+    The work tree is checked before any source is read, so a root that is not a git work tree is
+    the first error, not a `shell.env` or manifest problem found on the way. The kit lists the
+    staged paths again when it scans; that is one cheap git call, paid so the order is fixed here.
     """
+    staged_paths(root)
     shell_env, shell_env_excluded_count = _shell_env_comparison_lines(root)
     creds = _load_hostcreds(root)
     staged = scan_staged(root, _scan_detectors(shell_env, creds))
@@ -662,10 +669,16 @@ def scan_range(root: Path, revision_range: str) -> RangeReport:
     on the same fields `LintReport` carries, so a credential the host could not resolve is named
     by the rendered range report rather than narrowing the scan silently.
 
+    The range is checked before any source is read, so a malformed or unresolvable range is the
+    first error, not a `shell.env` or manifest problem found on the way and not a hostcreds
+    credential resolved for nothing. The kit lists the commits again when it scans; that is one
+    cheap git call, paid so the order is fixed here.
+
     Raises:
         SecretScanError: the range is malformed or cannot be resolved, a source cannot be loaded,
             or git cannot read a commit.
     """
+    commits_in_range(root, revision_range)
     shell_env = shell_env_lines(root)
     creds = _load_hostcreds(root)
     scan = scan_kit_range(root, revision_range, _scan_detectors(shell_env, creds))

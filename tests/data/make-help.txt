@@ -102,7 +102,7 @@ RELEASE AND GITHUB
   make release            host    Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN.
   make pr-title           host    Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs.
   make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed.
-  make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live ruleset first.
+  make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first.
 
 SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved
   make skills-install     host    Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime

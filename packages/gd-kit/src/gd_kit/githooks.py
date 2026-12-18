@@ -27,25 +27,28 @@ of a branch is precisely the one carrying the most unreviewed history.
 
 `install_hooks` renders the expected content for both hooks and writes only what is not already
 there, which is what makes a second install idempotent instead of an unconditional rewrite. It
-refuses to overwrite a hook that does not carry an authorship marker of this family: a developer's
-own pre-commit hook is their work, and clobbering it to install a security control is the kind of
-surprise that gets the control uninstalled. The marker is recognized by its shape, not by the exact
-module name in it, so a hook an earlier release wrote under another module name is upgraded rather
-than refused. `hooks_status` answers the same "does this match" question without ever writing, so a
-drift check cannot itself introduce drift. A hook already on disk is not guaranteed to be valid
-UTF-8, it is a developer's own file until the marker says otherwise, so both functions read it
-through `_read_hook_text`, which turns an undecodable file into a `GitHooksError` instead of
-letting a bare `UnicodeDecodeError` escape.
+refuses to overwrite a hook that does not carry a known authorship marker: a developer's own
+pre-commit hook is their work, and clobbering it to install a security control is the kind of
+surprise that gets the control uninstalled. Only two marker lines are known, each a whole line and
+exactly as written: the one this module writes, and the one the release before the move wrote under
+the module's earlier name, so a hook that release left behind is upgraded rather than refused. A
+marker is not recognized by its shape: another tool's `# Written by <module>; do not hand-edit.`
+line, an indented copy of ours, or a line with anything added is not ours, and the hook that holds
+it stays untouched. `hooks_status` answers the same "does this match" question without ever
+writing, so a drift check cannot itself introduce drift. A hook already on disk is not guaranteed
+to be valid UTF-8, it is a developer's own file until the marker says otherwise, so both functions
+read it through `_read_hook_text`, which turns an undecodable file into a `GitHooksError` instead
+of letting a bare `UnicodeDecodeError` escape.
 
 The subprocess wrapper and the empty-tree derivation are not reimplemented here: both are
 `gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back as
-`GitHooksError`.
+`GitHooksError`. That includes the merge-base call, whose "no common ancestor" exit code is the one
+outcome `run_git` is told to tolerate.
 """
 
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 from gd_kit.gitcmd import empty_tree_object_id, run_git
@@ -71,11 +74,20 @@ _MODULE_NAME = "gd_kit.githooks"
 # an existing file), so the two never drift into checking for different text.
 _AUTHOR_MARKER = f"# Written by {_MODULE_NAME}; do not hand-edit."
 
-# What marks a hook as written by this family of modules: a whole comment line of this shape, naming
-# any module. A hook written by an earlier release under another module name still matches, so
-# installing upgrades it; a line that only resembles it (another wording, not a comment, a missing
-# suffix) does not, and its hook stays a developer's own.
-_AUTHOR_MARKER_SHAPE = re.compile(r"^# Written by \w+(?:\.\w+)+; do not hand-edit\.$", re.MULTILINE)
+# The marker the release before the move wrote, under the module's earlier name. A hook that
+# release left behind carries exactly this line, so it is recognized and upgraded.
+_EARLIER_AUTHOR_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
+# Every marker line that makes a hook ours to rewrite: a closed set, compared against whole lines
+# exactly. Nothing else qualifies, however much it resembles one, because a foreign tool's hook is
+# not ours to overwrite.
+_KNOWN_AUTHOR_MARKERS = frozenset({_AUTHOR_MARKER, _EARLIER_AUTHOR_MARKER})
+
+
+def _carries_a_known_marker(text: str) -> bool:
+    """Whether some whole line of `text` is one of the marker lines this module recognizes."""
+    return any(line in _KNOWN_AUTHOR_MARKERS for line in text.splitlines())
+
 
 _HOOK_TEMPLATE = (
     "#!/usr/bin/env sh\n"
@@ -92,8 +104,8 @@ _ZERO_OBJECT_ID = re.compile(r"^0+$")
 _PUSH_REF_FIELD_COUNT = 4
 
 # `git merge-base`'s own exit code when the named commits share no common
-# ancestor at all, a valid non-error result (see `_not_on_any_remote_base`),
-# distinguished from a genuine failure by git also emitting no stderr for it.
+# ancestor at all, a valid non-error result (see `_not_on_any_remote_base`):
+# the one outcome `run_git` is told to tolerate, every other failure raising.
 _MERGE_BASE_NO_COMMON_ANCESTOR_EXIT_CODE = 1
 
 
@@ -199,7 +211,7 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
             if existing == expected:
                 written.append(path)
                 continue
-            if _AUTHOR_MARKER_SHAPE.search(existing) is None:
+            if not _carries_a_known_marker(existing):
                 raise GitHooksError(
                     f"ERROR: {path} was not written by {_MODULE_NAME}\n"
                     "install_hooks refuses to overwrite a hook it did not author, "
@@ -292,9 +304,8 @@ def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, .
     every remote-tracking ref together, so excluding its ancestors can
     never exclude a commit that is not in fact already on some remote. If
     `local_sha` shares no ancestor with the remote refs at all -- `git
-    merge-base` itself exits 1 with no stderr for that, not an error --
-    nothing is provably shared either, and the same empty-tree fallback
-    applies.
+    merge-base` itself exits 1 for that, not an error -- nothing is
+    provably shared either, and the same empty-tree fallback applies.
 
     Raises:
         GitHooksError: if the `git` binary is not on PATH, or if git fails
@@ -303,34 +314,28 @@ def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, .
     """
     if not remote_ids:
         return empty_tree_object_id(root, error_type=GitHooksError)
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(root), "merge-base", local_sha, *remote_ids],
-            capture_output=True,
-            check=True,
-        )
-    except FileNotFoundError as exc:
-        raise GitHooksError(
+    stdout = run_git(
+        ["merge-base", local_sha, *remote_ids],
+        root=root,
+        error_type=GitHooksError,
+        tolerated_exit_code=_MERGE_BASE_NO_COMMON_ANCESTOR_EXIT_CODE,
+        not_installed_message=lambda: (
             "ERROR: git is not installed\n"
-            f"ranges_from_push_refs needs the git binary to derive the "
+            "ranges_from_push_refs needs the git binary to derive the "
             f"not-on-any-remote base for {local_sha} under {root} and none "
             "was found on PATH.\n"
             "Install git and ensure it is on PATH, then retry."
-        ) from exc
-    except subprocess.CalledProcessError as exc:
-        no_common_ancestor = (
-            exc.returncode == _MERGE_BASE_NO_COMMON_ANCESTOR_EXIT_CODE and not exc.stderr
-        )
-        if no_common_ancestor:
-            return empty_tree_object_id(root, error_type=GitHooksError)
-        stderr = exc.stderr.decode("utf-8", errors="replace").strip() if exc.stderr else ""
-        raise GitHooksError(
+        ),
+        failure_message=lambda stderr: (
             f"ERROR: cannot derive the not-on-any-remote base for {local_sha} under {root}\n"
             f"'git merge-base' reported: {stderr}\n"
             "Confirm the local and remote-tracking refs both exist in this "
             "repository, for example with 'git rev-parse <ref>', then retry."
-        ) from exc
-    return completed.stdout.decode("utf-8").strip()
+        ),
+    )
+    if stdout is None:
+        return empty_tree_object_id(root, error_type=GitHooksError)
+    return stdout.decode("utf-8").strip()
 
 
 def ranges_from_push_refs(stdin_text: str, root: Path) -> tuple[str, ...]:

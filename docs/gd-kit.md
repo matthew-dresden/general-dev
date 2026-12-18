@@ -9,7 +9,7 @@ Each module has one job. The import name is `gd_kit`.
 | Module | What it does |
 |---|---|
 | `conventional` | Which pull request titles are approved (`type(scope)!: description`, an approved type, at most 100 characters) and the release level each one makes: `!` is major, `feat` is minor, anything else is a patch. |
-| `semver` | Strict `major.minor.patch` versions and their bumps, the newest release tag for a tag prefix (chosen by value, ignoring every other tag form), the next version a list of titles calls for, and `PathFilter`, which narrows the commits that count to those touching some paths. Also the name grammar `[a-z0-9][a-z0-9-]*` and a caller-supplied set of reserved names. |
+| `semver` | Strict `major.minor.patch` versions and their bumps, the newest release tag for a tag prefix (chosen by value, ignoring every other tag form), the next version a list of titles calls for, and `PathFilter`, which narrows the commits that count to those touching some paths: an include is a plain path, and an exclude is exactly `:(exclude)<path>`. Also the name grammar `[a-z0-9]+(-[a-z0-9]+)*` and a caller-supplied set of reserved names. |
 | `release` | Tag, push and create the GitHub Release at the version the merged titles call for, for any prefix and release name, and heal a tag whose GitHub Release is missing. |
 | `secrets_scan` | Nine generic detectors selectable by name, extra detectors a caller supplies, and the staged-index and commit-range scans. There is no ignore list. |
 | `githooks` | Pre-commit and pre-push hook content, installation that refuses to overwrite a hook it did not write, and the push-range derivation the pre-push hook needs. |
@@ -56,7 +56,7 @@ publish(
 )
 ```
 
-The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are found and bumped on their own, and a tag of another prefix is never read as a release of this one. An exclusion needs an inclusion beside it, so `PathFilter(include=(".",), exclude=(":(exclude)profiles/",))` releases everything except the profiles.
+The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are found and bumped on their own, and a tag of another prefix is never read as a release of this one. A prefix does not end in a digit or a dot, because a version begins with a digit and two series could then claim the same tag. An exclusion needs an inclusion beside it, so `PathFilter(include=(".",), exclude=(":(exclude)profiles/",))` releases everything except the profiles.
 
 ## Releasing and checking titles
 
@@ -64,9 +64,17 @@ The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are
 
 ## GitHub settings
 
-`config/github-settings.json` declares what GitHub should be set to: squash merge only, with the pull request title as the commit subject and a blank body, auto-merge on, merged branches deleted, and the `main-protection` ruleset with its rules and the four checks it requires, each bound to the GitHub Actions app.
+`config/github-settings.json` declares what GitHub is set to, and this section is the one place those settings are listed in prose. Another document links here instead of listing them again.
 
-- `make github-verify` reads the live settings with `gh api` and prints every difference, then exits 1. It changes nothing.
-- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the live ruleset to the path first and refuses to run without one. With auto-merge on, it writes the ruleset before it enables auto-merge, so a pull request can never merge on its own before the checks that gate it are required. It writes only what differs, reads the settings back, and fails if anything still differs.
+- Merging: squash is the only merge method, the squash commit subject is the pull request title with a blank body, auto-merge is on, and a merged branch is deleted.
+- The `main-protection` ruleset covers the default branch and has no bypass actor. It forbids deleting the branch and non-fast-forward pushes, and requires a pull request that merges by squash.
+- That ruleset requires the checks `lint`, `test`, `ssh-engine-integration` and `pr-title`, each bound to the GitHub Actions app, without requiring the branch to be up to date.
 
-The repository comes from `GITHUB_REPOSITORY` when set, else from the checkout gh runs in. `tests/test_github_settings_config.py` fails when a job that runs on `pull_request` is missing from the required checks, so a red check could not merge, and when a required check is reported by no such job, so nothing could ever merge. Adding a job to a workflow that runs on pull requests means adding its name to the required checks in the same change. [ADR 0002](adr/0002-autonomous-merge.md) records why a pull request merges on its own once those checks pass.
+The targets that act on the declaration:
+
+- `make github-verify` reads the live settings with `gh api` and prints every difference. It changes nothing, and make exits non-zero when the settings differ.
+- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the live value of every declared repository setting and the live ruleset to the path as JSON first, and refuses to run without a path. It writes only what differs, prints each step as it completes, and with auto-merge on it writes the ruleset first, reads it back and stops if it still differs, so auto-merge is never enabled before the checks that gate it are required. It reads the settings back at the end and fails if anything still differs. When a step fails it names the writes already made and the backup path.
+
+Run as `python3 -m gd_kit.github_settings verify --config config/github-settings.json`, the module exits 1 on drift, 0 when the settings match and 2 for a bad declaration or a failed call; `apply` exits 2 for any failure, with the cause on standard error.
+
+The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout gh runs in. Only a ruleset the repository itself holds counts, so an organization ruleset of the same name is never read or written, and a listing that fills its one page is refused rather than guessed past. `tests/test_github_settings_config.py` fails when a job that runs on `pull_request` is missing from the required checks, so a red check could not merge, and when a required check is reported by no such job, so nothing could ever merge. Adding a job to a workflow that runs on pull requests means adding its name to the required checks in the same change. [ADR 0002](adr/0002-autonomous-merge.md) records why a pull request merges on its own once those checks pass.

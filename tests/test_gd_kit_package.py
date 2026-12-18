@@ -113,11 +113,27 @@ def test_the_kit_imports_only_the_standard_library_and_itself() -> None:
     assert offenders == {}
 
 
+# The one mention of `devcontainer_config` the kit may hold: the marker line the earlier release
+# wrote into every hook, which the installer must still recognize to upgrade that hook. It is text
+# a hook file holds, not a dependency.
+_EARLIER_RELEASE_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
+
 def test_the_kit_does_not_reach_back_into_this_repository() -> None:
     for module in _modules():
-        text = module.read_text(encoding="utf-8")
+        text = module.read_text(encoding="utf-8").replace(_EARLIER_RELEASE_MARKER, "")
         assert "devcontainer_config" not in text, module.name
         assert "general-dev" not in text, module.name
+
+
+def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks() -> None:
+    holders = {
+        module.name
+        for module in _modules()
+        if _EARLIER_RELEASE_MARKER in module.read_text(encoding="utf-8")
+    }
+
+    assert holders == {"githooks.py"}
 
 
 def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:

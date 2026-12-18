@@ -6,16 +6,15 @@ Accepted, by the owner's explicit decision.
 
 ## Context
 
-A pull request into `main` used to wait for a person to press merge. The `main-protection` ruleset already requires a pull request, allows only squash, and requires the `pr-title` check; it required no other check, so the person who pressed merge was also the only thing standing between a red `lint` or `test` job and `main`. `CLAUDE.md` lists the workflows, the dependency manifests, `shell.env` and the devcontainer definition as critical files that require manual review before a change.
+A pull request into `main` used to wait for a person to press merge. The `main-protection` ruleset already requires a pull request, allows only squash, and requires the title check; it required no check of the code, so the person who pressed merge was also the only thing standing between a failing build and `main`. `CLAUDE.md` lists the workflows, the dependency manifests, `shell.env` and the devcontainer definition as critical files that require manual review before a change.
 
 ## Decision
 
 A pull request merges automatically once every required check passes. The owner made this decision explicitly, and it overrides the manual review of critical files that `CLAUDE.md` describes: a change to a critical file merges when the checks pass, with no review step before it.
 
-- Auto-merge is enabled on the repository, and `squash_merge_commit_title` is the pull request title with a blank body, so the title the `pr-title` check approved is the commit subject and decides the release.
-- The `main-protection` ruleset requires four checks, `lint`, `test`, `ssh-engine-integration` and `pr-title`, each bound to the GitHub Actions app so a status of the same name from another app cannot satisfy it, and it has no bypass actors.
-- Merged branches are deleted.
-- All of it is declared in `config/github-settings.json`. `make github-verify` reports any difference from the live repository, and `make github-apply` writes the declaration, the ruleset before auto-merge is enabled.
+- Auto-merge is enabled, the squash commit subject is the pull request title so the title the `pr-title` check approved decides the release, and the `main-protection` ruleset requires the checks that gate the merge, each bound to the GitHub Actions app so a status of the same name from another app cannot satisfy it. The settings and the checks are listed once, in [the settings section of gd-kit.md](../gd-kit.md#github-settings), and declared in `config/github-settings.json`. `make github-verify` reports any difference from the live repository, and `make github-apply` writes the declaration, the ruleset before auto-merge is enabled.
+- The decision also covers the principle in `CLAUDE.md` that results are "reviewed and approved by a human developer": for a merge, the passing required checks are that approval. A person still reviews what they choose to review, but no merge waits for one.
+- The guidance in `gd-quality` to flag a change to a workflow file for human review is advisory from now on. The change is listed in the pull request body for the owner, and the listing does not hold the merge.
 
 ## Consequences
 

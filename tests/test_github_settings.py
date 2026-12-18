@@ -178,7 +178,11 @@ class FakeGitHub:
         if relative == "/rulesets" and method == "POST":
             new_id = max([0, *self.rulesets]) + 1
             if not self.ignore_writes:
-                self.rulesets[new_id] = {**json.loads(str(stdin)), "id": new_id}
+                self.rulesets[new_id] = {
+                    **json.loads(str(stdin)),
+                    "id": new_id,
+                    "source_type": "Repository",
+                }
             return {"id": new_id}
         ruleset_id = int(relative.removeprefix("/rulesets/"))
         if method == "GET":
@@ -315,6 +319,18 @@ def test_a_declaration_with_a_wrong_shape_is_refused_naming_the_cause(
         load_settings(_write_config(generated_root(tmp_path), declared))
 
 
+@pytest.mark.parametrize("not_a_list", [{}, "lint", None, 7])
+def test_the_required_checks_of_the_declaration_must_be_a_list(
+    tmp_path: Path, not_a_list: object
+) -> None:
+    declared = _declared()
+    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
+    rule["parameters"]["required_status_checks"] = not_a_list
+
+    with pytest.raises(GitHubSettingsError, match="required_status_checks.*must be a list"):
+        load_settings(_write_config(generated_root(tmp_path), declared))
+
+
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -330,18 +346,6 @@ def test_a_declaration_with_a_wrong_shape_is_refused_naming_the_cause(
         pytest.param(lambda e: e.append(dict(e[0])), "more than once.*lint", id="duplicate-check"),
     ],
 )
-@pytest.mark.parametrize("not_a_list", [{}, "lint", None, 7])
-def test_the_required_checks_of_the_declaration_must_be_a_list(
-    tmp_path: Path, not_a_list: object
-) -> None:
-    declared = _declared()
-    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
-    rule["parameters"]["required_status_checks"] = not_a_list
-
-    with pytest.raises(GitHubSettingsError, match="required_status_checks.*must be a list"):
-        load_settings(_write_config(generated_root(tmp_path), declared))
-
-
 def test_a_required_check_without_a_context_and_integration_id_is_refused(
     tmp_path: Path, mutate: Callable[[list[dict[str, Any]]], object], message: str
 ) -> None:
@@ -526,6 +530,18 @@ def test_a_listing_entry_of_the_declared_name_without_the_fields_needed_is_refus
         read_live(_listing_runner([entry]), OWNER_NAME, RULESET)
 
     assert RULESET in str(exc_info.value)
+
+
+@pytest.mark.parametrize("entry", ["main-protection", 7, None, ["x"]])
+def test_a_listing_entry_that_is_not_an_object_is_refused(entry: object) -> None:
+    with pytest.raises(GitHubSettingsError, match="not an object"):
+        read_live(_listing_runner([entry]), OWNER_NAME, RULESET)
+
+
+def test_a_listing_entry_of_another_name_needs_none_of_the_fields() -> None:
+    state = read_live(_listing_runner([{"name": "someone-elses"}]), OWNER_NAME, RULESET)
+
+    assert state.ruleset is None and state.ruleset_id is None
 
 
 def _live_with(mutate: Callable[[dict[str, Any]], None]) -> FakeGitHub:

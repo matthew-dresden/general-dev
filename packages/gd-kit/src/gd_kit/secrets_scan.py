@@ -310,6 +310,26 @@ def select_detectors(
     return selected
 
 
+def _require_detectors(detectors: Iterable[Detector]) -> tuple[Detector, ...]:
+    """`detectors` as a tuple, once it is known to hold at least one.
+
+    Every scan entry point passes its detectors through here, so none of them can come back clean
+    because nothing looked: a scan with no detector examines nothing and would report no finding for
+    a credential sitting in the content it was asked to check.
+
+    Raises:
+        SecretScanError: `detectors` is empty.
+    """
+    active = tuple(detectors)
+    if not active:
+        raise SecretScanError(
+            "ERROR: no detector to scan with\n"
+            "A scan with no detector reports a clean result for content it never examined. "
+            "Pass the detectors select_detectors returns."
+        )
+    return active
+
+
 def scan_lines(
     lines: Iterable[tuple[int, str]], detectors: Iterable[Detector]
 ) -> tuple[Finding, ...]:
@@ -322,8 +342,11 @@ def scan_lines(
             a plain sequence so a caller scanning a diff hunk or a partial file can report the
             real line number, not a position relative to only what was handed in.
         detectors: what to run, normally the result of `select_detectors`.
+
+    Raises:
+        SecretScanError: `detectors` is empty.
     """
-    active = tuple(detectors)
+    active = _require_detectors(detectors)
     findings: list[Finding] = []
     for line_number, text in lines:
         for detector in active:
@@ -476,8 +499,12 @@ def scan_staged(root: Path, detectors: Iterable[Detector]) -> StagedScan:
     Reads the git index, never the working tree: `staged_paths` lists what is staged and
     `staged_blob` reads each one from the index, so a file edited after being staged is still
     scanned as it will actually be committed.
+
+    Raises:
+        SecretScanError: `detectors` is empty, `root` is not a git work tree, git is missing, or a
+            staged path holds content that cannot be read as text.
     """
-    active = tuple(detectors)
+    active = _require_detectors(detectors)
     paths = staged_paths(root)
     lines_by_path = {path: staged_blob(root, path) for path in paths}
     findings = tuple(
@@ -1014,10 +1041,10 @@ def scan_range(root: Path, revision_range: str, detectors: Iterable[Detector]) -
     collapsed into one net diff.
 
     Raises:
-        SecretScanError: the range is malformed or cannot be resolved, git is missing, or a commit
-            holds content that cannot be read as text.
+        SecretScanError: `detectors` is empty, the range is malformed or cannot be resolved, git is
+            missing, or a commit holds content that cannot be read as text.
     """
-    active = tuple(detectors)
+    active = _require_detectors(detectors)
     base, _tip = _parse_range(revision_range)
     commits = commits_in_range(root, revision_range)
 

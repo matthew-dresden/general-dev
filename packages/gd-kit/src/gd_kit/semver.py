@@ -12,10 +12,14 @@ default branch since the last release tag are the titles merged since then, and
 `gd_kit.conventional` says what each one means for the version. `PathFilter` narrows which commits
 count to those that touch some paths, so one repository can release a part of itself from the
 commits that changed that part. It becomes the pathspecs after `--` in `git log`; an exclusion
-needs an inclusion beside it, because git has no meaning for an exclusion alone.
+needs an inclusion beside it, because git has no meaning for an exclusion alone. A filter accepts
+plain includes and the one spelling `:(exclude)<path>` of an exclusion, and refuses every other
+pathspec that starts with `:`, so a spelling git reads as an exclusion cannot be passed off as an
+include.
 
-`validate_name` is the grammar a release name must follow, `[a-z0-9][a-z0-9-]*`, with the words a
-caller reserves refused so a name cannot collide with something the caller already uses.
+`validate_name` is the grammar a release name must follow, `[a-z0-9]+(-[a-z0-9]+)*`, so no name
+starts or ends with a hyphen or holds two in a row, with the words a caller reserves refused so a
+name cannot collide with something the caller already uses.
 
 Every git call goes through an injected `Runner`, so the decisions are driven with a fake.
 """
@@ -37,13 +41,21 @@ INITIAL_VERSION: Version = (0, 1, 0)
 _VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
 # A prefix is literal text git is asked to match with a trailing `*`, so it holds no glob
-# character, no space and no leading hyphen that git would read as an option.
-_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+# character, no space and no leading hyphen that git would read as an option. It does not end in a
+# digit or a dot either, because a version begins with a digit: a prefix that ended in one could
+# claim part of another series' version (`app` and `app1` would both read the tag `app10.0.0`).
+# The trailing lookbehind states that.
+_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*(?<![0-9.])")
 
-NAME_GRAMMAR = "[a-z0-9][a-z0-9-]*"
+NAME_GRAMMAR = "[a-z0-9]+(-[a-z0-9]+)*"
 _NAME = re.compile(NAME_GRAMMAR)
 
-_EXCLUSION = ":(exclude)"
+# The one spelling of an exclusion a filter accepts: the long magic form over a path that does not
+# start with whitespace. Git has other spellings (`:!x`, `:^x`, `:(top,exclude)x`), and a pathspec
+# that starts with `:` is magic whatever follows, so the filter allows this form and refuses the
+# rest, instead of keeping a list of the spellings to refuse.
+_EXCLUSION = re.compile(r":\(exclude\)\S.*")
+_EXCLUSION_FORM = ":(exclude)<path>"
 
 
 class SemverError(ValueError):
@@ -78,13 +90,15 @@ def validate_prefix(prefix: str) -> str:
     """`prefix`, once it is known to be safe to hand to `git tag --list <prefix>*`.
 
     Raises:
-        SemverError: the prefix is empty, holds a glob character, a space or a newline, or starts
-            with a hyphen.
+        SemverError: the prefix is empty, holds a glob character, a space or a newline, starts
+            with a hyphen, or ends in a digit or a dot.
     """
     if _PREFIX.fullmatch(prefix) is None:
         raise SemverError(
-            f"ERROR: {prefix!r} is not a usable tag prefix; it must start with a letter or digit "
-            "and hold only letters, digits and . _ / -, so git reads it as literal text"
+            f"ERROR: {prefix!r} is not a usable tag prefix; it must start with a letter or digit, "
+            "hold only letters, digits and . _ / - so git reads it as literal text, and not end in "
+            "a digit or a dot, because a version begins with a digit and a prefix that ended in "
+            "one could claim part of another series' version"
         )
     return prefix
 
@@ -128,9 +142,11 @@ class Release:
 class PathFilter:
     """Which paths a commit must touch to count: git pathspecs, includes then excludes.
 
-    An include is a plain pathspec, and `.` means the whole tree. An exclude is an exclusion
-    pathspec, `:(exclude)<path>`. An exclusion with no inclusion is refused, so the scope of a
-    series is always written down and never implied.
+    An include is a plain pathspec, and `.` means the whole tree; one that starts with `:` is
+    pathspec magic and is refused. An exclude is exactly `:(exclude)<path>` over a non-blank path;
+    the other spellings git reads as an exclusion are refused too, so there is one way to write it.
+    An exclusion with no inclusion is refused, so the scope of a series is always written down and
+    never implied.
     """
 
     include: tuple[str, ...] = ()
@@ -146,15 +162,17 @@ class PathFilter:
                 "use '.' to include the whole tree"
             )
         for spec in self.exclude:
-            if not spec.startswith(_EXCLUSION):
+            if _EXCLUSION.fullmatch(spec) is None:
                 raise SemverError(
-                    f"ERROR: {spec!r} is not an exclusion pathspec; an exclude must start with "
-                    f"{_EXCLUSION!r}"
+                    f"ERROR: {spec!r} is not an exclusion pathspec; an exclude must be exactly "
+                    f"{_EXCLUSION_FORM!r} over a non-blank path"
                 )
         for spec in self.include:
-            if spec.startswith(_EXCLUSION):
+            if spec.startswith(":"):
                 raise SemverError(
-                    f"ERROR: {spec!r} must not be an exclusion; list it under exclude instead"
+                    f"ERROR: {spec!r} starts with ':', which git reads as pathspec magic; an "
+                    f"include is a plain path, and an exclusion is listed under exclude as "
+                    f"{_EXCLUSION_FORM!r}"
                 )
 
     def pathspecs(self) -> tuple[str, ...]:

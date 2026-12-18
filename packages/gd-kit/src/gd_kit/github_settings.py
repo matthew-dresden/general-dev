@@ -13,9 +13,19 @@ configuration, and configuration nobody wrote down drifts. A JSON file, such as
 the drift and not only the first. `apply` writes the declaration and then reads it back, and fails
 if anything still differs. Order matters when it writes: auto-merge merges a pull request the moment
 its required checks pass, so with auto-merge on, the ruleset that requires the checks is written
-first and auto-merge is enabled after it; with auto-merge off, auto-merge is disabled first and the
-ruleset is changed after it. Only what differs is written. Before it writes anything it saves the
-live ruleset as JSON at a path the caller gives, so a ruleset it changes can be restored.
+first, read back and checked, and only then is auto-merge enabled; with auto-merge off, auto-merge
+is disabled first and the ruleset is changed after it. Only what differs is written.
+
+Before it writes anything `apply` saves the live state as JSON at a path the caller gives: the live
+value of every repository key the declaration names, and the live ruleset (null when none exists
+yet), so what it changes can be restored. It reports each step the moment it completes, and when a
+step fails it says which writes were already made and where the backup is, because a failure half
+way leaves GitHub in a state somebody has to understand.
+
+Only rulesets the repository itself holds are considered. An organization ruleset of the same name
+is another object and is never read as, or written in place of, the declared one. The listing is one
+page, and a full page is refused: the ruleset could be on the next one, and guessing that it does
+not exist would create a duplicate.
 
 Comparison is by what the declaration names. A key the API adds, such as an id or a link, is not a
 difference. A collection keyed by a name, the rules by type and the required checks by context, is
@@ -37,14 +47,12 @@ import argparse
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from gd_kit.runner import CommandError, Runner, run_checked, subprocess_runner
-
-REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
+from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, Runner, run_checked, subprocess_runner
 
 # The keys of the `repository` object, and the type each holds. Every key is required, so the file
 # states every merge decision and none is left to a default.
@@ -62,8 +70,12 @@ _TOP_LEVEL_KEYS = frozenset(("repository", "ruleset"))
 
 _STATUS_CHECKS_RULE = "required_status_checks"
 
-# The page size asked of the rulesets listing; the listing is not paged through.
+# The page size asked of the rulesets listing. The listing is not paged through: a full page is
+# refused, because the ruleset being looked for might be on the next one.
 _RULESETS_PER_PAGE = 100
+
+# The one source of ruleset that is the repository's own, as the listing reports it.
+_REPOSITORY_SOURCE = "Repository"
 
 
 class GitHubSettingsError(RuntimeError):
@@ -227,28 +239,107 @@ def _json(runner: Runner, path: str, expected: type) -> Any:
     return answer
 
 
-def read_live(runner: Runner, repository: str | None, ruleset_name: str) -> Live:
-    """The live repository and the ruleset named `ruleset_name`, three read-only `gh api` calls.
+def _ruleset_id(listing_path: str, ruleset_name: str, listing: Sequence[Any]) -> int | None:
+    """The id of the repository's own ruleset named `ruleset_name`, or None when it has none.
 
-    Raises:
-        GitHubSettingsError: an answer is not the JSON it should be, or two rulesets share the name.
-        CommandError: gh is missing or a call fails.
+    A ruleset from another source, such as the organization, is skipped. Anything the choice
+    depends on that the answer does not carry is refused, naming the field, rather than assumed.
     """
-    base = _base(repository)
-    repository_answer = _json(runner, base, dict)
-    listing = _json(runner, f"{base}/rulesets?per_page={_RULESETS_PER_PAGE}", list)
-    matches = [
-        entry for entry in listing if isinstance(entry, dict) and entry.get("name") == ruleset_name
-    ]
+    matches: list[int] = []
+    for entry in listing:
+        if not isinstance(entry, dict):
+            raise GitHubSettingsError(
+                f"ERROR: gh api {listing_path} listed {entry!r}, which is not an object"
+            )
+        if entry.get("name") != ruleset_name:
+            continue
+        source_type = entry.get("source_type")
+        if not isinstance(source_type, str):
+            raise GitHubSettingsError(
+                f"ERROR: gh api {listing_path} lists the ruleset {ruleset_name!r} without a "
+                f"string 'source_type' (got {source_type!r}), so it cannot tell whether the "
+                "repository owns it"
+            )
+        if source_type != _REPOSITORY_SOURCE:
+            continue
+        identifier = entry.get("id")
+        if not isinstance(identifier, int) or isinstance(identifier, bool):
+            raise GitHubSettingsError(
+                f"ERROR: gh api {listing_path} lists the ruleset {ruleset_name!r} without an "
+                f"'id' that is an integer (got {identifier!r})"
+            )
+        matches.append(identifier)
     if len(matches) > 1:
         raise GitHubSettingsError(
             f"ERROR: more than one ruleset named {ruleset_name!r} exists; remove the extras so the "
             "name identifies one"
         )
-    if not matches:
+    return matches[0] if matches else None
+
+
+def _validate_live_ruleset(path: str, ruleset: Mapping[str, Any]) -> None:
+    """Refuse a live ruleset the comparison cannot read, naming the field that is wrong."""
+    if "rules" not in ruleset:
+        return
+    rules = ruleset["rules"]
+    if not isinstance(rules, list):
+        raise GitHubSettingsError(
+            f"ERROR: gh api {path} answered a ruleset whose 'rules' is not a list"
+        )
+    for index, rule in enumerate(rules):
+        where = f"rules[{index}]"
+        if not isinstance(rule, dict):
+            raise GitHubSettingsError(
+                f"ERROR: gh api {path} answered a ruleset whose {where} is not an object"
+            )
+        if not isinstance(rule.get("type"), str):
+            raise GitHubSettingsError(
+                f"ERROR: gh api {path} answered a ruleset whose {where} has no string 'type'"
+            )
+        parameters = rule.get("parameters")
+        checks = parameters.get(_STATUS_CHECKS_RULE) if isinstance(parameters, dict) else None
+        if not isinstance(checks, list):
+            continue
+        for position, check in enumerate(checks):
+            if not isinstance(check, dict):
+                raise GitHubSettingsError(
+                    f"ERROR: gh api {path} answered a ruleset whose {where} check {position} "
+                    "is not an object"
+                )
+            if not isinstance(check.get("context"), str):
+                raise GitHubSettingsError(
+                    f"ERROR: gh api {path} answered a ruleset whose {where} check {position} "
+                    "has no string 'context'"
+                )
+
+
+def read_live(runner: Runner, repository: str | None, ruleset_name: str) -> Live:
+    """The live repository and the ruleset named `ruleset_name`, read-only `gh api` calls.
+
+    Only a ruleset the repository itself holds counts. The listing must fit in one page.
+
+    Raises:
+        GitHubSettingsError: an answer is not the JSON it should be or lacks a field the choice of
+            ruleset or the comparison needs, the listing page is full, or two of the repository's
+            rulesets share the name.
+        CommandError: gh is missing or a call fails.
+    """
+    base = _base(repository)
+    repository_answer = _json(runner, base, dict)
+    listing_path = f"{base}/rulesets?includes_parents=false&per_page={_RULESETS_PER_PAGE}"
+    listing = _json(runner, listing_path, list)
+    if len(listing) >= _RULESETS_PER_PAGE:
+        raise GitHubSettingsError(
+            f"ERROR: gh api {listing_path} answered a full page, so the listing is full at "
+            f"{_RULESETS_PER_PAGE} entries and the ruleset {ruleset_name!r} may be beyond it; "
+            "remove rulesets that are no longer used so the listing fits in one page"
+        )
+    ruleset_id = _ruleset_id(listing_path, ruleset_name, listing)
+    if ruleset_id is None:
         return Live(repository=repository_answer, ruleset_id=None, ruleset=None)
-    ruleset_id = int(matches[0]["id"])
-    ruleset = _json(runner, f"{base}/rulesets/{ruleset_id}", dict)
+    ruleset_path = f"{base}/rulesets/{ruleset_id}"
+    ruleset = _json(runner, ruleset_path, dict)
+    _validate_live_ruleset(ruleset_path, ruleset)
     return Live(repository=repository_answer, ruleset_id=ruleset_id, ruleset=ruleset)
 
 
@@ -348,10 +439,18 @@ def verify(settings: Settings, runner: Runner, repository: str | None) -> list[s
 # ---------------------------------------------------------------------------
 
 
-def _write_backup(backup: Path, ruleset: Mapping[str, Any]) -> None:
+def _write_backup(backup: Path, settings: Settings, live: Live) -> None:
+    """Save what `apply` is about to change: the live value of each declared repository key, and
+    the live ruleset (null when none exists)."""
+    saved = {
+        "repository": {
+            key: live.repository[key] for key in settings.repository if key in live.repository
+        },
+        "ruleset": live.ruleset,
+    }
     try:
         backup.parent.mkdir(parents=True, exist_ok=True)
-        backup.write_text(json.dumps(ruleset, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        backup.write_text(json.dumps(saved, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except OSError as exc:
         raise GitHubSettingsError(
             f"ERROR: cannot write the backup {backup} ({exc}); nothing was changed"
@@ -362,58 +461,89 @@ def _send(runner: Runner, method: str, path: str, body: Mapping[str, Any]) -> No
     run_checked(runner, ["gh", "api", "--method", method, path, "--input", "-"], json.dumps(body))
 
 
-def apply(settings: Settings, runner: Runner, repository: str | None, backup: Path) -> list[str]:
-    """Write the declaration to GitHub, back the live ruleset up first, and verify the result.
+def _lines(found: Sequence[str]) -> str:
+    return "\n".join(f"  {line}" for line in found)
 
-    Returns a message for each step, in order. Only the part that differs is written, the ruleset
-    before auto-merge is enabled and after it is disabled (see the module docstring).
+
+def apply(
+    settings: Settings,
+    runner: Runner,
+    repository: str | None,
+    backup: Path,
+    *,
+    report: Callable[[str], None],
+) -> None:
+    """Write the declaration to GitHub, back the live state up first, and verify the result.
+
+    Each step is passed to `report` the moment it completes. Only the part that differs is
+    written. With auto-merge on, the ruleset is written first and read back, and apply stops there
+    if it still differs, so auto-merge is never enabled behind a ruleset that did not take. With
+    auto-merge off, it is disabled before the ruleset is loosened (see the module docstring).
 
     Raises:
         GitHubSettingsError: the backup cannot be written (nothing has been changed by then), an
-            answer is not the JSON it should be, or the live settings still differ afterwards.
-        CommandError: gh is missing or a call fails; writes already made stay made.
+            answer is not the JSON it should be, or a step fails after the backup. A failure after
+            the backup names the writes already made and the backup path, whatever its cause.
+        CommandError: gh is missing or a call fails before the backup is written.
     """
     name = settings.ruleset_name
     base = _base(repository)
     live = read_live(runner, repository, name)
-    messages: list[str] = []
 
+    _write_backup(backup, settings, live)
     if live.ruleset is None:
-        messages.append(f"no ruleset {name} exists, so there is nothing to back up")
+        report(f"backed up the live repository settings to {backup} (no ruleset {name} exists yet)")
     else:
-        _write_backup(backup, live.ruleset)
-        messages.append(f"backed up ruleset {name} to {backup}")
+        report(f"backed up the live repository settings and ruleset {name} to {backup}")
+
+    written: list[str] = []
 
     def write_ruleset() -> None:
         if not _ruleset_differences(settings, live):
             return
         if live.ruleset_id is None:
             _send(runner, "POST", f"{base}/rulesets", settings.ruleset)
-            messages.append(f"created ruleset {name}")
+            done = f"created ruleset {name}"
         else:
             _send(runner, "PUT", f"{base}/rulesets/{live.ruleset_id}", settings.ruleset)
-            messages.append(f"updated ruleset {name}")
+            done = f"updated ruleset {name}"
+        written.append(done)
+        report(done)
+        remaining = _ruleset_differences(settings, read_live(runner, repository, name))
+        if remaining:
+            raise GitHubSettingsError(
+                f"ERROR: ruleset {name} still differs after it was written, so nothing that "
+                f"follows it was written:\n{_lines(remaining)}"
+            )
+        report(f"read ruleset {name} back: it matches the declaration")
 
     def write_repository() -> None:
         if not _repository_differences(settings, live):
             return
         _send(runner, "PATCH", base, settings.repository)
-        messages.append("updated repository settings")
+        written.append("updated repository settings")
+        report("updated repository settings")
 
     steps = (
         (write_ruleset, write_repository)
         if settings.repository["allow_auto_merge"]
         else (write_repository, write_ruleset)
     )
-    for step in steps:
-        step()
-
-    remaining = verify(settings, runner, repository)
-    if remaining:
-        listed = "\n".join(f"  {line}" for line in remaining)
-        raise GitHubSettingsError(f"ERROR: the live settings still differ after apply:\n{listed}")
-    messages.append("verified: the live settings match the declaration")
-    return messages
+    try:
+        for step in steps:
+            step()
+        remaining = verify(settings, runner, repository)
+        if remaining:
+            raise GitHubSettingsError(
+                f"ERROR: the live settings still differ after apply:\n{_lines(remaining)}"
+            )
+    except (CommandError, GitHubSettingsError) as exc:
+        raise GitHubSettingsError(
+            f"{exc}\n"
+            f"writes already made: {', '.join(written) or 'none'}\n"
+            f"the live settings from before the first change are saved in {backup}"
+        ) from exc
+    report("verified: the live settings match the declaration")
 
 
 # ---------------------------------------------------------------------------
@@ -439,9 +569,17 @@ def _parser() -> argparse.ArgumentParser:
     applying = commands.add_parser("apply", help="write the declaration, then verify it")
     common(applying)
     applying.add_argument(
-        "--backup", type=Path, required=True, help="where to save the live ruleset first"
+        "--backup",
+        type=Path,
+        required=True,
+        help="where to save the live repository settings and ruleset first",
     )
     return parser
+
+
+def _report_step(message: str) -> None:
+    """Print a step the moment it completes, so a run that stops half way has shown how far."""
+    print(message, flush=True)
 
 
 def main(
@@ -451,15 +589,15 @@ def main(
     runner: Runner = subprocess_runner,
 ) -> int:
     """The command line. Exit 0 when the settings match (or were applied), 1 when `verify` finds
-    drift, 2 for a bad declaration, a failed call, or settings that still differ after `apply`."""
+    drift, 2 for a bad declaration, a failed call, or an `apply` that failed or left a difference.
+    """
     args = _parser().parse_args(argv)
     environment = os.environ if env is None else env
     repository = args.repo or environment.get(REPOSITORY_ENV_VAR) or None
     try:
         settings = load_settings(args.config)
         if args.command == "apply":
-            for message in apply(settings, runner, repository, args.backup):
-                print(message)
+            apply(settings, runner, repository, args.backup, report=_report_step)
             return 0
         found = verify(settings, runner, repository)
     except (GitHubSettingsError, CommandError) as exc:

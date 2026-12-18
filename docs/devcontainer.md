@@ -141,7 +141,7 @@ How this workspace's container is defined, provisioned, and supplied with secret
    | apt proxy config (root-only, for later manual `apt` use) | `HTTP_PROXY` set |
    | every npm prefix holding a global CLI handed to the container user | the node feature |
    | `~/.vscode-server` handed to the container user | the `mounts` volume, required |
-   | `shell.env` sourcing into `.bashrc` / `.zshenv`, plus the hostcreds credential-startup block appended to both | `python3` + `devcontainer_config` on `PYTHONPATH`, required |
+   | `shell.env` sourcing into `.bashrc` / `.zshenv`, plus the hostcreds credential-startup block appended to both | `python3` with `PYTHONPATH` holding the plugin scripts directory and `packages/gd-kit/src`, required |
    | `ccd` / `ccdr` aliases | `claude-code` feature |
    | `claude-settings.json` merged into `~/.claude/settings.json` (GLM endpoint, model tiers, `apiKeyHelper` reading `ZAI_API_KEY`) | `claude-code` feature + `jq` + a `ZAI_API_KEY` manifest entry |
    | opencode installed globally, `~/.config/opencode/opencode.json` written from `.devcontainer/opencode.json` (GLM 5.3 flagship + GLM 5.3 Flash; the z.ai key is injected at run time through `{env:ZAI_API_KEY}`, supplied by the hostcreds startup block from a `ZAI_API_KEY` manifest entry) | the node feature + `jq` |

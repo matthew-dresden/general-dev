@@ -13,6 +13,10 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable, Sequence
 
+# The environment variable GitHub Actions sets to `owner/name`. Every module that lets gh act on a
+# repository named in the environment reads it by this one name.
+REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
+
 # `(argv, stdin)` to the finished process; stdin is None when the command reads nothing.
 Runner = Callable[[Sequence[str], str | None], subprocess.CompletedProcess[str]]
 

@@ -1,7 +1,7 @@
 """Pinning tests for `docs/opencode.md`, the opencode documentation.
 
 The doc's contract with its reader is that it states exactly what ships: the
-MCP table names the same server set `.devcontainer/opencode.json`'s own `mcp`
+MCP list names the same server set `.devcontainer/opencode.json`'s own `mcp`
 block defines, the two absent servers are named as exclusions, the provider
 toggles and both provider key variables appear by name, the SSO-or-static
 statement is present where the SSM-backed wrappers are documented, and the
@@ -26,6 +26,7 @@ import re
 from pathlib import Path
 
 from gitignore_check import repo_root
+from markdown_blocks import records, strip_code
 
 _DOC_RELATIVE_PATH = "docs/opencode.md"
 _SHIPPED_CONFIG_RELATIVE_PATH = ".devcontainer/opencode.json"
@@ -74,39 +75,40 @@ def _shipped_mcp_names() -> set[str]:
     return names
 
 
-def _mcp_table_names() -> set[str]:
-    """The backticked server names in the first column of the doc's MCP table."""
-    table_names: set[str] = set()
-    for line in _section_text(_MCP_SECTION_HEADING).splitlines():
-        if not line.startswith("| `"):
-            continue
-        first_cell = line.split("|")[1].strip()
-        name = first_cell.strip("`")
-        if re.fullmatch(r"[a-z0-9-]+", name):
-            table_names.add(name)
-    return table_names
+def _mcp_entries() -> dict[str, str]:
+    """Each server entry of the doc's MCP list: its backticked name to its collapsed text.
+
+    The entry is the server's item with its nested `What it does`, credential
+    and enable-step cells, which stand where the table's columns once were.
+    """
+    entries: dict[str, str] = {}
+    for record in records(_section_text(_MCP_SECTION_HEADING)):
+        name = strip_code(record.first)
+        if re.fullmatch(r"[a-z0-9-]+", name) and record.first.startswith("`"):
+            entries[name] = " ".join([record.first, *record.fields.values()])
+    return entries
 
 
-def test_the_mcp_table_names_exactly_the_shipped_servers() -> None:
-    """The doc's MCP table and the shipped config's `mcp` block agree exactly.
+def test_the_mcp_list_names_exactly_the_shipped_servers() -> None:
+    """The doc's MCP list and the shipped config's `mcp` block agree exactly.
 
     One side reworded or drifted alone fails by name: a server added to the
-    config without a doc row fails the missing-half assertion, and a doc row
+    config without a doc entry fails the missing-half assertion, and a doc entry
     for a server the config no longer defines fails the extra-half
     assertion.
     """
     shipped = _shipped_mcp_names()
-    documented = _mcp_table_names()
+    documented = set(_mcp_entries())
     assert shipped, f"{_SHIPPED_CONFIG_RELATIVE_PATH} defines no mcp servers"
-    assert documented, f"{_DOC_RELATIVE_PATH}'s MCP table parsed no server names"
+    assert documented, f"{_DOC_RELATIVE_PATH}'s MCP list parsed no server names"
     missing = sorted(shipped - documented)
     extra = sorted(documented - shipped)
     assert not missing, (
-        f"{_DOC_RELATIVE_PATH}'s MCP table omits server(s) {_SHIPPED_CONFIG_RELATIVE_PATH} "
+        f"{_DOC_RELATIVE_PATH}'s MCP list omits server(s) {_SHIPPED_CONFIG_RELATIVE_PATH} "
         f"ships: {missing!r}"
     )
     assert not extra, (
-        f"{_DOC_RELATIVE_PATH}'s MCP table names server(s) {_SHIPPED_CONFIG_RELATIVE_PATH} "
+        f"{_DOC_RELATIVE_PATH}'s MCP list names server(s) {_SHIPPED_CONFIG_RELATIVE_PATH} "
         f"does not define: {extra!r}"
     )
 
@@ -195,12 +197,11 @@ def _wrapper_backed_mcp_names() -> dict[str, str]:
     return backed
 
 
-def _mcp_table_row_text(name: str) -> str:
-    """The doc's MCP table row for `name`, as one raw markdown line."""
-    for line in _section_text(_MCP_SECTION_HEADING).splitlines():
-        if line.startswith(f"| `{name}` |"):
-            return line
-    raise AssertionError(f"{_DOC_RELATIVE_PATH}'s MCP table has no row for {name!r}")
+def _mcp_entry_text(name: str) -> str:
+    """The doc's MCP list entry for `name`, as one collapsed line of text."""
+    entries = _mcp_entries()
+    assert name in entries, f"{_DOC_RELATIVE_PATH}'s MCP list has no entry for {name!r}"
+    return entries[name]
 
 
 def _wrapper_required_vars(wrapper: str) -> list[str]:
@@ -212,25 +213,25 @@ def _wrapper_required_vars(wrapper: str) -> list[str]:
     return re.findall(_REQUIRED_VAR_CHECK, text)
 
 
-def test_wrapper_mcp_rows_document_every_required_wrapper_variable() -> None:
-    """Each wrapper-backed MCP's doc row names every variable its wrapper
+def test_wrapper_mcp_entries_document_every_required_wrapper_variable() -> None:
+    """Each wrapper-backed MCP's doc entry names every variable its wrapper
     requires.
 
     The required set is parsed fresh from the wrapper's own fail-fast checks
     in `.devcontainer/opencode/bin/` (the same checks the
     `test_mcp_wrappers_are_bash_and_parameterized` pins in the wrapper
     suite), so a wrapper that renames or adds a required variable without
-    the doc row moving fails here by name. The count guard keeps the check
+    the doc entry moving fails here by name. The count guard keeps the check
     from going vacuous if the parse itself stops matching.
     """
     backed = _wrapper_backed_mcp_names()
     checked = 0
     for mcp_name, wrapper in sorted(backed.items()):
-        row = _mcp_table_row_text(mcp_name)
+        entry = _mcp_entry_text(mcp_name)
         for variable in _wrapper_required_vars(wrapper):
             checked += 1
-            assert variable in row, (
-                f"the {mcp_name} MCP's doc row does not name {variable}, which the "
+            assert variable in entry, (
+                f"the {mcp_name} MCP's doc entry does not name {variable}, which the "
                 f"{wrapper} wrapper requires through its own fail-fast check"
             )
     assert checked > 0, (

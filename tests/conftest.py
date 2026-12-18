@@ -28,14 +28,14 @@ the AC-TEST-006 drift check itself could have silently mis-resolved while
 `tests/test_makefile_contract.py` stayed green.
 
 `_postcreate_text`, `_devcontainer_docs_text`, `_normalize_whitespace`,
-`_function_body`, `_provisioning_flow_table` and
+`_function_body`, `_provisioning_flow_steps` and
 `_provisioning_flow_required_steps_prose` are shared
 `.devcontainer/.devcontainer.postcreate.sh` / `docs/devcontainer.md` text
 extractors for `tests/test_postcreate_hooks.py`
 and `tests/test_docs_environment_files.py`, plus a planned consumer,
 `tests/test_devcontainer_docs.py` (owned by E3-F2-S2-T3, not yet landed).
 These suites need a function body pulled out of the same postCreate
-script and the same provisioning-flow table and required-step enumeration
+script and the same provisioning-flow steps and required-step enumeration
 pulled out of the same doc section; before this extraction
 `tests/test_postcreate_hooks.py` carried its own copy of all five
 reader/extractor shapes, one of which (`_function_body`, then named
@@ -85,6 +85,7 @@ from typing import Any
 import pytest
 from devcontainer_config import repo
 from gitfixtures import hermetic_git_env
+from markdown_blocks import Record, records
 
 ROOT_HCL_RELATIVE = "remote-instances/root.hcl"
 
@@ -400,7 +401,7 @@ def _postcreate_text() -> str:
 def _devcontainer_docs_text() -> str:
     """`docs/devcontainer.md`, read fresh for every call.
 
-    Consumers: `_provisioning_flow_table` and
+    Consumers: `_provisioning_flow_steps` and
     `_provisioning_flow_required_steps_prose` below, which
     `tests/test_postcreate_hooks.py`'s provisioning-flow regression tests
     read through, rather than opening its own copy of the file, plus a
@@ -414,9 +415,9 @@ def _devcontainer_docs_text() -> str:
 def _normalize_whitespace(text: str) -> str:
     """`text` with every run of whitespace, including line breaks, collapsed to one space.
 
-    Consumers: `tests/test_docs_environment_files.py` (`.pymarkdown.json`
-    disables MD013, so `docs/environment-files.md` wraps prose at whatever
-    width reads well, not at a fixed column) and
+    Consumers: `tests/test_docs_environment_files.py` (`MD013` runs at its
+    default, so `docs/environment-files.md` wraps prose at 80 columns and a
+    fact a test pins may sit across a line break) and
     `_provisioning_flow_required_steps_prose` below, which needs the same
     collapse so its enumeration can be split on `; ` without an embedded
     line wrap breaking one item in two.
@@ -463,24 +464,36 @@ def _function_body(name: str, text: str | None = None) -> str:
     return source[header_match.end() : index - 1]
 
 
-def _provisioning_flow_table() -> str:
-    """The `| Step | Depends on |` table inside `docs/devcontainer.md`.
+_PROVISIONING_FLOW_STEPS_ANCHOR = "missing the guarantee:\n\n"
 
+
+def _provisioning_flow_steps() -> list[Record]:
+    """The steps of the provisioning-flow list inside `docs/devcontainer.md`.
+
+    Each step is a `Record`: `first` is the step, `second` is what it depends
+    on (a step and its dependency are one list item, `step: depends on`).
     Consumers: `tests/test_postcreate_hooks.py`'s step-order regression
-    test, plus a planned consumer, `tests/test_devcontainer_docs.py`'s
-    provisioning-flow row assertions (owned by E3-F2-S2-T3, not yet
-    landed). Bounded to the table's own rows (from its header row to
-    the next blank line) so a `make hooks-install` mention in the
-    section's surrounding prose -- the introductory paragraph and the
-    `## Git hooks` section both describe the same command -- cannot
-    satisfy an assertion meant for the step table itself.
+    test and `tests/test_devcontainer_docs.py`'s provisioning-flow row
+    assertions. The list follows the paragraph that ends "missing the
+    guarantee:" and runs to its first blank line, so a `make hooks-install`
+    mention in the section's surrounding prose -- the introductory paragraph
+    and the `## Git hooks` section both describe the same command -- cannot
+    satisfy an assertion meant for the step list itself.
     """
     doc_text = _devcontainer_docs_text()
-    match = re.search(
-        r"^   \| Step \| Depends on \|\n(.*?)(?=^\n)", doc_text, re.MULTILINE | re.DOTALL
+    assert _PROVISIONING_FLOW_STEPS_ANCHOR in doc_text, (
+        "no provisioning-flow step list found in docs/devcontainer.md: the paragraph "
+        f"ending {_PROVISIONING_FLOW_STEPS_ANCHOR.strip()!r} is gone"
     )
-    assert match is not None, "no '| Step | Depends on |' table found in docs/devcontainer.md"
-    return match.group(1)
+    after = doc_text.split(_PROVISIONING_FLOW_STEPS_ANCHOR, 1)[1]
+    lines: list[str] = []
+    for line in after.splitlines():
+        if not line.strip():
+            break
+        lines.append(line)
+    steps = records("\n".join(lines), indent=3)
+    assert steps, "the provisioning-flow step list in docs/devcontainer.md has no steps"
+    return steps
 
 
 def _provisioning_flow_required_steps_prose() -> str:

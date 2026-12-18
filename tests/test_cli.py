@@ -7,7 +7,7 @@ staged-mode behavior in full (E2-F1-S1-T2). This file covers what E2-F1-S2-T1
 added to the CLI (the `--range <a>..<b>` flag, its mutual exclusivity with
 `--staged`, and its help text -- spec Section 4.1.2, AC-DOC-002) and what
 E2-F2-S1-T1 adds on top: the `hooks-install`, `hooks-check` and
-`hooks-pre-push` subcommands that wrap `devcontainer_config.githooks`.
+`hooks-pre-push` subcommands that wrap `gd_kit.githooks`.
 
 The `devcontainer_config` import is deferred into function bodies (via
 `import_cli` / `import_secrets`), for the same reason documented in
@@ -20,7 +20,7 @@ reason.
 Every fixture repository here is a real, disposable git repository created
 under `tmp_path` by shelling out to the actual `git` binary. No
 credential-shaped literal is ever stored pre-assembled: a positive sample is
-built at run time from `devcontainer_config.secrets.SAMPLE_PREFIXES` plus a
+built at run time from `gd_kit.secrets_scan.SAMPLE_PREFIXES` plus a
 `uuid.uuid4()` suffix, the same discipline every other test file in this
 suite documents.
 
@@ -978,8 +978,9 @@ def test_shell_block_module_invocation_prints_the_block_via_subprocess() -> None
     """The exact invocation postCreate uses: `-m devcontainer_config.cli shell-block`."""
     repo_root = Path(__file__).resolve().parents[1]
     scripts_dir = repo_root / ".claude" / "plugins" / "devcontainer" / "scripts"
+    kit_dir = repo_root / "packages" / "gd-kit" / "src"
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(scripts_dir)
+    env["PYTHONPATH"] = os.pathsep.join([str(scripts_dir), str(kit_dir)])
     result = subprocess.run(
         ["python3", "-m", "devcontainer_config.cli", "shell-block"],
         capture_output=True,

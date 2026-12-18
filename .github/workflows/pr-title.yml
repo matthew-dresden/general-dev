@@ -5,7 +5,9 @@ name: PR title
 # pull request whose title is not an approved Conventional Commit title, and the main
 # ruleset requires it, so no title that cannot be released reaches main. `edited`
 # reruns it when only the title changes. The rules live in
-# devcontainer_config.conventional, which is tested; this workflow only runs it.
+# gd_kit.conventional, which is tested; this workflow only runs `make pr-title`,
+# the same command a developer runs, so the Makefile owns the Python path and
+# this file holds none.
 
 on:
   pull_request:
@@ -27,7 +29,6 @@ jobs:
       # The title reaches the check through the environment, never through the shell
       # command, so no title can run as code.
       PR_TITLE: ${{ github.event.pull_request.title }}
-      PYTHONPATH: .claude/plugins/devcontainer/scripts
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,4 +36,4 @@ jobs:
 
       - name: Check the title
         shell: bash
-        run: python3 -m devcontainer_config.conventional --title-env PR_TITLE
+        run: make pr-title

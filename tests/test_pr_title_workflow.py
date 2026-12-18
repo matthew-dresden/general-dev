@@ -10,6 +10,7 @@ only a key GitHub Actions itself would act on can satisfy it.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -77,14 +78,20 @@ def test_the_title_reaches_the_check_through_the_environment_only() -> None:
     assert _job()["env"]["PR_TITLE"] == "${{ github.event.pull_request.title }}"
     (command,) = _run_steps()
     assert "${{" not in command
-    assert command == "python3 -m devcontainer_config.conventional --title-env PR_TITLE"
+    assert command == "make pr-title"
 
 
-def test_the_path_the_job_sets_holds_the_module_the_job_runs() -> None:
-    """A rename of the module, or a wrong PYTHONPATH, fails here and not on a pull request."""
+def test_the_check_step_names_its_shell_and_the_job_sets_no_python_path() -> None:
+    """The Makefile owns the path, so a workflow copy of it could only drift from it."""
+    (step,) = [step for step in _job()["steps"] if "run" in step]
+    assert step["shell"] == "bash"
+    assert "PYTHONPATH" not in _job()["env"]
+    assert "PYTHONPATH" not in step.get("env", {})
+
+
+def test_the_target_the_job_runs_is_a_make_target() -> None:
+    """A rename of the target fails here and not on a pull request."""
     (command,) = _run_steps()
-    module = command.removeprefix("python3 -m ").split()[0]
-    scripts = _root() / _job()["env"]["PYTHONPATH"]
-    assert (scripts / Path(*module.split(".")).with_suffix(".py")).is_file(), (
-        f"{module} is not under PYTHONPATH {scripts}"
-    )
+    target = command.removeprefix("make ")
+    makefile = (_root() / "Makefile").read_text(encoding="utf-8")
+    assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE)

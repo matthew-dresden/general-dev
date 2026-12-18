@@ -59,6 +59,8 @@ NOT_IGNORED_PATHS: tuple[str, ...] = (
     "remote-instances",
     "pyproject.toml",
     "tests",
+    "packages",
+    "config",
 )
 
 # A path no `gitignore_check.DIRECTORY_ONLY_REINCLUDES` member can ever equal

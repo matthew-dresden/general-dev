@@ -55,8 +55,9 @@ from pathlib import Path
 import pytest
 from conftest import _make_variable, _makefile_text, _removed_identifiers, _resolve_make_refs
 from devcontainer_config import helpline, instances
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATH
+from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
 # Spec Section 4.1.2 requires the `make test` row to stay "no docker, no AWS,
 # no network"; this task's Approach step 2 derives the concrete tokens that
@@ -288,6 +289,12 @@ def _minimal_path_missing_tool(tool: str, tmp_path: Path) -> str:
     return doctored_path
 
 
+# The variable and the default of the timeout every real `make` run in this file is
+# bounded by, unless the caller names a variable of its own.
+_GUARD_TIMEOUT_ENV_VAR = "MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+
+
 def _run_make(
     target: str, *, env: dict[str, str], timeout_env_var: str
 ) -> subprocess.CompletedProcess[str]:
@@ -308,7 +315,7 @@ def _run_make(
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
     assert make_path is not None, "make must be installed on the machine running this test suite"
-    timeout_seconds = float(os.environ.get(timeout_env_var, "30"))
+    timeout_seconds = read_positive_seconds(timeout_env_var, _DEFAULT_TIMEOUT_SECONDS)
     return subprocess.run(
         [make_path, target],
         cwd=root,
@@ -404,7 +411,8 @@ def test_coverage_target_is_phony() -> None:
 def test_coverage_recipe_expands_pytest_with_the_cov_gate() -> None:
     """The coverage recipe is the exact CI coverage command, through $(PYTEST)."""
     recipe = _coverage_recipe_body(_makefile_text())
-    expected = f"$(PYTEST) --cov={_PACKAGE_COVERAGE_PATH} {_COVERAGE_FAIL_UNDER_FLAG}"
+    sources = " ".join(f"--cov={path}" for path in _PACKAGE_COVERAGE_PATHS)
+    expected = f"$(PYTEST) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
     assert expected in recipe, (
         f"the coverage recipe must expand to {expected!r}; recipe was: {recipe!r}"
     )
@@ -542,7 +550,7 @@ def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path:
     # a runaway process tree. Configurable so a slower CI runner is not penalized
     # by a bound tuned for a developer's machine (CLAUDE.md: no hardcoded
     # timeouts), following the pattern in tests/test_hostprobe.py.
-    result = _run_make("test", env=env, timeout_env_var="MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS")
+    result = _run_make("test", env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
     combined = result.stdout + result.stderr
     assert result.returncode != 0, f"make test must fail fast when {tool!r} is absent from PATH"
     assert tool in combined, f"the failure output must name the missing tool {tool!r}"
@@ -576,7 +584,7 @@ def test_cert_status_recipe_invokes_the_certs_status_module() -> None:
     duplicated into the Makefile."""
     recipe = _cert_status_recipe_body(_makefile_text())
     assert "devcontainer_config.certs status" in recipe
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 def test_cert_status_help_row_matches_the_two_roles_the_command_reports() -> None:
@@ -1060,9 +1068,9 @@ def test_instance_recipe_delegates_to_the_cli_subcommand(target: str) -> None:
     subcommand = dict(_INSTANCE_TARGET_SUBCOMMANDS)[target]
     assert f"devcontainer_config.cli {subcommand}" in recipe, (
         f"{target} must delegate to `devcontainer_config.cli {subcommand}` "
-        "(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)), not re-implement it"
+        "(PYTHONPATH=$(PYTHON_SRC_PATH)), not re-implement it"
     )
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 @pytest.mark.parametrize("target", [t for t in INSTANCE_TARGETS if t != "list-instances"])
@@ -1600,9 +1608,9 @@ def test_engine_recipe_delegates_to_the_engine_of_the_same_concern(
     recipe = _target_recipe_body(_makefile_text(), target)
     assert delegate in recipe, (
         f"{target} must delegate to `{delegate}` "
-        "(PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)), not re-implement it"
+        "(PYTHONPATH=$(PYTHON_SRC_PATH)), not re-implement it"
     )
-    assert "PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)" in recipe
+    assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
 def test_engine_init_recipe_guards_host_and_user() -> None:
@@ -1645,7 +1653,7 @@ def test_engine_remove_without_confirm_refuses_before_anything_resolves() -> Non
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get("MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS", "30")),
+        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0
     combined = result.stdout + result.stderr
@@ -1674,7 +1682,7 @@ def test_engine_and_all_refuses_on_a_resolver_loop_target() -> None:
         capture_output=True,
         text=True,
         check=False,
-        timeout=float(os.environ.get("MAKEFILE_GUARD_TEST_TIMEOUT_SECONDS", "30")),
+        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode != 0
     combined = result.stdout + result.stderr

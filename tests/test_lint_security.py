@@ -18,7 +18,6 @@ over throwaway files for what the config does.
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import sys
@@ -28,6 +27,7 @@ from typing import Any
 
 import pytest
 from conftest import _makefile_text
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from test_lint_python_and_workflows import _assignment, _lint_prerequisites, _Run
 from test_makefile_contract import _phony_targets, _target_recipe_body
@@ -35,6 +35,7 @@ from test_makefile_contract import _phony_targets, _target_recipe_body
 _ROOT = find_root(Path(__file__).resolve().parent)
 _PYPROJECT = _ROOT / "pyproject.toml"
 _TIMEOUT_ENV_VAR = "BANDIT_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 120.0
 
 # The skipped rules, each with the issue whose work removes the skip.
 _SKIPS = {"B105": 58, "B404": 57, "B603": 56, "B607": 55}
@@ -106,6 +107,8 @@ def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(tmp_path: Path
     files = call.removeprefix(prefix).split()
     assert ".devcontainer/resmon-disks.py" in files
     assert ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py" in files
+    assert "packages/gd-kit/src/gd_kit/secrets_scan.py" in files
+    assert "packages/gd-kit/src/gd_kit/github_settings.py" in files
     assert not [name for name in files if name.startswith("tests/")]
     assert all(name.endswith(".py") for name in files)
 
@@ -143,7 +146,7 @@ def _bandit(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
         [sys.executable, "-m", "bandit", "--quiet", "--configfile", str(_PYPROJECT), str(probe)],
         capture_output=True,
         text=True,
-        timeout=float(os.environ.get(_TIMEOUT_ENV_VAR, "120")),
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
         check=False,
     )
 

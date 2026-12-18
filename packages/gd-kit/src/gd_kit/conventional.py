@@ -1,22 +1,22 @@
 """Conventional Commit titles: which are approved, and what each means for the next release.
 
 A pull request merges by squash with its title as the commit's subject, so the title is what lands
-on `main` and what decides the release. One definition serves both readers, so they always agree:
+on the default branch and what decides the release. One definition serves both readers, so they
+always agree:
 
-- the `pr-title` check, `.github/workflows/pr-title.yml`, which runs this module's command on every
-  pull request and fails one whose title is not approved;
-- `devcontainer_config.plugin_release`, which reads the subjects merged since the last release and
-  releases at the highest level among them.
+- the pull request title check, which runs this module's command on every pull request and fails
+  one whose title is not approved;
+- `gd_kit.semver`, which reads the subjects merged since the last release and releases at the
+  highest level among them.
 
 An approved title is `<type>(<scope>)!: <description>`. `<type>` is one of `TYPES`, `(<scope>)` and
 `!` are optional, and the whole title is at most `MAX_TITLE_LENGTH` characters. `!` makes a major
 release, `feat` a minor one, and every other type a patch.
 
-Run the check the way the workflow does, with the title in an environment variable so it never
-becomes part of a shell command:
+Run the check with the title in an environment variable so it never becomes part of a shell
+command:
 
-    PYTHONPATH=.claude/plugins/devcontainer/scripts \\
-        python3 -m devcontainer_config.conventional --title-env PR_TITLE
+    PYTHONPATH=packages/gd-kit/src python3 -m gd_kit.conventional --title-env PR_TITLE
 """
 
 from __future__ import annotations

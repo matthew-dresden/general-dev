@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CONTAINER_SH = _REPO_ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -203,19 +204,6 @@ _PROBE_RUN_UNSET = (
 _BASH_BIN = shutil.which("bash")
 
 
-def _probe_timeout_seconds() -> float:
-    raw = os.environ.get(_PROBE_TIMEOUT_ENV_VAR)
-    if raw is None:
-        return _PROBE_DEFAULT_TIMEOUT_SECONDS
-    try:
-        value = float(raw)
-    except ValueError:
-        pytest.fail(f"{_PROBE_TIMEOUT_ENV_VAR}={raw!r} is not a number")
-    if value <= 0:
-        pytest.fail(f"{_PROBE_TIMEOUT_ENV_VAR}={raw!r} must be positive")
-    return value
-
-
 def _fake_name_probe_bin(bin_dir: Path) -> None:
     """The docker stub the validation runs answer to.
 
@@ -284,7 +272,7 @@ def _run_name_validation(
         [_BASH_BIN, "-c", script],
         capture_output=True,
         text=True,
-        timeout=_probe_timeout_seconds(),
+        timeout=read_positive_seconds(_PROBE_TIMEOUT_ENV_VAR, _PROBE_DEFAULT_TIMEOUT_SECONDS),
         env=env,
     )
     if not log.exists():

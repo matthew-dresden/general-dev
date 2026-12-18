@@ -1,0 +1,187 @@
+"""`packages/gd-kit` is a small package another repository can install on its own.
+
+The kit holds the release and repository tooling this repository shares with others, so it must
+stand alone: it declares no dependency, imports only the standard library and itself, and carries
+what `pip install "gd-kit @ git+https://github.com/<owner>/<repo>@<tag>#subdirectory=packages/gd-kit"`
+needs to build it (a build backend, the `src` layout and a README). This repository does not install
+it; it reaches the source through `PYTHONPATH`, so these cases are what keep the package installable
+without a build step in the suite.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from devcontainer_config.repo import find_root
+
+_EXPECTED_MODULES = (
+    "conventional",
+    "gitcmd",
+    "github_settings",
+    "githooks",
+    "release",
+    "runner",
+    "secrets_scan",
+    "semver",
+)
+
+
+def _package() -> Path:
+    return find_root(Path(__file__).resolve().parent) / "packages" / "gd-kit"
+
+
+def _source() -> Path:
+    return _package() / "src" / "gd_kit"
+
+
+def _project() -> dict[str, Any]:
+    parsed = tomllib.loads((_package() / "pyproject.toml").read_text(encoding="utf-8"))
+    return parsed
+
+
+def _modules() -> list[Path]:
+    return sorted(_source().glob("*.py"))
+
+
+def _imported_top_level_names(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def test_the_distribution_is_named_gd_kit() -> None:
+    assert _project()["project"]["name"] == "gd-kit"
+
+
+def test_the_package_declares_no_runtime_dependency() -> None:
+    assert _project()["project"]["dependencies"] == []
+    assert "optional-dependencies" not in _project()["project"]
+
+
+def test_the_package_names_a_python_floor_this_repository_meets() -> None:
+    requires = _project()["project"]["requires-python"]
+
+    assert requires.startswith(">=3.")
+    floor = tuple(int(part) for part in requires.removeprefix(">=").split("."))
+    assert sys.version_info[: len(floor)] >= floor
+
+
+def test_the_package_names_a_build_backend_so_pip_can_install_it() -> None:
+    build_system = _project()["build-system"]
+
+    assert build_system["build-backend"]
+    assert build_system["requires"]
+
+
+def test_the_wheel_packages_the_source_layout_directory() -> None:
+    project = _project()
+    packages = project["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+
+    assert packages == ["src/gd_kit"]
+    assert (_package() / packages[0]).is_dir()
+
+
+def test_the_project_has_a_readme_and_the_package_is_typed() -> None:
+    assert (_package() / "README.md").read_text(encoding="utf-8").strip()
+    assert (_source() / "py.typed").is_file()
+    assert (_source() / "__init__.py").is_file()
+
+
+@pytest.mark.parametrize("module", _EXPECTED_MODULES)
+def test_the_kit_carries_the_module(module: str) -> None:
+    assert (_source() / f"{module}.py").is_file()
+
+
+def test_the_kit_imports_only_the_standard_library_and_itself() -> None:
+    allowed = set(sys.stdlib_module_names) | {"gd_kit"}
+    offenders: dict[str, list[str]] = {}
+    for module in _modules():
+        foreign = sorted(_imported_top_level_names(module) - allowed)
+        if foreign:
+            offenders[module.name] = foreign
+
+    assert offenders == {}
+
+
+# The one mention of `devcontainer_config` the kit may hold: the marker line the earlier release
+# wrote into every hook, which the installer must still recognize to upgrade that hook. It is text
+# a hook file holds, not a dependency.
+_EARLIER_RELEASE_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
+
+def test_the_kit_does_not_reach_back_into_this_repository() -> None:
+    for module in _modules():
+        text = module.read_text(encoding="utf-8").replace(_EARLIER_RELEASE_MARKER, "")
+        assert "devcontainer_config" not in text, module.name
+        assert "general-dev" not in text, module.name
+
+
+def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks() -> None:
+    holders = {
+        module.name
+        for module in _modules()
+        if _EARLIER_RELEASE_MARKER in module.read_text(encoding="utf-8")
+    }
+
+    assert holders == {"githooks.py"}
+
+
+def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
+    readme = (_package() / "README.md").read_text(encoding="utf-8")
+
+    assert "pip install" in readme
+    assert "git+https://github.com/" in readme
+    assert "#subdirectory=packages/gd-kit" in readme
+
+
+def _calls_to(module: Path, dotted: str) -> list[int]:
+    """The line of every call whose callee is spelled `dotted`, such as `subprocess.run`."""
+    tree = ast.parse(module.read_text(encoding="utf-8"))
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == dotted
+    ]
+
+
+def test_every_subprocess_call_in_the_kit_is_in_one_of_its_two_wrappers() -> None:
+    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third path."""
+    callers = {module.name for module in _modules() if _calls_to(module, "subprocess.run")}
+
+    assert callers == {"gitcmd.py", "runner.py"}
+
+
+def test_the_repository_environment_variable_name_is_defined_once() -> None:
+    """`GITHUB_REPOSITORY` is assigned once, in the kit, and imported by every other module."""
+    root = find_root(Path(__file__).resolve().parent)
+    definitions: list[str] = []
+    for path in sorted(
+        [*(root / "packages").rglob("*.py"), *(root / ".claude").rglob("scripts/**/*.py")]
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        definitions.extend(
+            f"{path.relative_to(root)}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign)
+            and isinstance(node.value, ast.Constant)
+            and node.value.value == "GITHUB_REPOSITORY"
+        )
+
+    assert len(definitions) == 1, definitions
+    assert definitions[0].startswith("packages/gd-kit/src/gd_kit/runner.py:"), definitions
+
+
+def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets() -> None:
+    from gd_kit import runner
+
+    assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"

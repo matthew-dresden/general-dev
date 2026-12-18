@@ -4,13 +4,13 @@ The workflow is the only thing that turns a merge into a tag and a GitHub Releas
 that stops it running, gives it too little permission to write the tag, or loses the history the
 version check reads would stop every later release without a failing build to say so. As in
 `tests/test_ci_workflow.py`, each assertion indexes into the parsed YAML, so only a key GitHub
-Actions itself would act on can satisfy it. The module the workflow runs is looked up on the
-path the workflow sets, so a rename of the module or a wrong `PYTHONPATH` fails a test and not
-the first release.
+Actions itself would act on can satisfy it. The workflow runs one Makefile target, and a test finds
+that target in the Makefile, so a rename of the target fails a test and not the first release.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -67,16 +67,22 @@ def test_gh_is_given_the_workflow_token_and_the_tag_a_committer() -> None:
     assert env["GIT_COMMITTER_NAME"] and env["GIT_COMMITTER_EMAIL"]
 
 
-def test_the_job_makes_one_call_to_the_module_that_decides() -> None:
+def test_the_job_makes_one_call_to_the_target_that_decides() -> None:
     run_steps = [step["run"] for step in _job()["steps"] if "run" in step]
-    assert run_steps == ["python3 -m devcontainer_config.plugin_release"]
+    assert run_steps == ["make release"]
 
 
-def test_the_path_the_job_sets_holds_the_module_the_job_runs() -> None:
-    """A rename of the module, or a wrong PYTHONPATH, fails here and not on the first release."""
+def test_the_release_step_names_its_shell_and_sets_no_python_path() -> None:
+    """The Makefile owns the path, so a workflow copy of it could only drift from it."""
+    (step,) = [step for step in _job()["steps"] if "run" in step]
+    assert step["shell"] == "bash"
+    assert "PYTHONPATH" not in _job()["env"]
+    assert "PYTHONPATH" not in step.get("env", {})
+
+
+def test_the_target_the_job_runs_is_a_make_target() -> None:
+    """A rename of the target fails here and not on the first release."""
     (command,) = [step["run"] for step in _job()["steps"] if "run" in step]
-    module = command.removeprefix("python3 -m ")
-    scripts = _root() / _job()["env"]["PYTHONPATH"]
-    assert (scripts / Path(*module.split(".")).with_suffix(".py")).is_file(), (
-        f"{module} is not under PYTHONPATH {scripts}"
-    )
+    target = command.removeprefix("make ")
+    makefile = (_root() / "Makefile").read_text(encoding="utf-8")
+    assert re.search(rf"^{re.escape(target)}:", makefile, re.MULTILINE)

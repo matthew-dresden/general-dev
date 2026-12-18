@@ -63,7 +63,8 @@ _REQUIRED_ROW_SUBSTRINGS: tuple[tuple[str, str], ...] = (
     ("startup_block_named", "hostcreds credential-startup block"),
     (
         "pythonpath_dependency_named",
-        "`python3` + `devcontainer_config` on `PYTHONPATH`",
+        "`python3` with `PYTHONPATH` holding the plugin scripts directory "
+        "and `packages/gd-kit/src`",
     ),
     # The trailing ", required |" shape, not the bare word "required": a
     # tighter needle than the word alone, which could be satisfied by an

@@ -19,7 +19,7 @@ constants are pinned to this module's by `tests/test_makefile_contract.py`)
 and renders short rows itself; this module renders the wrapped rows. It is
 invoked per wrapped row as
 `python3 -m devcontainer_config.helpline TARGET SCOPE DESCRIPTION`, the same
-`PYTHONPATH=$(DEVCONTAINER_SCRIPTS_DIR)` form every other module entry point
+`PYTHONPATH=$(PYTHON_SRC_PATH)` form every other module entry point
 in the Makefile uses.
 
 Descriptions are plain text -- no ANSI sequences, no make references --

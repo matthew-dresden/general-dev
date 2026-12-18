@@ -1,0 +1,120 @@
+"""The one subprocess wrapper every git call in the kit goes through.
+
+`run_git` runs `git -C <root> <args>` and returns the raw stdout bytes. A missing binary and a
+non-zero exit become an exception of the caller's own type, so the secret scanner reports its own
+error and the hooks installer reports its own from the same code. The type is required, never
+defaulted, so a failure can never surface as an error the caller did not choose. The caller also
+supplies both messages, because only the caller knows which git invocation failed and what the
+operator should do about it.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from types import MappingProxyType
+from typing import overload
+
+
+@overload
+def run_git(
+    args: Sequence[str],
+    *,
+    root: Path,
+    not_installed_message: Callable[[], str],
+    failure_message: Callable[[str], str],
+    error_type: type[Exception],
+    input_bytes: bytes | None = None,
+    config: Mapping[str, str] = MappingProxyType({}),
+    tolerated_exit_code: None = None,
+) -> bytes: ...
+
+
+@overload
+def run_git(
+    args: Sequence[str],
+    *,
+    root: Path,
+    not_installed_message: Callable[[], str],
+    failure_message: Callable[[str], str],
+    error_type: type[Exception],
+    input_bytes: bytes | None = None,
+    config: Mapping[str, str] = MappingProxyType({}),
+    tolerated_exit_code: int,
+) -> bytes | None: ...
+
+
+def run_git(
+    args: Sequence[str],
+    *,
+    root: Path,
+    not_installed_message: Callable[[], str],
+    failure_message: Callable[[str], str],
+    error_type: type[Exception],
+    input_bytes: bytes | None = None,
+    config: Mapping[str, str] = MappingProxyType({}),
+    tolerated_exit_code: int | None = None,
+) -> bytes | None:
+    """Run `git <args>` under `root`; the raw stdout bytes on success.
+
+    `input_bytes` is fed to git's stdin. `config` becomes one `-c key=value` pair per entry, ahead
+    of `-C`, so a caller can run a command with `core.quotepath=false`. `tolerated_exit_code`
+    names the single exit code that is an expected outcome rather than a failure, for the
+    subcommand that reserves one for "this object does not resolve"; the call then returns None.
+    Every other failure still raises, whether or not a code is tolerated.
+
+    Raises:
+        error_type: built from `not_installed_message` if the `git` binary is not on PATH, or from
+            `failure_message` (given git's decoded stderr) if git exits non-zero and its exit code
+            is not `tolerated_exit_code`.
+    """
+    config_args = [flag for key, value in config.items() for flag in ("-c", f"{key}={value}")]
+    try:
+        completed = subprocess.run(
+            ["git", *config_args, "-C", str(root), *args],
+            input=input_bytes,
+            capture_output=True,
+            check=True,
+        )
+    except FileNotFoundError as exc:
+        raise error_type(not_installed_message()) from exc
+    except subprocess.CalledProcessError as exc:
+        if tolerated_exit_code is not None and exc.returncode == tolerated_exit_code:
+            return None
+        stderr = exc.stderr.decode("utf-8", errors="replace").strip() if exc.stderr else ""
+        raise error_type(failure_message(stderr)) from exc
+    return completed.stdout
+
+
+def empty_tree_object_id(root: Path, *, error_type: type[Exception]) -> str:
+    """Git's empty-tree object id for `root`'s hash algorithm, computed rather than assumed.
+
+    The empty tree is what a root commit, or a push with nothing known to be on a remote, diffs
+    against to mean "nothing". Its id is a constant of the object format a repository uses (SHA-1
+    or SHA-256), not a value this code chooses, so it is derived with `git hash-object` on every
+    call rather than hard-coded as a hex string that would be silently wrong for the other format.
+
+    Raises:
+        error_type: if the `git` binary is not on PATH, or if git cannot compute the object id
+            under `root`.
+    """
+    stdout = run_git(
+        ["hash-object", "-t", "tree", "--stdin"],
+        root=root,
+        input_bytes=b"",
+        error_type=error_type,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"empty_tree_object_id needs the git binary to derive the empty "
+            f"tree id under {root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot derive the empty tree object id under {root}\n"
+            f"'git hash-object -t tree --stdin' reported: {stderr}\n"
+            "Run this from inside a git checkout, or pass the checkout root "
+            "explicitly instead of relying on discovery."
+        ),
+    )
+    return stdout.decode("utf-8").strip()

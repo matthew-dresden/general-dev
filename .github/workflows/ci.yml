@@ -86,7 +86,8 @@ jobs:
         run: make test
 
       # A red step here means the suite passes but coverage of
-      # devcontainer_config fell under the 90% gate enforced by
+      # devcontainer_config or gd_kit (`make coverage` measures both
+      # packages) fell under the 90% gate enforced by
       # `make coverage` (the same target a local run uses, whose
       # --cov-fail-under=90 flag overrides pyproject.toml
       # [tool.coverage.report] fail_under if the two ever diverge): run

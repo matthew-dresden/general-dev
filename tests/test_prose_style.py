@@ -30,11 +30,11 @@ escape sequence and the character can never be told apart by a reader.
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
 
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 
 CHECKER_RELATIVE = Path(".devcontainer") / "lint-prose.py"
@@ -46,7 +46,11 @@ EN_DASH = "\u2013"
 # wait: the checker reads files and prints, it never blocks on anything.
 # Configurable per CLAUDE.md's no-hardcoded-timeouts rule, following the
 # pattern `tests/test_help_snapshot.py` already uses.
-CHECKER_TIMEOUT_SECONDS = float(os.environ.get("PROSE_CHECK_TEST_TIMEOUT_SECONDS", "30"))
+_CHECKER_TIMEOUT_ENV_VAR = "PROSE_CHECK_TEST_TIMEOUT_SECONDS"
+_CHECKER_DEFAULT_TIMEOUT_SECONDS = 30.0
+CHECKER_TIMEOUT_SECONDS = read_positive_seconds(
+    _CHECKER_TIMEOUT_ENV_VAR, _CHECKER_DEFAULT_TIMEOUT_SECONDS
+)
 
 
 def _checker_path() -> Path:

@@ -52,6 +52,35 @@ def run_steps(name: str) -> list[tuple[str, dict[str, Any]]]:
     ]
 
 
+def runs_on_pull_request(workflow: dict[Any, Any]) -> bool:
+    """Whether `workflow` names the `pull_request` event among its triggers.
+
+    PyYAML reads the bare key `on` as the boolean True, and a workflow may give its triggers as one
+    event name, a list of names, or a mapping of names to their settings.
+    """
+    assert "on" in workflow or True in workflow, "the workflow has no `on` trigger"
+    triggers = workflow["on"] if "on" in workflow else workflow[True]
+    if isinstance(triggers, str):
+        return triggers == "pull_request"
+    return "pull_request" in triggers
+
+
+def pull_request_job_names() -> tuple[str, ...]:
+    """The check name of every job of every workflow that runs on `pull_request`.
+
+    A job reports its `name`, or its id when it has none, which is the context a required status
+    check is matched against.
+    """
+    names: list[str] = []
+    for workflow_name in workflow_names():
+        workflow = load_workflow(workflow_name)
+        if runs_on_pull_request(workflow):
+            names.extend(
+                str(job.get("name", job_id)) for job_id, job in (workflow.get("jobs") or {}).items()
+            )
+    return tuple(sorted(names))
+
+
 def step_named(workflow: str, step_name: str) -> dict[str, Any]:
     """The one step of `workflow` called `step_name`; a missing or repeated name is an error."""
     matches = [step for _job, step in run_steps(workflow) if step.get("name") == step_name]

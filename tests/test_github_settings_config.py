@@ -1,0 +1,164 @@
+"""`config/github-settings.json`: what this repository declares, and that its checks are real.
+
+The file is the declaration `make github-verify` compares the live settings against and
+`make github-apply` writes. These cases pin what it must say: squash merge only, with the pull
+request title as the subject and a blank body; auto-merge on and merged branches deleted; and the
+`main-protection` ruleset keeping its existing rules while requiring the four checks. The last
+group ties the required checks to the workflows: a job that runs on `pull_request` and is not
+required would let a red check merge, and a required check no job reports would block every merge
+forever, so a failing correspondence names the job or the check at fault.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from devcontainer_config import repo
+from gd_kit.github_settings import Settings, load_settings
+from workflow_steps import load_workflow, pull_request_job_names, runs_on_pull_request
+
+SETTINGS_RELATIVE = Path("config") / "github-settings.json"
+
+# The GitHub Actions app: the integration every required check here must be bound to, so a status
+# of the same name posted by another app can never satisfy the ruleset.
+ACTIONS_INTEGRATION_ID = 15368
+
+REQUIRED_CHECKS = ("lint", "test", "ssh-engine-integration", "pr-title")
+
+
+def _root() -> Path:
+    return repo.find_root(Path(__file__).resolve().parent)
+
+
+def _settings() -> Settings:
+    return load_settings(_root() / SETTINGS_RELATIVE)
+
+
+def _rule(settings: Settings, rule_type: str) -> dict[str, Any]:
+    (rule,) = [rule for rule in settings.ruleset["rules"] if rule["type"] == rule_type]
+    return rule
+
+
+def _required_contexts(settings: Settings) -> list[str]:
+    checks = _rule(settings, "required_status_checks")["parameters"]["required_status_checks"]
+    return [check["context"] for check in checks]
+
+
+def test_the_declaration_loads_under_the_kits_own_validation() -> None:
+    assert _settings().ruleset_name == "main-protection"
+
+
+def test_only_squash_merge_is_allowed_with_the_title_as_subject_and_a_blank_body() -> None:
+    repository = _settings().repository
+
+    assert repository["allow_squash_merge"] is True
+    assert repository["allow_merge_commit"] is False
+    assert repository["allow_rebase_merge"] is False
+    assert repository["squash_merge_commit_title"] == "PR_TITLE"
+    assert repository["squash_merge_commit_message"] == "BLANK"
+
+
+def test_auto_merge_is_on_and_a_merged_branch_is_deleted() -> None:
+    repository = _settings().repository
+
+    assert repository["allow_auto_merge"] is True
+    assert repository["delete_branch_on_merge"] is True
+
+
+def test_the_ruleset_applies_to_the_default_branch_and_is_enforced() -> None:
+    ruleset = _settings().ruleset
+
+    assert ruleset["target"] == "branch"
+    assert ruleset["enforcement"] == "active"
+    assert ruleset["conditions"]["ref_name"]["include"] == ["~DEFAULT_BRANCH"]
+    assert ruleset["bypass_actors"] == []
+
+
+def test_the_ruleset_keeps_the_rules_it_already_had() -> None:
+    settings = _settings()
+
+    types = [rule["type"] for rule in settings.ruleset["rules"]]
+    assert sorted(types) == sorted(
+        ["deletion", "non_fast_forward", "pull_request", "required_status_checks"]
+    )
+    assert _rule(settings, "pull_request")["parameters"]["allowed_merge_methods"] == ["squash"]
+
+
+def test_the_four_checks_are_required_each_bound_to_github_actions() -> None:
+    settings = _settings()
+    parameters = _rule(settings, "required_status_checks")["parameters"]
+
+    assert sorted(_required_contexts(settings)) == sorted(REQUIRED_CHECKS)
+    assert {check["integration_id"] for check in parameters["required_status_checks"]} == {
+        ACTIONS_INTEGRATION_ID
+    }
+    assert parameters["strict_required_status_checks_policy"] is False
+
+
+# ---------------------------------------------------------------------------
+# the workflows and the required checks agree
+# ---------------------------------------------------------------------------
+
+
+def test_every_job_that_runs_on_a_pull_request_is_a_required_check() -> None:
+    missing = sorted(set(pull_request_job_names()) - set(_required_contexts(_settings())))
+
+    assert missing == [], (
+        f"these jobs run on pull_request and are not in config/github-settings.json's required "
+        f"checks, so a red one could merge: {missing}"
+    )
+
+
+def test_every_required_check_is_reported_by_a_job_that_runs_on_a_pull_request() -> None:
+    unreported = sorted(set(_required_contexts(_settings())) - set(pull_request_job_names()))
+
+    assert unreported == [], (
+        f"these required checks are reported by no job that runs on pull_request, so no pull "
+        f"request could ever merge: {unreported}"
+    )
+
+
+def test_the_checks_found_are_the_four_the_declaration_requires() -> None:
+    """Guards the two comparisons above against passing because both sides came up empty."""
+    assert sorted(pull_request_job_names()) == sorted(REQUIRED_CHECKS)
+
+
+# ---------------------------------------------------------------------------
+# the trigger reader the correspondence rests on
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        pytest.param({True: {"pull_request": {"branches": ["main"]}}}, True, id="mapping"),
+        pytest.param({"on": {"pull_request": None, "push": None}}, True, id="string-key-on"),
+        pytest.param({True: ["push", "pull_request"]}, True, id="list"),
+        pytest.param({True: "pull_request"}, True, id="single-event"),
+        pytest.param({True: {"push": {"branches": ["main"]}}}, False, id="push-only"),
+        pytest.param({True: "push"}, False, id="single-other-event"),
+        pytest.param({True: ["push", "workflow_dispatch"]}, False, id="list-without-it"),
+        pytest.param({True: {"pull_request_target": None}}, False, id="a-different-event"),
+    ],
+)
+def test_a_workflow_runs_on_pull_request_only_when_it_names_that_event(
+    workflow: dict[Any, Any], expected: bool
+) -> None:
+    assert runs_on_pull_request(workflow) is expected
+
+
+def test_a_workflow_with_no_trigger_is_an_error() -> None:
+    with pytest.raises(AssertionError, match="no `on` trigger"):
+        runs_on_pull_request({"jobs": {}})
+
+
+def test_each_workflow_the_job_names_are_read_from_runs_on_pull_request() -> None:
+    ci = load_workflow("ci.yml")
+    release = load_workflow("release.yml")
+
+    assert runs_on_pull_request(ci) is True
+    assert runs_on_pull_request(release) is False
+    assert {job["name"] for job in ci["jobs"].values()} <= set(pull_request_job_names())
+    assert release["jobs"]["release"]["name"] not in pull_request_job_names()

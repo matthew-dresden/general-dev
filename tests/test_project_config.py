@@ -38,10 +38,11 @@ def test_coverage_branch_is_enabled() -> None:
     assert data["tool"]["coverage"]["run"]["branch"] is True
 
 
-def test_coverage_source_targets_devcontainer_config() -> None:
+def test_coverage_source_targets_devcontainer_config_and_the_kit() -> None:
     data = _load_pyproject()
     assert data["tool"]["coverage"]["run"]["source"] == [
-        ".claude/plugins/devcontainer/scripts/devcontainer_config"
+        ".claude/plugins/devcontainer/scripts/devcontainer_config",
+        "packages/gd-kit/src/gd_kit",
     ]
 
 
@@ -50,11 +51,23 @@ def test_pytest_testpaths_is_tests_dir() -> None:
     assert data["tool"]["pytest"]["ini_options"]["testpaths"] == ["tests"]
 
 
-def test_pytest_pythonpath_targets_plugin_scripts() -> None:
+def test_pytest_pythonpath_targets_plugin_scripts_and_the_kit_source() -> None:
     data = _load_pyproject()
     assert data["tool"]["pytest"]["ini_options"]["pythonpath"] == [
-        ".claude/plugins/devcontainer/scripts"
+        ".claude/plugins/devcontainer/scripts",
+        "packages/gd-kit/src",
     ]
+
+
+def test_the_root_project_stays_an_unbuilt_script_project_that_uv_never_installs() -> None:
+    """The kit reaches this repository through PYTHONPATH only, like devcontainer_config, so
+    `uv run` and `uv sync` must never try to build the root or fetch a build backend."""
+    data = _load_pyproject()
+    assert data["tool"]["uv"]["package"] is False
+    assert "build-system" not in data
+    assert "workspace" not in data["tool"]["uv"]
+    assert "gd-kit" not in str(data.get("dependency-groups"))
+    assert "dependencies" not in data["project"]
 
 
 def test_requires_python_floor_is_311() -> None:

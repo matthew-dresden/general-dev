@@ -1,6 +1,10 @@
 ---
 name: gd-container-verify
-description: Read-only container-state verification, running make status and make check, reporting backend, container, image and volume state, and flags uncommitted or unpushed work in a remote volume; performs no repair of its own and names the exact remedy for every finding.
+description: >-
+  Read-only container-state verification, running make status and make check,
+  reporting backend, container, image and volume state, and flags uncommitted or
+  unpushed work in a remote volume; performs no repair of its own and names the
+  exact remedy for every finding.
 ---
 
 # gd-container-verify
@@ -20,27 +24,45 @@ same reuse rule `gd-env-doctor`'s container-state group and
 
 ## Invocation map
 
-| Check | What this skill runs | Notes |
-|---|---|---|
-| State | `make status` | Read-only on both backends; the right first read whenever something looks wrong. |
-| Fleet | `make list-containers` | Read-only sweep of every engine, the local one plus every configured instance's, one row per container this project's label owns, per-engine reachability in the mix. The listing answer when several clones or engines are in play and `make status`'s active-backend view is not wide enough. |
-| Work-loss guard | `make check` | Remote: reports uncommitted or unpushed work in the volume, non-zero when dirty. Local: a no-op, since the container shares this working tree. |
+- State
+  - What this skill runs: `make status`
+  - Notes: Read-only on both backends; the right first read whenever something
+    looks wrong.
+- Fleet
+  - What this skill runs: `make list-containers`
+  - Notes: Read-only sweep of every engine, the local one plus every configured
+    instance's, one row per container this project's label owns, per-engine
+    reachability in the mix. The listing answer when several clones or engines
+    are in play and `make status`'s active-backend view is not wide enough.
+- Work-loss guard
+  - What this skill runs: `make check`
+  - Notes: Remote: reports uncommitted or unpushed work in the volume, non-zero
+    when dirty. Local: a no-op, since the container shares this working tree.
 
 ## Checks
 
-| Check | Prevents | Failure message | Remedy |
-|---|---|---|---|
-| a container exists for the active backend | later commands failing against a container that is not there | no container for the project exists on the active context | Name `make up` (builds, starts and opens) or `make build` (builds and stops there); this skill runs neither. |
-| the remote volume holds no uncommitted or unpushed work | a rebuild re-cloning from origin and stranding container-only work | `make check` lists the commits or the dirty paths | State `make check`'s own remedy verbatim: push from inside the container, or destroy deliberately with `make clean FORCE=1` via `gd-container-lifecycle`; this skill never pushes and never sets `FORCE`. |
+- a container exists for the active backend
+  - Prevents: later commands failing against a container that is not there
+  - Failure message: no container for the project exists on the active context
+  - Remedy: Name `make up` (builds, starts and opens) or `make build` (builds
+    and stops there); this skill runs neither.
+- the remote volume holds no uncommitted or unpushed work
+  - Prevents: a rebuild re-cloning from origin and stranding container-only work
+  - Failure message: `make check` lists the commits or the dirty paths
+  - Remedy: State `make check`'s own remedy verbatim: push from inside the
+    container, or destroy deliberately with `make clean FORCE=1` via
+    `gd-container-lifecycle`; this skill never pushes and never sets `FORCE`.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| A target exits non-zero | Report the target's own output and remedy verbatim; never interpret a non-zero exit as a clean state. |
-| An action the skill took did not verify | Not applicable by construction: this skill runs nothing that changes state, so there is nothing to verify beyond the reads themselves. |
-| A gate is reached (Section 4.4) | This skill reaches no Section 4.4 gate: it writes nothing and calls nothing against AWS. |
-| The operator aborts | Nothing to unwind: the machine is exactly as it was. |
+- A target exits non-zero: Report the target's own output and remedy verbatim;
+  never interpret a non-zero exit as a clean state.
+- An action the skill took did not verify: Not applicable by construction: this
+  skill runs nothing that changes state, so there is nothing to verify beyond
+  the reads themselves.
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
+  writes nothing and calls nothing against AWS.
+- The operator aborts: Nothing to unwind: the machine is exactly as it was.
 
 ## Related skills
 

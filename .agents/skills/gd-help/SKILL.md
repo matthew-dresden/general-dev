@@ -1,6 +1,10 @@
 ---
 name: gd-help
-description: The roster index, mapping the skill hierarchy and its seven families, names the one skill to invoke for a stated goal, and points at the make targets each family drives; reads only, changes nothing, and is itself the entry point every other skill names when the right skill is unclear.
+description: >-
+  The roster index, mapping the skill hierarchy and its seven families, names
+  the one skill to invoke for a stated goal, and points at the make targets each
+  family drives; reads only, changes nothing, and is itself the entry point
+  every other skill names when the right skill is unclear.
 ---
 
 # gd-help
@@ -13,22 +17,51 @@ table it indexes is the roster in `docs/skills.md`, which
 this index cannot name a skill that does not exist.
 
 The hierarchy is one flat namespace, `gd-<name>`, grouped into seven
-families by the middle segment. The table below is this skill's
+families by the middle segment. The list below is this skill's
 invocation map: each family's make targets, one column over from its
 members.
 
 ## Invocation map
 
-| Family | Members | Drives |
-|---|---|---|
-| env- | `gd-env-setup-local`, `gd-env-setup-remote`, `gd-env-setup-azure`, `gd-env-setup-gcp`, `gd-env-doctor` | `make init`, `make local` (and its `make disconnect`), `make remote`, `make connect-start`; the Section 4.2.1 check contract |
-| project- | `gd-project-onboard` | `make init`, `make keybindings` |
-| instance- | `gd-instance-create`, `gd-instance-fleet`, `gd-instance-list`, `gd-instance-destroy`, `gd-engine-ssh` | `make instance-init` (all three provisioned kinds: the EC2 default, `CLOUD=azure LOCATION=<location>`, or `CLOUD=gcp PROJECT=<project-id> ZONE=<zone>`), `make instance-plan`, `make instance-deploy`, `make instance-link`, `make list-instances`, `make instance-status`, `make instance-stop`, `make instance-start`, `make instance-destroy`; the ssh engine kind's lifecycle: `make engine-init`, `make engine-verify`, `make engine-remove` |
-| container- | `gd-container-local`, `gd-container-remote`, `gd-container-verify`, `gd-container-lifecycle` | `make build`, `make start`, `make restart`, `make reopen`, `make status`, `make check`, `make clean`, `make rebuild`, `make rename`, `make list-containers`; `NAME=` names at creation, `ALL=1` takes the fleet forms |
-| creds- | `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor` | `make creds-init`, `make push-creds`, `make verify-container` |
-| cert- | `gd-cert-lifecycle` | `make cert-ca`, `make cert-client`, `make cert-publish`, `make cert-install`, `make cert-status` |
-| skills- | `gd-skills-install`, `gd-skills-remove`, `gd-skills-scope` | `make skills-install`, `make skills-remove`, `make skills-list` (AGENT= and SCOPE= selectors) |
-| (cross-cutting) | `gd-quality`, `gd-help` | `make validate`, `make lint`, `make test` |
+- env-
+  - Members: `gd-env-setup-local`, `gd-env-setup-remote`, `gd-env-setup-azure`,
+    `gd-env-setup-gcp`, `gd-env-doctor`
+  - Drives: `make init`, `make local` (and its `make disconnect`),
+    `make remote`, `make connect-start`; the Section 4.2.1 check contract
+- project-
+  - Members: `gd-project-onboard`
+  - Drives: `make init`, `make keybindings`
+- instance-
+  - Members: `gd-instance-create`, `gd-instance-fleet`, `gd-instance-list`,
+    `gd-instance-destroy`, `gd-engine-ssh`
+  - Drives: `make instance-init` (all three provisioned kinds: the EC2 default,
+    `CLOUD=azure LOCATION=<location>`, or
+    `CLOUD=gcp PROJECT=<project-id> ZONE=<zone>`), `make instance-plan`,
+    `make instance-deploy`, `make instance-link`, `make list-instances`,
+    `make instance-status`, `make instance-stop`, `make instance-start`,
+    `make instance-destroy`; the ssh engine kind's lifecycle:
+    `make engine-init`, `make engine-verify`, `make engine-remove`
+- container-
+  - Members: `gd-container-local`, `gd-container-remote`, `gd-container-verify`,
+    `gd-container-lifecycle`
+  - Drives: `make build`, `make start`, `make restart`, `make reopen`,
+    `make status`, `make check`, `make clean`, `make rebuild`, `make rename`,
+    `make list-containers`; `NAME=` names at creation, `ALL=1` takes the fleet
+    forms
+- creds-
+  - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
+  - Drives: `make creds-init`, `make push-creds`, `make verify-container`
+- cert-
+  - Members: `gd-cert-lifecycle`
+  - Drives: `make cert-ca`, `make cert-client`, `make cert-publish`,
+    `make cert-install`, `make cert-status`
+- skills-
+  - Members: `gd-skills-install`, `gd-skills-remove`, `gd-skills-scope`
+  - Drives: `make skills-install`, `make skills-remove`, `make skills-list`
+    (AGENT= and SCOPE= selectors)
+- (cross-cutting)
+  - Members: `gd-quality`, `gd-help`
+  - Drives: `make validate`, `make lint`, `make test`
 
 ## Resolution rules
 
@@ -46,11 +79,13 @@ members.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| The goal matches no row | Say so plainly, name the closest families, and stop; never invent a skill or route a goal to `gd-instance-destroy` or `gd-container-lifecycle` by elimination. |
-| The named skill does not resolve | Report the gap (the roster table in `docs/skills.md` and the directories cannot disagree silently); stop rather than substituting a different skill. |
-| The operator aborts | Nothing to unwind: this skill is a read. |
+- The goal matches no row: Say so plainly, name the closest families, and stop;
+  never invent a skill or route a goal to `gd-instance-destroy` or
+  `gd-container-lifecycle` by elimination.
+- The named skill does not resolve: Report the gap (the roster table in
+  `docs/skills.md` and the directories cannot disagree silently); stop rather
+  than substituting a different skill.
+- The operator aborts: Nothing to unwind: this skill is a read.
 
 ## Related specifications
 

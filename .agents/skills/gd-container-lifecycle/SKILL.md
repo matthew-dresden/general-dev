@@ -1,20 +1,24 @@
 ---
 name: gd-container-lifecycle
-description: Destroys container state (`make clean` or `make rebuild`) only after an inventory-grounded confirmation with no default answer, explaining the unpushed-work and uncommitted-config guards rather than only enforcing them, and reports what was destroyed and what survived from a fresh post-operation read; never destroys an instance.
+description: >-
+  Destroys container state (`make clean` or `make rebuild`) only after an
+  inventory-grounded confirmation with no default answer, explaining the
+  unpushed-work and uncommitted-config guards rather than only enforcing them,
+  and reports what was destroyed and what survived from a fresh post-operation
+  read; never destroys an instance.
 ---
 
 # gd-container-lifecycle
 
-Section 4.2's own roster row gives `gd-container-lifecycle` a column no other skill in it
-carries: it "Asks" not "Nothing" but "Confirmation, always." It "Does"
-`clean` or `rebuild`, "explaining the work-loss guards rather than only
+Section 4.2's own roster row gives `gd-container-lifecycle` a column no other
+skill in it carries: it "Asks" not "Nothing" but "Confirmation, always." It
+"Does" `clean` or `rebuild`, "explaining the work-loss guards rather than only
 enforcing them," and it "Ends by" stating "What was destroyed and what
-survived." Both operations this skill runs destroy container state, and the
-case where a confirmation feels unnecessary is exactly the case where the
-operator's own model of what exists is most likely wrong, so this skill
-takes an inventory first (`## Inventory`) and confirms against that
-inventory (`## Confirmation`), never against the bare word `clean` or
-`rebuild`.
+survived." Both operations this skill runs destroy container state, and the case
+where a confirmation feels unnecessary is exactly the case where the operator's
+own model of what exists is most likely wrong, so this skill takes an inventory
+first (`## Inventory`) and confirms against that inventory (`## Confirmation`),
+never against the bare word `clean` or `rebuild`.
 
 `make clean` already refuses when the volume holds unpushed work, and
 `make rebuild` already refuses when `.devcontainer` holds an uncommitted
@@ -44,14 +48,31 @@ behind is exactly the case where the exit code and the truth disagree.
 
 ## Invocation map
 
-| Operation | What this skill runs | Confirmation |
-|---|---|---|
-| Inventory and pre-flight | `make status`, `make check`, and, when the request is a rebuild, `make build` against the already-existing container | None: reads and a harmless refusal (`## Inventory` step 4). |
-| Inventory across engines | `make status ALL=1` and `make check ALL=1` | None: reads, one engine after the other, fail-fast on the first engine that cannot answer. |
-| Tear down | `make clean` | Confirmation, always (`## Confirmation`). |
-| Tear down the fleet | `make clean ALL=1 CONFIRM=destroy` | Confirmation, always, and the make-level gate enforces it: without `CONFIRM=destroy` the target refuses and states the exact confirming command. `FORCE=1` still separately bypasses each container's unpushed-work guard. |
-| Rebuild in place | `make rebuild` | Confirmation, always. |
-| Rebuild from scratch | `make build-no-cache` or `make rebuild-no-cache` | The same confirmation gate as rebuild: both replace the container and its image, and are for when a feature or base image changed (`make help`'s own BUILD rows). |
+- Inventory and pre-flight
+  - What this skill runs: `make status`, `make check`, and, when the request is
+    a rebuild, `make build` against the already-existing container
+  - Confirmation: None: reads and a harmless refusal (`## Inventory` step 4).
+- Inventory across engines
+  - What this skill runs: `make status ALL=1` and `make check ALL=1`
+  - Confirmation: None: reads, one engine after the other, fail-fast on the
+    first engine that cannot answer.
+- Tear down
+  - What this skill runs: `make clean`
+  - Confirmation: Confirmation, always (`## Confirmation`).
+- Tear down the fleet
+  - What this skill runs: `make clean ALL=1 CONFIRM=destroy`
+  - Confirmation: Confirmation, always, and the make-level gate enforces it:
+    without `CONFIRM=destroy` the target refuses and states the exact confirming
+    command. `FORCE=1` still separately bypasses each container's unpushed-work
+    guard.
+- Rebuild in place
+  - What this skill runs: `make rebuild`
+  - Confirmation: Confirmation, always.
+- Rebuild from scratch
+  - What this skill runs: `make build-no-cache` or `make rebuild-no-cache`
+  - Confirmation: The same confirmation gate as rebuild: both replace the
+    container and its image, and are for when a feature or base image changed
+    (`make help`'s own BUILD rows).
 
 ## Inventory
 
@@ -154,10 +175,58 @@ own `[ "$(rdc_backend)" != "remote" ]` (`container.sh:403`) and
 (`container.sh:1164`) already branch on; this skill resolves it no
 differently than the target it is about to run.
 
-| Guard | Protects | Satisfied properly by | What `FORCE=1` discards |
-|---|---|---|---|
-| Unpushed commits (checked on the host and inside the container's own checkout) and uncommitted changes (checked inside the container's own checkout) | Commits or changes made from inside the container (an editor session, or a terminal opened with `make exec`) that exist nowhere else, checked by `rdc_check` (`container.sh:372-400`) whenever `rdc_clean` runs it (`container.sh:1184-1188`), for both `make clean` on its own and for `make rebuild`'s own leading call to `rdc_clean` (`container.sh:1235`). Meaningful on the remote backend only: on local the container bind-mounts the host's working tree directly rather than holding an independent clone, so `rdc_check` reports "local backend, the container shares this working tree, nothing to check" and returns before this guard has anything of its own to check (`container.sh:403-405`). A second, host-side instance of the same underlying concern, commits on this machine's own checkout that are not on `origin/<branch>`, is checked separately by `rdc_build_prereqs` (`container.sh:450-461`) before `make rebuild`'s `build` half runs; `make clean` alone never reaches it, since `rdc_clean` never calls `rdc_build_prereqs`. | Push from inside the container: `docker exec -u ${CONTAINER_USER} <container-name> git -C ${CONTAINER_WORKSPACE} push`, the exact command `rdc_check`'s own remedy states (`container.sh:394-397`). For the host-side instance, push this machine's own branch: `git push origin <branch>` (`container.sh:460-461`). | `rdc_clean` never even calls `rdc_check` under `FORCE=1` (`container.sh:1184-1189`), so whichever `rdc_check` would have listed is discarded unseen: the unpushed commits (`ahead`, `container.sh:382`), the uncommitted changes (`dirty`, `container.sh:381`), or both, exactly as `rdc_check`'s own combined `rd_fail` names them (`container.sh:392-399`). The host-side instance is likewise skipped entirely under `FORCE=1` (`container.sh:453`), discarding the same guarantee that every commit on this machine reached origin before the container is rebuilt from origin. |
-| Uncommitted `.devcontainer` configuration | The guarantee that the container's own configuration matches what git records, checked by `rdc_build_prereqs` (`container.sh:465-475`), which `rdc_build` calls (`container.sh:1149`) and which `rdc_rebuild` also calls directly, before `rdc_clean` ever runs (`container.sh:1231`), the same order `make rebuild`'s own `make help` line already promises: "Prerequisites are checked before anything is destroyed" (`Makefile:69`). Remote backend only (`container.sh:1164`); never reached by `make clean` alone, since `rdc_clean` never calls `rdc_build_prereqs`. The container is cloned fresh from origin at build time, but its `Dockerfile`/`devcontainer.json`/feature configuration is read from the local `.devcontainer` directory on the operator's own machine at that same moment (`container.sh:466-467`); an edit there that is not yet committed is baked into the rebuilt container while nothing on origin ever reproduces it. | Commit and push the `.devcontainer` change before rebuilding, per `rdc_build_prereqs`'s own stated remedy (`container.sh:468-474`). | The check is skipped entirely under `FORCE=1` (`container.sh:466`), so the rebuilt container is built from `.devcontainer` content that exists only on this operator's own machine, with nothing in git ever able to reproduce it. |
+- Unpushed commits (checked on the host and inside the container's own checkout)
+  and uncommitted changes (checked inside the container's own checkout)
+  - Protects: Commits or changes made from inside the container (an editor
+    session, or a terminal opened with `make exec`) that exist nowhere else,
+    checked by `rdc_check` (`container.sh:372-400`) whenever `rdc_clean` runs it
+    (`container.sh:1184-1188`), for both `make clean` on its own and for
+    `make rebuild`'s own leading call to `rdc_clean` (`container.sh:1235`).
+    Meaningful on the remote backend only: on local the container bind-mounts
+    the host's working tree directly rather than holding an independent clone,
+    so `rdc_check` reports "local backend, the container shares this working
+    tree, nothing to check" and returns before this guard has anything of its
+    own to check (`container.sh:403-405`). A second, host-side instance of the
+    same underlying concern, commits on this machine's own checkout that are not
+    on `origin/<branch>`, is checked separately by `rdc_build_prereqs`
+    (`container.sh:450-461`) before `make rebuild`'s `build` half runs;
+    `make clean` alone never reaches it, since `rdc_clean` never calls
+    `rdc_build_prereqs`.
+  - Satisfied properly by: Push from inside the container: `docker exec -u
+    ${CONTAINER_USER} <container-name> git -C ${CONTAINER_WORKSPACE} push`, the
+    exact command `rdc_check`'s own remedy states (`container.sh:394-397`). For
+    the host-side instance, push this machine's own branch:
+    `git push origin <branch>` (`container.sh:460-461`).
+  - What `FORCE=1` discards: `rdc_clean` never even calls `rdc_check` under
+    `FORCE=1` (`container.sh:1184-1189`), so whichever `rdc_check` would have
+    listed is discarded unseen: the unpushed commits (`ahead`,
+    `container.sh:382`), the uncommitted changes (`dirty`, `container.sh:381`),
+    or both, exactly as `rdc_check`'s own combined `rd_fail` names them
+    (`container.sh:392-399`). The host-side instance is likewise skipped
+    entirely under `FORCE=1` (`container.sh:453`), discarding the same guarantee
+    that every commit on this machine reached origin before the container is
+    rebuilt from origin.
+- Uncommitted `.devcontainer` configuration
+  - Protects: The guarantee that the container's own configuration matches what
+    git records, checked by `rdc_build_prereqs` (`container.sh:465-475`), which
+    `rdc_build` calls (`container.sh:1149`) and which `rdc_rebuild` also calls
+    directly, before `rdc_clean` ever runs (`container.sh:1231`), the same order
+    `make rebuild`'s own `make help` line already promises: "Prerequisites are
+    checked before anything is destroyed" (`Makefile:69`). Remote backend only
+    (`container.sh:1164`); never reached by `make clean` alone, since
+    `rdc_clean` never calls `rdc_build_prereqs`. The container is cloned fresh
+    from origin at build time, but its `Dockerfile`/`devcontainer.json`/feature
+    configuration is read from the local `.devcontainer` directory on the
+    operator's own machine at that same moment (`container.sh:466-467`); an edit
+    there that is not yet committed is baked into the rebuilt container while
+    nothing on origin ever reproduces it.
+  - Satisfied properly by: Commit and push the `.devcontainer` change before
+    rebuilding, per `rdc_build_prereqs`'s own stated remedy
+    (`container.sh:468-474`).
+  - What `FORCE=1` discards: The check is skipped entirely under `FORCE=1`
+    (`container.sh:466`), so the rebuilt container is built from `.devcontainer`
+    content that exists only on this operator's own machine, with nothing in git
+    ever able to reproduce it.
 
 For `make rebuild`, this skill pre-flights the second row in `## Inventory`
 step 4 by invoking `make build` against the already-existing container
@@ -176,20 +245,20 @@ guards above.
 
 ## Scope
 
-This skill destroys container state only: the container, its private
-volumes and its image, exactly what `## Inventory`'s destroyed list names,
-never an AWS resource. Destroying an *instance* is a separate operation, a
+This skill destroys container state only: the container, its private volumes and
+its image, exactly what `## Inventory`'s destroyed list names, never an AWS
+resource. Destroying an *instance* is a separate operation, a
 `terragrunt destroy` run against `remote-instances/<name>/`, gated behind
-GATE-DESTROY (Section 4.4): "Operator confirms, and the volume holds no
-unpushed work." This repository's own real-hardware acceptance work
-(`E6-F3-S3-T2`) names that same two-part requirement `PRECHECK-DESTROY` and
-requires recording both conditions, the confirmation and the work-loss
-check run and found clean *before* the confirmation is even requested,
-verbatim in that task's own `## Comments`; that recording is a human
-operator's and that task's own responsibility, never something this skill
-decides or records on the operator's behalf. `terragrunt destroy` belongs to that
-work, not to this skill: this skill runs no Terragrunt command of any kind
-and reaches no Section 4.4 gate itself (`## Failure semantics`).
+GATE-DESTROY (Section 4.4): "Operator confirms, and the volume holds no unpushed
+work." This repository's own real-hardware acceptance work (`E6-F3-S3-T2`) names
+that same two-part requirement `PRECHECK-DESTROY` and requires recording both
+conditions, the confirmation and the work-loss check run and found clean
+*before* the confirmation is even requested, verbatim in that task's own
+`## Comments`; that recording is a human operator's and that task's own
+responsibility, never something this skill decides or records on the operator's
+behalf. `terragrunt destroy` belongs to that work, not to this skill: this skill
+runs no Terragrunt command of any kind and reaches no Section 4.4 gate itself
+(`## Failure semantics`).
 
 When a request is ambiguous between the two ("tear it all down" could mean
 either), this skill states the boundary above and asks which is meant,
@@ -241,19 +310,63 @@ itself claims.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| A precondition check fails | Both rows in `## Guards` are this skill's own precondition checks. The unpushed-work row is pre-flighted during `## Inventory` before confirmation is ever asked, for both operations; the uncommitted-config row is pre-flighted during `## Inventory` too, but only when the requested operation is `rebuild`, using the `make build` technique `## Guards` states. On either guard's failure at any point (pre-flight or the target's own later, identical check): stop, list the commits or the `.devcontainer` diff, name the exact remedy, state exactly what `FORCE=1` would discard, and never set `FORCE` on the operator's behalf. No confirmation is asked while a guard is unresolved, and `## Verification and report` never runs. |
-| An action the skill took did not verify | After `make clean` or `make rebuild` runs, this skill re-reads state (`## Verification and report`) and reports success only from that fresh reading. When the fresh read finds an inventoried artifact still present, this skill reports the artifact that survived and the exact command that removes it, and does not report the teardown as complete; nothing is retried silently a second time. |
-| A step needs the operator (SSO, `sudo`, a key) | Every dispatch case this skill uses (`check`, `build`, `clean`, `rebuild`) is itself gated on `rdc_require_docker` (`container.sh:128-138`, invoked from the dispatch `case` at `container.sh:1304-1319`) before running; an unreachable engine there reports the same diagnosis `rd_engine_diagnosis` produces (Section 3.1), and this skill states it unchanged: an operator action (start the engine), waited on, then re-verified with a fresh `make status` before this skill's own inventory proceeds, never assumed to have succeeded. A remote `rebuild`'s own `rdc_ensure_secrets_current` step (`container.sh:365-401`) needs a valid AWS credential to publish `shell.env`; a failure there is reported and waited on the same way (`aws sso login`), before `rdc_clean` or `rdc_build` ever run. Within `## Guards` itself, the operator action this row names is pushing from inside the container, pushing this machine's own branch, or committing and pushing `.devcontainer`; each is stated exactly, waited on, and never assumed to have succeeded; the operator resolves it and re-invokes this skill for a fresh inventory and pre-flight rather than this skill polling or retrying on its own. |
-| A gate is reached (Section 4.4) | This skill reaches no Section 4.4 gate: it creates and destroys no AWS resource and runs no `terragrunt apply` or `terragrunt destroy`. GATE-DESTROY governs instance destruction, which `## Scope` places entirely outside this skill; a request meaning that instead is told the boundary and asked which was meant, rather than this skill silently proceeding at the smaller scope it can actually reach. |
-| An answer fails validation | The confirmation is the one thing this skill ever asks (Section 4.2's own roster row: "Asks: Confirmation, always"). Anything other than an explicit, unambiguous affirmative (silence, an empty answer, an ambiguous one) is treated as a decline, never as consent (`## Confirmation`). This is also this document's own Error Handling Contract row for a declined or ambiguous confirmation, and it is reported the same way the row below states. |
-| The operator aborts | Whether by an explicit decline, an unclear answer, or aborting mid-interaction before a decision is reached, this skill runs neither `make clean` nor `make rebuild`: it reports that nothing was destroyed, and the inventory already read in `## Inventory` remains the current, unchanged state of the machine, verified against a fresh `make status` read matching the one taken before confirmation was asked. |
+- A precondition check fails: Both rows in `## Guards` are this skill's own
+  precondition checks. The unpushed-work row is pre-flighted during
+  `## Inventory` before confirmation is ever asked, for both operations; the
+  uncommitted-config row is pre-flighted during `## Inventory` too, but only
+  when the requested operation is `rebuild`, using the `make build` technique
+  `## Guards` states. On either guard's failure at any point (pre-flight or the
+  target's own later, identical check): stop, list the commits or the
+  `.devcontainer` diff, name the exact remedy, state exactly what `FORCE=1`
+  would discard, and never set `FORCE` on the operator's behalf. No confirmation
+  is asked while a guard is unresolved, and `## Verification and report` never
+  runs.
+- An action the skill took did not verify: After `make clean` or `make rebuild`
+  runs, this skill re-reads state (`## Verification and report`) and reports
+  success only from that fresh reading. When the fresh read finds an inventoried
+  artifact still present, this skill reports the artifact that survived and the
+  exact command that removes it, and does not report the teardown as complete;
+  nothing is retried silently a second time.
+- A step needs the operator (SSO, `sudo`, a key): Every dispatch case this skill
+  uses (`check`, `build`, `clean`, `rebuild`) is itself gated on
+  `rdc_require_docker` (`container.sh:128-138`, invoked from the dispatch `case`
+  at `container.sh:1304-1319`) before running; an unreachable engine there
+  reports the same diagnosis `rd_engine_diagnosis` produces (Section 3.1), and
+  this skill states it unchanged: an operator action (start the engine), waited
+  on, then re-verified with a fresh `make status` before this skill's own
+  inventory proceeds, never assumed to have succeeded. A remote `rebuild`'s own
+  `rdc_ensure_secrets_current` step (`container.sh:365-401`) needs a valid AWS
+  credential to publish `shell.env`; a failure there is reported and waited on
+  the same way (`aws sso login`), before `rdc_clean` or `rdc_build` ever run.
+  Within `## Guards` itself, the operator action this row names is pushing from
+  inside the container, pushing this machine's own branch, or committing and
+  pushing `.devcontainer`; each is stated exactly, waited on, and never assumed
+  to have succeeded; the operator resolves it and re-invokes this skill for a
+  fresh inventory and pre-flight rather than this skill polling or retrying on
+  its own.
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
+  creates and destroys no AWS resource and runs no `terragrunt apply` or
+  `terragrunt destroy`. GATE-DESTROY governs instance destruction, which
+  `## Scope` places entirely outside this skill; a request meaning that instead
+  is told the boundary and asked which was meant, rather than this skill
+  silently proceeding at the smaller scope it can actually reach.
+- An answer fails validation: The confirmation is the one thing this skill ever
+  asks (Section 4.2's own roster row: "Asks: Confirmation, always"). Anything
+  other than an explicit, unambiguous affirmative (silence, an empty answer, an
+  ambiguous one) is treated as a decline, never as consent (`## Confirmation`).
+  This is also this document's own Error Handling Contract row for a declined or
+  ambiguous confirmation, and it is reported the same way the row below states.
+- The operator aborts: Whether by an explicit decline, an unclear answer, or
+  aborting mid-interaction before a decision is reached, this skill runs neither
+  `make clean` nor `make rebuild`: it reports that nothing was destroyed, and
+  the inventory already read in `## Inventory` remains the current, unchanged
+  state of the machine, verified against a fresh `make status` read matching the
+  one taken before confirmation was asked.
 
 ## Related specifications
 
-- Section 4.2, `repos/spec/devcontainer-platform.md`: gd-container-lifecycle's own
-  roster row, quoted in this document's introduction, and the interaction
+- Section 4.2, `repos/spec/devcontainer-platform.md`: gd-container-lifecycle's
+  own roster row, quoted in this document's introduction, and the interaction
   contract every skill obeys.
 - Section 4.2.2: the failure-semantics table this document's own
   `## Failure semantics` table instantiates.

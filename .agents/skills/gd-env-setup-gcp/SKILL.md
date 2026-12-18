@@ -1,6 +1,10 @@
 ---
 name: gd-env-setup-gcp
-description: Configures this laptop to reach a remote gcp docker engine over an IAP TCP tunnel the gcloud CLI opens, with no external IP, no SSH and one ingress rule admitting Google's IAP range, then verifies the result. The gcp twin of gd-env-setup-remote.
+description: >-
+  Configures this laptop to reach a remote gcp docker engine over an IAP TCP
+  tunnel the gcloud CLI opens, with no external IP, no SSH and one ingress rule
+  admitting Google's IAP range, then verifies the result. The gcp twin of
+  gd-env-setup-remote.
 ---
 
 # gd-env-setup-gcp
@@ -65,28 +69,108 @@ rather than rendering them itself.
 
 ## Invocation map
 
-| Step | What this skill runs | Notes |
-|---|---|---|
-| Probe and verify local configuration | `hostprobe`, `verify.verify_all` | The machine probe plus the gcloud CLI presence check; the three private files must verify clean before anything is provisioned. |
-| Verify the gcloud login | `gcloud auth list` through `hostprobe`'s runner | `gcloud auth login` is the operator's action, never an assumed one; the tunnel authenticates with this session later, so it is verified here and again at connect. |
-| Scaffold | `make instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> ZONE=<zone>` (`VM_SIZE=` optional, default `e2-standard-2`) | Writes `remote-instances/<name>/terragrunt.hcl`; never deploys. The region derives from the zone; `REGION=` and `AMI=` are EC2-only and refused on gcp. |
-| Offer the sizing edit | None: this skill states the commonly edited inputs and waits | Machine type, volume sizes, CIDR blocks and tags are the operator's to change in the scaffolded file; this skill never edits a scaffolded file itself, and re-reads it before planning when the operator chose to. |
-| Terragrunt changes | PRECHECK-APPLY before `make instance-deploy` | Only when the deployment must be created or changed; never self-approved. |
-| Converge | `make instance-deploy INSTANCE=<name>` | Ensures the state bucket, provisions the network with its one ingress rule, the Cloud Router and NAT, the platform unit and the VM, writes the engine address record from the Terragrunt outputs, and pushes the secrets. Refuses replacement without `CONFIRM=replace`. |
-| Certificates | `certs.create_ca`, `certs.issue_server`, `certs.issue_client`, published through `certs.publish_to_secret_manager` with a `certs.SecretManagerClient` bound to the record's project | First issuance only (`## Procedure` steps 8 and 9); renewal is `gd-cert-lifecycle`'s. |
-| Forward and context | `make connect-start INSTANCE=<name>`, which opens the IAP tunnel as a background daemon | The gcp kind has no instance-side unit to start first: the VM-side contract is the startup script and its guest attributes. `make remote` is the standing form after setup. |
-| Handshake and handoff | The docker version handshake, then name `make build INSTANCE=<name>` | This skill never runs the build. |
+- Probe and verify local configuration
+  - What this skill runs: `hostprobe`, `verify.verify_all`
+  - Notes: The machine probe plus the gcloud CLI presence check; the three
+    private files must verify clean before anything is provisioned.
+- Verify the gcloud login
+  - What this skill runs: `gcloud auth list` through `hostprobe`'s runner
+  - Notes: `gcloud auth login` is the operator's action, never an assumed one;
+    the tunnel authenticates with this session later, so it is verified here and
+    again at connect.
+- Scaffold
+  - What this skill runs: `make instance-init INSTANCE=<name> CLOUD=gcp
+    PROJECT=<project-id> ZONE=<zone>` (`VM_SIZE=` optional, default
+    `e2-standard-2`)
+  - Notes: Writes `remote-instances/<name>/terragrunt.hcl`; never deploys. The
+    region derives from the zone; `REGION=` and `AMI=` are EC2-only and refused
+    on gcp.
+- Offer the sizing edit
+  - What this skill runs: None: this skill states the commonly edited inputs and
+    waits
+  - Notes: Machine type, volume sizes, CIDR blocks and tags are the operator's
+    to change in the scaffolded file; this skill never edits a scaffolded file
+    itself, and re-reads it before planning when the operator chose to.
+- Terragrunt changes
+  - What this skill runs: PRECHECK-APPLY before `make instance-deploy`
+  - Notes: Only when the deployment must be created or changed; never
+    self-approved.
+- Converge
+  - What this skill runs: `make instance-deploy INSTANCE=<name>`
+  - Notes: Ensures the state bucket, provisions the network with its one ingress
+    rule, the Cloud Router and NAT, the platform unit and the VM, writes the
+    engine address record from the Terragrunt outputs, and pushes the secrets.
+    Refuses replacement without `CONFIRM=replace`.
+- Certificates
+  - What this skill runs: `certs.create_ca`, `certs.issue_server`,
+    `certs.issue_client`, published through `certs.publish_to_secret_manager`
+    with a `certs.SecretManagerClient` bound to the record's project
+  - Notes: First issuance only (`## Procedure` steps 8 and 9); renewal is
+    `gd-cert-lifecycle`'s.
+- Forward and context
+  - What this skill runs: `make connect-start INSTANCE=<name>`, which opens the
+    IAP tunnel as a background daemon
+  - Notes: The gcp kind has no instance-side unit to start first: the VM-side
+    contract is the startup script and its guest attributes. `make remote` is
+    the standing form after setup.
+- Handshake and handoff
+  - What this skill runs: The docker version handshake, then name
+    `make build INSTANCE=<name>`
+  - Notes: This skill never runs the build.
 
 ## Checks
 
-| Check | Prevents | Failure message | Remedy |
-|---|---|---|---|
-| gcloud CLI present and logged in | every gcloud call this skill and the make targets make: provisioning, the state bucket ensure, the secret probes, and the tunnel child itself | `gcloud` is not on PATH, or `gcloud auth list` answers with no active account | State `gcloud auth login`, wait for the operator to complete the browser login, then re-probe before continuing. Never proceed on the assumption the login succeeded; the tunnel authenticates with this same session. |
-| the three private files complete and consistent | a build whose rendered configuration disagrees with the machine that pushed it | `verify.verify_all` reports a finding naming the file and the rule | Report every finding with its own remedy (`gd-env-setup-local` and `gd-env-setup-remote` own the re-render), and stop before provisioning: a gcp deploy built on inconsistent files converges the wrong configuration. |
-| PRECHECK-APPLY recorded before `make instance-deploy` | an autonomous run creating Google Cloud resources without a recorded operator confirmation | deploy reached with no recorded plan and confirmation | Present the plan output and stop until the operator confirms; record both before running the target. This skill never proceeds past PRECHECK-APPLY on its own. |
-| engine address record written | a connect with nothing to dial: no instance name, zone, project, region, secrets prefix or state bucket | no `engine-address.json` under `<certs-root>/<name>/` after the deploy | Re-run `make instance-deploy INSTANCE=<name>`, which writes the record from the Terragrunt outputs; never compose one by hand. |
-| provisioning marker reported before the first install | an install wait polling a VM whose first boot is still inside cloud-init | `GCP_PROVISIONED_TIMEOUT` elapsed with the `general-dev/provisioned` attribute still absent | Read the serial console (`gcloud compute instances get-serial-port-output`) for the cloud-init progress and any `FATAL:` line, resolve what it names, then re-run `make cert-install INSTANCE=<name>`; never shorten the wait or skip the marker. |
-| docker answers over the IAP tunnel | `make build INSTANCE=<name>`, and every command that needs the daemon reachable through the tunnel | `docker version` did not answer within `DOCKER_HANDSHAKE_TIMEOUT` over the forwarded port | Confirm the forward is open (`make connect-status INSTANCE=<name>`) and re-probe with `hostprobe.probe_docker` before continuing. An authorization failure first means the gcloud session expired: state `gcloud auth login`, wait, then `make connect-refresh INSTANCE=<name>`. |
+- gcloud CLI present and logged in
+  - Prevents: every gcloud call this skill and the make targets make:
+    provisioning, the state bucket ensure, the secret probes, and the tunnel
+    child itself
+  - Failure message: `gcloud` is not on PATH, or `gcloud auth list` answers with
+    no active account
+  - Remedy: State `gcloud auth login`, wait for the operator to complete the
+    browser login, then re-probe before continuing. Never proceed on the
+    assumption the login succeeded; the tunnel authenticates with this same
+    session.
+- the three private files complete and consistent
+  - Prevents: a build whose rendered configuration disagrees with the machine
+    that pushed it
+  - Failure message: `verify.verify_all` reports a finding naming the file and
+    the rule
+  - Remedy: Report every finding with its own remedy (`gd-env-setup-local` and
+    `gd-env-setup-remote` own the re-render), and stop before provisioning: a
+    gcp deploy built on inconsistent files converges the wrong configuration.
+- PRECHECK-APPLY recorded before `make instance-deploy`
+  - Prevents: an autonomous run creating Google Cloud resources without a
+    recorded operator confirmation
+  - Failure message: deploy reached with no recorded plan and confirmation
+  - Remedy: Present the plan output and stop until the operator confirms; record
+    both before running the target. This skill never proceeds past
+    PRECHECK-APPLY on its own.
+- engine address record written
+  - Prevents: a connect with nothing to dial: no instance name, zone, project,
+    region, secrets prefix or state bucket
+  - Failure message: no `engine-address.json` under `<certs-root>/<name>/` after
+    the deploy
+  - Remedy: Re-run `make instance-deploy INSTANCE=<name>`, which writes the
+    record from the Terragrunt outputs; never compose one by hand.
+- provisioning marker reported before the first install
+  - Prevents: an install wait polling a VM whose first boot is still inside
+    cloud-init
+  - Failure message: `GCP_PROVISIONED_TIMEOUT` elapsed with the
+    `general-dev/provisioned` attribute still absent
+  - Remedy: Read the serial console
+    (`gcloud compute instances get-serial-port-output`) for the cloud-init
+    progress and any `FATAL:` line, resolve what it names, then re-run
+    `make cert-install INSTANCE=<name>`; never shorten the wait or skip the
+    marker.
+- docker answers over the IAP tunnel
+  - Prevents: `make build INSTANCE=<name>`, and every command that needs the
+    daemon reachable through the tunnel
+  - Failure message: `docker version` did not answer within
+    `DOCKER_HANDSHAKE_TIMEOUT` over the forwarded port
+  - Remedy: Confirm the forward is open (`make connect-status INSTANCE=<name>`)
+    and re-probe with `hostprobe.probe_docker` before continuing. An
+    authorization failure first means the gcloud session expired: state
+    `gcloud auth login`, wait, then `make connect-refresh INSTANCE=<name>`.
 
 ## Procedure
 
@@ -170,15 +254,39 @@ rather than rendering them itself.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| A precondition check fails (a tool absent, the login invalid, the private files inconsistent, the plan refused, the record missing, the marker absent, the handshake unanswered) | Stop at that check. Name what failed, what it prevents, and the exact remedy. Do not run later steps that depend on it. |
-| A step needs the operator (a browser `gcloud auth login`, the sizing edit, the PRECHECK-APPLY confirmation, a Google Cloud resource only an operator may create or destroy) | State the exact command or the exact plan output, wait for the operator to act, then re-verify (the re-probe, the re-read file, or the recorded confirmation) before continuing. Never assume the action succeeded. |
-| A gate is reached | Present the evidence and stop; never self-approve. This skill reaches PRECHECK-APPLY every time it converges, and it never runs `make instance-destroy`: teardown is `gd-instance-destroy`'s, behind GATE-DESTROY. |
-| `make instance-deploy` refuses for replacement | Report the refusal verbatim: replacement is an operator decision made with `CONFIRM=replace` in their own invocation, never this skill's. |
-| An attribute wait times out | Report the deadline variable (`GCP_PROVISIONED_TIMEOUT` or `GCP_MATERIAL_APPLY_TIMEOUT`), the last observed guest attribute, and the VM's own `general-dev/error` diagnostic verbatim. Resolve the cause the diagnostic names in the project, then re-run the same command; never shorten a timeout to force a pass. |
-| The operator aborts | Nothing is provisioned until `make instance-deploy` actually runs; an abort before that leaves only the `remote-instances/<name>/` scaffold, which a later run reuses or the operator deletes. Certificate and secret writes happen only after the record exists, so an abort mid-certificate-step leaves the deployment intact and the material issuance resumable. |
-| An action the skill took did not verify (a published secret's read-back disagrees, or the handshake still fails after the re-probe) | Report the action taken, the verification that failed, and the resulting state: the material generated (and, for a publish, written but unconfirmed), the deployment provisioned, the tunnel open but the daemon unconfirmed. Never retry silently and never report success having failed. |
+- A precondition check fails (a tool absent, the login invalid, the private
+  files inconsistent, the plan refused, the record missing, the marker absent,
+  the handshake unanswered): Stop at that check. Name what failed, what it
+  prevents, and the exact remedy. Do not run later steps that depend on it.
+- A step needs the operator (a browser `gcloud auth login`, the sizing edit, the
+  PRECHECK-APPLY confirmation, a Google Cloud resource only an operator may
+  create or destroy): State the exact command or the exact plan output, wait for
+  the operator to act, then re-verify (the re-probe, the re-read file, or the
+  recorded confirmation) before continuing. Never assume the action succeeded.
+- A gate is reached: Present the evidence and stop; never self-approve. This
+  skill reaches PRECHECK-APPLY every time it converges, and it never runs
+  `make instance-destroy`: teardown is `gd-instance-destroy`'s, behind
+  GATE-DESTROY.
+- `make instance-deploy` refuses for replacement: Report the refusal verbatim:
+  replacement is an operator decision made with `CONFIRM=replace` in their own
+  invocation, never this skill's.
+- An attribute wait times out: Report the deadline variable
+  (`GCP_PROVISIONED_TIMEOUT` or `GCP_MATERIAL_APPLY_TIMEOUT`), the last observed
+  guest attribute, and the VM's own `general-dev/error` diagnostic verbatim.
+  Resolve the cause the diagnostic names in the project, then re-run the same
+  command; never shorten a timeout to force a pass.
+- The operator aborts: Nothing is provisioned until `make instance-deploy`
+  actually runs; an abort before that leaves only the `remote-instances/<name>/`
+  scaffold, which a later run reuses or the operator deletes. Certificate and
+  secret writes happen only after the record exists, so an abort
+  mid-certificate-step leaves the deployment intact and the material issuance
+  resumable.
+- An action the skill took did not verify (a published secret's read-back
+  disagrees, or the handshake still fails after the re-probe): Report the action
+  taken, the verification that failed, and the resulting state: the material
+  generated (and, for a publish, written but unconfirmed), the deployment
+  provisioned, the tunnel open but the daemon unconfirmed. Never retry silently
+  and never report success having failed.
 
 ## Related skills
 

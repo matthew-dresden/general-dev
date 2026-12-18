@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import _normalize_whitespace
 from devcontainer_config import repo
 from gd_kit import conventional
 from gd_kit.conventional import (
@@ -45,7 +46,10 @@ def test_the_types_and_the_limit_are_the_ones_the_documentation_promises() -> No
     """docs/skills.md tells authors which titles merge; the module must accept exactly those."""
     root = repo.find_root(Path(__file__).resolve().parent)
     documented = (root / "docs" / "skills.md").read_text(encoding="utf-8")
-    (sentence,) = [line for line in documented.splitlines() if "with the type one of" in line]
+    # The document wraps at 80 columns, so a list item spans several lines; a top-level item
+    # starts at column 0 with "- ", and its whitespace is collapsed before the phrases are read.
+    items = [_normalize_whitespace(item) for item in re.split(r"\n(?=- )", documented)]
+    (sentence,) = [item for item in items if "with the type one of" in item]
     listed = sentence.split("with the type one of", 1)[1].split(". ", 1)[0]
     assert tuple(re.findall(r"`([a-z]+)`", listed)) == TYPES
     assert f"at most {MAX_TITLE_LENGTH} characters" in sentence

@@ -31,26 +31,37 @@ the spec section it enforces:
    than 1024 characters (opencode's cap) and no longer than 500 characters
    (house style; both limits produce their own finding) (Section 10.2's
    "Frontmatter valid").
-2. The skill roster table in `docs/skills.md` and the directories under the
-   canonical skills root are the same set (the roster cannot drift from
-   what is installed).
+2. The skill roster list under `## The roster` in `docs/skills.md` and the
+   directories under the canonical skills root are the same set (the roster
+   cannot drift from what is installed).
 3. A skill declaring `Interview backend: <backend>` has a `## Questions`
-   table whose `Field` column, as a set, equals
+   list of `field: prompt` items whose field names, as a set, equal
    `answers.required_fields({"backend": backend, "aws_config_enabled":
    True, "host_proxy": True})` (Section 5.1's bidirectional correspondence),
    and `<backend>` is one of `answers.BACKENDS`.
-4. A `## Checks` table has unique `Check` names, unique `Failure message`
-   values, and a non-empty `Remedy` cell in every row (Section 4.2.1,
-   4.2.2, AC-4.1's distinctness requirement).
+4. A `## Checks` list has one item per check, each carrying exactly the
+   `Prevents`, `Failure message` and `Remedy` cells nested under it, with
+   unique check names, unique `Failure message` values, and a non-empty
+   `Remedy` cell in every item (Section 4.2.1, 4.2.2, AC-4.1's
+   distinctness requirement).
 5. Every bare `gd-<name>` cross-reference, in any `SKILL.md`, in
    `docs/skills.md`, or in `docs/devcontainer.md`, names a skill present in
    the roster (the reference rule, repointed from the plugin-only
    `/devcontainer:<name>` form to the agent-agnostic bare name; a dangling
    reference is the same defect either way).
 
+The roster, the questions and the checks are lists, not tables, because a
+table row that long would not fit the 80-column line the markdown lint
+enforces. `markdown_blocks.records` reads them: `- first: second` is a
+two-column row, and `- first` with nested `- Header: cell` items is a wider
+one. Their descriptions are folded for the same reason: a `description` too
+long for one line is written `description: >-` with its words on indented
+lines, and `_read_frontmatter` joins them with single spaces.
+
 Frontmatter is parsed by `_read_frontmatter`, restricted to scalar
-`key: value` lines inside the delimited block, and fails loudly (one finding
-naming the file and the offending line) on anything else. Section 3.4
+`key: value` lines (a value folded with `>-` or `>` onto indented lines
+included) inside the delimited block, and fails loudly (one finding naming
+the file and the offending line) on anything else. Section 3.4
 requires standard library only unless a dependency is justified in
 Section 6, and no dependency is justified for parsing this small a format,
 so no YAML package is used.
@@ -72,6 +83,7 @@ from typing import Any
 import pytest
 from conftest import _generated_dir
 from devcontainer_config import answers, repo
+from markdown_blocks import records, strip_code
 
 # ---------------------------------------------------------------------------
 # The checker
@@ -87,9 +99,17 @@ _SKILL_NAME_PATTERN = re.compile(r"^gd-[a-z0-9]+(-[a-z0-9]+)*$")
 _DESCRIPTION_LIMIT_OPENCODE = 1024
 _DESCRIPTION_LIMIT_HOUSE = 500
 
-_ROSTER_HEADER = "| Skill | Invocation |"
-_QUESTIONS_HEADER = "| Field | Prompt |"
-_CHECKS_HEADER = "| Check | Prevents | Failure message | Remedy |"
+# The folded-scalar indicators `_read_frontmatter` accepts after a key: the value is
+# the indented lines that follow, joined by single spaces.
+_FOLDED_INDICATORS = frozenset({">", ">-"})
+
+_ROSTER_HEADING = "## The roster"
+# A roster item opens with one token, the skill name; a prose item opens with words.
+_ROSTER_NAME_TOKEN = re.compile(r"[\w-]+")
+_QUESTIONS_HEADING = "## Questions"
+_CHECKS_HEADING = "## Checks"
+# The cells nested under each check item of a `## Checks` list.
+_CHECKS_FIELDS = frozenset({"Prevents", "Failure message", "Remedy"})
 
 _INTERVIEW_BACKEND_PATTERN = re.compile(r"^Interview backend:\s*(\S+)\s*$", re.MULTILINE)
 # A bare cross-reference: `gd-` plus at least one name segment, not preceded
@@ -186,7 +206,11 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
     the file: an absent, unterminated, or non-scalar block each produce
     their own finding naming the file (and, for a non-scalar line, the line
     number and its text) rather than being silently treated as empty
-    frontmatter. `text` is passed in rather than read here so `check_plugin`
+    frontmatter. A value too long for one line is folded: `key: >-` (or `>`)
+    followed by indented lines, which are joined with single spaces into the
+    value, so a description's length is the length of the text a reader
+    gets. An indented line outside a folded value is a non-scalar line.
+    `text` is passed in rather than read here so `check_plugin`
     reads each `SKILL.md` exactly once and reports a decode failure exactly
     once, instead of every rule that inspects the file re-reading it and
     each producing its own copy of the same finding.
@@ -205,10 +229,24 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
 
     fields: dict[str, str] = {}
     findings: list[str] = []
+    folded_key: str | None = None
+    folded_words: list[str] = []
+
+    def close_folded() -> None:
+        nonlocal folded_key
+        if folded_key is not None:
+            fields[folded_key] = " ".join(folded_words)
+            folded_key = None
+            folded_words.clear()
+
     for index in range(1, end):
         line = lines[index]
         if not line.strip():
             continue
+        if folded_key is not None and line[0] in " \t":
+            folded_words.append(line.strip())
+            continue
+        close_folded()
         match = _FRONTMATTER_LINE_PATTERN.match(line)
         if match is None:
             findings.append(
@@ -216,7 +254,12 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
                 f"'key: value' pair: {line!r}"
             )
             continue
-        fields[match.group(1)] = match.group(2).strip()
+        value = match.group(2).strip()
+        if value in _FOLDED_INDICATORS:
+            folded_key = match.group(1)
+            continue
+        fields[match.group(1)] = value
+    close_folded()
     return fields, findings
 
 
@@ -262,20 +305,52 @@ def _check_frontmatter(skill_md_path: Path, text: str) -> list[str]:
     return findings
 
 
+def _section(text: str, heading: str) -> str | None:
+    """The body of `text`'s `heading` section, up to the next `## ` heading.
+
+    `None` when `text` has no such heading, so a caller can tell "no section"
+    from "a section with nothing in it".
+    """
+    match = re.search(
+        rf"^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL
+    )
+    return match.group(1) if match is not None else None
+
+
 def _roster_names(docs_skills_path: Path, text: str) -> tuple[set[str], list[str]]:
-    """`(names, findings)` for `docs_skills_path`'s `| Skill | Invocation |` roster table.
+    """`(names, findings)` for `docs_skills_path`'s roster list under `## The roster`.
 
     `text` is `docs_skills_path`'s already-read content: `check_plugin` reads
     the roster document once (guarded by `_read_text`) and passes the result
     here and to `_check_references`, rather than each caller re-reading the
     file and risking its own copy of a decode-failure finding.
+
+    A roster item is `- <skill name>: <invocation text>`; an item of the
+    section whose first cell is not a single name token (prose has spaces) is
+    skipped, and a name that breaks the roster pattern is still a roster item,
+    so the frontmatter rule reports it once, not twice. An
+    item that names a skill and says nothing after it is a finding: the
+    invocation text is what the roster is for.
     """
-    rows, findings = _parse_markdown_table(docs_skills_path, text, _ROSTER_HEADER)
-    return {row["Skill"] for row in rows if row.get("Skill")}, findings
+    section = _section(text, _ROSTER_HEADING)
+    if section is None:
+        return set(), [f"{docs_skills_path}: has no {_ROSTER_HEADING!r} section"]
+    names: set[str] = set()
+    findings: list[str] = []
+    for record in records(section):
+        name = strip_code(record.first)
+        if not _ROSTER_NAME_TOKEN.fullmatch(name):
+            continue
+        names.add(name)
+        if not record.second:
+            findings.append(
+                f"{docs_skills_path}: roster item {name!r} has no invocation text after its name"
+            )
+    return names, findings
 
 
 def _check_roster(skills_root: Path, docs_skills_path: Path, roster: set[str]) -> list[str]:
-    """Rule 5: the roster table's skill names and the canonical skills root's
+    """Rule 5: the roster list's skill names and the canonical skills root's
     directory names are the same set.
     """
     if not docs_skills_path.is_file():
@@ -293,14 +368,14 @@ def _check_roster(skills_root: Path, docs_skills_path: Path, roster: set[str]) -
         )
     for name in sorted(directories - roster):
         findings.append(
-            f"{skills_root / name}: skill directory has no roster row in {docs_skills_path}"
+            f"{skills_root / name}: skill directory has no roster item in {docs_skills_path}"
         )
     return findings
 
 
 def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> list[str]:
-    """Rule 6: `Interview backend` is valid, and `## Questions`' `Field` column
-    matches `required_fields`.
+    """Rule 6: `Interview backend` is valid, and `## Questions`' field names match
+    `required_fields`.
     """
     match = _INTERVIEW_BACKEND_PATTERN.search(text)
     if match is None:
@@ -314,8 +389,14 @@ def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> lis
             f"the accepted backends: {accepted}"
         ]
 
-    rows, findings = _parse_markdown_table(skill_md_path, text, _QUESTIONS_HEADER)
-    declared = {row["Field"] for row in rows if row.get("Field")}
+    section = _section(text, _QUESTIONS_HEADING)
+    findings: list[str] = []
+    declared: set[str] = set()
+    for record in records(section) if section is not None else []:
+        field_name = strip_code(record.first)
+        declared.add(field_name)
+        if not record.second:
+            findings.append(f"{skill_md_path}: '## Questions' item '{field_name}' has no prompt")
     expected = set(
         answers_module.required_fields(
             {"backend": backend, "aws_config_enabled": True, "host_proxy": True}
@@ -324,51 +405,64 @@ def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> lis
 
     for field_name in sorted(expected - declared):
         findings.append(
-            f"{skill_md_path}: '## Questions' table is missing required field "
+            f"{skill_md_path}: '## Questions' list is missing required field "
             f"'{field_name}' for backend '{backend}'"
         )
     for field_name in sorted(declared - expected):
         if field_name not in answers_module.FIELDS_BY_NAME:
             findings.append(
-                f"{skill_md_path}: '## Questions' table declares field "
+                f"{skill_md_path}: '## Questions' list declares field "
                 f"'{field_name}', which is not a field 'answers' declares"
             )
         else:
             findings.append(
-                f"{skill_md_path}: '## Questions' table declares field "
+                f"{skill_md_path}: '## Questions' list declares field "
                 f"'{field_name}', which is not required for backend '{backend}'"
             )
     return findings
 
 
-def _check_checks_table(skill_md_path: Path, text: str) -> list[str]:
-    """Rule 7: `## Checks` has unique `Check` names, unique failure messages, and
-    no empty `Remedy`.
+def _check_checks_list(skill_md_path: Path, text: str) -> list[str]:
+    """Rule 7: `## Checks` items carry exactly the `_CHECKS_FIELDS` cells, with unique
+    check names, unique failure messages, and no empty `Remedy`.
+
+    An item of the section with no nested cell at all is prose and is skipped;
+    one with some cells but not exactly the expected three is a finding naming
+    the cells it has and the cells expected.
     """
-    rows, findings = _parse_markdown_table(skill_md_path, text, _CHECKS_HEADER)
+    section = _section(text, _CHECKS_HEADING)
+    findings: list[str] = []
 
     seen_names: set[str] = set()
     message_owner: dict[str, str] = {}
-    for row in rows:
-        name = row.get("Check", "")
-        message = row.get("Failure message", "")
-        remedy = row.get("Remedy", "")
+    for record in records(section) if section is not None else []:
+        if not record.fields:
+            continue
+        name = record.first
+        if set(record.fields) != _CHECKS_FIELDS:
+            findings.append(
+                f"{skill_md_path}: '## Checks' item '{name}' has cells "
+                f"{sorted(record.fields)}, expected {sorted(_CHECKS_FIELDS)}"
+            )
+            continue
+        message = record.fields["Failure message"]
+        remedy = record.fields["Remedy"]
 
         if name in seen_names:
-            findings.append(f"{skill_md_path}: '## Checks' table has duplicate check name '{name}'")
+            findings.append(f"{skill_md_path}: '## Checks' list has duplicate check name '{name}'")
         else:
             seen_names.add(name)
 
         if message in message_owner:
             findings.append(
-                f"{skill_md_path}: '## Checks' table has duplicate failure message "
-                f"'{message}' (rows '{message_owner[message]}' and '{name}')"
+                f"{skill_md_path}: '## Checks' list has duplicate failure message "
+                f"'{message}' (items '{message_owner[message]}' and '{name}')"
             )
         else:
             message_owner[message] = name
 
         if not remedy:
-            findings.append(f"{skill_md_path}: '## Checks' row '{name}' has an empty remedy")
+            findings.append(f"{skill_md_path}: '## Checks' item '{name}' has an empty remedy")
 
     return findings
 
@@ -434,7 +528,7 @@ def check_plugin(
         skill_texts[skill_md_path] = text
         findings.extend(_check_frontmatter(skill_md_path, text))
         findings.extend(_check_questions(skill_md_path, text, answers_module))
-        findings.extend(_check_checks_table(skill_md_path, text))
+        findings.extend(_check_checks_list(skill_md_path, text))
 
     docs_text: str | None = None
     if docs_skills_path.is_file():
@@ -470,7 +564,7 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
     """A skill dict that passes every rule on its own, for `name` and interview `backend`.
 
     `backend=None` omits the `Interview backend:` line and the `##
-    Questions` table entirely, matching a skill (like `gd-env-doctor` or
+    Questions` list entirely, matching a skill (like `gd-env-doctor` or
     `gd-container-lifecycle`) that asks nothing from `answers.FIELDS` (spec
     Section 4.2's "Asks: Nothing").
     """
@@ -529,20 +623,19 @@ def _render_skill_md(skill: dict[str, Any]) -> str:
     if skill.get("interview_backend"):
         lines.append(f"Interview backend: {skill['interview_backend']}")
         lines.append("")
-        lines.append("## Questions")
+        lines.append(_QUESTIONS_HEADING)
         lines.append("")
-        lines.append(_QUESTIONS_HEADER)
-        lines.append("|---|---|")
         for field_name, prompt in skill["questions"]:
-            lines.append(f"| {field_name} | {prompt} |")
+            lines.append(f"- {field_name}: {prompt}")
         lines.append("")
 
-    lines.append("## Checks")
+    lines.append(_CHECKS_HEADING)
     lines.append("")
-    lines.append(_CHECKS_HEADER)
-    lines.append("|---|---|---|---|")
     for check_name, prevents, message, remedy in skill["checks"]:
-        lines.append(f"| {check_name} | {prevents} | {message} | {remedy} |")
+        lines.append(f"- {check_name}")
+        lines.append(f"  - Prevents: {prevents}")
+        lines.append(f"  - Failure message: {message}")
+        lines.append(f"  - Remedy: {remedy}".rstrip())
     lines.append("")
 
     extra_body = skill.get("extra_body", "")
@@ -553,16 +646,9 @@ def _render_skill_md(skill: dict[str, Any]) -> str:
 
 
 def _render_docs(roster: list[str], extra: str) -> str:
-    lines = [
-        "# Synthesized skills",
-        "",
-        "## Roster",
-        "",
-        _ROSTER_HEADER,
-        "|---|---|",
-    ]
+    lines = ["# Synthesized skills", "", _ROSTER_HEADING, ""]
     for name in roster:
-        lines.append(f"| {name} | {name} |")
+        lines.append(f"- {name}: `{name}`")
     lines.append("")
     if extra:
         lines.append(extra)
@@ -578,8 +664,8 @@ def _write_tree(tmp_path: Path, spec: dict[str, Any]) -> tuple[Path, Path, Path]
     `docs/skills.md` instead of being built from `spec["roster"]` and
     `spec["docs_extra"]` via `_render_docs`, mirroring the per-skill `"raw"`
     escape hatch `_render_skill_md` already provides. This is what lets a
-    negative case write a roster table row whose cell count cannot be
-    produced by `_render_docs`'s one-name-per-row loop.
+    negative case write a roster item `_render_docs`'s one-name-per-item loop
+    cannot produce.
     """
     root = _generated_dir(tmp_path, "checkout")
     skills_root = root / ".agents" / "skills"
@@ -765,10 +851,15 @@ def test_skill_md_description_at_each_limit_passes(tmp_path: Path) -> None:
             "name: gd-sample\n"
             "description: The gd-sample skill.\n"
             "not-a-scalar-line\n"
-            "---\n\n"
-            "## Checks\n\n" + _CHECKS_HEADER + "\n|---|---|---|---|\n| c | p | m | r |\n",
+            "---\n\n" + _CHECKS_HEADING + "\n\n"
+            "- c\n  - Prevents: p\n  - Failure message: m\n  - Remedy: r\n",
             ("is not a scalar 'key: value' pair", "not-a-scalar-line"),
             id="non-scalar-line",
+        ),
+        pytest.param(
+            "---\nname: gd-sample\ndescription: d\n  stray continuation\n---\n",
+            ("is not a scalar 'key: value' pair", "stray continuation"),
+            id="indented-line-outside-a-folded-value",
         ),
     ],
 )
@@ -836,7 +927,7 @@ def test_skill_md_unreadable_is_a_finding(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_roster_row_with_no_directory_is_a_finding(tmp_path: Path) -> None:
+def test_roster_item_with_no_directory_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         spec["roster"] = ["gd-ghost-skill"]
 
@@ -845,7 +936,7 @@ def test_roster_row_with_no_directory_is_a_finding(tmp_path: Path) -> None:
     assert "roster names skill 'gd-ghost-skill' with no directory" in findings[0]
 
 
-def test_directory_with_no_roster_row_is_a_finding(tmp_path: Path) -> None:
+def test_directory_with_no_roster_item_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         spec["skills"]["gd-orphan-skill"] = _default_skill("gd-orphan-skill", backend=None)
         spec["roster"] = []
@@ -853,7 +944,7 @@ def test_directory_with_no_roster_row_is_a_finding(tmp_path: Path) -> None:
     findings = _lint(tmp_path, mutate)
     assert len(findings) == 1
     assert "gd-orphan-skill" in findings[0]
-    assert "has no roster row" in findings[0]
+    assert "has no roster item" in findings[0]
 
 
 def test_missing_docs_path_is_a_finding(tmp_path: Path) -> None:
@@ -879,7 +970,7 @@ def test_missing_docs_path_is_a_finding(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _questions_table_missing_required_field_mutate(spec: dict[str, Any]) -> None:
+def _questions_list_missing_required_field_mutate(spec: dict[str, Any]) -> None:
     skill = _default_skill("gd-sample", backend="local")
     skill["questions"] = [
         (name, prompt) for name, prompt in skill["questions"] if name != "developer_name"
@@ -888,28 +979,28 @@ def _questions_table_missing_required_field_mutate(spec: dict[str, Any]) -> None
     spec["roster"] = ["gd-sample"]
 
 
-def _questions_table_invented_field_mutate(spec: dict[str, Any]) -> None:
+def _questions_list_invented_field_mutate(spec: dict[str, Any]) -> None:
     skill = _default_skill("gd-sample", backend="local")
     skill["questions"].append(("not_a_real_field", "Prompt for not_a_real_field"))
     spec["skills"]["gd-sample"] = skill
     spec["roster"] = ["gd-sample"]
 
 
-def test_questions_table_missing_a_required_field_is_a_finding(tmp_path: Path) -> None:
-    findings = _lint(tmp_path, _questions_table_missing_required_field_mutate)
+def test_questions_list_missing_a_required_field_is_a_finding(tmp_path: Path) -> None:
+    findings = _lint(tmp_path, _questions_list_missing_required_field_mutate)
     assert len(findings) == 1
     assert "missing required field 'developer_name'" in findings[0]
     assert "backend 'local'" in findings[0]
 
 
-def test_questions_table_with_invented_field_is_a_finding(tmp_path: Path) -> None:
-    findings = _lint(tmp_path, _questions_table_invented_field_mutate)
+def test_questions_list_with_invented_field_is_a_finding(tmp_path: Path) -> None:
+    findings = _lint(tmp_path, _questions_list_invented_field_mutate)
     assert len(findings) == 1
     assert "declares field 'not_a_real_field'" in findings[0]
     assert "not a field 'answers' declares" in findings[0]
 
 
-def test_questions_table_with_field_not_required_for_backend_is_a_finding(tmp_path: Path) -> None:
+def test_questions_list_with_field_not_required_for_backend_is_a_finding(tmp_path: Path) -> None:
     """A field `answers` declares, but that is not required for the declared backend,
     is a third distinct finding from both the missing-required-field and the
     invented-field cases (a `local`-backend skill has no business asking a
@@ -930,8 +1021,8 @@ def test_questions_table_with_field_not_required_for_backend_is_a_finding(tmp_pa
 
 
 def test_missing_and_invented_field_findings_are_distinct(tmp_path: Path) -> None:
-    missing_findings = _lint(tmp_path, _questions_table_missing_required_field_mutate)
-    invented_findings = _lint(tmp_path, _questions_table_invented_field_mutate)
+    missing_findings = _lint(tmp_path, _questions_list_missing_required_field_mutate)
+    invented_findings = _lint(tmp_path, _questions_list_invented_field_mutate)
     assert len(missing_findings) == 1
     assert len(invented_findings) == 1
     assert missing_findings != invented_findings
@@ -953,11 +1044,11 @@ def test_interview_backend_outside_backends_is_a_finding(tmp_path: Path) -> None
 
 
 # ---------------------------------------------------------------------------
-# Rule 4: ## Checks table
+# Rule 4: ## Checks list
 # ---------------------------------------------------------------------------
 
 
-def test_checks_table_duplicate_check_name_is_a_finding(tmp_path: Path) -> None:
+def test_checks_list_duplicate_check_name_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-doctor", backend=None)
         skill["checks"] = [
@@ -973,7 +1064,7 @@ def test_checks_table_duplicate_check_name_is_a_finding(tmp_path: Path) -> None:
     assert not any("empty remedy" in finding for finding in findings)
 
 
-def test_checks_table_duplicate_failure_message_is_a_finding(tmp_path: Path) -> None:
+def test_checks_list_duplicate_failure_message_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-doctor", backend=None)
         skill["checks"] = [
@@ -989,7 +1080,7 @@ def test_checks_table_duplicate_failure_message_is_a_finding(tmp_path: Path) -> 
     assert not any("empty remedy" in finding for finding in findings)
 
 
-def test_checks_table_empty_remedy_is_a_finding(tmp_path: Path) -> None:
+def test_checks_list_empty_remedy_is_a_finding(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-doctor", backend=None)
         skill["checks"] = [
@@ -1001,7 +1092,7 @@ def test_checks_table_empty_remedy_is_a_finding(tmp_path: Path) -> None:
 
     findings = _lint(tmp_path, mutate)
     assert len(findings) == 1
-    assert "'## Checks' row 'check-a' has an empty remedy" in findings[0]
+    assert "'## Checks' item 'check-a' has an empty remedy" in findings[0]
 
 
 # ---------------------------------------------------------------------------
@@ -1078,30 +1169,20 @@ def test_reference_pattern_ignores_non_name_forms(tmp_path: Path, prose: str) ->
 # ---------------------------------------------------------------------------
 
 
-def _mis_columned_roster_row_mutate(spec: dict[str, Any]) -> None:
-    """A roster table row with one cell under a two-column header.
+def _roster_item_without_invocation_text_mutate(spec: dict[str, Any]) -> None:
+    """A roster item that names a skill and says nothing after it.
 
-    `_render_docs` always emits one `| name | name |` row per roster entry,
-    so this uses `docs_raw` to write a row `_render_docs` could never
-    produce -- the input class a hand-authored roster row is most likely to
-    get wrong (Approach's rationale for this case).
+    `_render_docs` always emits `- name: `name``, so this uses `docs_raw` to
+    write an item it could never produce -- the input class a hand-authored
+    roster item is most likely to get wrong.
     """
     spec["docs_raw"] = "\n".join(
-        [
-            "# Synthesized skills",
-            "",
-            "## Roster",
-            "",
-            _ROSTER_HEADER,
-            "|---|---|",
-            "| gd-doctor |",
-            "",
-        ]
+        ["# Synthesized skills", "", _ROSTER_HEADING, "", "- gd-doctor", ""]
     )
 
 
-def _unescaped_pipe_checks_row_mutate(spec: dict[str, Any]) -> None:
-    """A `## Checks` row with an unescaped `|`, producing two extra cells."""
+def _checks_item_missing_a_cell_mutate(spec: dict[str, Any]) -> None:
+    """A `## Checks` item with a `Prevents` and a `Failure message` cell but no `Remedy`."""
     raw = "\n".join(
         [
             _FRONTMATTER_DELIMITER,
@@ -1109,11 +1190,11 @@ def _unescaped_pipe_checks_row_mutate(spec: dict[str, Any]) -> None:
             "description: The gd-doctor skill.",
             _FRONTMATTER_DELIMITER,
             "",
-            "## Checks",
+            _CHECKS_HEADING,
             "",
-            _CHECKS_HEADER,
-            "|---|---|---|---|",
-            "| check-a | prevents a | message | a | remedy with | an extra pipe |",
+            "- check-a",
+            "  - Prevents: prevents a",
+            "  - Failure message: message",
             "",
         ]
     )
@@ -1121,23 +1202,46 @@ def _unescaped_pipe_checks_row_mutate(spec: dict[str, Any]) -> None:
     spec["roster"] = ["gd-doctor"]
 
 
+def _question_without_a_prompt_mutate(spec: dict[str, Any]) -> None:
+    """A `## Questions` item that names a field and asks nothing."""
+    skill = _default_skill("gd-sample", backend="local")
+    skill["questions"][0] = (skill["questions"][0][0], "")
+    spec["skills"]["gd-sample"] = skill
+    spec["roster"] = ["gd-sample"]
+
+
+def _no_roster_section_mutate(spec: dict[str, Any]) -> None:
+    """A roster document with no `## The roster` heading at all."""
+    spec["docs_raw"] = "# Synthesized skills\n\nNo roster here.\n"
+
+
 @pytest.mark.parametrize(
     ("mutate", "expected_substrings"),
     [
         pytest.param(
-            _mis_columned_roster_row_mutate,
-            ("skills.md", "line 7", "'| gd-doctor |'", "has 1 cell(s)", "declares 2 column(s)"),
-            id="mis-columned-roster-row",
+            _roster_item_without_invocation_text_mutate,
+            ("skills.md", "roster item 'gd-doctor'", "no invocation text"),
+            id="roster-item-without-invocation-text",
         ),
         pytest.param(
-            _unescaped_pipe_checks_row_mutate,
+            _checks_item_missing_a_cell_mutate,
             (
                 "SKILL.md",
-                "line 10",
-                "has 6 cell(s)",
-                "declares 4 column(s)",
+                "'## Checks' item 'check-a'",
+                "['Failure message', 'Prevents']",
+                "expected ['Failure message', 'Prevents', 'Remedy']",
             ),
-            id="unescaped-pipe-checks-row",
+            id="checks-item-missing-a-cell",
+        ),
+        pytest.param(
+            _question_without_a_prompt_mutate,
+            ("SKILL.md", "'## Questions' item", "has no prompt"),
+            id="question-without-a-prompt",
+        ),
+        pytest.param(
+            _no_roster_section_mutate,
+            ("skills.md", "has no '## The roster' section"),
+            id="no-roster-section",
         ),
     ],
 )
@@ -1156,6 +1260,92 @@ def test_checker_never_raises_on_malformed_input(
         )
 
 
+# ---------------------------------------------------------------------------
+# Folded frontmatter values
+# ---------------------------------------------------------------------------
+
+_SKILL_PATH = Path("gd-sample") / "SKILL.md"
+
+
+@pytest.mark.parametrize(
+    ("block", "expected"),
+    [
+        pytest.param(
+            "name: gd-sample\ndescription: >-\n  First words\n  and the rest.\n",
+            {"name": "gd-sample", "description": "First words and the rest."},
+            id="folded-strip",
+        ),
+        pytest.param(
+            "description: >\n  First\n  second\nname: gd-sample\n",
+            {"description": "First second", "name": "gd-sample"},
+            id="folded-then-another-key",
+        ),
+        pytest.param(
+            "description: >-\n  one\n\n  two\nname: x\n",
+            {"description": "one two", "name": "x"},
+            id="blank-line-inside-a-folded-value",
+        ),
+        pytest.param(
+            "name: gd-sample\ndescription: plain value\n",
+            {"name": "gd-sample", "description": "plain value"},
+            id="plain-scalar",
+        ),
+        pytest.param(
+            "description: >-\n",
+            {"description": ""},
+            id="folded-with-no-lines",
+        ),
+    ],
+)
+def test_a_folded_frontmatter_value_is_joined_with_single_spaces(
+    block: str, expected: dict[str, str]
+) -> None:
+    fields, findings = _read_frontmatter(_SKILL_PATH, f"---\n{block}---\n")
+
+    assert findings == []
+    assert fields == expected
+
+
+def test_a_literal_block_scalar_is_not_a_supported_frontmatter_value() -> None:
+    """Only `>` and `>-` fold; `|` keeps newlines, which a one-line value cannot hold."""
+    fields, findings = _read_frontmatter(
+        _SKILL_PATH, "---\nname: gd-sample\ndescription: |\n  kept\n  lines\n---\n"
+    )
+
+    assert fields == {"name": "gd-sample", "description": "|"}
+    assert any("is not a scalar 'key: value' pair" in finding for finding in findings)
+    assert any("kept" in finding for finding in findings)
+
+
+def test_a_folded_description_is_measured_after_it_is_joined(tmp_path: Path) -> None:
+    """The length limits apply to the text a reader gets, not to any one wrapped line."""
+    words = ["w" * 99] * 6
+    folded = "\n".join(f"  {word}" for word in words)
+    joined_length = len(" ".join(words))
+    raw = f"---\nname: gd-sample\ndescription: >-\n{folded}\n---\n"
+    assert joined_length > _DESCRIPTION_LIMIT_HOUSE
+
+    def mutate(spec: dict[str, Any]) -> None:
+        spec["skills"]["gd-sample"] = {"raw": raw}
+        spec["roster"] = ["gd-sample"]
+
+    findings = _lint(tmp_path, mutate)
+
+    assert len(findings) == 1
+    assert f"'description' is {joined_length} characters" in findings[0]
+    assert f"over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit" in findings[0]
+
+
+def test_a_folded_description_within_the_limit_passes(tmp_path: Path) -> None:
+    raw = "---\nname: gd-sample\ndescription: >-\n  A short\n  folded value.\n---\n"
+
+    def mutate(spec: dict[str, Any]) -> None:
+        spec["skills"]["gd-sample"] = {"raw": raw}
+        spec["roster"] = ["gd-sample"]
+
+    assert _lint(tmp_path, mutate) == []
+
+
 def test_checker_returns_no_findings_for_an_all_valid_tree(tmp_path: Path) -> None:
     def mutate(spec: dict[str, Any]) -> None:
         spec["skills"]["gd-sample"] = _default_skill("gd-sample", backend="local")
@@ -1168,7 +1358,7 @@ def test_checker_returns_no_findings_for_an_all_valid_tree(tmp_path: Path) -> No
 
 def test_real_repository_has_no_findings() -> None:
     """Rules 1 through 5 hold over the real checkout: the canonical roster at
-    `.agents/skills`, the roster table in `docs/skills.md`, and the two
+    `.agents/skills`, the roster list in `docs/skills.md`, and the two
     documents that carry bare-name references all agree. This is also the
     suite a later work unit observes fail the moment it adds a roster row
     before adding the directory (or vice versa), and observes pass once both

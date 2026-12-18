@@ -281,7 +281,8 @@ def _fake_gcloud_bin(tmp_path: Path, log: Path, capture: Path) -> str:
         'previous=""\n'
         'mode=""\n'
         'for argument in "$@"; do\n'
-        '  if [ "$mode" = "" ] && { [ "$previous" = "create" ] || [ "$previous" = "add" ]; }; then\n'
+        '  if [ "$mode" = "" ] && '
+        '{ [ "$previous" = "create" ] || [ "$previous" = "add" ]; }; then\n'
         '    secret="$argument"\n'
         '    mode="capturing"\n'
         "  fi\n"
@@ -487,7 +488,8 @@ def test_push_secrets_gcp_delivery_probes_each_secret_and_mixes_create_with_add(
         f"secrets describe {_RESOLVER_PREFIX}-profile-map --project {_RESOLVER_PROJECT}"
     )
     assert calls[3].startswith(
-        f"secrets versions add {_RESOLVER_PREFIX}-profile-map --project {_RESOLVER_PROJECT} --data-file="
+        f"secrets versions add {_RESOLVER_PREFIX}-profile-map "
+        f"--project {_RESOLVER_PROJECT} --data-file="
     )
     assert not any("secrets create" in call and "profile-map" in call for call in calls), (
         "the present secret must never take the create path"

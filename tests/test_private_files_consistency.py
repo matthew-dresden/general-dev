@@ -25,8 +25,8 @@ comparison away from putting that secret in a pytest failure log.
 
 from __future__ import annotations
 
-import re
 import os
+import re
 import subprocess
 import tempfile
 import uuid

@@ -45,7 +45,7 @@ def _tracked_files() -> list[str]:
 
 
 def test_the_data_file_lists_the_paths_it_declares() -> None:
-    """A parser that silently stopped matching would make this module pass while checking nothing."""
+    """A parser that silently stopped matching would pass this module while checking nothing."""
     paths = _deleted_paths()
     assert all(path.endswith(".md") for path in paths), paths
 

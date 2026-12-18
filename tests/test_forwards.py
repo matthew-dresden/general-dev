@@ -24,7 +24,9 @@ import json
 import os
 import signal
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 import pytest
 from devcontainer_config import forwards, instances
@@ -217,8 +219,8 @@ def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
     spawner = _Spawner(pid=_fake_pid(777))
     port_probe_calls: list[str] = []
 
-    def runner(command: object, timeout_seconds: float | None) -> CommandResult:
-        port_probe_calls.append(" ".join(str(part) for part in command))  # type: ignore[arg-type]
+    def runner(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+        port_probe_calls.append(" ".join(str(part) for part in command))
         return CommandResult(
             exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
         )
@@ -649,7 +651,7 @@ def test_stop_child_signals_the_process_group_with_the_escalation(
                 raise subprocess.TimeoutExpired(cmd="child", timeout=timeout)
             return 0
 
-    forwards._stop_child(_StubbornChild())  # type: ignore[arg-type]
+    forwards._stop_child(cast("subprocess.Popen[bytes]", _StubbornChild()))
 
     assert sent == [
         (4711, signal.SIGINT),
@@ -679,7 +681,7 @@ def test_stop_child_treats_a_vanished_group_as_already_stopped(
             waits.append(timeout)
             return 0
 
-    forwards._stop_child(_Child())  # type: ignore[arg-type]
+    forwards._stop_child(cast("subprocess.Popen[bytes]", _Child()))
 
     assert sent == [(5, signal.SIGINT)], "only the first signal is sent before the exit wins"
     assert waits == [None], "the vanished group reaps the child and returns"

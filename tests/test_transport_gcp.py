@@ -38,6 +38,7 @@ import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from conftest import _repo_root
@@ -307,8 +308,8 @@ def _kill_once_handler_installed(
     installed = threading.Event()
     real_signal = signal.signal
 
-    def intercept(signum: int, handler: object) -> object:
-        result = real_signal(signum, handler)  # type: ignore[arg-type]
+    def intercept(signum: int, handler: Any) -> object:
+        result = real_signal(signum, handler)
         if signum == signal.SIGTERM:
             installed.set()
         return result
@@ -420,7 +421,7 @@ def test_gcp_values_refuses_a_malformed_zone_and_project() -> None:
         {"instance_name": _NAME, "zone": _ZONE, "project_id": "ab"},
     ):
         with pytest.raises(transport_gcp.GCPConfigError) as exc_info:
-            transport_gcp.gcp_values(record, instance=_NAME)  # type: ignore[arg-type]
+            transport_gcp.gcp_values(record, instance=_NAME)
 
         message = str(exc_info.value)
         assert "malformed" in message

@@ -1221,10 +1221,10 @@ def test_pump_forwards_tcp_eof_as_one_empty_frame_and_keeps_the_pipe_alive() -> 
     transport_azure = _import_transport_azure()
     local, remote = socket.socketpair()
     websocket = _FakeBridgeWebSocket([])
-    bridge = transport_azure._Bridge(local, websocket)  # type: ignore[arg-type]
+    bridge = transport_azure._Bridge(local, websocket)
     pump = threading.Thread(
         target=transport_azure._pump_tcp_to_websocket,
-        args=(bridge, local, websocket),  # type: ignore[arg-type]
+        args=(bridge, local, websocket),
         daemon=True,
     )
     try:
@@ -1253,7 +1253,7 @@ def test_the_sentinel_and_shutdown_are_guarded_to_one_per_direction() -> None:
     transport_azure = _import_transport_azure()
     local, remote = socket.socketpair()
     websocket = _FakeBridgeWebSocket([])
-    bridge = transport_azure._Bridge(local, websocket)  # type: ignore[arg-type]
+    bridge = transport_azure._Bridge(local, websocket)
     try:
         assert bridge.note_peer_eof() is False, "one direction's EOF alone keeps the pipe open"
         bridge.forward_tcp_eof()
@@ -1281,7 +1281,7 @@ def test_bridge_half_closes_the_client_when_the_peer_sends_the_sentinel() -> Non
     try:
         transport_azure.bridge_connection(
             local,
-            sender_opener=lambda: websocket,  # type: ignore[arg-type,return-value]
+            sender_opener=lambda: websocket,
             registry=transport_azure._BridgeRegistry(),
             namespace=_NAMESPACE,
         )

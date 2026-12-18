@@ -47,17 +47,18 @@ import json
 import os
 import subprocess
 import sys
+from typing import Any, NoReturn
 
 SETTING = "resmon.disk.drives"
 MOUNTS = "/proc/self/mounts"
 
 
-def fail(message):
+def fail(message: str) -> NoReturn:
     sys.stderr.write(f"resmon-disks: {message}\n")
     raise SystemExit(1)
 
 
-def unescape(field):
+def unescape(field: str) -> str:
     """A mount field as the kernel writes it, with its octal escapes resolved."""
     for escape, character in (
         ("\\040", " "),
@@ -69,14 +70,14 @@ def unescape(field):
     return field
 
 
-def mount_table():
+def mount_table() -> list[tuple[str, str]]:
     """(source, mount point) for every mounted filesystem, in kernel order."""
     try:
         with open(MOUNTS, encoding="utf-8") as handle:
             lines = handle.readlines()
     except OSError as error:
         fail(f"{MOUNTS} could not be read ({error}), so no mount can be resolved")
-    table = []
+    table: list[tuple[str, str]] = []
     for line in lines:
         fields = line.split()
         if len(fields) >= 2:
@@ -84,7 +85,7 @@ def mount_table():
     return table
 
 
-def workspace_mount(table, root):
+def workspace_mount(table: list[tuple[str, str]], root: str) -> str:
     """The mount holding the workspace: the shallowest one at or under root."""
     under = [point for _, point in table if point == root or point.startswith(root + "/")]
     if not under:
@@ -104,14 +105,14 @@ def workspace_mount(table, root):
     return shallowest[0]
 
 
-def filesystem_of(point):
+def filesystem_of(point: str) -> int | None:
     try:
         return os.stat(point).st_dev
     except OSError:
         return None
 
 
-def check_reportable(mount, device, table):
+def check_reportable(mount: str, device: str, table: list[tuple[str, str]]) -> None:
     """Reject a source resmon cannot match to exactly one filesystem."""
     sharing = sorted({point for source, point in table if source == device})
     filesystems = {filesystem_of(point) for point in sharing}
@@ -127,7 +128,7 @@ def check_reportable(mount, device, table):
         )
 
 
-def device_for(mount):
+def device_for(mount: str) -> str:
     """The device backing a mount point, as df reports it and resmon matches it."""
     result = subprocess.run(
         ["df", "--output=source", mount],
@@ -146,21 +147,22 @@ def device_for(mount):
     return lines[1]
 
 
-def load(path):
+def load(path: str) -> dict[str, Any]:
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     if not text.strip():
         return {}
+    remedy = "It is written by VS Code; fix or remove it and reattach."
     try:
-        return json.loads(text)
+        loaded = json.loads(text)
     except ValueError as error:
-        fail(
-            f"{path} is not valid JSON ({error}). It is written by VS Code; fix or remove "
-            "it and reattach."
-        )
+        fail(f"{path} is not valid JSON ({error}). {remedy}")
+    if not isinstance(loaded, dict):
+        fail(f"{path} must hold a JSON object. {remedy}")
+    return loaded
 
 
-def main():
+def main() -> None:
     table = mount_table()
     named = os.environ.get("RESMON_DISK_MOUNTS")
     if named is None:
@@ -180,7 +182,7 @@ def main():
         )
         return
 
-    devices = []
+    devices: list[str] = []
     for mount in mounts:
         device = device_for(mount)
         check_reportable(mount, device, table)

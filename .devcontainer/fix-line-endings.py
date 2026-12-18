@@ -16,7 +16,7 @@ skipped_count = 0
 error_count = 0
 
 
-def convert_file(file_path):
+def convert_file(file_path: Path) -> bool:
     """Convert a single file from CRLF to LF if it's a text file."""
     global converted_count, skipped_count, error_count
 
@@ -55,7 +55,7 @@ def convert_file(file_path):
         return False
 
 
-def main():
+def main() -> None:
     """Main function to process all files in the workspace."""
     global converted_count, skipped_count, error_count
     workspace_path = Path(os.getcwd())

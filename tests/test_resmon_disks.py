@@ -265,6 +265,18 @@ def test_a_settings_file_that_is_not_json_is_refused_with_the_remedy(
     )
 
 
+@pytest.mark.parametrize("body", ["[]", "3", '"text"', "null"])
+def test_a_settings_file_that_is_not_a_json_object_is_refused_with_the_remedy(
+    body: str, script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(body, encoding="utf-8")
+    assert _exit_message(script.load, capsys, str(path)) == (
+        f"{_PREFIX}{path} must hold a JSON object. It is written by VS Code; fix or "
+        "remove it and reattach.\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------

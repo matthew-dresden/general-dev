@@ -16,6 +16,7 @@ import os
 import platform
 import re
 import sys
+from typing import Any, NoReturn
 
 FULL_LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
 
@@ -28,13 +29,15 @@ USER_DIR_TEMPLATES = {
 
 MATCH_ON = ("key", "command", "when")
 
+Binding = dict[str, Any]
 
-def fail(message):
+
+def fail(message: str) -> NoReturn:
     sys.stderr.write(f"vscode-keybindings-install: {message}\n")
     raise SystemExit(1)
 
 
-def refuse_inside_container():
+def refuse_inside_container() -> None:
     present = [name for name in CONTAINER_MARKERS if os.environ.get(name)]
     if not present:
         return
@@ -46,7 +49,7 @@ def refuse_inside_container():
     )
 
 
-def user_directory():
+def user_directory() -> str:
     override = os.environ.get("VSCODE_USER_DIR")
     if override:
         return os.path.expanduser(override)
@@ -69,7 +72,7 @@ def user_directory():
     return os.path.expanduser(os.path.join(*template).format(app=app))
 
 
-def load_desired(path):
+def load_desired(path: str) -> list[Binding]:
     if not os.path.exists(path):
         fail(f"{path} does not exist, so there are no keybindings to apply")
     with open(path, encoding="utf-8") as handle:
@@ -88,7 +91,7 @@ def load_desired(path):
     return desired
 
 
-def load_current(path):
+def load_current(path: str) -> list[Binding]:
     if not os.path.exists(path):
         return []
     with open(path, encoding="utf-8") as handle:
@@ -107,11 +110,11 @@ def load_current(path):
     return current
 
 
-def identity(binding):
+def identity(binding: Binding) -> tuple[Any, ...]:
     return tuple(binding.get(field) for field in MATCH_ON)
 
 
-def back_up(path):
+def back_up(path: str) -> str:
     backup = f"{path}.pre-devcontainer.bak"
     if os.path.exists(backup):
         return backup
@@ -122,7 +125,7 @@ def back_up(path):
     return backup
 
 
-def main():
+def main() -> None:
     refuse_inside_container()
 
     source = os.environ.get(
@@ -143,7 +146,7 @@ def main():
     current = load_current(path)
     existing = {identity(binding): binding for binding in current}
 
-    added = []
+    added: list[Binding] = []
     for binding in desired:
         held = existing.get(identity(binding))
         if held is None:

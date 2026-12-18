@@ -450,7 +450,7 @@ def test_coverage_help_row_advertised_once_in_quality() -> None:
 
 # ---------------------------------------------------------------------------
 # The prose gate (Track A): `lint-prose` in the lint composition and
-# .PHONY, the `PROSE_FILES` derivation's excludes, and the checker on disk.
+# .PHONY, the `PROSE_FILES` derivation, and the checker on disk.
 # The checker's behavior is pinned in tests/test_prose_style.py; this file
 # is the established home for the Makefile wiring (the same role
 # `test_lint_secrets_recipe_forwards_range_variable_to_the_cli` and
@@ -483,16 +483,11 @@ def test_lint_prose_recipe_runs_the_checker_over_prose_files() -> None:
     assert "python3 .devcontainer/lint-prose.py $(PROSE_FILES)" in recipe
 
 
-def test_prose_files_derivation_carries_the_three_excludes() -> None:
-    """PROSE_FILES is the MD_FILES find minus the skills roster, CLAUDE.md and tests/."""
+def test_prose_files_is_every_tracked_file() -> None:
+    """PROSE_FILES is git's own list of tracked files: no find, no exclusion."""
     match = re.search(r"^PROSE_FILES \?= (.+)$", _makefile_text(), re.MULTILINE)
     assert match is not None, "no PROSE_FILES derivation found in Makefile"
-    derivation = match.group(1)
-    assert "-name '*.md'" in derivation
-    assert "$(LINT_EXCLUDES)" in derivation, "PROSE_FILES must derive from LINT_EXCLUDES"
-    assert "-not -path './.agents/skills/*'" in derivation
-    assert "-not -name 'CLAUDE.md'" in derivation
-    assert "-not -path './tests/*'" in derivation
+    assert match.group(1) == "$(shell git ls-files)"
 
 
 def test_prose_checker_exists_beside_its_json_sibling() -> None:

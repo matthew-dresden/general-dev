@@ -1,0 +1,664 @@
+"""Every linter and checker here runs with its rules intact.
+
+The policy, stated once: no linter is turned off, loosened, given an ignore
+list or pointed away from a path. A finding is fixed in the code or the
+document that carries it. The only suppressions the owner approved are the
+four bandit skips, which `tests/test_lint_security.py` pins exactly and ties to
+their issues; this module takes that list from there instead of repeating it.
+
+What the tests here pin, in four layers.
+
+1. Config. The linters' own configuration files carry only keys that cannot
+   hide a finding: `.pymarkdown.json` enables the front-matter parser
+   extension and nothing else (an extension changes how the file is parsed, not
+   which rule runs), and every `[tool.*]` table in `pyproject.toml` is limited
+   to an approved vocabulary of keys, with the strength-setting values (strict
+   typing, rule selection, line length, branch coverage and the coverage floor)
+   held where they are or tighter. No other linter has a config file.
+2. Scope. The Makefile hands each linter every tracked file of its kind: the
+   file sets come from `git ls-files`, there is no exclusion list, and no
+   linter runs with a severity floor, a skip list or an ignore flag. The tests
+   run `make -n` on the real Makefile and compare the files it would hand
+   each tool with git's own list.
+3. Inline suppressions. No tracked file carries a directive that tells a tool
+   to look away from a line: Python comments are read with `tokenize`, so a
+   directive named in a string or a docstring is not mistaken for one. The
+   shell directives that help shellcheck read a script (`source=<path>` and
+   `shell=<dialect>`) suppress nothing and are allowed, `source=/dev/null`
+   and `disable=` are not.
+4. Behavior. A scratch checkout of the tracked files is seeded with one
+   defect at a time (a long line, a bold line standing in for a heading, a
+   repeated heading, inline HTML, an em dash, an info-level shell finding),
+   each under a path the old exclusions skipped, and the real lint target must
+   fail naming the defect. A clean scratch checkout passes the same targets,
+   so a failure is the seed's.
+
+Every character the checks look for is built at run time with `chr`, so this
+file never contains the dash it forbids.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tokenize
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
+from gitfixtures import hermetic_git_env
+from test_lint_security import _SKIPS as BANDIT_APPROVED_SKIPS
+
+_ROOT = find_root(Path(__file__).resolve().parent)
+_EM_DASH = chr(0x2014)
+
+# A bounded safety net for the subprocesses this module runs, configurable per the
+# repository rule that no timeout is hard coded. Not a readiness wait.
+_TIMEOUT_ENV_VAR = "LINT_POLICY_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 300.0
+
+
+def _timeout() -> float:
+    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+
+
+def _git(root: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=hermetic_git_env(os.environ),
+        timeout=_timeout(),
+    )
+    assert done.returncode == 0, f"git {' '.join(args)} failed: {done.stderr}"
+    return done.stdout
+
+
+def _tracked(root: Path = _ROOT, *pathspec: str) -> list[str]:
+    """Every file git tracks under `root`, optionally narrowed by `pathspec`."""
+    listing = _git(root, "ls-files", "-z", "--", *pathspec)
+    return sorted(name for name in listing.split("\0") if name)
+
+
+def _read(root: Path, relative: str) -> str:
+    return (root / relative).read_text(encoding="utf-8")
+
+
+_SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|z|da|k)?sh\b")
+
+
+def _is_shell_script(root: Path, relative: str) -> bool:
+    """True for a `.sh` file and for any tracked file whose first line is a shell shebang."""
+    if relative.endswith(".sh"):
+        return True
+    path = root / relative
+    if path.is_symlink() or not path.is_file():
+        return False
+    with path.open("rb") as handle:
+        return _SHELL_SHEBANG.match(handle.readline(200)) is not None
+
+
+def _shell_scripts(root: Path = _ROOT) -> list[str]:
+    return [name for name in _tracked(root) if _is_shell_script(root, name)]
+
+
+# ---------------------------------------------------------------------------
+# Layer 1: configuration
+# ---------------------------------------------------------------------------
+
+# Config files of linters this repository does not use. One appearing means a second
+# place a rule could be switched off; the repository's linters read `pyproject.toml`
+# and `.pymarkdown.json` and nothing else.
+_FOREIGN_LINTER_CONFIGS = frozenset(
+    {
+        ".codespellrc",
+        ".shellcheckrc",
+        "actionlint.yaml",
+        "actionlint.yml",
+        ".actionlint.yaml",
+        ".actionlint.yml",
+        ".markdownlint.json",
+        ".markdownlint.jsonc",
+        ".markdownlint.yaml",
+        ".markdownlint.yml",
+        ".markdownlint-cli2.jsonc",
+        ".markdownlint-cli2.yaml",
+        ".markdownlintignore",
+        ".pymarkdown",
+        ".pymarkdown.yaml",
+        ".pymarkdown.yml",
+        "ruff.toml",
+        ".ruff.toml",
+        "mypy.ini",
+        ".mypy.ini",
+        "setup.cfg",
+        "tox.ini",
+        ".coveragerc",
+        ".bandit",
+        ".banditrc",
+        "pytest.ini",
+        ".flake8",
+        ".pylintrc",
+        ".yamllint",
+        ".yamllint.yaml",
+        ".yamllint.yml",
+        ".eslintrc",
+        ".eslintrc.json",
+        ".eslintignore",
+        ".prettierignore",
+        ".tflint.hcl",
+        ".trivyignore",
+        ".checkov.yaml",
+        ".checkov.yml",
+        ".gitleaksignore",
+    }
+)
+
+
+def test_no_other_linter_has_a_config_file() -> None:
+    found = [name for name in _tracked() if Path(name).name in _FOREIGN_LINTER_CONFIGS]
+    assert not found, f"linter config files outside pyproject.toml and .pymarkdown.json: {found}"
+
+
+def test_pymarkdown_runs_with_its_defaults() -> None:
+    """Only the front-matter parser extension is configured, and no rule is.
+
+    The extension makes the parser read a `---` block at the top of a skill as
+    YAML metadata instead of as a thematic break and a heading. It changes what
+    the file is parsed as, not which rule runs, so every rule keeps its default.
+    """
+    config = json.loads(_read(_ROOT, ".pymarkdown.json"))
+    assert config == {"extensions": {"front-matter": {"enabled": True}}}
+
+
+# The keys each `[tool.*]` table of pyproject.toml may carry. A leaf is `{}`. A key not
+# named here (an ignore, an exclude, an omit, a per-file override, a new tool table)
+# fails the test below and has to be argued for.
+_APPROVED_TOOL_KEYS: dict[str, Any] = {
+    "uv": {"package": {}},
+    "pytest": {"ini_options": {"testpaths": {}, "pythonpath": {}}},
+    "coverage": {
+        "run": {"branch": {}, "source": {}},
+        "report": {"fail_under": {}, "show_missing": {}},
+    },
+    "ruff": {"target-version": {}, "line-length": {}, "lint": {"select": {}}},
+    "mypy": {"python_version": {}, "strict": {}},
+    "bandit": {"skips": {}},
+}
+
+
+def _pyproject() -> dict[str, Any]:
+    return tomllib.loads(_read(_ROOT, "pyproject.toml"))
+
+
+def _unapproved(actual: dict[str, Any], approved: dict[str, Any], prefix: str) -> list[str]:
+    """The dotted names of every key in `actual` that `approved` does not name."""
+    found: list[str] = []
+    for key, value in actual.items():
+        dotted = f"{prefix}.{key}"
+        if key not in approved:
+            found.append(dotted)
+        elif isinstance(value, dict):
+            found.extend(_unapproved(value, approved[key], dotted))
+    return found
+
+
+def test_pyproject_tool_tables_carry_only_approved_keys() -> None:
+    assert _unapproved(_pyproject()["tool"], _APPROVED_TOOL_KEYS, "tool") == []
+
+
+def test_the_bandit_allowlist_is_the_four_approved_skips() -> None:
+    assert sorted(_pyproject()["tool"]["bandit"]["skips"]) == sorted(BANDIT_APPROVED_SKIPS)
+
+
+def test_the_rule_strength_settings_are_not_loosened() -> None:
+    tool = _pyproject()["tool"]
+    assert tool["mypy"]["strict"] is True
+    assert {"E", "F", "I", "B", "UP"} <= set(tool["ruff"]["lint"]["select"])
+    assert tool["ruff"]["line-length"] <= 100
+    assert tool["coverage"]["run"]["branch"] is True
+    assert tool["coverage"]["report"]["fail_under"] >= 90
+
+
+# ---------------------------------------------------------------------------
+# Layer 2: scope
+# ---------------------------------------------------------------------------
+
+
+def _makefile() -> str:
+    return _read(_ROOT, "Makefile")
+
+
+def _assignment(name: str) -> str:
+    match = re.search(rf"^{name}\s*[?:]?=\s*(.+)$", _makefile(), re.MULTILINE)
+    assert match is not None, f"no `{name}` assignment in the Makefile"
+    return match.group(1).strip()
+
+
+def test_the_makefile_keeps_no_exclusion_list() -> None:
+    assert "LINT_EXCLUDES" not in _makefile()
+
+
+_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "SPELL_FILES", "PROSE_FILES")
+
+# What would narrow a file set: a find exclusion, a grep filter, a pathspec exclusion, or
+# a tree named for skipping.
+_EXCLUSION_MARKERS = ("-not ", "grep -v", ":(exclude)", "':!", "devbench", "node_modules", "repos/")
+
+
+@pytest.mark.parametrize("variable", _FILE_SET_VARIABLES)
+def test_each_file_set_comes_from_git_and_names_no_exclusion(variable: str) -> None:
+    derivation = _assignment(variable)
+    assert "git ls-files" in derivation, f"{variable} must list the tracked files"
+    assert "find " not in derivation, f"{variable} must not walk the working tree"
+    named = [marker for marker in _EXCLUSION_MARKERS if marker in derivation]
+    assert not named, f"{variable} names an exclusion: {named}"
+
+
+# Flags that switch a rule off, floor its severity, skip a path or hide a finding, per tool.
+_NARROWING_FLAGS = re.compile(
+    r"(?<![\w-])(?:"
+    r"--severity|--exclude|--extend-exclude|--ignore|--extend-ignore|--skip|--disable|"
+    r"--disable-rules|--ignore-words|--ignore-words-list|--ignore-regex|--ignore-multiline-regex|"
+    r"--select-none|--no-strict|--set|--ignore-missing-imports|--exit-zero|--exit-code=0|"
+    r"-S|-e|-d|-L|-I|-x|-X"
+    r")(?![\w-])"
+)
+
+_LINT_COMMAND_VARIABLES = (
+    "MARKDOWN_LINT",
+    "SPELL_LINT",
+    "SHELL_LINT",
+    "PYTHON_LINT",
+    "TYPE_LINT",
+    "SECURITY_LINT",
+    "WORKFLOW_LINT",
+)
+
+
+@pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
+def test_no_lint_command_carries_a_flag_that_narrows_it(variable: str) -> None:
+    command = _assignment(variable)
+    assert _NARROWING_FLAGS.search(command) is None, f"{variable} is `{command}`"
+
+
+def _recipe(target: str) -> str:
+    match = re.search(rf"^{re.escape(target)}:.*\n((?:\t.*\n|\n(?=\t))*)", _makefile(), re.M)
+    assert match is not None, f"no `{target}` recipe in the Makefile"
+    return match.group(1)
+
+
+_LINT_TARGETS = (
+    "lint-md",
+    "lint-sh",
+    "lint-json",
+    "lint-spell",
+    "lint-prose",
+    "lint-python",
+    "lint-types",
+    "lint-security",
+    "lint-workflows",
+)
+
+
+@pytest.mark.parametrize("target", _LINT_TARGETS)
+def test_no_lint_recipe_swallows_a_failure_or_passes_a_narrowing_flag(target: str) -> None:
+    recipe = _recipe(target)
+    assert "|| true" not in recipe, f"{target} swallows a failure"
+    assert "|| :" not in recipe, f"{target} swallows a failure"
+    flags = _NARROWING_FLAGS.findall(recipe)
+    assert not flags, f"{target} passes {flags}"
+
+
+def test_the_shell_check_runs_at_shellchecks_default_severity() -> None:
+    assert _assignment("SHELL_LINT") == "$(UVX) --from shellcheck-py shellcheck"
+    assert re.search(r"^\t@\$\(SHELL_LINT\) \$\(SH_FILES\)$", _recipe("lint-sh"), re.M)
+
+
+def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
+    """The tracked files `make -n <target>` would hand `tool`, in the order given."""
+    done = subprocess.run(
+        ["make", "-n", "-s", target],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=hermetic_git_env(os.environ),
+        timeout=_timeout(),
+    )
+    assert done.returncode == 0, done.stderr
+    commands = [line for line in done.stdout.splitlines() if tool in line]
+    assert len(commands) == 1, f"expected one `{tool}` command in:\n{done.stdout}"
+    known_set = set(known)
+    return [token for token in shlex.split(commands[0]) if token in known_set]
+
+
+_FILE_SET_TARGETS = (
+    ("lint-md", "pymarkdownlnt", lambda: _tracked(_ROOT, "*.md")),
+    ("lint-spell", "codespell", lambda: _tracked(_ROOT, "*.md")),
+    ("lint-json", "lint-json.py", lambda: _tracked(_ROOT, "*.json")),
+    ("lint-prose", "lint-prose.py", lambda: _tracked(_ROOT)),
+    ("lint-sh", "shellcheck", _shell_scripts),
+)
+
+
+@pytest.mark.parametrize(
+    ("target", "tool", "expected"), _FILE_SET_TARGETS, ids=[row[0] for row in _FILE_SET_TARGETS]
+)
+def test_each_target_is_handed_every_tracked_file_of_its_kind(
+    target: str, tool: str, expected: Any
+) -> None:
+    wanted = expected()
+    handed = _dry_run_files(target, tool, _tracked())
+    assert sorted(handed) == wanted
+    assert len(handed) == len(set(handed)), f"{target} hands a file over twice"
+
+
+def test_every_tracked_shell_script_is_checked_whatever_its_name() -> None:
+    """The scripts with no `.sh` suffix (the opencode wrappers) are shell scripts too."""
+    suffixless = [name for name in _shell_scripts() if not name.endswith(".sh")]
+    assert suffixless, "the repository tracks shell scripts with no .sh suffix"
+    handed = _dry_run_files("lint-sh", "shellcheck", _tracked())
+    assert set(suffixless) <= set(handed)
+
+
+# ---------------------------------------------------------------------------
+# Layer 3: inline suppressions
+# ---------------------------------------------------------------------------
+
+_PYTHON_DIRECTIVE = re.compile(
+    r"\bnoqa\b|\bnosec\b|\bskipcq\b|type:\s*ignore|pragma:\s*no\s*(?:cover|branch)"
+    r"|\b(?:pylint|mypy|pyright|ruff|flake8|isort|fmt|yapf|black|coverage):"
+    r"\s*(?:disable|ignore|off|skip|noqa)",
+    re.IGNORECASE,
+)
+
+_COMMENT_DIRECTIVE = re.compile(
+    r"\bnoqa\b|\bnosec\b|\bnosemgrep\b|\bnolint\b|\bskipcq\b"
+    r"|shellcheck\s+disable\s*=|shellcheck\s+source\s*=\s*/dev/null"
+    r"|tflint-ignore|checkov:skip|tfsec:ignore|trivy:ignore"
+    r"|codespell:\s*ignore|codespell-ignore|eslint-disable|@ts-ignore|@ts-nocheck"
+    r"|prettier-ignore",
+    re.IGNORECASE,
+)
+
+_MARKDOWN_DIRECTIVE = re.compile(r"<!--\s*(?:pymarkdown|markdownlint|codespell)", re.IGNORECASE)
+
+
+def _python_suppressions(source: str) -> list[tuple[int, str]]:
+    """`(line, comment)` for each COMMENT token carrying a suppression directive.
+
+    `tokenize` yields comments only, so a directive that a string, a docstring or
+    a test fixture merely spells out is not reported.
+    """
+    found: list[tuple[int, str]] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT and _PYTHON_DIRECTIVE.search(token.string):
+            found.append((token.start[0], token.string.strip()))
+    return found
+
+
+def _text_suppressions(name: str, text: str) -> list[tuple[int, str]]:
+    """`(line, text)` for each comment in a non-Python file that carries a directive."""
+    found: list[tuple[int, str]] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if name.endswith(".md"):
+            if _MARKDOWN_DIRECTIVE.search(line):
+                found.append((number, line.strip()))
+        elif name.endswith((".js", ".mjs")):
+            comment = line[line.find("//") :] if "//" in line else ""
+            if comment and _COMMENT_DIRECTIVE.search(comment):
+                found.append((number, line.strip()))
+        elif name.endswith(".json"):
+            continue
+        elif "#" in line and _COMMENT_DIRECTIVE.search(line[line.index("#") :]):
+            found.append((number, line.strip()))
+    return found
+
+
+def test_no_tracked_file_carries_an_inline_suppression() -> None:
+    offenders: list[str] = []
+    for name in _tracked():
+        path = _ROOT / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        hits = (
+            _python_suppressions(text) if name.endswith(".py") else _text_suppressions(name, text)
+        )
+        offenders.extend(f"{name}:{number}: {line}" for number, line in hits)
+    assert not offenders, "inline suppressions found:\n" + "\n".join(offenders)
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "# noqa: E501",
+        "# nosec B105",
+        "# type: ignore[arg-type]",
+        "# pragma: no cover",
+        "# pylint: disable=unused-import",
+        "# fmt: off",
+    ],
+)
+def test_the_python_scan_reports_a_directive_in_a_comment(comment: str) -> None:
+    assert _python_suppressions(f"value = 1  {comment}\n") != []
+
+
+def test_the_python_scan_ignores_a_directive_spelled_in_a_string() -> None:
+    assert _python_suppressions('text = "# noqa: E501"\n') == []
+
+
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("run.sh", "# shellcheck disable=SC2016"),
+        ("run.sh", "# shellcheck source=/dev/null"),
+        ("notes.md", "<!-- pymarkdown disable-next-line MD013 -->"),
+        ("notes.md", "<!-- markdownlint-disable -->"),
+        ("main.tf", "# tflint-ignore: terraform_required_version"),
+        ("ci.yml", "# nosemgrep"),
+    ],
+)
+def test_the_text_scan_reports_a_directive_in_a_comment(name: str, line: str) -> None:
+    assert _text_suppressions(name, f"{line}\n") != []
+
+
+@pytest.mark.parametrize(
+    "line", ["# shellcheck source=lib.sh", "# shellcheck shell=bash", "# an ordinary comment"]
+)
+def test_the_text_scan_allows_the_directives_that_only_help_shellcheck_read(line: str) -> None:
+    assert _text_suppressions("run.sh", f"{line}\n") == []
+
+
+# ---------------------------------------------------------------------------
+# Layer 4: behavior, against a scratch checkout of the tracked files
+# ---------------------------------------------------------------------------
+
+
+def _checkout_copy(destination: Path) -> Path:
+    """A git repository at `destination` holding a copy of every tracked file."""
+    for name in _tracked():
+        source = _ROOT / name
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_symlink():
+            os.symlink(os.readlink(source), target)
+        else:
+            shutil.copy2(source, target)
+    _git(destination, "init", "-q")
+    _git(destination, "add", "-f", ".")
+    return destination
+
+
+@pytest.fixture(scope="module")
+def clean_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return _checkout_copy(tmp_path_factory.mktemp("lint-clean"))
+
+
+def _seeded_checkout(clean: Path, destination: Path, seeds: dict[str, str]) -> Path:
+    shutil.copytree(clean, destination, symlinks=True)
+    for name, content in seeds.items():
+        path = destination / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        existing = path.read_text(encoding="utf-8") if path.exists() else ""
+        path.write_text(existing + content, encoding="utf-8")
+        _git(destination, "add", "-f", name)
+    return destination
+
+
+def _make(checkout: Path, target: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["make", target],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=hermetic_git_env(os.environ),
+        timeout=_timeout(),
+    )
+
+
+_LONG_LINE = "A seeded paragraph line that runs on well past the eighty column limit. " * 3
+_SEEDS_FOR_MARKDOWN: dict[str, tuple[str, str, str]] = {
+    "a long line": ("docs/seeded-long-line.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a bold line standing in for a heading": (
+        "docs/seeded-bold-heading.md",
+        "# Seed\n\n**Bold words standing in for a heading**\n\nBody text.\n",
+        "MD036",
+    ),
+    "a heading repeated under another parent": (
+        "docs/seeded-repeated-heading.md",
+        "# First\n\n## Same\n\nText.\n\n# Second\n\n## Same\n\nText.\n",
+        "MD024",
+    ),
+    "inline HTML": (
+        "docs/seeded-inline-html.md",
+        "# Seed\n\n<details>\n<summary>Open</summary>\n\nHidden text.\n\n</details>\n",
+        "MD033",
+    ),
+    "a long line under repos/": ("repos/seed/README.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a long line under node_modules/": (
+        "node_modules/seed/README.md",
+        f"# Seed\n\n{_LONG_LINE}\n",
+        "MD013",
+    ),
+    "a long line under devbench/": ("devbench/seed.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a long line under tests/": ("tests/seeded.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a long line in a skill": (
+        ".agents/skills/gd-help/SKILL.md",
+        f"\n{_LONG_LINE}\n",
+        "MD013",
+    ),
+}
+
+
+def test_a_clean_checkout_passes_the_markdown_lint(clean_checkout: Path) -> None:
+    done = _make(clean_checkout, "lint-md")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("defect", sorted(_SEEDS_FOR_MARKDOWN))
+def test_the_markdown_lint_fails_on(defect: str, clean_checkout: Path, tmp_path: Path) -> None:
+    path, content, rule = _SEEDS_FOR_MARKDOWN[defect]
+    checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", {path: content})
+    done = _make(checkout, "lint-md")
+    assert done.returncode != 0, f"`make lint-md` passed with {defect} in {path}"
+    assert rule in done.stdout + done.stderr
+    assert path in done.stdout + done.stderr
+
+
+_DASH_SEEDS: dict[str, tuple[str, str]] = {
+    "a skill": (".agents/skills/gd-help/SKILL.md", f"\nA clause{_EM_DASH}split here.\n"),
+    "a document": ("docs/devcontainer.md", f"\nA clause{_EM_DASH}split here.\n"),
+    "a markdown fixture under tests/": ("tests/data/deleted-documents.md", f"a{_EM_DASH}b\n"),
+    "CLAUDE.md": ("CLAUDE.md", f"\nA clause{_EM_DASH}split here.\n"),
+    "a fenced code block": ("docs/seeded-fence.md", f"# Seed\n\n```sh\necho a{_EM_DASH}b\n```\n"),
+    "a Python comment": ("tests/conftest.py", f"\n# a clause{_EM_DASH}split here\n"),
+    "a shell script": (".devcontainer/project-setup.sh", f"\n# a clause{_EM_DASH}split here\n"),
+    "a workflow": (".github/workflows/ci.yml", f"\n# a clause{_EM_DASH}split here\n"),
+}
+
+
+def test_a_clean_checkout_passes_the_dash_check(clean_checkout: Path) -> None:
+    done = _make(clean_checkout, "lint-prose")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("where", sorted(_DASH_SEEDS))
+def test_the_dash_check_fails_on_an_em_dash_in(
+    where: str, clean_checkout: Path, tmp_path: Path
+) -> None:
+    path, content = _DASH_SEEDS[where]
+    checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", {path: content})
+    done = _make(checkout, "lint-prose")
+    assert done.returncode != 0, f"`make lint-prose` passed with an em dash in {path}"
+    assert path in done.stderr
+    assert "em dash" in done.stderr
+
+
+_SHELL_SEEDS: dict[str, tuple[str, str]] = {
+    "a script with a .sh suffix": (
+        ".devcontainer/seeded.sh",
+        "#!/usr/bin/env bash\nset -euo pipefail\necho '$HOME'\n",
+    ),
+    "a script with no suffix": (
+        ".devcontainer/opencode/bin/seeded",
+        "#!/usr/bin/env bash\nset -euo pipefail\necho '$HOME'\n",
+    ),
+}
+
+
+def test_a_clean_checkout_passes_the_shell_lint(clean_checkout: Path) -> None:
+    done = _make(clean_checkout, "lint-sh")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("defect", sorted(_SHELL_SEEDS))
+def test_the_shell_lint_fails_on_an_info_level_finding_in(
+    defect: str, clean_checkout: Path, tmp_path: Path
+) -> None:
+    path, content = _SHELL_SEEDS[defect]
+    checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", {path: content})
+    done = _make(checkout, "lint-sh")
+    assert done.returncode != 0, f"`make lint-sh` passed with an info finding in {path}"
+    assert "SC2016" in done.stdout + done.stderr
+    assert path in done.stdout + done.stderr
+
+
+# ---------------------------------------------------------------------------
+# The docs say so, once
+# ---------------------------------------------------------------------------
+
+_STATEMENT = "every linter runs with its rules intact"
+
+
+def _normalized(text: str) -> str:
+    return re.sub(r"\s+", " ", text).lower()
+
+
+def test_exactly_one_doc_says_every_linter_runs_with_its_rules_intact() -> None:
+    saying = [
+        name
+        for name in _tracked(_ROOT, "*.md")
+        if not (_ROOT / name).is_symlink() and _STATEMENT in _normalized(_read(_ROOT, name))
+    ]
+    assert saying == ["docs/devcontainer.md"]
+
+
+def test_no_doc_describes_the_old_exclusion_list() -> None:
+    describing = [
+        name
+        for name in _tracked(_ROOT, "*.md")
+        if not (_ROOT / name).is_symlink() and "LINT_EXCLUDES" in _read(_ROOT, name)
+    ]
+    assert describing == []

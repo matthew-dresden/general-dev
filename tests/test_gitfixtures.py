@@ -4,12 +4,20 @@ A guarded Claude Code session reaches `git` through the environment: a global co
 `core.hooksPath` through `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`.
 Configuration that arrives that way outranks a repository's own, so every fixture commit ran the
 session's hooks and was refused, and the suite failed on a laptop where it passes on a CI runner.
-`hermetic_git_env` drops that configuration, and the autouse `_hermetic_git` fixture in
-`tests/conftest.py` applies it to the whole run.
+`hermetic_git_env` drops that configuration, and the `pytest_configure` hook in
+`tests/conftest.py` applies it to the whole run, before any test module is imported.
 
-These tests pin both halves: the function by what it removes and keeps, and the behavior by a real
-`git commit` that a hook injected through the environment refuses and the scrubbed environment lets
-through. The hook is a generated Python script, so the case needs no shell.
+The same function drops the variables that name which repository git acts on. Git exports them to
+every hook it runs, so a suite started by the pre-push hook inherits `GIT_DIR`, and every fixture
+`git init`, `git add` and `git commit` would act on the repository that runs the tests instead of
+the temporary directory they were given. Test modules also ask git for the repository root while
+they are imported, which is before any fixture runs, so the scrub has to be in place by then.
+
+These tests pin both halves of each: the function by what it removes and keeps, and the behavior by
+a real `git commit` that a hook injected through the environment refuses and the scrubbed
+environment lets through, and by a nested pytest run, started with a hook's `GIT_DIR` and
+`GIT_INDEX_FILE` pointing at a throwaway repository, that must leave that repository as it was. The
+hook is a generated Python script, so the case needs no shell.
 """
 
 from __future__ import annotations
@@ -21,8 +29,10 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+import gitfixtures
 import pytest
-from gitfixtures import generated_root, hermetic_git_env
+from devcontainer_config.repo import find_root
+from gitfixtures import commit_text, generated_root, hermetic_git_env, init_repo, rev_parse
 
 _DROPPED = [
     "GIT_CONFIG_SYSTEM",
@@ -111,3 +121,116 @@ def test_the_whole_run_carries_no_injected_git_configuration() -> None:
     """The autouse fixture applied the scrub: this fails when it is removed or stops working."""
     assert os.environ.get("GIT_CONFIG_GLOBAL") == os.devnull
     assert not [name for name in os.environ if re.match(r"GIT_CONFIG_(COUNT|KEY_|VALUE_)", name)]
+
+
+# ---------------------------------------------------------------------------
+# the repository a hook names
+# ---------------------------------------------------------------------------
+
+_REPOSITORY_LOCATING = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+]
+
+_TIMEOUT_ENV_VAR = "GIT_ISOLATION_TEST_TIMEOUT_SECONDS"
+
+# Taken while this module is imported, which is before any fixture has run: pytest imports every
+# test module to collect it, and several of them ask git for the repository root at import time.
+_REPOSITORY_ENV_AT_COLLECTION = [name for name in _REPOSITORY_LOCATING if name in os.environ]
+_ROOT_AT_COLLECTION = find_root(Path(__file__).resolve().parent)
+
+
+@pytest.mark.parametrize("name", _REPOSITORY_LOCATING)
+def test_a_variable_that_names_the_repository_to_act_on_is_dropped(name: str) -> None:
+    assert name not in hermetic_git_env({name: "/the/repository/that/runs/the/tests"})
+
+
+def test_the_repository_locating_variables_are_one_named_constant() -> None:
+    """The scrub is derived from the constant, so a variable added to it is dropped too."""
+    assert set(gitfixtures.REPOSITORY_LOCATING_VARIABLES) >= set(_REPOSITORY_LOCATING)
+    scrubbed = hermetic_git_env({name: "x" for name in gitfixtures.REPOSITORY_LOCATING_VARIABLES})
+    assert not set(gitfixtures.REPOSITORY_LOCATING_VARIABLES) & set(scrubbed)
+
+
+def test_the_whole_run_names_no_repository_for_git_to_act_on() -> None:
+    """The scrub covers the run: a hook's GIT_DIR cannot reach a fixture's git."""
+    assert not [name for name in _REPOSITORY_LOCATING if name in os.environ]
+
+
+def test_the_scrub_is_in_place_before_any_test_module_is_imported() -> None:
+    """A fixture runs after collection, too late for a module that asks git while it is imported."""
+    assert _REPOSITORY_ENV_AT_COLLECTION == []
+    assert _ROOT_AT_COLLECTION.resolve() == Path(__file__).resolve().parent.parent
+
+
+def test_a_fixture_commit_lands_in_the_fixture_repository(tmp_path: Path) -> None:
+    """Also a probe the nested run below starts, with a hook's environment around it."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit = commit_text(root, "seed.txt", "seed\n", "seed")
+
+    assert rev_parse(root, "HEAD") == commit
+    git_dir = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--absolute-git-dir"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert Path(git_dir).resolve() == (root / ".git").resolve()
+
+
+def _fingerprint(repository: Path) -> dict[str, object]:
+    """What a stray `add` or `commit` would change: the index file, HEAD, status and the refs."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repository), *args], capture_output=True, text=True, check=True
+        ).stdout
+
+    return {
+        "index": (repository / ".git" / "index").read_bytes(),
+        "head": git("rev-parse", "HEAD"),
+        "status": git("status", "--porcelain"),
+        "refs": git("for-each-ref"),
+    }
+
+
+def test_a_run_started_by_a_git_hook_never_acts_on_the_repository_the_hook_names(
+    tmp_path: Path,
+) -> None:
+    """What `git push` does: the pre-push hook runs `make test` with GIT_DIR set, and the suite's
+    own git repositories must still be the ones in their temporary directories."""
+    victim = generated_root(tmp_path)
+    init_repo(victim)
+    commit_text(victim, "seed.txt", "seed\n", "seed")
+    before = _fingerprint(victim)
+    hook_env = {
+        **os.environ,
+        "GIT_DIR": str(victim / ".git"),
+        "GIT_INDEX_FILE": str(victim / ".git" / "index"),
+    }
+    root = find_root(Path(__file__).resolve().parent)
+    module = Path(__file__).relative_to(root)
+    probes = [
+        f"{module}::test_a_fixture_commit_lands_in_the_fixture_repository",
+        f"{module}::test_the_scrub_is_in_place_before_any_test_module_is_imported",
+    ]
+
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-q", *probes],
+        cwd=root,
+        env=hook_env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=float(os.environ.get(_TIMEOUT_ENV_VAR, "120")),
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _fingerprint(victim) == before

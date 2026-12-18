@@ -58,6 +58,7 @@ jobs:
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Install build prerequisites
+        shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -65,6 +66,7 @@ jobs:
           sudo npm install -g @devcontainers/cli
 
       - name: Install terraform and terragrunt
+        shell: bash
         run: |
           set -euo pipefail
           wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
@@ -77,6 +79,7 @@ jobs:
           terragrunt --version
 
       - name: Enable the APIs a fresh project needs
+        shell: bash
         run: |
           set -euo pipefail
           for api in compute.googleapis.com secretmanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com storage.googleapis.com sts.googleapis.com; do
@@ -86,6 +89,7 @@ jobs:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
 
       - name: Scaffold the disposable gcp instance
+        shell: bash
         run: |
           set -euo pipefail
           make instance-init INSTANCE=gcp-e2e CLOUD=gcp PROJECT="$GCP_PROJECT" ZONE=us-east4-a
@@ -93,6 +97,7 @@ jobs:
           GCP_PROJECT: ${{ vars.GCP_PROJECT }}
 
       - name: Create the publishable configuration files
+        shell: bash
         run: |
           set -euo pipefail
           # The runner's checkout carries no shell.env (gitignored by
@@ -102,24 +107,29 @@ jobs:
           make init
 
       - name: Converge (state store, provision, certify, publish)
+        shell: bash
         run: |
           set -euo pipefail
           make instance-deploy INSTANCE=gcp-e2e
 
       - name: Verify certificates
+        shell: bash
         run: |
           set -euo pipefail
           make cert-status
 
       - name: Open the IAP forward and prove the daemon answers
+        shell: bash
         run: |
           set -euo pipefail
           make connect-start INSTANCE=gcp-e2e
           ctx=$(docker context ls --format '{{.Name}}' | grep gcp-e2e)
           docker --context "$ctx" version
-          docker --context "$ctx" info --format '{{.SecurityOptions}}' | grep -qi rootless
+          security_options=$(docker --context "$ctx" info --format '{{.SecurityOptions}}')
+          grep -qi rootless <<<"$security_options"
 
       - name: Power-cycle the VM and re-prove the daemon
+        shell: bash
         run: |
           set -euo pipefail
           make instance-stop INSTANCE=gcp-e2e
@@ -130,6 +140,7 @@ jobs:
           docker --context "$ctx" version
 
       - name: Fleet status shows the gcp engine
+        shell: bash
         run: |
           set -euo pipefail
           # The committed remote-dev EC2 row degrades on a runner with no AWS
@@ -140,6 +151,7 @@ jobs:
 
       - name: Dump the VM's serial console on a failed converge
         if: failure()
+        shell: bash
         run: |
           set -euo pipefail
           gcloud compute instances get-serial-port-output gcp-e2e \
@@ -148,6 +160,7 @@ jobs:
 
       - name: Tear everything down
         if: always()
+        shell: bash
         run: |
           set -euo pipefail
           make connect-stop INSTANCE=gcp-e2e || true
@@ -157,6 +170,7 @@ jobs:
 
       - name: Prove zero residue
         if: always()
+        shell: bash
         run: |
           set -euo pipefail
           leftover_vms=$(gcloud compute instances list --project "$GCP_PROJECT" --filter="name~^gcp-e2e" --format="value(name)")

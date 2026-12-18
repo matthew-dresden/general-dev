@@ -67,12 +67,6 @@ def test_gh_is_given_the_workflow_token_and_the_tag_a_committer() -> None:
     assert env["GIT_COMMITTER_NAME"] and env["GIT_COMMITTER_EMAIL"]
 
 
-def test_every_run_step_declares_shell_bash() -> None:
-    run_steps = [step for step in _job()["steps"] if "run" in step]
-    assert run_steps, "the release job has no run step"
-    assert all(step.get("shell") == "bash" for step in run_steps)
-
-
 def test_the_job_makes_one_call_to_the_module_that_decides() -> None:
     run_steps = [step["run"] for step in _job()["steps"] if "run" in step]
     assert run_steps == ["python3 -m devcontainer_config.plugin_release"]

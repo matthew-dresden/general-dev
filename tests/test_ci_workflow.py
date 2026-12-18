@@ -20,13 +20,8 @@ TDD RED gate stashes only the workflow file itself back to its pre-change,
 workflow is in, so a module-level import never risks turning a genuine test
 failure into a collection error.
 
-`_WORKFLOW_JOB_NAMES` is read once, at collection time, from whatever job
-names the workflow actually declares, and drives
-`test_every_run_step_declares_shell_bash`'s parametrize decorator. That is
-why the `shell: bash` assertion is "one case per job" rather than a
-hard-coded `["lint", "test"]" list: a future job added to the workflow
-without `shell: bash` on one of its `run` steps gets its own failing case
-automatically, with no second edit to this file required.
+The `shell: bash` requirement for every `run` step is checked for all the
+workflows at once by `tests/test_workflow_shell.py`.
 
 `test_ci_zsh_install_step_package_matches_makefile_prerequisites_row`
 (AC-TEST-006, transferred from E3-F2-S2-T5's AC-TEST-003) is the one case in
@@ -188,13 +183,6 @@ def _uses_actions(job: dict[str, Any]) -> list[str]:
     return [step["uses"] for step in job.get("steps", []) if "uses" in step]
 
 
-# Read once, at collection time, from the workflow as it exists on disk --
-# see the module docstring for why this is safe here and why it is what
-# makes the `shell: bash` assertion below scale to a job this file has never
-# heard of.
-_WORKFLOW_JOB_NAMES: tuple[str, ...] = tuple(_jobs(_load_workflow()))
-
-
 def test_test_job_exists_alongside_lint_on_ubuntu_latest() -> None:
     jobs = _jobs(_load_workflow())
 
@@ -319,19 +307,6 @@ def test_test_job_does_not_declare_needs_lint() -> None:
     jobs = _jobs(_load_workflow())
 
     assert "needs" not in jobs["test"]
-
-
-@pytest.mark.parametrize("job_name", _WORKFLOW_JOB_NAMES)
-def test_every_run_step_declares_shell_bash(job_name: str) -> None:
-    jobs = _jobs(_load_workflow())
-    run_steps = [step for step in jobs[job_name].get("steps", []) if "run" in step]
-
-    assert run_steps, f"expected at least one run step in job {job_name!r}"
-    for step in run_steps:
-        step_label = step.get("name", step["run"])
-        assert step.get("shell") == "bash", (
-            f"step {step_label!r} in job {job_name!r} does not declare shell: bash"
-        )
 
 
 def test_apt_get_package_name_extracts_the_trailing_token() -> None:

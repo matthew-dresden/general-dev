@@ -37,8 +37,8 @@ first, deliberately.
     DOCKER_ADDR= optional; a Windows engine needs Docker Desktop exposed on
     tcp://localhost:2375, passed as DOCKER_ADDR=tcp://localhost:2375)
   - Confirmation: None: writes the manifest and nothing else.
-  - Verification: `make list-instances` shows the engine with its reachability
-    column; the manifest reads back through `instances.engine_manifest`.
+  - Verification: `make list-instances` shows the engine with its reachability;
+    the manifest reads back through `instances.engine_manifest`.
 - Prove the engine is reachable
   - What this skill runs: `make engine-verify INSTANCE=<name>`
   - Confirmation: None: opens the forward, handshakes docker, closes the
@@ -68,7 +68,7 @@ first, deliberately.
   - Confirmation: `make build` refuses if a container already exists; nothing
     here destroys one.
   - Verification: `make list-containers` reports per-engine reachability; the
-    ssh engine appears with its own row.
+    ssh engine appears with its own line.
 - Remove the engine
   - What this skill runs: `make engine-remove INSTANCE=<name> CONFIRM=remove`
   - Confirmation: The target's own `CONFIRM=remove`, plus this skill's rule:

@@ -31,7 +31,7 @@ never a store trusted on the command's own exit code. That last point is
 this skill's one addition to Section 4.2.2's own interaction contract,
 "Nothing is assumed to have worked", applied to `make creds-init`:
 `stored: <NAME>` on stdout is the command's own claim about what
-happened, and every write-shaped row in `## Invocation map` below re-probes
+happened, and every write-shaped item in `## Invocation map` below re-probes
 the keychain afterward rather than repeating that claim as this skill's
 own.
 
@@ -157,10 +157,10 @@ remedy is always "rename it and retry."
   developer's already-valid AWS SSO session (`aws sso login` refreshes it); the
   keychain may prompt for access. This skill waits for the operator to resolve
   it, then re-runs the identical command that failed, never retrying silently.
-- An action the skill took did not verify: Every write-shaped row above re-reads
-  the keychain or re-runs `make verify-container` rather than trusting a
-  command's exit code. When that verification disagrees, this skill reports the
-  action, the verification that failed and the state it left, and does not
+- An action the skill took did not verify: Every write-shaped item above
+  re-reads the keychain or re-runs `make verify-container` rather than trusting
+  a command's exit code. When that verification disagrees, this skill reports
+  the action, the verification that failed and the state it left, and does not
   report the operation as complete.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   writes no AWS resource and runs no `terragrunt apply` or `terragrunt destroy`.
@@ -173,7 +173,7 @@ remedy is always "rename it and retry."
 - Section 2, G4: agents reach credentials without any of them touching
   the container's disk as configuration; the fragment files under
   `~/.hostcreds/` are the container's only copy, written by push-creds.
-- Section 4.2: `gd-creds-setup`'s own roster row in `docs/skills.md`, and
+- Section 4.2: `gd-creds-setup`'s own roster entry in `docs/skills.md`, and
   the interaction contract every skill obeys.
 - `docs/environment-files.md`'s "Host credentials (hostcreds)" section:
   the operator-facing reference for the manifest, `make creds-init`,

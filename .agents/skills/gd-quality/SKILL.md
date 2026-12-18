@@ -12,7 +12,7 @@ description: >-
 
 # gd-quality
 
-Section 4.2's own roster row gives `gd-quality` three words for what it does,
+Section 4.2's own roster entry gives `gd-quality` three words for what it does,
 quoted here exactly: it "Asks" "Nothing"; it "Does" "Runs `validate`,
 interprets findings, fixes root causes"; and it "Ends by" "Green, or a
 findings list." AC-3.5.1 (Section 3.5, Standards audit) is the rule this
@@ -47,7 +47,8 @@ never assume silence is a yes.
     never copied here.
 - Interpret
   - What this skill runs: `## Findings`, per failing sub-target
-  - Notes: A sub-target with no row is reported by its own name and raw output.
+  - Notes: A sub-target with no entry is reported by its own name and raw
+    output.
 - Reproduce a hook failure
   - What this skill runs: `make hooks-run` (exactly what pre-commit runs) or
     `make hooks-run-push` (exactly what pre-push runs: lint, the pushed-range
@@ -85,13 +86,13 @@ never assume silence is a yes.
 3. On a non-zero exit, identify which sub-target(s) from step 1's set
    produced the failing output, and capture each one's own output rather
    than only `make validate`'s aggregate exit code.
-4. For each failing sub-target, classify it against `## Findings`: a row
-   below names its meaning, root cause and fix; a sub-target with no row
-   below is reported by its own name and raw output rather than given
-   invented guidance (`## Findings`'s own closing rule).
-5. State which case applies (a real defect with a known fix, a real
-   defect with no row yet, or a suspected false positive, `##
-   False positives`) before changing anything.
+4. For each failing sub-target, classify it against `## Findings`: an entry
+   below names its meaning, root cause and fix; a sub-target with no entry below
+   is reported by its own name and raw output rather than given invented
+   guidance (`## Findings`'s own closing rule).
+5. State which case applies (a real defect with a known fix, a real defect with
+   no entry yet, or a suspected false positive, `## False positives`) before
+   changing anything.
 6. Apply the minimal fix the classification in step 5 names, refusing
    every response `## Never` lists; a candidate fix that narrows what is
    checked is refused with the reason stated, not silently substituted for
@@ -104,9 +105,9 @@ never assume silence is a yes.
 
 ## Findings
 
-One row per sub-target this skill has interpretation for today. A
-sub-target `## Procedure` step 1 finds failing that has no row here (for
-example, one `lint` gains after this table was written) is reported by its
+One entry per sub-target this skill has interpretation for today. A
+sub-target `## Procedure` step 1 finds failing that has no entry here (for
+example, one `lint` gains after this list was written) is reported by its
 own name and its own raw output; this skill states plainly that it has no
 interpretation on file for it rather than inventing a root cause the
 sub-target's own author never gave it.
@@ -189,12 +190,13 @@ sub-target's own author never gave it.
     (`docs/adr/0002-autonomous-merge.md`), it does not hold the merge.
 - `lint-md`
   - Failure means: `pymarkdownlnt`, at its default rule settings, reported a
-    structural or formatting rule violation in a tracked `*.md` file.
-  - Root cause: The document's own Markdown does not conform to the cited rule:
-    a line over 80 columns, bold text standing in for a heading, a heading text
-    that repeats within the document, or inline HTML.
-  - Fix: Correct the Markdown at the cited line: wrap the line, make the bold
-    line a heading, rename the repeated heading, replace the HTML with Markdown.
+    violation in a tracked `*.md` file. `docs/devcontainer.md` states which
+    rules those are, in its lint section.
+  - Root cause: The document's own Markdown does not conform to the cited rule
+    ID (`MD013`, `MD036`, `MD024` or `MD033`).
+  - Fix: Correct the Markdown at the cited line: wrap it (`MD013`), make the
+    bold line a heading (`MD036`), rename the repeated heading (`MD024`),
+    replace the HTML with Markdown (`MD033`).
     `make format` applies the auto-fixable subset; its diff is reviewed before
     it is trusted, the same discipline `lint-spell`'s entry below states for
     `make spell-fix`. Raising the line length or disabling a rule in
@@ -214,7 +216,7 @@ sub-target's own author never gave it.
     in the pushed range.
   - Root cause: Stated in full in `## Secret findings` rather than restated
     here: Section 4.6's own consequence and its two remedies apply, not a
-    same-shape fix as the rows above.
+    same-shape fix as the entries above.
   - Fix: See `## Secret findings`.
 - `test`
   - Failure means: The pytest suite (`make test`; no docker, no AWS, and no
@@ -289,14 +291,13 @@ anything needing approval.
 
 ## Secret findings
 
-`lint-secrets` failing is not the same shape of finding as `## Findings`'
-other rows, and this section states Section 4.6's own consequence directly
-rather than leaving it implied: "The value is in history, so removing it
-now is not enough." A value already staged or already pushed is reachable
-from every clone that fetched it, and deleting the line in a later commit
-leaves it recoverable from every commit before that one. Section 4.6 names
-exactly two remedies, and this skill states both rather than choosing one
-on the operator's behalf:
+`lint-secrets` failing is not the same shape of finding as `## Findings`' other
+entries, and this section states Section 4.6's own consequence directly rather
+than leaving it implied: "The value is in history, so removing it now is not
+enough." A value already staged or already pushed is reachable from every clone
+that fetched it, and deleting the line in a later commit leaves it recoverable
+from every commit before that one. Section 4.6 names exactly two remedies, and
+this skill states both rather than choosing one on the operator's behalf:
 
 - **Rewrite history**: `git rebase -i <before>` (edit the offending
   commit, remove the value, continue), for a value that has not left the
@@ -322,7 +323,7 @@ flow of `docs/skills.md`'s Flows section. When the same value that failed
 in the developer's own `shell.env`, one of the conditions `lint-secrets`
 itself detects (Section 4.6), the finding is also a `gd-env-doctor`
 configuration finding (its own "`shell.env`'s active configuration holds
-no credential-shaped value" row); this skill names that overlap and hands
+no credential-shaped value" item); this skill names that overlap and hands
 it to `gd-env-doctor` per `## Handoff` rather than re-deriving
 doctor's own remedy a second way.
 
@@ -338,7 +339,7 @@ reports exactly that run's own exit code:
   result, not a projection from the fix that was just made.
 - **Non-zero**: report the sub-target that is still red, its output, and
   that the baseline remains red, as a findings list, per Section 4.2's own
-  roster row for this skill ("Green, or a findings list"). Never reported
+  roster entry for this skill ("Green, or a findings list"). Never reported
   as green from the run that preceded the fix, and this skill never
   commits anything while `make validate` is red.
 
@@ -351,7 +352,7 @@ which run, the fresh one, its exit code came from.
 Two destinations, never left implied:
 
 - **`gd-env-doctor`**, for a finding that is also a state finding
-  doctor's own table already covers, concretely a `lint-secrets`
+  doctor's own list already covers, concretely a `lint-secrets`
   finding that also names a value present in `shell.env` (`##
   Secret findings`), which is simultaneously doctor's own configuration
   finding. This skill names the overlap and points at
@@ -373,9 +374,9 @@ or a fix already applied under `## Findings`.
 
 - A precondition check fails: This skill has no precondition of its own ahead of
   the first `make validate` run: `make test`'s own leading prerequisite loop (a
-  missing `uv` or `zsh`, `## Findings`'s `test` row) is the one precondition
+  missing `uv` or `zsh`, `## Findings`'s `test` entry) is the one precondition
   `make validate` itself can fail on before any sub-target actually runs, and
-  this skill reports it exactly as that row states, then stops rather than
+  this skill reports it exactly as that entry states, then stops rather than
   attempting `## Procedure`'s later steps against a suite that never ran.
 - An action the skill took did not verify: Every fix this skill applies is
   verified only by `## Completion`'s own fresh `make validate` run, never by the
@@ -385,15 +386,16 @@ or a fix already applied under `## Findings`.
   operator request.inct fix.
 - A step needs the operator (SSO, `sudo`, a key): `## Secret findings`'s two
   remedies and `## False positives`'s approval request are this skill's own
-  instances of this row: state the exact command or the exact request, wait, and
-  verify (the git state a rewrite or a rotation leaves, or the recorded answer
-  an approval leaves) before continuing, never assumed to have happened.
+  instances of this condition: state the exact command or the exact request,
+  wait, and verify (the git state a rewrite or a rotation leaves, or the
+  recorded answer an approval leaves) before continuing, never assumed to have
+  happened.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: every
   fix it applies edits a file already in the working tree, and it creates or
   destroys no AWS resource and runs no `terragrunt apply` or
   `terragrunt destroy`.
 - An answer fails validation: This skill asks nothing of its own (Section 4.2's
-  own roster row: "Asks: Nothing") and calls no interview validator, so this
+  own roster entry: "Asks: Nothing") and calls no interview validator, so this
   condition never arises for it. The only answer it ever waits on is the human
   approval `## False positives` requests, and an ambiguous or unclear one is
   treated as not yet granted, never as a yes.
@@ -410,22 +412,22 @@ or a fix already applied under `## Findings`.
   AC-3.5.1, quoted in this document's introduction, and the clause table
   `## Never` and `## False positives` together satisfy for "No bypassing
   checks."
-- Section 4.1.2: `make validate`'s own row ("Already exists. Gains `test`
+- Section 4.1.2: `make validate`'s own entry ("Already exists. Gains `test`
   when the suite lands.") and `make test`'s host-only, no-docker-no-AWS
   contract, which `## Handoff` relies on to state that nothing here ever
   surfaces a container-state or drift finding.
-- Section 4.2: `gd-quality`'s own roster row, quoted in this document's
+- Section 4.2: `gd-quality`'s own roster entry, quoted in this document's
   introduction, and the interaction contract every skill obeys, applied
   here in `## False positives` and `## Secret findings`.
 - Section 4.2.2: the failure-semantics table this document's own
-  `## Failure semantics` table instantiates.
+  `## Failure semantics` list instantiates.
 - Section 4.6: "There is no ignore list", the false-positive/human-approval
   rule `## False positives` states, and the two remedies `##
   Secret findings` reproduces.
 - Section 4.6.1: the `PreToolUse` bypass-denial hook `## Never`'s
   command-line-bypass bullet cross-references rather than restates.
 - Section 14.1: the `make help` `QUALITY` section naming `make validate`,
-  `make test`, `make test-live`, `make lint-secrets` and
+  `make test`, `make lint-secrets` and
   `make hooks-install` as the same targets this document interprets.
 - AC-3.5.1 (Section 3.5): `make validate` passes on every commit produced
   by this spec; a work unit leaving it red is incomplete regardless of its

@@ -29,7 +29,7 @@ by acting at the smaller scope by default.
 
 - Work-loss precheck
   - What this skill runs: Invoke `gd-instance-list INSTANCE=<name>` and read its
-    `no unpushed work in the volume` row
+    `no unpushed work in the volume` check
   - Notes: Must report clean before anything else; a dirty volume stops this
     skill before confirmation is requested.
 - Confirm
@@ -70,11 +70,11 @@ by acting at the smaller scope by default.
 
 - volume verified clean before confirmation
   - Prevents: destroying the only copy of container-only work
-  - Failure message: `gd-instance-list`'s `no unpushed work in the volume` row
+  - Failure message: `gd-instance-list`'s `no unpushed work in the volume` check
     is failing or absent
   - Remedy: Stop. State the commits and `git push origin <branch>` run from
-    inside the container as the remedy; destruction is not offered until the row
-    is clean.
+    inside the container as the remedy; destruction is not offered until the
+    check is clean.
 - confirmation recorded after the precheck
   - Prevents: an autonomous run destroying AWS resources without a recorded,
     informed operator confirmation (AC-4.4, GATE-DESTROY)
@@ -96,7 +96,7 @@ by acting at the smaller scope by default.
 ## Failure semantics
 
 - The precheck is dirty or cannot be obtained: Stop before confirmation is
-  requested; name the failing row and its remedy. Never request a confirmation
+  requested; name the failing check and its remedy. Never request a confirmation
   this skill could not act on.
 - The operator declines or is ambiguous: Report that nothing was destroyed; the
   precheck record is kept for the next attempt. Never proceed on silence.

@@ -65,7 +65,7 @@ left untouched, and sibling entries are never examined.
   a non-symlink is never deleted, and a symlink resolving outside this
   repository is left untouched. Move or delete it by hand only if it is
   genuinely yours.
-- An action the skill took did not verify: Re-run both `## Checks` rows and
+- An action the skill took did not verify: Re-run both `## Checks` items and
   report the disagreement; never a silent retry.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   touches no AWS resource and no docker state.

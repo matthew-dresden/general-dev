@@ -61,7 +61,7 @@ assumes the login succeeded.
 ## Invocation map
 
 - Probe and interview
-  - What this skill runs: `hostprobe`, the `## Questions` table,
+  - What this skill runs: `hostprobe`, the `## Questions` list,
     `answers.validate`
   - Notes: Exactly `gd-env-setup-local`'s opening steps plus the remote fields;
     nothing is written until every answer validates.
@@ -125,22 +125,22 @@ Interview backend: remote
 - remote_aws_region: Which AWS region is that instance in?
 - remote_aws_profile: Which AWS SSO profile authenticates to that region?
 
-Every row whose Prompt names a condition is asked only under that
-condition; every other row is asked unconditionally. `backend` is set
+Every question whose Prompt names a condition is asked only under that
+condition; every other question is asked unconditionally. `backend` is set
 without being asked, per the frontmatter's `Interview backend: remote`.
 
 ## Checks
 
-Every check `gd-env-setup-local`'s own `## Checks` table owns
+Every check `gd-env-setup-local`'s own `## Checks` list owns
 applies here unchanged, on the same machine: the five tool-presence checks
 (docker CLI, git, jq, devcontainer CLI, uv), the docker context list being
 obtainable, and the three private files' completeness, placeholder-freedom,
 `BASH_ENV` correctness, cross-file identity agreement and
 `aws-profile-map.json` agreement with `AWS_CONFIG_ENABLED`. This skill does
-not restate them; see `gd-env-setup-local`'s own table for each
+not restate them; see `gd-env-setup-local`'s own list for each
 one's failure message and remedy. The list below lists only the checks
 this skill adds for the remote path, per Section 4.2.1's "Remote, in
-addition" list. Every row below whose remedy names an operator action
+addition" list. Every check below whose remedy names an operator action
 follows the same interaction contract this document's introduction states:
 name the exact command, wait for the operator, then re-verify before
 continuing.
@@ -194,7 +194,7 @@ continuing.
 3. Run the interview from the `## Questions` list above, setting `backend`
    to `remote` without asking it. Ask `aws_profiles` only when the answered
    `aws_config_enabled` is `true`, and `host_proxy_url` only when the
-   answered `host_proxy` is `true`; ask every other row unconditionally.
+   answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`, exactly as
    `gd-env-setup-local` step 4 does. If any field fails, report every
    failing field and its rule in one message and re-ask only those fields;
@@ -339,7 +339,7 @@ continuing.
   transcript this skill reproduces.
 - Section 4.2 and 4.2.1: what this skill asks, does, ends by, and the
   interaction contract governing browser SSO login and every Terragrunt
-  apply; the remote check list this skill's own `## Checks` table adds to
+  apply; the remote check list this skill's own `## Checks` list adds to
   `gd-env-setup-local`'s.
 - Section 4.2.2: the failure-semantics table this skill's own list above
   instantiates.

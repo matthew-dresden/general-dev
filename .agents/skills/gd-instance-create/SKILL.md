@@ -65,7 +65,7 @@ own confirmation; doing so is a work-unit failure under AC-4.4.
   - Notes: Only needed after re-provisioning outside make; `instance-deploy`
     does it automatically. An azure or gcp engine has no EC2 id to link: its
     address record is the deploy's own write, and re-linking after out-of-band
-    re-provisioning is re-running that deploy. This row is also the recovery
+    re-provisioning is re-running that deploy. This item is also the recovery
     path for a lost or stale link on EC2 (the `flow: INSTANCE_ID link recovery`
     flow of `docs/skills.md`'s Flows section): when a target reports that no EC2
     id is recorded for `<name>`, re-running it with the id from the Terragrunt

@@ -11,14 +11,14 @@ description: >-
 
 # gd-container-local
 
-Section 4.2's own roster row gives `gd-container-local` the shortest definition
-of the nine skills: it asks "Nothing"; it "Diagnoses state, then builds, starts
-or reopens as appropriate"; and it ends by "A running container". A developer
-who has to know whether a container exists, whether it is stopped, and whether
-the image behind it is stale before choosing between `make build`, `make start`,
-`make restart` and `make reopen` is carrying state the machine already holds;
-this skill reads that state and picks, the skill-layer equivalent of the
-`make up` target that already exists for exactly this purpose.
+Section 4.2's own roster entry gives `gd-container-local` the shortest
+definition of the nine skills: it asks "Nothing"; it "Diagnoses state, then
+builds, starts or reopens as appropriate"; and it ends by "A running container".
+A developer who has to know whether a container exists, whether it is stopped,
+and whether the image behind it is stale before choosing between `make build`,
+`make start`, `make restart` and `make reopen` is carrying state the machine
+already holds; this skill reads that state and picks, the skill-layer equivalent
+of the `make up` target that already exists for exactly this purpose.
 
 Diagnosis happens in two stages, in this order, because the order is what
 keeps a failure's message pointed at its real cause: building against an
@@ -29,7 +29,7 @@ engine's own reachability, disk and configuration validation to
 clean, reads the container itself through the Section 3.3 primitives named
 below. This skill never re-implements a check `gd-instance-list` already
 owns (Section 3's "DO NOT reinvent" prohibition) and never restates one of
-its thirteen `## Checks` rows or its own `## Verdict` table here; a delegated
+its thirteen `## Checks` items or its own `## Verdict` list here; a delegated
 failure is carried forward as engine's own message and remedy, unchanged,
 never paraphrased.
 
@@ -77,7 +77,7 @@ container is read as a normal, actionable state rather than as a failure:
    filter (`container.sh:141`; `PROJECT_NAME` defaults to the repository
    directory basename, `container.sh:9`) on the active context, and returns an
    empty result rather than an error when none exist; that empty-on-zero-exit
-   result is `## Invocation map`'s "no container" row. `rdc_container_ids` is
+   result is `## Invocation map`'s "no container" entry. `rdc_container_ids` is
    not itself infallible: it calls `rd_docker` (`lib.sh:333`), which translates
    a non-zero `docker` exit through `rd_run`'s own translation step
    (`lib.sh:248-271`) into `rd_docker_failed`/`rd_fail` (`lib.sh:373+`) rather
@@ -148,7 +148,7 @@ Every target in this map accepts `ENGINE=` in either argument position
 build` for an instance's context), which is how parallel terminals drive
 both engines concurrently without switching the machine-wide docker
 context, the `flow: ENGINE multi-engine addressing` flow of
-`docs/skills.md`'s Flows section. Unset, every row follows the active
+`docs/skills.md`'s Flows section. Unset, every entry follows the active
 context exactly as before.
 
 `make build` and `make up` also accept `NAME=<x>`, which names the container
@@ -157,7 +157,7 @@ later `make rename`; an unusable name (docker accepts
 `[a-zA-Z0-9][a-zA-Z0-9_.-]*` only) or one another container already answers
 to is refused before any image builds.
 
-One row per state stage 2 can observe, mutually exclusive and covering
+One entry per state stage 2 can observe, mutually exclusive and covering
 every combination of container present or absent and running or stopped:
 
 - No container exists for the active backend
@@ -183,7 +183,7 @@ every combination of container present or absent and running or stopped:
 No fifth state exists to fall through unhandled: stage 2 step 1 splits
 absent from present, step 3 splits present into running and not running, and
 step 4 splits running into answering and not answering, so every path
-through stage 2 lands on exactly one row above.
+through stage 2 lands on exactly one entry above.
 
 ## Verification
 
@@ -238,24 +238,24 @@ reruns the target on its own to try again.
   passing a force flag to get past the guard, because the refusal is the guard
   working.
 - A step needs the operator (SSO, `sudo`, a key): Two distinct moments reach
-  this row. First, any operator-facing remedy `gd-instance-list`'s own stage 1
-  verdict names (an SSO login, starting the local engine, freeing disk space) is
-  stated, waited on, and re-verified by re-invoking `gd-instance-list` before
-  this skill's own diagnosis can proceed, never assumed to have succeeded, per
-  Section 4.2's interaction contract quoted in this document's introduction.
-  Second, `rdc_require_container` itself needs the operator when more than one
-  container matches and `CONTAINER=` is not set, or when a supplied `CONTAINER=`
-  name matches nothing (`## Diagnosis`, stage 2 step 2): its own failure already
-  states every candidate and the exact `CONTAINER=<name>` invocation to
-  disambiguate, printed unchanged, and this skill waits for the operator to
-  supply it and re-invoke rather than guessing.
+  this condition. First, any operator-facing remedy `gd-instance-list`'s own
+  stage 1 verdict names (an SSO login, starting the local engine, freeing disk
+  space) is stated, waited on, and re-verified by re-invoking `gd-instance-list`
+  before this skill's own diagnosis can proceed, never assumed to have
+  succeeded, per Section 4.2's interaction contract quoted in this document's
+  introduction. Second, `rdc_require_container` itself needs the operator when
+  more than one container matches and `CONTAINER=` is not set, or when a
+  supplied `CONTAINER=` name matches nothing (`## Diagnosis`, stage 2 step 2):
+  its own failure already states every candidate and the exact
+  `CONTAINER=<name>` invocation to disambiguate, printed unchanged, and this
+  skill waits for the operator to supply it and re-invoke rather than guessing.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and
   `GATE-DESTROY` are `gd-env-setup-remote`'s and a future teardown skill's
   concern, not this one's.
 - An answer fails validation: This skill asks nothing of its own (Section 4.2's
-  own roster row: "Asks: Nothing") and never calls `answers.validate`. The one
+  own roster entry: "Asks: Nothing") and never calls `answers.validate`. The one
   question this plugin ever asks under ambiguity (which remote instance, Section
   4.1.1) belongs to `gd-instance-list`'s own stage 1 invocation, not to this
   skill; this skill never re-asks it.
@@ -277,8 +277,8 @@ reruns the target on its own to try again.
   container; the interaction contract this document's introduction quotes.
 - Section 4.2.1: the thirteen checks `gd-instance-list` owns, delegated
   by reference in `## Diagnosis` stage 1 rather than restated.
-- Section 4.2.2: the failure-semantics table this document's own `##
-  Failure semantics` table instantiates for this skill's five conditions.
+- Section 4.2.2: the failure-semantics table this document's own
+  `## Failure semantics` list instantiates for this skill's five conditions.
 - Section 3.3: `rdc_backend`, `rdc_container_ids`, `rdc_require_container`,
   and `CONTAINER=` support, the primitives `## Diagnosis` stage 2 reads
   through rather than resolving a container a second way.

@@ -30,7 +30,7 @@ operator confirms the fleet, in their own words, before this skill runs it.
   - What this skill runs: `make list-instances`, or `make instance-status ALL=1`
   - Confirmation: None: reads only.
   - Verification: The per-instance table the target prints is the report; this
-    skill restates no row it did not read.
+    skill restates no line it did not read.
 - Stop the fleet
   - What this skill runs: `make instance-stop ALL=1`
   - Confirmation: Name every instance the run will stop, then wait for the
@@ -92,4 +92,4 @@ operator confirms the fleet, in their own words, before this skill runs it.
 - `gd-instance-create` and `gd-instance-destroy`: the per-instance
   provisioning and destruction this skill scales across the fleet.
 - `gd-instance-list`: the per-instance validation verdict this skill's
-  status rows summarize.
+  status lines summarize.

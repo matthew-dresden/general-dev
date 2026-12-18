@@ -9,17 +9,16 @@ description: >-
 
 # gd-help
 
-This skill is the roster's front door: given a goal in the operator's words,
-it names the one skill to invoke and the make targets that skill drives. It
-performs nothing itself; every row below is a pointer, and the canonical
-table it indexes is the roster in `docs/skills.md`, which
-`tests/test_skill_lint.py` pins to the directories actually present, so
-this index cannot name a skill that does not exist.
+This skill is the roster's front door: given a goal in the operator's words, it
+names the one skill to invoke and the make targets that skill drives. It
+performs nothing itself; every item below is a pointer, and the canonical roster
+it indexes is the list in `docs/skills.md`, which `tests/test_skill_lint.py`
+pins to the directories actually present, so this index cannot name a skill that
+does not exist.
 
 The hierarchy is one flat namespace, `gd-<name>`, grouped into seven
 families by the middle segment. The list below is this skill's
-invocation map: each family's make targets, one column over from its
-members.
+invocation map: each family's make targets, beside its members.
 
 ## Invocation map
 
@@ -74,21 +73,21 @@ members.
    family; `gd-creds-doctor` when the question is "is it working".
 5. Goal mentions certificates or expiry: `gd-cert-lifecycle`.
 6. Goal is a red `make validate`: `gd-quality`.
-7. Anything else, or an ambiguous goal: state the two closest rows above and
+7. Anything else, or an ambiguous goal: state the two closest items above and
    ask, never guess into a destructive skill.
 
 ## Failure semantics
 
-- The goal matches no row: Say so plainly, name the closest families, and stop;
+- The goal matches no item: Say so plainly, name the closest families, and stop;
   never invent a skill or route a goal to `gd-instance-destroy` or
   `gd-container-lifecycle` by elimination.
-- The named skill does not resolve: Report the gap (the roster table in
+- The named skill does not resolve: Report the gap (the roster in
   `docs/skills.md` and the directories cannot disagree silently); stop rather
   than substituting a different skill.
 - The operator aborts: Nothing to unwind: this skill is a read.
 
 ## Related specifications
 
-- `docs/skills.md`: the canonical roster table this index summarizes.
-- `make help`: the target-level view of the same surface; every entry in
-  this document's Drives column is verified against it.
+- `docs/skills.md`: the canonical roster this index summarizes.
+- `make help`: the target-level view of the same surface; every entry on
+  this document's Drives lines is verified against it.

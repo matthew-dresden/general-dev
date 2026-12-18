@@ -60,7 +60,7 @@ The questions this skill asks that no `answers` schema field carries, the
 gcp project id, the zone, and an optional VM size, are not interview schema
 fields and render into no private file: they name the deployment, not the
 developer. For that reason this skill declares no `Interview backend` and
-keeps no `## Questions` table, the same precedent `gd-env-setup-azure`
+keeps no `## Questions` list, the same precedent `gd-env-setup-azure`
 states for a question that belongs to something other than the `answers`
 schema; the local development-machine interview those schemas govern is
 `gd-env-setup-local`'s and `gd-env-setup-remote`'s, and this skill requires
@@ -292,7 +292,7 @@ rather than rendering them itself.
 
 - `gd-env-setup-remote` and `gd-env-setup-azure`: the EC2 and azure twins;
   the SSO-session, instance-agent and forward checks there have their gcp
-  counterparts in this document's `## Checks` table, and the three skills
+  counterparts in this document's `## Checks` list, and the three skills
   share `hostprobe`, `verify` and the `certs` generation half unchanged.
 - `gd-cert-lifecycle`: owns renewal and expiry afterwards; this skill only
   performs the first issuance, and on this kind a renewal publishes new

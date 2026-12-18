@@ -31,7 +31,7 @@ same reuse rule `gd-env-doctor`'s container-state group and
 - Fleet
   - What this skill runs: `make list-containers`
   - Notes: Read-only sweep of every engine, the local one plus every configured
-    instance's, one row per container this project's label owns, per-engine
+    instance's, one line per container this project's label owns, per-engine
     reachability in the mix. The listing answer when several clones or engines
     are in play and `make status`'s active-backend view is not wide enough.
 - Work-loss guard

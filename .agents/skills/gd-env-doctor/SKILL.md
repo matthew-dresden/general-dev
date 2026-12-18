@@ -8,17 +8,17 @@ description: >-
 
 # gd-env-doctor
 
-Section 4.2's own roster row gives `gd-env-doctor` a definition by subtraction,
-in its own three columns, quoted here exactly: it asks "Nothing"; it does
-"Configuration, secrets, container state, drift. Everything `gd-instance-list`
-does not cover"; and it ends by "A findings list, each with a remedy".
-`gd-instance-list` (E4-F2-S2-T1) owns the thirteen checks in Section 4.2.1 and
-`## Checks` table; this skill does not restate one of them, since two copies of
-that contract would drift apart (this document's own Section 3 obligation); it
-invokes `gd-instance-list` first and carries its verdict forward as a single
-summary line (`## Report shape` states the exact shape), never reproducing
-engine's own per-check `## Verdict` table a second time, then reports the state
-engine has no reason to look at.
+Section 4.2's own roster entry gives `gd-env-doctor` a definition by
+subtraction, in its own three labels, quoted here exactly: it asks "Nothing"; it
+does "Configuration, secrets, container state, drift. Everything
+`gd-instance-list` does not cover"; and it ends by "A findings list, each with a
+remedy". `gd-instance-list` (E4-F2-S2-T1) owns the thirteen checks in Section
+4.2.1 and `## Checks` list; this skill does not restate one of them, since two
+copies of that contract would drift apart (this document's own Section 3
+obligation); it invokes `gd-instance-list` first and carries its verdict forward
+as a single summary line (`## Report shape` states the exact shape), never
+reproducing engine's own per-check `## Verdict` list a second time, then reports
+the state engine has no reason to look at.
 
 `gd-env-doctor` decides nothing about what a valid file, credential or container
 looks like: `verify`, `hostcreds`, `secrets` and `container.sh`'s `rdc_*`
@@ -37,8 +37,8 @@ the hostcreds manifest of the checkout the run happens in. Delegating to
 `gd-instance-list` can still surface engine's own one question (which instance,
 only when Section 4.1.1 resolution is ambiguous, and only on a remote backend);
 that question belongs to `gd-instance-list`, not to this skill, so it does not
-appear in a `## Questions` table here and this skill's own Description column in
-Section 4.2 correctly reads `Nothing`.
+appear in a `## Questions` list here and this skill's own roster entry in
+Section 4.2 correctly reads `Nothing` under `Asks`.
 
 `gd-env-doctor` reports; it does not act. Section 4.2's interaction contract,
 "Where a skill cannot act itself, it states the exact command, waits, then
@@ -80,22 +80,22 @@ operator (or the named skill) to run, never a run of this skill's own
     carries.
 - Drift
   - What this skill runs: The host-against-container hooks comparison; the other
-    five rows report `NOT RUN`
+    five findings report `NOT RUN`
   - Notes: Remedies name `make hooks-install` and `make push-secrets` for
     whoever owns the repair.
 
 ## Findings
 
-Every row below follows this skill's own three-column shape: the condition
+Every finding below follows this skill's own three-label shape: the condition
 this skill checked (`Finding`), the module, command or file it read that
 answer from (`Source`), and the exact remedy. This is a distinct shape from
 `verify.Finding` (spec Section 4.2.2), whose dataclass and docstring name
 four fields, `check`, `found`, `prevents` and `remedy` (`verify.py`), not
 three: `Source` names where this skill read the answer, which is not the
 same thing `found` names (the value or condition `verify.Finding` itself
-encountered), and this table has no column standing in for `prevents` at
+encountered), and this shape has no label standing in for `prevents` at
 all, since a finding's own text already states the condition it guards
-against. A row whose owning module does not implement its check yet
+against. A finding whose owning module does not implement its check yet
 reports `NOT RUN` instead of a value, never `ok`; the same convention
 `gd-instance-list`'s own `## Verdict` section states and this document
 does not restate a second time; see `## Report shape` below for what that
@@ -108,7 +108,7 @@ suggestion: "Phase 1 changes only what it is allowed to contain: identity
 and configuration, never a credential." `verify` already owns whether the
 three private files are complete, placeholder-free and internally
 consistent (spec Section 4.5), which is exactly `gd-instance-list`'s
-own check "the three files complete and consistent" (its `## Checks` row,
+own check "the three files complete and consistent" (its `## Checks` item,
 Section 4.2.1), so this skill carries that result forward from the engine
 verdict above rather than calling `verify.verify_all` a second time and
 restating it under a different name (AC-FUNC-003). The one configuration
@@ -136,7 +136,7 @@ place:
     with `make creds-init` (never on a command line), then delete the offending
     `export` line from `shell.env` by hand (this skill never edits it) and
     re-run `gd-env-doctor` to confirm. `gd-creds-setup` owns this step: its Add
-    row (`## Invocation map`) is the same manifest-plus-creds-init flow. The
+    item (`## Invocation map`) is the same manifest-plus-creds-init flow. The
     finding names only the variable and, via
     `gd_kit.secrets_scan.render_finding`, a redacted, safe-to-paste rendering of
     the match, never the value itself.
@@ -177,8 +177,8 @@ probing a second store.
   - Source: Every `CredentialSpec.name` cross-checked against the identifier
     rule `hostcreds.load_manifest` itself enforces
   - Remedy: `load_manifest` rejects an invalid name outright with a
-    `ManifestError`, so a row here can only fail alongside the manifest-load row
-    above; rename the entry, then re-run `gd-env-doctor`.
+    `ManifestError`, so a finding here can only fail alongside the manifest-load
+    finding above; rename the entry, then re-run `gd-env-doctor`.
 
 ### Container state
 
@@ -207,7 +207,7 @@ on those primitives, rather than a new resolution scheme.
     last of a chain of prior remote checks; `rdc_check` additionally flags
     uncommitted working-tree changes (`git status --porcelain`), is invoked on
     both backends but performs this inspection only on a remote one (the local
-    early return this same cell states above), and reads the currently active
+    early return this same finding states above), and reads the currently active
     docker context directly rather than depending on the SSO, instance and
     port-forward checks ahead of it.
   - Remedy: `rdc_check`'s own remedy, verbatim in substance: push from inside
@@ -226,11 +226,11 @@ by side:
   private file
   - Source: `NOT RUN`. No function of this name exists in this repository yet,
     the same gap `gd-instance-list`'s own introduction discloses for disk
-    headroom and `HOST_PROXY`: this row states the check's exact contract: diff
-    the export names in `repo.example_for(relative)` against the export names
-    `verify._ACTIVE_EXPORT_LINE` finds in the rendered file, and names `verify`
-    as the module a future work unit extends to own it, since Section 4.5
-    already gives `verify` the "written configuration is complete"
+    headroom and `HOST_PROXY`: this finding states the check's exact contract:
+    diff the export names in `repo.example_for(relative)` against the export
+    names `verify._ACTIVE_EXPORT_LINE` finds in the rendered file, and names
+    `verify` as the module a future work unit extends to own it, since Section
+    4.5 already gives `verify` the "written configuration is complete"
     responsibility this comparison extends.
   - Remedy: Once implemented: re-render with `gd-env-setup-local` or
     `gd-env-setup-remote` (moving the three existing private files aside first,
@@ -242,8 +242,8 @@ by side:
     `/devcontainer/<instance>/shell.env` back from Parameter Store for
     comparison; `push-secrets.sh` (`make push-secrets`) publishes it and the
     shell-side `fetch_parameter` bootstrap (Section 3.5) reads it once at
-    container creation, but neither compares the two. This row names a future
-    work unit as the owner of that comparison.
+    container creation, but neither compares the two. This finding names a
+    future work unit as the owner of that comparison.
   - Remedy: Once the comparison itself is implemented: `make push-secrets`
     (`push-secrets.sh`) already republishes the local `shell.env` and
     `aws-profile-map.json` to Parameter Store, so a finding here is resolved the
@@ -253,9 +253,9 @@ by side:
   - Source: `NOT RUN`. Nothing today reads `shell-env` and `profile-map` back
     out of an azure engine's vault for comparison; the publish writes them and
     the container-create bootstrap fetches them once through the VM's managed
-    identity, but neither compares the two against the local files. This row
+    identity, but neither compares the two against the local files. This finding
     names a future work unit as the owner of that comparison, the azure twin of
-    the Parameter Store row above.
+    the Parameter Store finding above.
   - Remedy: Once the comparison itself is implemented: the publish behind
     `make push-secrets` (azure: the vault secrets) already rewrites both copies,
     so a finding here is resolved the same way, then re-run `gd-env-doctor`.
@@ -266,8 +266,8 @@ by side:
     (beside the TLS material's three and their checksum) and the
     container-create bootstrap fetches them once through the VM service
     account's metadata token, but neither compares the two against the local
-    files. This row names a future work unit as the owner of that comparison,
-    the gcp twin of the Key Vault row above.
+    files. This finding names a future work unit as the owner of that
+    comparison, the gcp twin of the Key Vault finding above.
   - Remedy: Once the comparison itself is implemented: the publish behind
     `make push-secrets` (gcp: the Secret Manager secrets) already rewrites both
     copies, so a finding here is resolved the same way, then re-run
@@ -281,7 +281,7 @@ by side:
     no function in this repository performs yet. This is a different condition
     from `gd-instance-list`'s own check "client and CA certificates present and
     unexpired": engine asks whether the certificate files themselves are present
-    and unexpired, this row asks whether the docker context's configured TLS
+    and unexpired, this finding asks whether the docker context's configured TLS
     paths still point at where those files actually live under
     `instances.certs_root()`'s `<instance>/` directory
     (`$DOCKER_CONFIG/certs/<instance>/`, or `~/.docker/certs/<instance>/` when
@@ -293,10 +293,11 @@ by side:
   - Source: `hooks_status(root)` (`gd_kit.githooks`) run on the host, compared
     against the identical call run inside the container. For a local backend the
     two are definitionally equal, since the container mounts the host's working
-    tree directly (the same fact `rdc_check`'s local-branch row above states);
-    for a remote backend, run inside the container over the resolved docker
-    context with `rdc_exec` (`container.sh`, the same helper `rdc_check` already
-    uses): `rdc_exec <container-id> sh -c "cd '<CONTAINER_WORKSPACE>' && env
+    tree directly (the same fact `rdc_check`'s local-branch finding above
+    states); for a remote backend, run inside the container over the resolved
+    docker context with `rdc_exec` (`container.sh`, the same helper `rdc_check`
+    already uses): `rdc_exec <container-id> sh -c "cd '<CONTAINER_WORKSPACE>' &&
+    env
     PYTHONPATH=<CONTAINER_WORKSPACE>/.claude/plugins/devcontainer/scripts:<CONTAINER_WORKSPACE>/packages/gd-kit/src
     python3 -m devcontainer_config.cli hooks-check"`, where
     `<CONTAINER_WORKSPACE>` is `repo.container_workspace(root)`. The explicit
@@ -318,55 +319,54 @@ by side:
 
 ## Procedure
 
-1. Run `gd-instance-list`. Carry its result forward faithfully as the
-   single summary line `## Report shape` states (pass, warn, fail, or a
-   partial run naming what it never reached) without restating any of its
-   thirteen `## Checks` rows, or its own `## Verdict` table's rows, as a row
-   of this skill's own `## Findings` table (AC-FUNC-003). If the
-   invocation produces no verdict at all, report that condition instead of
-   a verdict, per `## Failure semantics`. This skill's own remaining steps
-   run regardless of what that verdict says or whether one was obtained:
-   `gd-env-doctor` is a complete list, not a fail-fast gate, so a precondition
-   engine's own run stopped at, or the absence of a verdict entirely, does
-   not stop this skill from still reporting every configuration, secrets,
-   container-state and drift finding it can.
+1. Run `gd-instance-list`. Carry its result forward faithfully as the single
+   summary line `## Report shape` states (pass, warn, fail, or a partial run
+   naming what it never reached) without restating any of its thirteen
+   `## Checks` items, or its own `## Verdict` list's lines, as a finding of this
+   skill's own `## Findings` list (AC-FUNC-003). If the invocation produces no
+   verdict at all, report that condition instead of a verdict, per
+   `## Failure semantics`. This skill's own remaining steps run regardless of
+   what that verdict says or whether one was obtained: `gd-env-doctor` is a
+   complete list, not a fail-fast gate, so a precondition engine's own run
+   stopped at, or the absence of a verdict entirely, does not stop this skill
+   from still reporting every configuration, secrets, container-state and drift
+   finding it can.
 2. Configuration: run the credential-shape scan against `shell.env`
    described in `## Findings`.
 3. Secrets: run the four hostcreds checks described in `## Findings`
    (manifest loads, every keychain item exists, every entry reached the
    container, every name is a valid identifier).
 4. Container state: run `make status` and `make check`.
-5. Drift: run the host-against-container hooks comparison. Report the
-   other five drift rows as `NOT RUN`, each naming the module a future
-   work unit will extend to own it, per `## Findings`.
-6. Print the findings list, grouped exactly as `## Findings` groups them,
-   one line per row: the finding text, `ok`, `NOT RUN`, or the failure
-   found, and, for anything other than `ok`, the exact remedy. State
-   plainly, once, that this skill performed no repair for any row above
-   (`## What this skill fixes itself`).
+5. Drift: run the host-against-container hooks comparison. Report the other five
+   drift findings as `NOT RUN`, each naming the module a future work unit will
+   extend to own it, per `## Findings`.
+6. Print the findings list, grouped exactly as `## Findings` groups them: for
+   each finding, the finding text on one line and, on the line under it,
+   indented, `ok`, `NOT RUN`, or the failure found, and, for anything other than
+   `ok`, the exact remedy. State plainly, once, that this skill performed no
+   repair for any finding above (`## What this skill fixes itself`).
 
 ## Report shape
 
-The transcript below depicts this skill's contract today, run against a
-local backend: the five drift rows with no owning module yet report
-`NOT RUN`, exactly as `## Findings` states, never a fabricated `ok`; and the
-container-state row below prints `rdc_check`'s own local-branch result
+The transcript below depicts this skill's contract today, run against a local
+backend: the five drift findings with no owning module yet report `NOT RUN`,
+exactly as `## Findings` states, never a fabricated `ok`; and the
+container-state finding below prints `rdc_check`'s own local-branch result
 verbatim, exactly as `## Findings`' container-state group states, never the
 computed "0 commits ahead" only a remote run's `dirty`/`ahead` check ever
-produces (`container.sh:381-386`). The `ENGINE` line is a single summary
-line this skill derives from `gd-instance-list`'s own per-check `##
-Verdict` table; it never reproduces that table's own rows here, since doing
-so a second time is exactly the duplication Section 3 forbids. The line
-states how many of the checks that ran reported `ok`, and names every one
-that reported anything else (`NOT RUN`, a `WARN`, or the failure that
-stopped the run), shown below as engine's own local-backend verdict
-reports it today, per its own `## Verdict` and introduction: four of its six
-local checks `ok`, and `disk headroom` and `HOST_PROXY agrees with a
-reachable proxy` reporting `NOT RUN`, since neither probe exists in this
-repository yet. This skill never turns an engine `ok` into anything but `ok`
-here, and never turns a `NOT RUN` or a failure into a fabricated `ok`, so
-the same `NOT RUN` discipline this document's own drift rows follow applies
-here too.
+produces (`container.sh:381-386`). The `ENGINE` line is a single summary line
+this skill derives from `gd-instance-list`'s own per-check `## Verdict`
+transcript; it never reproduces that transcript's own lines here, since doing so
+a second time is exactly the duplication Section 3 forbids. The line states how
+many of the checks that ran reported `ok`, and names every one that reported
+anything else (`NOT RUN`, a `WARN`, or the failure that stopped the run), shown
+below as engine's own local-backend verdict reports it today, per its own
+`## Verdict` and introduction: four of its six local checks `ok`, and
+`disk headroom` and `HOST_PROXY agrees with a reachable proxy` reporting
+`NOT RUN`, since neither probe exists in this repository yet. This skill never
+turns an engine `ok` into anything but `ok` here, and never turns a `NOT RUN` or
+a failure into a fabricated `ok`, so the same `NOT RUN` discipline this
+document's own drift findings follow applies here too.
 
 ```console
 $ gd-env-doctor
@@ -374,43 +374,48 @@ ENGINE      4 checks ok, 2 NOT RUN
             (disk headroom, HOST_PROXY agrees with a reachable proxy)
 
 CONFIGURATION
-  ok       shell.env holds no credential-shaped value
+  shell.env holds no credential-shaped value
+      ok
 
 SECRETS
-  ok       the hostcreds manifest loads
-  ok       every keychain credential the manifest names exists
-  ok       every manifest entry resolved and reached the container
-  ok       every manifest name is a valid identifier
+  the hostcreds manifest loads
+      ok
+  every keychain credential the manifest names exists
+      ok
+  every manifest entry resolved and reached the container
+      ok
+  every manifest name is a valid identifier
+      ok
 
 CONTAINER STATE
-  ok       container, image and volumes exist
-           general-dev  [running]
-  ok       no uncommitted or unpushed work in the volume
-           local backend, the container shares this working tree,
-           nothing to check
+  container, image and volumes exist
+      ok       general-dev  [running]
+  no uncommitted or unpushed work in the volume
+      ok       local backend, the container shares this working tree,
+               nothing to check
 
 DRIFT
-  NOT RUN  every .example variable is present in the rendered file
-           (verify: not implemented yet)
-  NOT RUN  Parameter Store copy of shell.env agrees with the local one
-           (comparison: not implemented yet)
-  NOT RUN  Key Vault copy of the configuration secrets agrees with local
-           (comparison: not implemented yet)
-  NOT RUN  Secret Manager copy of the configuration secrets agrees with local
-           (comparison: not implemented yet)
-  NOT RUN  active docker context certificate paths match the material on disk
-           (certs: comparison not implemented yet)
-  ok       hooks installed on the host are also installed in the container
-           match
+  every .example variable is present in the rendered file
+      NOT RUN  (verify: not implemented yet)
+  Parameter Store copy of shell.env agrees with the local one
+      NOT RUN  (comparison: not implemented yet)
+  Key Vault copy of the configuration secrets agrees with local
+      NOT RUN  (comparison: not implemented yet)
+  Secret Manager copy of the configuration secrets agrees with local
+      NOT RUN  (comparison: not implemented yet)
+  active docker context certificate paths match the material on disk
+      NOT RUN  (certs: comparison not implemented yet)
+  hooks installed on the host are also installed in the container
+      ok       match
 
 No repair performed. 0 findings need a remedy.
 ```
 
-A run that finds something never says `ok` for the row that failed: it
-prints the same failure text and remedy `## Findings` states for that row,
-in place of `ok`, and continues to every remaining row regardless. Unlike
-`gd-instance-list`'s stop-at-the-first-failure walk, nothing here ever
-depends on an earlier row succeeding.
+A run that finds something never says `ok` for the finding that failed: it
+prints the same failure text and remedy `## Findings` states for that finding,
+in place of `ok`, and continues to every remaining finding regardless. Unlike
+`gd-instance-list`'s stop-at-the-first-failure walk, nothing here ever depends
+on an earlier finding succeeding.
 
 ## What this skill fixes itself
 
@@ -433,9 +438,9 @@ command or skill invocation that fixes the condition instead.
   produces no verdict, as distinct from a verdict that itself reports a failure
   or a partial run): Print the `ENGINE` line as `NOT RUN`, naming that its
   thirteen checks did not run, and report no overall health for that line, the
-  same `NOT RUN` discipline `## Findings`' own drift rows already use for a
+  same `NOT RUN` discipline `## Findings`' own drift findings already use for a
   check with no owning module yet, never a fabricated `ok`. This skill's own
-  remaining steps still run per the row above, and the trailing summary line
+  remaining steps still run per the item above, and the trailing summary line
   must never read as a clean bill in this case, since none of the thirteen
   checks that would justify one ran: reporting the rest as healthy would be a
   silent failure of the delegation.
@@ -454,7 +459,7 @@ command or skill invocation that fixes the condition instead.
   `GATE-DESTROY` are `gd-env-setup-remote`'s and a future teardown skill's
   concern, not this one's.
 - An answer fails validation: This skill asks nothing of its own (Section 4.2's
-  own roster row: "Asks: Nothing") and never calls `answers.validate`, so this
+  own roster entry: "Asks: Nothing") and never calls `answers.validate`, so this
   condition never arises for it.
 - The operator aborts: Leaves no partial state: this skill writes nothing,
   creates nothing and deletes nothing at any point in its run, so an interrupted
@@ -470,11 +475,11 @@ command or skill invocation that fixes the condition instead.
   `rdc_container_ids`, `rdc_require_container`, `PRIVATE_FILES`, the
   primitives `## Findings`' container-state group reuses rather than
   resolving a container a second way.
-- Section 4.2: the roster row this document's introduction quotes
+- Section 4.2: the roster entry this document's introduction quotes
   verbatim, and the interaction contract every skill obeys.
 - Section 4.2.1 and 4.2.2: the thirteen checks this skill delegates by
   reference rather than restating, and the failure-semantics table this
-  document's own `## Failure semantics` table instantiates.
+  document's own `## Failure semantics` list instantiates.
 - The hostcreds mechanism (`devcontainer_config.hostcreds`,
   `docs/environment-files.md`'s "Host credentials" section): the manifest
   contract and value discipline `## Findings`' secrets group checks
@@ -484,7 +489,7 @@ command or skill invocation that fixes the condition instead.
   this skill decides none of them itself, and names each as the future
   owner of a drift check that does not exist in this repository yet.
   `gd_kit.githooks`, shared in `packages/gd-kit`, is the one module this
-  skill's drift group already calls today, for the one drift row that is
+  skill's drift group already calls today, for the one drift finding that is
   implemented.
 - Section 4.6 and AC-4.7: the host-against-container hooks parity this
   skill's drift group checks, and the exact sentence its remedy exists to

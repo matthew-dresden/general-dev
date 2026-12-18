@@ -11,7 +11,7 @@ description: >-
 
 # gd-cert-lifecycle
 
-Section 4.2's own roster row gives `certs` one question and four jobs, quoted
+Section 4.2's own roster entry gives `certs` one question and four jobs, quoted
 here exactly: it "Asks" "Which instance"; it "Does" "Create CA, issue server and
 client certificates, rotate, report expiry"; and it "Ends by" "Updated docker
 context." Without this skill the certificate lifecycle exists only inside
@@ -82,7 +82,7 @@ Generation and inspection are both landed now: `certs.not_after`,
 `certs.days_remaining`, `certs.classify` and `certs.status_rows`
 (E6-F1-S1-T2) are the inspection/expiry-arithmetic half Section 4.5 also
 assigns `certs`, behind `make cert-status` today, not a contract documented
-ahead of its landing. `## Operations`'s "Report expiry" row and `## Expiry`
+ahead of its landing. `## Operations`'s "Report expiry" item and `## Expiry`
 below describe that command as it runs now.
 
 Instance selection reuses Section 4.1.1's own resolution order (`INSTANCE` on
@@ -104,7 +104,7 @@ the pair still trusts.
 
 ## Invocation map
 
-Each row names the operator-invocable make target for one operation of
+Each item names the operator-invocable make target for one operation of
 `## Operations`; that list alone owns the operation's inputs, resulting
 files, Parameter Store paths and verification, and they are not restated
 here.
@@ -166,25 +166,25 @@ key and the client certificate and key never leave the laptop
 rule for the same three items).
 
 The server key and server certificate are deliberately not a fifth and sixth
-row here: Section 5.5's own path list names only the four files above, and
+entry here: Section 5.5's own path list names only the four files above, and
 G2's own worked transcript (Section 2) shows the server certificate only as
-"Issued ... " and "Published ...", never a "Wrote ~/.docker/certs/..." line
-the way the CA key is shown. The server key and certificate are generated and
+"Issued ... " and "Published ...", never a "Wrote ~/.docker/certs/..." line the
+way the CA key is shown. The server key and certificate are generated and
 published in the same step, with no persistent path on the laptop at all;
-`## Operations`' "Issue server certificate" row is the one place that
+`## Operations`' "Issue server certificate" item is the one place that
 generation and its publication are described, not restated here.
 
 ## Operations
 
-Every row below states its inputs, the function it calls in `certs.py`, the
+Every item below states its inputs, the function it calls in `certs.py`, the
 files it leaves on the laptop, the Parameter Store paths it publishes (each
 one an entry `certs.publication_set(instance)` returned, never a
 hand-written path), and the verification performed before the operation is
-reported complete. Every row that changes material this instance's docker
+reported complete. Every item that changes material this instance's docker
 context depends on ends with `## Docker context`'s rewrite and handshake,
-stated once there and cross-referenced here rather than repeated per row.
-Every row's SAN or key-usage requirement is stated once in `## Requirements`
-and cross-referenced here rather than restated per row.
+stated once there and cross-referenced here rather than repeated per item.
+Every item's SAN or key-usage requirement is stated once in `## Requirements`
+and cross-referenced here rather than restated per item.
 
 - Create CA
   - Inputs: The instance name, passed to `certs.create_ca`. Idempotent: if
@@ -205,10 +205,10 @@ and cross-referenced here rather than restated per row.
     back and compare its value against the local file's bytes, an independent
     re-read after the publish, never trusted from the publish call's own exit
     code (Section 4.2.2's "nothing is assumed to have worked," the same pattern
-    `gd-creds-setup`'s own `## Invocation map` table applies to a keychain
+    `gd-creds-setup`'s own `## Invocation map` list applies to a keychain
     store). Ends with `## Docker context`.
 - Issue server certificate
-  - Inputs: An existing CA (`## Failure semantics`'s precondition row states
+  - Inputs: An existing CA (`## Failure semantics`'s precondition item states
     what happens when one is missing), passed to `certs.issue_server`. No
     operator-chosen SANs: the SANs are fixed (`## Requirements`).
   - Resulting files: None persisted (`## Material`'s own note):
@@ -226,8 +226,8 @@ and cross-referenced here rather than restated per row.
     confirming it carries exactly the two required SANs and no other
     (`## Requirements`, AC-5.2), then read both published parameters back and
     compare against what was generated, the same independent-re-read rule Create
-    CA's row states. Ends with `## Docker context`, whose completed handshake is
-    this operation's own strongest confirmation that the instance-side daemon
+    CA's item states. Ends with `## Docker context`, whose completed handshake
+    is this operation's own strongest confirmation that the instance-side daemon
     actually accepted the published material.
 - Issue client certificate
   - Inputs: An existing CA (`## Failure semantics`), passed to
@@ -315,7 +315,7 @@ context does not reference is inert, and the failure it produces later is a
 handshake error that names neither the reissue nor the context (this
 document's own introduction); ending here rather than at the certificate
 files closes exactly that gap. On a handshake that still fails after this
-rewrite, `## Failure semantics`'s "an action did not verify" row applies:
+rewrite, `## Failure semantics`'s "an action did not verify" item applies:
 this skill reports the material as generated (and, for a publish, published)
 but not confirmed reachable, and never reports the operation complete.
 
@@ -365,15 +365,14 @@ nothing under `instances.certs_root()`'s `<instance>/` directory
 `DOCKER_CONFIG` is unset) for this operation to inspect for it;
 `certs.status_rows`'s own docstring states the identical rule.
 
-Rows are grouped by instance, instances in the alphabetical order
-`certs._discover_instances` returns, and both inspectable roles (`client`,
-then `ca`) are always present together for a fully-provisioned instance,
-`certs._instance_rows` raises rather than printing a row for a client
+Lines are grouped by instance, instances in the alphabetical order
+`certs._discover_instances` returns, and both inspectable roles (`client`, then
+`ca`) are always present together for a fully-provisioned instance,
+`certs._instance_rows` raises rather than printing a line for a client
 certificate with no matching CA (`## Failure semantics`'s partial-material
-row). The block below is the literal output of `make cert-status` run
-against two fully-provisioned instances, `personal` (whose client
-certificate is inside the warning window) and `sandbox` (whose material is
-newly issued):
+item). The block below is the literal output of `make cert-status` run against
+two fully-provisioned instances, `personal` (whose client certificate is inside
+the warning window) and `sandbox` (whose material is newly issued):
 
 ```console
 $ make cert-status
@@ -385,7 +384,7 @@ sandbox    ca       2036-08-29    3649  ok
 ```
 
 Exit code `0` when every certificate is outside the warning window,
-`1` when any has expired, and `0` with a `RENEW` row when one is inside the
+`1` when any has expired, and `0` with a `RENEW` line when one is inside the
 window. The window is `CERT_WARN_DAYS` (Section 7.3). No
 certificates at all is not an error: it prints a header and a line directing
 the operator to `gd-env-setup-remote`, since there is nothing yet for
@@ -394,10 +393,10 @@ path rather than being reported as expired: a read failure and an expired
 certificate are different conditions with different remedies, and collapsing
 them would send the operator to reissue a certificate that may simply be
 unreadable for a permissions reason nothing here should silently reinterpret.
-The `RENEW` row's own remedy names the exact `gd-cert-lifecycle
+The `RENEW` line's own remedy names the exact `gd-cert-lifecycle
 INSTANCE=<name>` invocation that resolves it, per Section 4.1.2's own worked
 example, so an operator reading `make cert-status` output never has to guess
-which operation in `## Operations` clears a given row.
+which operation in `## Operations` clears a given line.
 
 ## Failure semantics
 
@@ -425,17 +424,17 @@ which operation in `## Operations` clears a given row.
   silently, because the resulting handshake failure later would name neither
   cause. A certificate found present but expired during Issue or Rotate: fail
   naming its role, its path and its expiry date, and name the `## Operations`
-  row that reissues it. Never proceed with an expired certificate, and never
-  report one as a warning; only `## Expiry`'s own `RENEW` row, for a certificate
-  still inside the warning window, is a warning. An instance name that resolves
-  to no directory under `remote-instances/` (Section 4.1.1's own edge case):
-  fail listing every configured instance, the same message every remote make
-  target already gives for the same condition, rather than this skill inventing
-  a second one.
-- An action the skill took did not verify: Every row in `## Operations` parses
-  what it generated before trusting it, and every row that publishes re-reads
+  item that reissues it. Never proceed with an expired certificate, and never
+  report one as a warning; only `## Expiry`'s own `RENEW` line, for a
+  certificate still inside the warning window, is a warning. An instance name
+  that resolves to no directory under `remote-instances/` (Section 4.1.1's own
+  edge case): fail listing every configured instance, the same message every
+  remote make target already gives for the same condition, rather than this
+  skill inventing a second one.
+- An action the skill took did not verify: Every item in `## Operations` parses
+  what it generated before trusting it, and every item that publishes re-reads
   the parameter afterward rather than trusting the publish call's own exit code;
-  every row that changes context-relevant material additionally requires
+  every item that changes context-relevant material additionally requires
   `## Docker context`'s handshake to succeed. When a parse disagrees (a missing
   required SAN, a missing `clientAuth`), when a re-read disagrees with what was
   generated, or when the handshake still fails after `## Docker context`'s
@@ -463,9 +462,9 @@ which operation in `## Operations` clears a given row.
   publishes a Parameter Store entry, never a `terragrunt apply` or
   `terragrunt destroy`, and creates or destroys no AWS resource of the kind
   `GATE-APPLY`, `GATE-CUTOVER` or `GATE-DESTROY` governs.
-- An answer fails validation: The one answer this skill's own roster row asks
-  for, which instance, is covered by the precondition row above when it names no
-  configured directory. A request this skill has no operation for (naming
+- An answer fails validation: The one answer this skill's own roster entry asks
+  for, which instance, is covered by the precondition item above when it names
+  no configured directory. A request this skill has no operation for (naming
   `revoke` being the one Section 3.6.3 anticipates) is answered by
   `## Revocation` stating why the request cannot be honored, rather than this
   skill guessing which of `## Operations`'s five real operations was meant.
@@ -475,14 +474,14 @@ which operation in `## Operations` clears a given row.
   parameter exactly as they were. An abort between a publish and
   `## Docker context`'s own handshake leaves the new material published but the
   context not yet confirmed against it, reported exactly as the "did not verify"
-  row above states, never as success, and resolved by re-invoking this skill
+  item above states, never as success, and resolved by re-invoking this skill
   rather than this skill retrying on its own.
 
 ## Related specifications
 
 - Section 2, G2, `spec/devcontainer-platform.md`: the worked transcript
   showing the CA, server and client issuance steps this skill's own
-  `## Operations` table separates into standing, individually invocable
+  `## Operations` list separates into standing, individually invocable
   operations.
 - Section 3.6.2 and 3.6.3: the boundary mTLS defends, and the IAM-based
   revocation mechanism `## Revocation` states.
@@ -490,7 +489,7 @@ which operation in `## Operations` clears a given row.
   instance selection reuses rather than reimplementing.
 - Section 4.1.2: `make cert-status`'s output shape, warning window and exit
   codes, reproduced verbatim in `## Expiry`.
-- Section 4.2 and 4.2.2: `certs`'s own roster row, quoted in this document's
+- Section 4.2 and 4.2.2: `certs`'s own roster entry, quoted in this document's
   introduction, and the failure-semantics table `## Failure semantics`
   instantiates.
 - Section 4.5: `certs` (and `instances`, for the addressing this skill's own
@@ -509,4 +508,4 @@ which operation in `## Operations` clears a given row.
 - AC-5.2 (Section 5.5): both required server SANs and `clientAuth` on the
   client certificate, verified by parsing, per `## Requirements`'s own rule.
 - AC-10.9 (Section 10.3): a client certificate is rotated with the instance
-  left running, per `## Operations`'s "Rotate client certificate" row.
+  left running, per `## Operations`'s "Rotate client certificate" item.

@@ -43,7 +43,7 @@ The questions this skill asks that no `answers` schema field carries (the
 azure location, the VM size, and the operator's own Entra object ids) are
 not interview schema fields and render into no private file: they name the
 deployment, not the developer. For that reason this skill declares no
-`Interview backend` and keeps no `## Questions` table, the same
+`Interview backend` and keeps no `## Questions` list, the same
 precedent `gd-instance-list` states for a question that belongs to
 something other than the `answers` schema; the local development-machine
 interview those schemas govern is `gd-env-setup-local`'s and
@@ -262,7 +262,7 @@ itself.
 
 - `gd-env-setup-remote`: the EC2 twin; the SSO-session, instance-agent and
   SSM-forward checks there have their azure counterparts in this document's
-  `## Checks` table, and the two skills share `hostprobe`, `verify` and the
+  `## Checks` list, and the two skills share `hostprobe`, `verify` and the
   `certs` generation half unchanged.
 - `gd-cert-lifecycle`: owns renewal and expiry afterwards; this skill only
   performs the first issuance.

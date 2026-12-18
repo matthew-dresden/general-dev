@@ -27,9 +27,9 @@ operator to re-invoke `gd-env-setup-local` to force a re-check.
 
 - Probe
   - What this skill runs: `hostprobe.probe_tools` and `hostprobe.probe_docker`
-  - Notes: The `## Checks` table's prerequisites, before anything is asked.
+  - Notes: The `## Checks` list's prerequisites, before anything is asked.
 - Interview
-  - What this skill runs: The `## Questions` table, validated by
+  - What this skill runs: The `## Questions` list, validated by
     `answers.validate`
   - Notes: Nothing is written until every answer validates.
 - Render and write
@@ -73,7 +73,7 @@ Interview backend: local
 
 ## Checks
 
-Every row below whose remedy names an operator action follows the Section
+Every check below whose remedy names an operator action follows the Section
 4.2 interaction contract: this skill states the exact command, waits for the
 operator to run it, then re-probes with `hostprobe` itself (`probe_tools` for
 a tool, `probe_docker` for a context or the engine) before continuing,
@@ -123,9 +123,9 @@ or at `make build` time, rather than during this interview.
   - Prevents: every later docker check, since none can run against an unknown
     context set
   - Failure message: docker context ls failed, or docker is not on PATH
-  - Remedy: If docker is absent, install it with the command the docker CLI row
-    above names. If `docker context ls --format {{.Name}}` ran and failed, run
-    that exact command manually, investigate why it failed, then this skill
+  - Remedy: If docker is absent, install it with the command the docker CLI
+    check above names. If `docker context ls --format {{.Name}}` ran and failed,
+    run that exact command manually, investigate why it failed, then this skill
     waits and re-probes with `hostprobe.probe_docker`.
 - local_docker_context exists
   - Prevents: `make build` selecting a context that was never created
@@ -150,7 +150,7 @@ or at `make build` time, rather than during this interview.
   - Remedy: Move the three private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file row in `## Failure semantics`.
+    existing-file item in `## Failure semantics`.
 - no placeholders remain
   - Prevents: a value the operator never supplied reaching the running container
     as literal text
@@ -159,7 +159,7 @@ or at `make build` time, rather than during this interview.
   - Remedy: Move the three private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file row in `## Failure semantics`.
+    existing-file item in `## Failure semantics`.
 - BASH_ENV matches the workspace path
   - Prevents: every non-interactive shell in the container sourcing nothing
   - Failure message: shell.env's BASH_ENV does not match the in-container
@@ -167,7 +167,7 @@ or at `make build` time, rather than during this interview.
   - Remedy: Move the three private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file row in `## Failure semantics`.
+    existing-file item in `## Failure semantics`.
 - identity variables agree across files
   - Prevents: the container's actual environment disagreeing with the file every
     shell sources
@@ -176,7 +176,7 @@ or at `make build` time, rather than during this interview.
   - Remedy: Move the three private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file row in `## Failure semantics`.
+    existing-file item in `## Failure semantics`.
 - aws-profile-map.json agrees with AWS_CONFIG_ENABLED
   - Prevents: the container's AWS profile setup rendering nothing, or silently
     ignoring a populated map
@@ -185,7 +185,7 @@ or at `make build` time, rather than during this interview.
   - Remedy: Move the three private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file row in `## Failure semantics`.
+    existing-file item in `## Failure semantics`.
 
 ## Procedure
 
@@ -194,14 +194,14 @@ or at `make build` time, rather than during this interview.
    docker, git, jq, devcontainer CLI, uv), and the configured docker
    contexts plus which one is currently selected (`probe_docker`, called
    with no `requested_context` yet, since no answer exists). If any
-   prerequisite check fails, apply that row's `## Checks` remedy: name the
+   prerequisite check fails, apply that check's `## Checks` remedy: name the
    exact command, wait for the operator, then re-probe before continuing.
 2. Report the docker context list, the selected context, and whether its
    engine answers `docker version` within `DOCKER_HANDSHAKE_TIMEOUT`.
 3. Run the interview from the `## Questions` list above, setting `backend`
    to `local` without asking it. Ask `aws_profiles` only when the answered
    `aws_config_enabled` is `true`, and `host_proxy_url` only when the
-   answered `host_proxy` is `true`; ask every other row unconditionally.
+   answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`. If any field
    fails, report every failing field and its rule in one message and
    re-ask only those fields; do not proceed until every answer validates.
@@ -221,7 +221,7 @@ or at `make build` time, rather than during this interview.
 8. Run `verify.verify_all` against the written files and report every
    finding: completeness, no placeholders, and cross-file consistency
    (including `BASH_ENV` against the in-container workspace path).
-9. Report the prerequisite table from step 1's tool probes: each tool name
+9. Report the prerequisite list from step 1's tool probes: each tool name
    and whether it is present.
 10. Select the answered `local_docker_context` as the active docker
     context: `docker context use <local_docker_context>`. Then re-probe with
@@ -243,7 +243,7 @@ or at `make build` time, rather than during this interview.
   what it prevents, and the exact remedy. Do not run later checks that depend on
   it.
 - A step needs the operator (installing an absent tool, starting a stopped
-  engine): State the exact command from the `## Checks` table's remedy column,
+  engine): State the exact command from the `## Checks` list's remedy label,
   wait for the operator to run it, then re-probe with `hostprobe` before
   continuing. Never assume the action succeeded.
 - A gate is reached (Section 4.4): Present the evidence and stop; never

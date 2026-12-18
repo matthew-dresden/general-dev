@@ -10,7 +10,7 @@ description: >-
 
 # gd-container-lifecycle
 
-Section 4.2's own roster row gives `gd-container-lifecycle` a column no other
+Section 4.2's own roster entry gives `gd-container-lifecycle` a label no other
 skill in it carries: it "Asks" not "Nothing" but "Confirmation, always." It
 "Does" `clean` or `rebuild`, "explaining the work-loss guards rather than only
 enforcing them," and it "Ends by" stating "What was destroyed and what
@@ -72,7 +72,7 @@ behind is exactly the case where the exit code and the truth disagree.
   - What this skill runs: `make build-no-cache` or `make rebuild-no-cache`
   - Confirmation: The same confirmation gate as rebuild: both replace the
     container and its image, and are for when a feature or base image changed
-    (`make help`'s own BUILD rows).
+    (`make help`'s own BUILD lines).
 
 ## Inventory
 
@@ -117,28 +117,27 @@ volumes a second way:
    this is exactly what `make clean`'s own `make help` line already states
    verbatim: "Destroy the container, its private volumes and its image.
    Shared volumes and the base image are kept." (`Makefile:72`).
-4. **Guard pre-flight, before confirmation is ever asked.** With a
-   container confirmed present, this skill also runs `make check`
-   (`rdc_check`, `container.sh:372-400`) as part of this same inventory
-   read, the identical reuse `gd-env-doctor`'s own "Container state"
-   finding already makes of this primitive, rather than waiting for
-   `rdc_clean`'s own internal call to discover the same guard later. On a
-   local backend this always reports "local backend, the container shares
-   this working tree, nothing to check" (`container.sh:403-405`) and the
-   inventory proceeds straight to confirmation; on a remote backend a
-   non-empty result here is `## Guards`' first row failing, reported and
-   stopped on before confirmation is ever asked, since there is nothing
-   left to responsibly confirm destroying while that guard is unresolved.
-   When the requested operation is `rebuild`, this skill also pre-flights
-   `## Guards`' second row here, before confirmation, using the technique
-   `## Guards` describes; when the requested operation is `clean`, that
-   second row is never pre-flighted, because `rdc_clean` never reaches it
+4. **Guard pre-flight, before confirmation is ever asked.** With a container
+   confirmed present, this skill also runs `make check` (`rdc_check`,
+   `container.sh:372-400`) as part of this same inventory read, the identical
+   reuse `gd-env-doctor`'s own "Container state" finding already makes of this
+   primitive, rather than waiting for `rdc_clean`'s own internal call to
+   discover the same guard later. On a local backend this always reports "local
+   backend, the container shares this working tree, nothing to check"
+   (`container.sh:403-405`) and the inventory proceeds straight to confirmation;
+   on a remote backend a non-empty result here is `## Guards`' first guard
+   failing, reported and stopped on before confirmation is ever asked, since
+   there is nothing left to responsibly confirm destroying while that guard is
+   unresolved. When the requested operation is `rebuild`, this skill also
+   pre-flights `## Guards`' second guard here, before confirmation, using the
+   technique `## Guards` describes; when the requested operation is `clean`,
+   that second guard is never pre-flighted, because `rdc_clean` never reaches it
    either (`## Guards`).
 
 ## Confirmation
 
 Confirmation is required for both `clean` and `rebuild`, unconditionally;
-Section 4.2's own roster row reads "Asks: Confirmation, always." It is taken
+Section 4.2's own roster entry reads "Asks: Confirmation, always." It is taken
 against the inventory `## Inventory` just built: the container, its private
 volumes and its image named individually as what will be destroyed, and the
 shared volumes and base image named as what will survive, not the bare word
@@ -155,7 +154,7 @@ plainly that nothing was destroyed, and the inventory already read in
 `## Inventory` remains the current, unchanged state of the machine.
 
 Confirming does not itself pass `FORCE=1`. If, once confirmed, the target
-this skill runs still refuses on one of `## Guards`' two rows (a guard
+this skill runs still refuses on one of `## Guards`' two guards (a guard
 `## Inventory` step 4 could not pre-flight, or one whose state changed
 between the inventory read and the run), this skill reports that refusal
 exactly as `## Guards` states it and stops; it never retries the same run
@@ -228,7 +227,7 @@ differently than the target it is about to run.
     content that exists only on this operator's own machine, with nothing in git
     ever able to reproduce it.
 
-For `make rebuild`, this skill pre-flights the second row in `## Inventory`
+For `make rebuild`, this skill pre-flights the second guard in `## Inventory`
 step 4 by invoking `make build` against the already-existing container
 before ever asking for confirmation: `rdc_build` runs `rdc_build_prereqs`
 first and its own already-exists refusal second (`container.sh:1150-1159`),
@@ -310,10 +309,10 @@ itself claims.
 
 ## Failure semantics
 
-- A precondition check fails: Both rows in `## Guards` are this skill's own
-  precondition checks. The unpushed-work row is pre-flighted during
+- A precondition check fails: Both guards in `## Guards` are this skill's own
+  precondition checks. The unpushed-work guard is pre-flighted during
   `## Inventory` before confirmation is ever asked, for both operations; the
-  uncommitted-config row is pre-flighted during `## Inventory` too, but only
+  uncommitted-config guard is pre-flighted during `## Inventory` too, but only
   when the requested operation is `rebuild`, using the `make build` technique
   `## Guards` states. On either guard's failure at any point (pre-flight or the
   target's own later, identical check): stop, list the commits or the
@@ -338,12 +337,12 @@ itself claims.
   `rdc_ensure_secrets_current` step (`container.sh:365-401`) needs a valid AWS
   credential to publish `shell.env`; a failure there is reported and waited on
   the same way (`aws sso login`), before `rdc_clean` or `rdc_build` ever run.
-  Within `## Guards` itself, the operator action this row names is pushing from
-  inside the container, pushing this machine's own branch, or committing and
-  pushing `.devcontainer`; each is stated exactly, waited on, and never assumed
-  to have succeeded; the operator resolves it and re-invokes this skill for a
-  fresh inventory and pre-flight rather than this skill polling or retrying on
-  its own.
+  Within `## Guards` itself, the operator action this guard names is pushing
+  from inside the container, pushing this machine's own branch, or committing
+  and pushing `.devcontainer`; each is stated exactly, waited on, and never
+  assumed to have succeeded; the operator resolves it and re-invokes this skill
+  for a fresh inventory and pre-flight rather than this skill polling or
+  retrying on its own.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates and destroys no AWS resource and runs no `terragrunt apply` or
   `terragrunt destroy`. GATE-DESTROY governs instance destruction, which
@@ -351,11 +350,12 @@ itself claims.
   is told the boundary and asked which was meant, rather than this skill
   silently proceeding at the smaller scope it can actually reach.
 - An answer fails validation: The confirmation is the one thing this skill ever
-  asks (Section 4.2's own roster row: "Asks: Confirmation, always"). Anything
+  asks (Section 4.2's own roster entry: "Asks: Confirmation, always"). Anything
   other than an explicit, unambiguous affirmative (silence, an empty answer, an
   ambiguous one) is treated as a decline, never as consent (`## Confirmation`).
-  This is also this document's own Error Handling Contract row for a declined or
-  ambiguous confirmation, and it is reported the same way the row below states.
+  This is also this document's own Error Handling Contract entry for a declined
+  or ambiguous confirmation, and it is reported the same way the entry below
+  states.
 - The operator aborts: Whether by an explicit decline, an unclear answer, or
   aborting mid-interaction before a decision is reached, this skill runs neither
   `make clean` nor `make rebuild`: it reports that nothing was destroyed, and
@@ -366,10 +366,10 @@ itself claims.
 ## Related specifications
 
 - Section 4.2, `repos/spec/devcontainer-platform.md`: gd-container-lifecycle's
-  own roster row, quoted in this document's introduction, and the interaction
+  own roster entry, quoted in this document's introduction, and the interaction
   contract every skill obeys.
 - Section 4.2.2: the failure-semantics table this document's own
-  `## Failure semantics` table instantiates.
+  `## Failure semantics` list instantiates.
 - Section 4.1.4: the error handling contract for "Unpushed work in a
   volume" (exit 1, the commits and the push command to run inside the
   container), the exact shape `rdc_check`'s own remedy already follows
@@ -382,7 +382,7 @@ itself claims.
   `## Verification and report` reuse rather than resolving container state
   a second way.
 - Section 14.1: `FORCE=1`'s own `make help` line, "Proceed past the
-  unpushed-work and uncommitted-config guards," the two rows `## Guards`
+  unpushed-work and uncommitted-config guards," the two guards `## Guards`
   names.
 - AC-2.1 (Section 2) and AC-3.1 (Section 3): no goal accepted on inspection
   alone, and no primitive in `## Inventory`, `## Guards` or

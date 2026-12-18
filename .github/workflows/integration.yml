@@ -142,7 +142,7 @@ jobs:
           set -euo pipefail
           out="$(make engine-verify INSTANCE=ci)"
           printf '%s\n' "$out"
-          printf '%s\n' "$out" | grep -q 'Verified:' || {
+          grep -q 'Verified:' <<<"$out" || {
             echo "engine-verify did not print the Verified verdict" >&2
             exit 1
           }
@@ -220,12 +220,12 @@ jobs:
           make engine-remove INSTANCE=ci CONFIRM=remove
           listing="$(make list-instances 2>&1 || true)"
           printf '%s\n' "$listing"
-          if ! printf '%s\n' "$listing" | grep -Fq 'No instances configured under remote-instances/.'; then
-            printf '%s\n' "$listing" | grep -Fq 'instance(s) listed' || {
+          if ! grep -Fq 'No instances configured under remote-instances/.' <<<"$listing"; then
+            grep -Fq 'instance(s) listed' <<<"$listing" || {
               echo "list-instances produced neither the zero-instance note nor a table" >&2
               exit 1
             }
-            if printf '%s\n' "$listing" | grep -Eq '(^|[[:space:]])ci([[:space:]]|$)'; then
+            if grep -Eq '(^|[[:space:]])ci([[:space:]]|$)' <<<"$listing"; then
               echo "ci is still listed after engine-remove" >&2
               exit 1
             fi
@@ -256,7 +256,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if names="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" && printf '%s\n' "$names" | grep -qx ssh-engine-ci; then
+          if names="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" && grep -qx ssh-engine-ci <<<"$names"; then
             if ! docker rm -f ssh-engine-ci; then
               echo "WARNING: the sshd fixture container 'ssh-engine-ci' could not be removed; it survives until this ephemeral runner is discarded" >&2
             fi

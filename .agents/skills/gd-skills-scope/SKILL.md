@@ -1,6 +1,6 @@
 ---
 name: gd-skills-scope
-description: Decides and records which scope an agent surface receives (the global symlink, the in-repo project adapters, or the printed one-shot runtime incantation) by writing agent-surface configuration, never by moving or deleting canonical files, and verifies the scoped set resolves; drives the make skills-list target.
+description: Decides and records which scope an agent surface receives (the global symlink, the checkout read natively, or the printed one-shot runtime incantation) by writing agent-surface configuration, never by moving or deleting canonical files, and verifies the scoped set resolves; drives the make skills-list target.
 ---
 
 # gd-skills-scope
@@ -9,23 +9,26 @@ The roster is organized in families (see `gd-help`): a laptop-repair agent
 needs the env- and creds- families but not instance-; a fleet-operations
 agent needs instance- and container- but not skills-. Scoping is a property
 of the consumer, so it is recorded where the consumer reads it: the
-agent's skill directory, the repository's in-repo adapters, or a one-shot
+agent's skill directory, the checkout the agent runs in, or a one-shot
 runtime override, never by deleting from `.agents/skills`.
 
 This family's scoping surface is the choice of AGENT and SCOPE on the
 native Mac (no devcontainer, docker or AWS involvement):
 
-- `SCOPE=global` scopes an agent to the whole roster through one
-  `general-dev-skills` symlink in its user-level skill directory.
+- `SCOPE=global` scopes opencode to the whole roster through one
+  `general-dev-skills` symlink in its user-level skill directory. Claude
+  Code is not scoped this way: it installs the released plugin, and the
+  output says so.
 - `SCOPE=project` scopes the agents that work inside this checkout:
-  opencode natively, Claude Code through the tracked plugin symlink.
+  opencode natively; Claude Code has nothing to wire and reports the
+  released plugin.
 - `SCOPE=runtime` scopes a single launch with a printed (never executed)
   one-shot incantation: an `OPENCODE_CONFIG` JSON for opencode, which
   replaces the project config and so embeds the provider/model block from
-  `.devcontainer/opencode.json` read at generation time, and a
-  `--settings` JSON for Claude Code (printed only when the installed build
-  advertises the flag; otherwise an explicit unsupported message with the
-  manual fallback).
+  `.devcontainer/opencode.json` read at generation time, and
+  `claude --plugin-dir <checkout>` for Claude Code (printed only when the
+  installed build advertises the flag; otherwise an explicit unsupported
+  message pointing at the released plugin).
 
 ## Invocation map
 
@@ -33,7 +36,7 @@ native Mac (no devcontainer, docker or AWS involvement):
 |---|---|---|
 | Collect the scope | None | Ask which agent (`AGENT=opencode|claude|both`) and which scope (`SCOPE=global|project|runtime`) the surface should receive; an unclear answer is re-asked, never defaulted. |
 | Apply | `make skills-install AGENT=<agent> SCOPE=<scope>` | The wiring step for the chosen scope; `SCOPE=runtime` prints the incantation for the operator to run, and nothing else happens. |
-| Verify | `make skills-list AGENT=<agent> SCOPE=<scope>` | Every scoped-in route reports installed/native/wired; anything else names the drift. The canonical home still holds every roster name. |
+| Verify | `make skills-list AGENT=<agent> SCOPE=<scope>` | Every scoped-in route reports installed/native; anything else names the drift. The canonical home still holds every roster name. |
 
 ## Checks
 

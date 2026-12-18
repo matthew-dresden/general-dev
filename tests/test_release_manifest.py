@@ -2,18 +2,21 @@
 
 Claude Code installs a plugin from its git repository with the repository root
 as the plugin root, and finds the release by the tag `<name>--v<version>` that
-`claude plugin tag` creates. So the root `.claude-plugin/plugin.json` carries
-three contracts, each pinned here against what the repository itself declares
-rather than a value written into this module:
+`claude plugin tag` creates. This repository holds no other copy of the plugin:
+the root `.claude-plugin/plugin.json` is the one manifest, and it carries four
+contracts, each pinned here against what the repository itself declares rather
+than a value written into this module:
 
-- `name` and `version` equal the in-repo plugin's own manifest, so a tag made
-  from either file names the same release.
+- `name` is the prefix `docs/skills.md` documents every invocation under, which
+  is also the prefix of the release tag.
 - `version` is a plain `major.minor.patch`, the only form a release tag and a
   semver range in a consumer's dependency can compare.
 - `skills` is a path that stays inside the repository root and resolves to the
-  canonical skills home. The in-repo plugin's `skills/` symlink leaves its own
-  plugin directory, which Claude Code refuses to follow, so a manifest path
-  that escaped the root would ship the plugin with no skills.
+  canonical skills home. A path that left the root would ship the plugin with no
+  skills, because Claude Code refuses to follow it.
+- The repository's own `.claude/settings.json` does not register the checkout as
+  a `directory` marketplace, so a session here loads the plugin from its release
+  tag and never as a second copy of it from this folder.
 
 The repository root is resolved through `devcontainer_config.repo.find_root`,
 so a checkout outside a repository surfaces as a `RepoError` naming the cause.
@@ -26,7 +29,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pytest
 from devcontainer_config import repo
 
 _SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
@@ -44,20 +46,6 @@ def _load(path: Path) -> dict[str, Any]:
 
 def _released() -> dict[str, Any]:
     return _load(_root() / ".claude-plugin" / "plugin.json")
-
-
-def _in_repo() -> dict[str, Any]:
-    return _load(_root() / ".claude" / "plugins" / "devcontainer" / ".claude-plugin" / "plugin.json")
-
-
-@pytest.mark.parametrize("field", ["name", "version"])
-def test_released_manifest_agrees_with_the_in_repo_plugin(field: str) -> None:
-    """One plugin, one identity: a release tag must read the same from either file."""
-    released, in_repo = _released(), _in_repo()
-    assert released.get(field) == in_repo.get(field), (
-        f"{field!r} differs: root manifest has {released.get(field)!r}, the in-repo "
-        f"plugin manifest has {in_repo.get(field)!r}; bump both together"
-    )
 
 
 def test_released_version_is_plain_semver() -> None:
@@ -93,3 +81,40 @@ def test_released_skills_path_exposes_at_least_one_skill() -> None:
     skills = (_root() / _released()["skills"]).resolve()
     names = sorted(entry.parent.name for entry in skills.glob("*/SKILL.md"))
     assert names, f"{skills} holds no <name>/SKILL.md, so the released plugin would carry no skills"
+
+
+def test_project_settings_do_not_register_this_checkout_as_a_folder_marketplace() -> None:
+    """The plugin reaches a session from its release tag. A `directory` marketplace whose
+    path is this checkout would load a second copy from the working tree."""
+    root = _root()
+    settings_path = root / ".claude" / "settings.json"
+    if not settings_path.is_file():
+        return
+    marketplaces = _load(settings_path).get("extraKnownMarketplaces", {})
+    assert isinstance(marketplaces, dict), (
+        f"{settings_path}: extraKnownMarketplaces is not an object"
+    )
+    registered = [
+        name
+        for name, entry in marketplaces.items()
+        if isinstance(entry, dict)
+        and isinstance(entry.get("source"), dict)
+        and entry["source"].get("source") == "directory"
+        and (root / str(entry["source"].get("path", ""))).resolve() == root.resolve()
+    ]
+    assert not registered, (
+        f"{settings_path} registers this checkout as a folder marketplace under {registered}; "
+        "the plugin installs from its release tag, so remove the registration"
+    )
+
+
+def test_released_name_is_the_prefix_the_documentation_invokes_skills_by() -> None:
+    """The name is both the release tag's prefix and the slash-command prefix, so
+    a rename would break every documented invocation and every consumer's range."""
+    name = _released().get("name")
+    assert isinstance(name, str) and name, "the root manifest has no name"
+    documented = (_root() / "docs" / "skills.md").read_text(encoding="utf-8")
+    assert f"`/{name}:gd-<name>`" in documented, (
+        f"docs/skills.md does not document the invocation `/{name}:gd-<name>` for the "
+        f"plugin named {name!r}"
+    )

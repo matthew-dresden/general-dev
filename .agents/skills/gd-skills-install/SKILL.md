@@ -1,18 +1,18 @@
 ---
 name: gd-skills-install
-description: Installs this roster's canonical skills into an agent's skill surface by verifying the agent reads .agents/skills directly or wires the documented relative symlink, never copying files, and verifies the install by resolving every name to its SKILL.md through the agent's own surface; drives the make skills-install target.
+description: Installs this roster's canonical skills into an agent's skill surface by verifying the agent reads .agents/skills directly or wiring a symlink to it, never copying files, and says that Claude Code installs the released plugin instead; verifies the install by resolving every name to its SKILL.md through the agent's own surface; drives the make skills-install target.
 ---
 
 # gd-skills-install
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md`; every name is
-prefixed `gd-`. Claude Code consumes the roster through the plugin's
-`skills/` entry, which is a relative symlink to `../../../.agents/skills`
-rather than a copy, so there is exactly one copy of every skill body and no
-surface can drift from the canonical set. This skill exists to reproduce
-that wiring for any agent: point the agent's skill directory at the
-canonical home, by symlink where the agent supports one, and verify by
-resolving each roster name through the agent's own surface afterward.
+prefixed `gd-`. Claude Code consumes the roster through the released
+plugin, whose root manifest names that home, rather than a copy, so there is
+exactly one copy of every skill body and no surface can drift from the
+canonical set. This skill reproduces that single-source wiring for any agent
+that can be wired: point the agent's skill directory at the canonical home,
+by symlink where the agent supports one, and verify by resolving each roster
+name through the agent's own surface afterward.
 
 This skill never copies or renders a skill body into another location: a
 copied skill is a second source of truth, which is the failure this roster
@@ -24,24 +24,25 @@ repository ships wiring for are the standing example of the
 `flow: opencode/claude agent setup pointers` flow of `docs/skills.md`'s
 Flows section: opencode reads `.agents/skills` directly (the canonical
 home needs no pointer), and Claude Code consumes the roster through the
-plugin's `skills/` relative symlink described above. Wiring any other
-agent follows the same two rules this skill verifies, point at the
-canonical home and never copy it, and resolves every `gd-` name afterward.
+released plugin described above, which this repository does not wire.
+Wiring any other agent follows the same two rules this skill verifies, point
+at the canonical home and never copy it, and resolves every `gd-` name
+afterward.
 
 ## Invocation map
 
 | Step | What this skill runs | Notes |
 |---|---|---|
-| Discover the agent surface | `make skills-list SCOPE=global AGENT=<agent>` (read) | Report the current state per agent: installed (with the resolved target), native (project), or not installed. |
-| Wire | `make skills-install AGENT=<agent> SCOPE=<scope>` | `SCOPE=global` (the default) creates one `general-dev-skills` symlink in the agent's user-level skill directory, pointing absolutely at this checkout's `.agents/skills`; `SCOPE=project` verifies, and for Claude Code wires, the in-repo adapters; `SCOPE=runtime` prints the agent's one-shot incantation and changes nothing. |
+| Discover the agent surface | `make skills-list SCOPE=global AGENT=<agent>` (read) | Report the current state per agent: installed (with the resolved target), native (project), not installed, or, for Claude Code, that it installs the released plugin. |
+| Wire | `make skills-install AGENT=<agent> SCOPE=<scope>` | `SCOPE=global` (the default) creates one `general-dev-skills` symlink in opencode's user-level skill directory, pointing absolutely at this checkout's `.agents/skills`; `SCOPE=project` reports that opencode reads the checkout natively; `SCOPE=runtime` prints the agent's one-shot incantation and changes nothing. Claude Code is not wired at `global` or `project`: the output says it installs the released plugin. |
 | Verify | None (read) | Resolve every `gd-*` name in the roster (`docs/skills.md`) to a `SKILL.md` through the agent's own surface; report any name that does not resolve. |
 
 ### Scope semantics
 
 | Scope | What `make skills-install` does |
 |---|---|
-| `global` | Symlink named `general-dev-skills` in `~/.config/opencode/skills` (opencode) or `~/.claude/skills` (Claude Code), absolute target, recorded in the output. Refuses any existing entry of that name that is not already our symlink. |
-| `project` | The repository itself: opencode is native (`.agents/skills`, nothing to wire); Claude Code's tracked `.claude/plugins/devcontainer/skills` relative symlink is verified and, if missing, wired with the documented relative target. |
+| `global` | Symlink named `general-dev-skills` in `~/.config/opencode/skills` (opencode), absolute target, recorded in the output. Refuses any existing entry of that name that is not already our symlink. Claude Code gets a note that it installs the released plugin, because a symlink in `~/.claude/skills` loads nothing. |
+| `project` | The repository itself: opencode is native (`.agents/skills`, nothing to wire); Claude Code gets the same released-plugin note. |
 | `runtime` | No filesystem change. Prints a one-shot incantation instead; see below. |
 
 ### The runtime incantation
@@ -55,18 +56,18 @@ incantation for the selected agent:
   provider/model block read from `.devcontainer/opencode.json` at
   generation time; a bare skills-only override would launch opencode
   with no provider at all.
-- Claude Code: a `--settings` one-shot whose JSON enables this checkout's
-  plugin marketplace path. Printed only when the installed build
+- Claude Code: `claude --plugin-dir <checkout>`, which loads this checkout
+  as the plugin for one session through its root manifest, a way to try a
+  change before it is released. Printed only when the installed build
   advertises the flag (decided from `claude --help` at run time); a build
-  without it gets an explicit unsupported message with the manual fallback
-  (the global symlink, or the marketplace/plugin entries added to
-  `~/.claude/settings.json` by hand).
+  without it gets an explicit unsupported message pointing at the released
+  plugin in `docs/skills.md`.
 
 ## Checks
 
 | Check | Prevents | Failure message | Remedy |
 |---|---|---|---|
-| the agent's surface resolves to the canonical home | a second, diverging copy of the roster | the agent's skill path is a real directory with its own SKILL.md files | Replace the copy with the documented relative symlink (`../../../.agents/skills` from the plugin's skills path, or the agent's equivalent), then re-verify; never merge the two. |
+| the agent's surface resolves to the canonical home | a second, diverging copy of the roster | the agent's skill path is a real directory with its own SKILL.md files | Replace the copy with a symlink to the canonical home (the agent's own skill directory entry `general-dev-skills`), then re-verify; never merge the two. |
 | every roster name resolves through the agent | an agent silently missing skills the rest of the platform assumes | a roster name does not resolve in the agent's surface | Re-run the wiring step and re-verify; report the missing names rather than a partial success. |
 
 ## Failure semantics

@@ -184,9 +184,10 @@ How VS Code discovers nested repositories, and what postCreate writes to make cl
 - `ccdr`, `claude --dangerously-skip-permissions --resume`
 - opencode, installed by postCreate (no devcontainer feature ships it): a generic install against the neutral committed config, no vendor default, with the providers optional and toggleable and the full provider, MCP and agent-harness story in [docs/opencode.md](docs/opencode.md).
   - The z.ai coding plan's GLM 5.3 flagship and GLM 5.3 Flash are one example of what a toggle can enable; each enabled provider reads its key at request time through the `{env:ZAI_API_KEY}` or `{env:OPENROUTER_API_KEY}` interpolation, supplied by the hostcreds startup block, never committed and never in `shell.env`.
-- The skills suite: `make skills-install`, `make skills-remove` and `make skills-list` wire, unwire and report this repo's `.agents/skills` roster in an agent on this Mac, selected by `AGENT=opencode|claude|both` and `SCOPE=global|project|runtime`.
-  - For example, `make skills-install AGENT=claude SCOPE=global` symlinks the roster into `~/.claude/skills`.
-  - Symlinks, never copies; see [docs/skills.md](docs/skills.md).
+- The skills suite: `make skills-install`, `make skills-remove` and `make skills-list` wire, unwire and report this repo's `.agents/skills` roster in opencode on this Mac, selected by `AGENT=opencode|claude|both` and `SCOPE=global|project|runtime`.
+  - For example, `make skills-install AGENT=opencode SCOPE=global` symlinks the roster into `~/.config/opencode/skills`.
+  - Claude Code installs the released plugin instead; see [docs/skills.md](docs/skills.md).
+  - Symlinks, never copies.
 - `make verify-container` re-checks the pushed credentials inside the container: fragment modes, the startup block, silent shell startup, and git and aws reachability for whichever sources the manifest names.
 - One remote engine per project under `remote-instances/`, matching the quick-start table's row per cloud: `make instance-init` scaffolds, `make instance-deploy` converges, `make instance-stop`/`make instance-start` power and `make instance-destroy` retires, for the EC2 kind, the azure kind and the gcp kind alike; `make list-instances` shows every instance's live state.
   - The SSH kind, any machine reachable over SSH that runs Docker (a Linux daemon through its socket or a TCP endpoint, or Windows through Docker Desktop's exposed TCP endpoint), is declared by a `remote-instances/<name>/engine.json` manifest with no AWS behind it, and scaffolded, verified and removed with `make engine-init`, `make engine-verify` and `make engine-remove`.

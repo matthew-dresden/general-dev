@@ -126,6 +126,7 @@ from pathlib import Path
 from devcontainer_config import (
     containers,
     forwards,
+    gitcreds,
     hostcreds,
     instance_ops,
     instances,
@@ -257,6 +258,22 @@ _CREDS_FRAGMENTS_PRINT_GIT_HOSTS_HELP = (
     "line, and write no fragments. A hostname is a label, never a value, "
     "so it is safe to print; the caller uses it to decide whether to seed "
     "~/.git-credentials."
+)
+
+_GIT_CREDS_SEED_DESCRIPTION = (
+    "Resolve, on this host, one git credential for the host's default "
+    "account and one for every account this host's credential.<url>.username "
+    "rules name for it, and write them into a running container: one line "
+    "per account in ~/.git-credentials, and credential.helper store with the "
+    "same rules in ~/.config/git/config, which the VS Code Dev Containers "
+    "extension does not rewrite when a window attaches. Prints the accounts "
+    "and the rule count; never a value."
+)
+
+_GIT_CREDS_VERIFY_DESCRIPTION = (
+    "Inside a running container, with the VS Code extension's socket variable "
+    "removed, ask git's store for every account ~/.git-credentials holds. "
+    "Exit 0 only when every one answers; prints the accounts, never a value."
 )
 
 _SHELL_BLOCK_DESCRIPTION = (
@@ -600,6 +617,26 @@ def _build_parser() -> argparse.ArgumentParser:
         "--print-git-hosts", action="store_true", help=_CREDS_FRAGMENTS_PRINT_GIT_HOSTS_HELP
     )
     creds_fragments_parser.set_defaults(handler=_run_creds_fragments)
+
+    for name, help_text, description, handler in (
+        (
+            "git-creds-seed",
+            "Write every routed git account for a host into a running container.",
+            _GIT_CREDS_SEED_DESCRIPTION,
+            _run_git_creds_seed,
+        ),
+        (
+            "git-creds-verify",
+            "Prove a container's git store answers for every account it holds.",
+            _GIT_CREDS_VERIFY_DESCRIPTION,
+            _run_git_creds_verify,
+        ),
+    ):
+        git_creds_parser = subparsers.add_parser(name, help=help_text, description=description)
+        git_creds_parser.add_argument("--container", required=True, help="The container id.")
+        git_creds_parser.add_argument("--user", required=True, help="The container user.")
+        git_creds_parser.add_argument("--host", required=True, help="The git host, bare.")
+        git_creds_parser.set_defaults(handler=handler)
 
     shell_block_parser = subparsers.add_parser(
         "shell-block",
@@ -1621,6 +1658,40 @@ def _run_creds_fragments(args: argparse.Namespace) -> int:
     if unresolved:
         print(_unresolved_credentials_message(unresolved), file=sys.stderr)
         return 1
+    return 0
+
+
+def _run_git_creds_seed(args: argparse.Namespace) -> int:
+    """Seed every routed account for `--host` into `--container`; exit 1 naming any failure.
+
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test
+    substitutes a fake there. stdout carries one summary line of account names;
+    a failure's message names the account and its remedy, never a value.
+    """
+    try:
+        result = gitcreds.seed(args.container, args.user, args.host, hostcreds.subprocess_runner)
+    except gitcreds.GitCredsError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"seeded {len(result.usernames)} account(s) for {args.host}: "
+        f"{', '.join(result.usernames)}; {result.rule_count} username rule(s)"
+    )
+    return 0
+
+
+def _run_git_creds_verify(args: argparse.Namespace) -> int:
+    """Prove the container's store answers, detached, for every account it holds."""
+    try:
+        usernames = gitcreds.verify(
+            args.container, args.user, args.host, hostcreds.subprocess_runner
+        )
+    except gitcreds.GitCredsError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"the git store answers for {', '.join(usernames)} on {args.host} with no VS Code attached"
+    )
     return 0
 
 

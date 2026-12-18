@@ -44,7 +44,7 @@ instead.
 | List | Read the manifest itself: `jq 'keys' .devcontainer/hostcreds.map.json` (or `python3 -m json.tool` and read the keys). | None: nothing was written. The manifest is the entire list, names and sources only; it holds no values. | None: a read has nothing to verify against a copy of itself. |
 | Rotate | `security delete-generic-password -s <service>` for the keychain item (`creds-init` only prompts for items that do not exist yet), then `make creds-init` to store the new value, then `make push-creds`. For a `git`-source credential the value rotates in the host's own credential helper; for `aws-export` the SSO session refreshes it. | The `deleted:` line `security` prints, then `creds-init`'s `stored: <NAME>` line. | The post-store re-probe `make creds-init` performs itself (it re-probes and fails the run if the item does not read back), plus `make verify-container` after the push. |
 | Delete | Remove the entry from the manifest, then `security delete-generic-password -s <service>` for the keychain item it named. | The `deleted:` line `security` prints. | `security find-generic-password -s <service>` exits non-zero for the absent item; the manifest no longer names it. |
-| Deliver / re-push | `make push-creds`, then `make verify-container`. | push-creds' own output naming every credential resolved and pushed. | `make verify-container` re-checks fragment modes, the startup block, and git/aws reachability inside the container. |
+| Deliver / re-push | `make push-creds`, then `make verify-container`. | push-creds' own output naming every credential resolved and pushed, including the `seeded N account(s)` line for git. | `make verify-container` re-checks fragment modes, the startup block, aws reachability, `git ls-remote origin`, and that git's store answers for every account with no VS Code attached. |
 
 The keychain `service` label defaults to `devcontainer/<repo-dir>/<NAME>`
 (`hostcreds.KEYCHAIN_SERVICE_PREFIX`), so one project's items cannot
@@ -52,6 +52,27 @@ collide with another's; the manifest's optional `service`/`account`
 labels override it, and both `creds-init` and the push resolve through
 the same builder (`hostcreds.keychain_find_argv`), so a probe can never
 address a different item than the store wrote.
+
+## Git accounts and VS Code
+
+A `git`-source entry carries more than one credential when the developer
+holds more than one account on the host. `make push-creds` asks this
+machine's helper for the host's default account and for every account the
+machine's `credential.<url>.username` rules name (for example a work account
+routed by `credential.https://github.com/<org>.username`), and writes them
+all into the container: one line each in `~/.git-credentials`, and
+`credential.helper store` with the same rules in `~/.config/git/config`.
+Adding an account is therefore a host-side step, never a manifest edit: sign
+the account in to this machine's helper, add its username rule to this
+machine's git config, then `make push-creds`.
+
+VS Code's Dev Containers extension forwards git requests to this machine
+while a window is attached, and rewrites `credential.helper` in
+`~/.gitconfig` on every attach. This skill never writes that key in
+`~/.gitconfig`, and never tells the operator to: the pushed `store` helper
+lives in `~/.config/git/config`, which the extension leaves alone, and that
+is what keeps git working once the window closes. The full mechanism is the
+Git credentials section of `docs/devcontainer.md`.
 
 ## Value handling
 

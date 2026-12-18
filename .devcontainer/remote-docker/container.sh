@@ -600,12 +600,14 @@ rdc_remote_host() {
   printf '%s' "$1" | sed -e 's|^[a-z]*://||' -e 's|^[^@]*@||' -e 's|[:/].*$||'
 }
 
-# This machine's stored credential for a git host, as two lines (username,
-# then password), or no output when nothing is stored. Each answer line is
-# split on its FIRST '=' only; field splitting on '=' would truncate a
-# username or password that itself carries '='.
+# This machine's stored credential for a git URL, as two lines (username,
+# then password), or no output when nothing is stored. The whole URL goes to
+# git, so this machine's credential.<url>.username rules pick the account that
+# owns the repository, not only the host's default. Each answer line is split
+# on its FIRST '=' only; field splitting on '=' would truncate a username or
+# password that itself carries '='.
 rdc_git_credentials() {
-  printf 'protocol=https\nhost=%s\n\n' "$1" \
+  printf 'url=%s\n\n' "$1" \
     | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null \
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
@@ -666,7 +668,7 @@ rdc_seed_volume() {
   fi
 
   host="$(rdc_remote_host "$url")"
-  creds="$(rdc_git_credentials "$host")"
+  creds="$(rdc_git_credentials "$url")"
   [ -n "$creds" ] || rd_die \
     "no git credentials for ${host}. The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to ${host}), then retry."
   git_user="$(rdc_cred_user "$creds")"
@@ -717,58 +719,41 @@ SEED
   rd_ok "checkout seeded at ${CONTAINER_WORKSPACE}"
 }
 
-# The git half of a creds push: seed ~/.git-credentials with this machine's
-# credential for origin's host and make git's own store helper the one
-# helper, then prove the container can reach that host with it. Split out of
-# rdc_push_creds so the manifest decides whether it runs: it runs only when
-# the hostcreds manifest names a git-source credential.
+# The git half of a creds push: every account this machine routes origin's
+# host to, written into the container by devcontainer_config.gitcreds. That is
+# one line per account in ~/.git-credentials, and credential.helper store with
+# this machine's credential.<url>.username rules in ~/.config/git/config, a
+# file the VS Code Dev Containers extension leaves alone when a window
+# attaches (it rewrites credential.helper in /etc/gitconfig and ~/.gitconfig).
+# Then proof that the container reaches origin, and that its store answers
+# for every account with no VS Code attached. Split out of rdc_push_creds so
+# the manifest decides whether it runs: it runs only when the hostcreds
+# manifest names a git-source credential.
 rdc_seed_git_credentials() {
-  local id="$1" host creds git_user git_secret written
+  local id="$1" host
   host="$(rdc_remote_host "$(git -C "$REPO_ROOT" remote get-url origin)")"
-  creds="$(rdc_git_credentials "$host")"
-  [ -n "$creds" ] || rd_die \
-    "no git credentials for ${host} on this machine. Authenticate first (e.g. 'gh auth login'), then retry."
-  git_user="$(rdc_cred_user "$creds")"
-  git_secret="$(rdc_cred_secret "$creds")"
-
-  written=0
-  # Values are escaped for the heredoc below: it is expanded before the container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the container.
-  local esc_user esc_secret esc_host
-  esc_user="$(rdc_sh_escape "$git_user")"
-  esc_secret="$(rdc_sh_escape "$git_secret")"
-  esc_host="$(rdc_sh_escape "$host")"
-  docker exec -i -u "$CONTAINER_USER" "$id" sh -s <<CREDS || written=$?
-set -e
-umask 077
-printf 'https://%s:%s@%s\n' '${esc_user}' '${esc_secret}' '${esc_host}' > "\$HOME/.git-credentials"
-chmod 600 "\$HOME/.git-credentials"
-# --replace-all, not a plain set: the Dev Containers extension copies the
-# host's ~/.gitconfig into the container when a window attaches, and adds its
-# own forwarding helper next to whatever postCreate left, so credential.helper
-# can hold several values by the time this runs. A plain set then fails with
-# "cannot overwrite multiple values" and the build errors out after the
-# container is otherwise complete. Exactly one helper, store, is the intended
-# state: the credential this script writes is the one the container uses, with
-# or without a window attached, and the ls-remote probe below proves it works.
-git config --global --replace-all credential.helper store
-CREDS
-  [ "$written" -eq 0 ] || rd_fail "The credential could not be written into the container" \
-    "Nothing inside it was changed, so its git access is whatever it was before." \
-    "" \
-    "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
+  PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+    python3 -m devcontainer_config.cli git-creds-seed --container "$id" --user "$CONTAINER_USER" --host "$host" \
+    || rd_fail "The git credentials for ${host} could not be written into the container" \
+      "The message above names the account and what to do. Nothing was written." \
+      "" \
+      "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
 
   rdc_exec_probe "$id" sh -c "cd '${CONTAINER_WORKSPACE}' && GIT_TERMINAL_PROMPT=0 git ls-remote origin > /dev/null 2>&1" \
-    || rd_fail "The credential was written but ${host} rejects it" \
+    || rd_fail "The credentials were written but ${host} rejects the one for origin" \
       "It is the same credential this machine uses, so it is expired, revoked, or has" \
       "no access to this repository." \
       "" \
       "Check it here first:" \
       "  ${RD_BOLD}git ls-remote origin${RD_RESET}" \
       "" \
-      "Then re-authenticate and run this again:" \
-      "  ${RD_BOLD}gh auth login${RD_RESET}  (or whatever helper this machine uses)" \
+      "Then sign in again through this machine's credential helper and run:" \
       "  ${RD_BOLD}make push-creds${RD_RESET}"
-  rd_ok "container authenticates to ${host} on its own (verified with git ls-remote)"
+  PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" \
+    python3 -m devcontainer_config.cli git-creds-verify --container "$id" --user "$CONTAINER_USER" --host "$host" \
+    || rd_fail "The container's git store does not answer for every account on its own" \
+      "The message above names the account. Push again:  ${RD_BOLD}make push-creds${RD_RESET}"
+  rd_ok "container authenticates to ${host} on its own, for every account (ls-remote and store)"
 }
 
 # The hostcreds push, the generalization of the old git-only credential
@@ -920,6 +905,14 @@ rdc_verify_container() {
     rdc_verify_one "$id" "git authenticates to origin on its own (ls-remote)" \
       sh -c "cd '${CONTAINER_WORKSPACE}' && GIT_TERMINAL_PROMPT=0 git ls-remote origin > /dev/null 2>&1" \
       || failures=$(( failures + 1 ))
+    if PYTHONPATH="${RD_DIR}/../../.claude/plugins/devcontainer/scripts" python3 -m devcontainer_config.cli \
+      git-creds-verify --container "$id" --user "$CONTAINER_USER" \
+      --host "$(rdc_remote_host "$(git -C "$REPO_ROOT" remote get-url origin)")"; then
+      rd_ok "PASS the git store answers for every account with no VS Code attached"
+    else
+      printf '%s[FAIL]%s %s\n' "$RD_RED" "$RD_RESET" "the git store answers for every account with no VS Code attached" >&2
+      failures=$(( failures + 1 ))
+    fi
   else
     rd_log "no git-source credential in the manifest, skipping the git check"
   fi

@@ -17,6 +17,7 @@ import runpy
 import subprocess
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from script_loader import load_script, script_path
@@ -63,9 +64,9 @@ def _df(
     seen: list[list[str]] = []
     real_run = subprocess.run
 
-    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+    def fake_run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if command[0] != "df":
-            return real_run(command, **kwargs)  # type: ignore[call-overload,no-any-return]
+            return real_run(command, **kwargs)
         seen.append(command)
         return answers[command[-1]]
 
@@ -442,9 +443,9 @@ def test_run_as_a_program_it_reports_the_workspace_device(
     table.write_text("/dev/vda1 /workspaces ext4 rw 0 0\n", encoding="utf-8")
     real_open = open
 
-    def open_table(path: object, *args: object, **kwargs: object) -> object:
+    def open_table(path: Any, *args: Any, **kwargs: Any) -> Any:
         target = table if path == "/proc/self/mounts" else path
-        return real_open(target, *args, **kwargs)  # type: ignore[call-overload]
+        return real_open(target, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", open_table)
     runpy.run_path(str(script_path("resmon-disks.py")), run_name="__main__")

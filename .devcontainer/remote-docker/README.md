@@ -173,12 +173,12 @@ operation and both entry points stay in step.
 2. `./push-secrets.sh`, once per project (re-run after token rotation or
    template changes). Use `PROJECT_NAME=<repo-basename> ./push-secrets.sh` for
    other projects.
-3. `make connect`, which opens the SSM port forward and activates the instance's
+3. `make remote`, which opens the SSM port forward and activates the instance's
    docker context.
 4. VS Code → **Dev Containers: Clone Repository in Container Volume…** → pick
    the GitHub repo. The postcreate wrapper bootstraps `shell.env` and
    `aws-profile-map.json` from Parameter Store automatically.
-5. Reconnect later (any laptop state): run `make connect`, then VS Code → **Dev
+5. Reconnect later (any laptop state): run `make remote`, then VS Code → **Dev
    Containers: Attach to Running Container…** (or reopen the recent workspace
    entry). The container was running the whole time.
 
@@ -230,7 +230,7 @@ make clean CONTAINER=general-dev-review
 
 **Connect (or reconnect after sleep/reboot/SSO expiry):**
 
-1. `make connect`, if it fails with an auth error, run
+1. `make remote`, if it fails with an auth error, run
    `aws sso login --profile default` first.
 2. VS Code → new window → **Dev Containers: Attach to Running Container…** →
    pick the `vsc-<project>…` container. Your container was running the whole
@@ -618,7 +618,7 @@ Two rules keep it honest, and both matter when editing these scripts:
     different uncommitted changes. Check both before assuming work is lost:
     `docker exec -u vscode <container> git -C /workspaces/<project> status`.
 - **`docker version` hangs / SSH fails:** AWS SSO session expired, run
-  `aws sso login --profile default`. Then re-run `make connect`.
+  `aws sso login --profile default`. Then re-run `make connect-refresh`.
 - **An azure connect fails with 401:** the sender's Entra token expired (it
   lives roughly an hour). Run `az login`, then
   `make connect-refresh INSTANCE=<name>`.

@@ -171,7 +171,7 @@ Nine inputs default to `null` (unset) rather than declaring no default at all:
 `vpc_cidr`, `subnet_cidr`, `availability_zone`, `vpc_id`, `subnet_id`,
 `egress_cidr_blocks`, `instance_name`, `security_group_ids` and
 `iam_instance_profile_name`. Each of those becomes required only under the
-condition named in its row below.
+condition named in its entry below.
 
 Five inputs declare no default and are always required regardless of any toggle:
 `ami`, `instance_type`, `root_volume_size_gb`, `docker_data_root` and

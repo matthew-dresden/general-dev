@@ -207,7 +207,7 @@ common with the first, with no edit to either existing directory or to the
 shared configuration.
 
 - The state key follows the directory automatically.
-- Every other row follows `var.instance_name` because the new directory's
+- Every other artifact follows `var.instance_name` because the new directory's
   `inputs` block was written to match, not because this layer enforces that
   agreement:
 
@@ -269,14 +269,14 @@ shared configuration.
     from the template and suffix `root-gcp.hcl` declares
   - Owned by: The state store's ensure, run before any Terragrunt command
 
-- The docker context row's Pattern is `<repo-slug>-<name>`,
+- The docker context item's Pattern is `<repo-slug>-<name>`,
   `devcontainer_config.repo.repo_slug` (derived from the git remote's URL)
   prepended to the instance name, never a literal, so a fork of this repository
   under a different name gets its own, non-colliding prefix without editing any
   of this list's owners.
 - `general-dev-<name>` above is this repository's own worked example, not a
   fixed pattern to copy into a fork.
-- The certificates row's on-disk material root and this list's addressing value
+- The certificates item's on-disk material root and this list's addressing value
   are the same derivation, `devcontainer_config.instances.certs_root`, from
   which `devcontainer_config.certs.DEFAULT_CERTS_ROOT` is sourced, so an
   operator who has set `DOCKER_CONFIG` never has certificates written under one
@@ -286,9 +286,9 @@ shared configuration.
 (Terragrunt, the security submodule's inline IAM policy, `E6`'s transport and
 certificate modules).
 
-- The EC2 rows are an EC2 instance's set, the azure rows an azure engine's, the
-  gcp rows a gcp engine's, and the directory, context, certificate and
-  forwarded-port rows every kind shares.
+- The EC2 items are an EC2 instance's set, the azure items an azure engine's,
+  the gcp items a gcp engine's, and the directory, context, certificate and
+  forwarded-port items every kind shares.
 - Deriving the value programmatically, turning an instance name into any one of
   these strings or paths, is a separate concern owned by exactly one Python
   module:
@@ -333,7 +333,7 @@ export DEFAULT_REMOTE_INSTANCE=<name>  # or set a default for the shell
 ## Seeing what is configured
 
 `make list-instances` lists every instance under `remote-instances/` with its
-live state, one row per instance:
+live state, one line per instance:
 
 ```text
 INSTANCE  STATE    ID               PARAMS  CERTS  FORWARD  CONTEXT
@@ -344,13 +344,13 @@ sandbox   stopped  -                no      no     -        absent
 - A dash means the probe could not answer, whether for no recorded id yet, no
   certificate material yet, or an AWS or docker surface that did not reply,
   rather than a confirmed no.
-- A failed probe is also reported on stderr, one line per row, and the command
-  exits non-zero when any row's probes failed.
+- A failed probe is also reported on stderr, one line per instance, and the
+  command exits non-zero when any instance's probes failed.
 - `PARAMS` and `CERTS` are the same status probes `make instance-deploy`
   consults before it decides which trust-chain steps still need to run.
 - `FORWARD` is the local port the instance's docker context records, so one
   listing shows at a glance which engines have forwards open.
-- `make instance-status INSTANCE=<name>` renders the same row for one instance;
+- `make instance-status INSTANCE=<name>` renders the same line for one instance;
   `ALL=1` covers every instance.
 - The underlying cli subcommands
   (`python3 -m devcontainer_config.cli instance-list` / `instance-status`)

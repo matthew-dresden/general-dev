@@ -278,7 +278,7 @@ on it, in order.
   manager: `systemctl start user@<uid>.service`, where `<uid>` is that user's
   numeric ID from `id -u <daemon-user>`.
   - Every later step that talks to this user's service manager (steps 12 and 14,
-    and the "Daemon enabled, not started" row in Section 5) reuses this same
+    and the "Daemon enabled, not started" item in Section 5) reuses this same
     `<uid>`.
 - Load the AppArmor profile written in silent failure 2 above:
   `apparmor_parser -r /etc/apparmor.d/rootlesskit`.
@@ -413,7 +413,7 @@ provisioning or configuration item above did not take effect.
   - Command: `aws ec2 describe-route-tables --filters
     Name=association.subnet-id,Values=<subnet-id> --query
     "RouteTables[].Routes[?DestinationCidrBlock=='0.0.0.0/0']"`
-  - Expect: One route, `GatewayId` set to the internet gateway from the row
+  - Expect: One route, `GatewayId` set to the internet gateway from the item
     above
 - No NAT device
   - Command: `aws ec2 describe-nat-gateways --filter Name=vpc-id,Values=<vpc-id>
@@ -470,7 +470,7 @@ provisioning or configuration item above did not take effect.
   - Command: `aws iam get-instance-profile
     --instance-profile-name <profile-name> --query
     "InstanceProfile.Roles[].RoleName"`
-  - Expect: `["<role-name>"]`, the role from the row above
+  - Expect: `["<role-name>"]`, the role from the item above
 - Instance profile attached to the instance
   - Command: `aws ec2 describe-instances --instance-ids <instance-id> --query
     "Reservations[].Instances[].IamInstanceProfile.Arn"`

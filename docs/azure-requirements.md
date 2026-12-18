@@ -319,8 +319,8 @@ every step below on it, in order.
   manager: `systemctl start user@<uid>.service`, where `<uid>` is that user's
   numeric ID from `id -u <daemon-user>`.
   - Every later step that talks to this user's service manager (steps 10, 12 and
-    14, and the "Daemon enabled, not started" row in Section 5) reuses this same
-    `<uid>`.
+    14, and the "Daemon enabled, not started" item in Section 5) reuses this
+    same `<uid>`.
 - Load the AppArmor profile written in silent failure 2 above:
   `apparmor_parser -r /etc/apparmor.d/rootlesskit`.
 - Apply the cgroup delegation drop-in written in silent failure 3 above for the

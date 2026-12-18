@@ -106,7 +106,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   container
 - gd-container-remote: `gd-container-remote` (container-): the remote twin of
   `gd-container-local`: opens the SSM port forward as a background daemon with
-  `make connect` and manages its lifecycle (status, stop, refresh, list),
+  `make connect-start` and manages its lifecycle (status, stop, refresh, list),
   selects the engine with `make remote`, then builds or resumes through the same
   state diagnosis against the cloned checkout in the instance's volume
 - gd-container-verify: `gd-container-verify` (container-): read-only state
@@ -191,13 +191,13 @@ released plugin.
   - SCOPE=project: not wired: says the same
   - SCOPE=runtime: prints the `claude --plugin-dir` one-shot
 - both
-  - SCOPE=global: both rows above
-  - SCOPE=project: both rows above
-  - SCOPE=runtime: both rows above
+  - SCOPE=global: both entries above
+  - SCOPE=project: both entries above
+  - SCOPE=runtime: both entries above
 
-Every cell is a native-Mac operation touching no devcontainer: a devcontainer is
-not an install target, because the roster lives in the checkout that builds the
-container, not in any image.
+Every combination is a native-Mac operation touching no devcontainer: a
+devcontainer is not an install target, because the roster lives in the checkout
+that builds the container, not in any image.
 
 The global scope's one symlink points at this checkout's `.agents/skills` with
 an absolute target, which is fine for a Mac-personal install and is recorded by

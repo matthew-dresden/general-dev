@@ -572,9 +572,11 @@ duplicated between the two `.git/hooks/*` files.
 
 Every linter runs with its rules intact.
 
-- No rule is disabled, no severity floor or skip list narrows a tool, and no
-  path is excluded: each tool is handed every tracked file it covers, so a
-  finding is fixed in the code or the document and never hidden.
+- No rule is disabled and no severity floor narrows a tool. Each tool is handed
+  every tracked file it covers, except two scopes that are narrower than git
+  tracks: bandit skips `tests/` (issue #66), and mypy checks the
+  `devcontainer_config` and `gd_kit` packages, not every tracked Python file.
+  A finding is fixed in the code or the document and never hidden.
 - The only skips are bandit's four, each approved by a human and each removed by
   an open issue.
 - Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most
@@ -749,7 +751,7 @@ they are defined).
 Certificate material is persisted under `certs.DEFAULT_CERTS_ROOT` /
 `instances.certs_root()`: `$DOCKER_CONFIG/certs/<instance>/`, or
 `~/.docker/certs/<instance>/` when `DOCKER_CONFIG` is unset
-(`docs/environment-files.md`'s "Instances" section, `DOCKER_CONFIG` row, the
+(`docs/environment-files.md`'s "Instances" section, `DOCKER_CONFIG` entry, the
 single place that default is defined). `<certs-root>` stands for that root in
 the list below:
 
@@ -772,7 +774,7 @@ the list below:
 - The client certificate's ninety-day lifetime is the one an operator actually
   lives with day to day, and it is sustainable only because rotating it is
   cheap.
-- `make cert-status` reports a `RENEW` row, naming the exact
+- `make cert-status` reports a `RENEW` line, naming the exact
   `gd-cert-lifecycle INSTANCE=<name>` invocation that clears it, once a client
   certificate is inside its warning window (`CERT_WARN_DAYS`, default 14 days).
 - Running that invocation's "Rotate client certificate" operation
@@ -1078,9 +1080,9 @@ flowchart LR
   manifest -- "make creds-init stores\nwhat it names" --> keychain
   manifest --> gitcred
   manifest --> sso
-  keychain & gitcred & sso -- "make push-creds: resolve on the laptop,
+  keychain & gitcred & sso -- "`make push-creds: resolve on the laptop,
       pipe over docker stdin
-      (never on a command line)" --> frag
+      (never on a command line)`" --> frag
   frag --> startup
   ps -- "postCreate fetch\n(remote builds, instance role)" --> container
 ```

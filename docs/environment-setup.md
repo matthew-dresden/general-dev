@@ -39,8 +39,8 @@ flowchart TD
   creds --> keys["6. make keybindings\n(once per machine)"]
   keys --> engine{"local or remote?"}
   engine -- "local" --> localp["7. make local"]
-  engine -- "remote" --> remotep["point at the instance
-      (make remote INSTANCE=...)"]
+  engine -- "remote" --> remotep["`point at the instance
+      (make remote INSTANCE=...)`"]
   localp --> build["8. make build"]
   remotep --> build
   build --> open["9. open VS Code"]
@@ -116,21 +116,21 @@ Two of those need one more step beyond installation:
   `credential.<url>.username` rules route to, reaches the container; the Git
   credentials section of [devcontainer.md](devcontainer.md) explains how.
 
-The azure CLI row is needed only when azure engines are in play; a machine that
-never targets one never runs it.
+The azure CLI entry is needed only when azure engines are in play; a machine
+that never targets one never runs it.
 
 - `az login` must succeed before an azure engine is provisioned or connected to,
   because the relay token the forward presents and the state store's
   subscription lookup both resolve through that login.
 
-The gcloud CLI row is the same shape for gcp engines: needed only when one is in
-play.
+The gcloud CLI entry is the same shape for gcp engines: needed only when one is
+in play.
 
 - `gcloud auth login` must succeed before a gcp engine is connected to, because
   the IAP tunnel is the gcloud CLI's own process and authenticates with the
   operator's ambient session.
 
-Verify: every row's command above answers without an error.
+Verify: every entry's command above answers without an error.
 
 ## 1. Clone the repository
 
@@ -465,8 +465,8 @@ The `make help` INSTANCES group drives every stage:
 - The probes are kind-aware.
 - An ssh engine (one declared by a `remote-instances/<name>/engine.json`
   manifest; see the ssh transport in devcontainer.md) runs no EC2 probe at all
-  and answers one reachability probe instead, rendered in the same STATE column
-  as `ok` or `unreachable`.
+  and answers one reachability probe instead, reported as `ok` or `unreachable`
+  in the same STATE field.
 - An azure engine answers with its VM power state and its Key Vault TLS
   material, the record's VM name standing in for the EC2 id, with the probes its
   kind does not have dashed.
@@ -480,7 +480,7 @@ The `make help` INSTANCES group drives every stage:
 The container side mirrors both shapes.
 
 - `make list-containers` sweeps every engine (the local one plus every
-  configured instance's) and reports one row per container this project's label
+  configured instance's) and reports one line per container this project's label
   owns, with per-engine reachability.
 - An engine that cannot answer names itself and the sweep keeps going; the exit
   code says whether every engine answered.

@@ -122,10 +122,9 @@ the transcript is otherwise identical.
 ```mermaid
 flowchart TD
   ex["committed examples\n(make init copies these)"]
-  se["shell.env
-      + aws-profile-map.json
-      + env-variables.json
-      (gitignored, on the laptop)"]
+  se["`shell.env, aws-profile-map.json,
+      env-variables.json
+      (gitignored, on the laptop)`"]
   hc["hostcreds.map.json\n(gitignored, names credentials only)"]
   kc["macOS keychain /\ngit credential helper /\naws SSO session"]
   ps["SSM Parameter Store\n/devcontainer/<project>/..."]
@@ -462,11 +461,11 @@ anywhere else in `certs.py`.
   unset.
 - When set, it must be a non-negative whole number of days: `certs.py` rejects a
   non-integer value or a negative value, naming the variable, its value and the
-  expected form, before any row of the report is rendered, the identical
+  expected form, before any line of the report is rendered, the identical
   fail-fast rule the three lifetime variables above follow.
 
 - `make cert-status`'s exit code is deliberately three-valued: `0` when every
-  certificate is outside the warning window, `0` with a `RENEW` row naming the
+  certificate is outside the warning window, `0` with a `RENEW` line naming the
   `gd-cert-lifecycle INSTANCE=<name>` invocation that reissues it when a
   certificate is inside the window but not yet expired, and `1` when any
   certificate has already expired.
@@ -480,7 +479,7 @@ anywhere else in `certs.py`.
   `certs.DEFAULT_CERTS_ROOT`/`instances.certs_root()`'s certificate-directory
   root (`$DOCKER_CONFIG/certs/<instance>/`, or `~/.docker/certs/<instance>/`
   when `DOCKER_CONFIG` is unset; see the "Instances" section's `DOCKER_CONFIG`
-  row below).
+  entry below).
 - The server certificate is never reported because it is never persisted to that
   path in the first place; `certs.issue_server` generates it into a temporary
   directory it removes before returning, handing the material back as PEM text
@@ -830,8 +829,8 @@ same declaration shape the other two roots carry.
 ### Repository slug derivation
 
 `devcontainer_config.repo.repo_slug` derives the repo-slug component of a docker
-context name (the `<repo-slug>-<name>` pattern the docker context row of
-`remote-instances/README.md`'s artifacts table documents) from
+context name (the `<repo-slug>-<name>` pattern the docker context item of
+`remote-instances/README.md`'s artifacts list documents) from
 `git config --get remote.origin.url`, applying a
 `basename()`-plus-`trimsuffix(".git")` transform to that URL.
 
@@ -872,9 +871,9 @@ which instance a command means.
 - It prints nothing to stdout and exits 1 with the operator-facing text on
   stderr on any resolution failure.
 
-The certificate-directory row honors `DOCKER_CONFIG`, the real docker CLI's own
-variable for relocating its configuration home, so an operator who has moved it
-also gets certificate material addressed under the same, moved location:
+The certificate-directory entry honors `DOCKER_CONFIG`, the real docker CLI's
+own variable for relocating its configuration home, so an operator who has moved
+it also gets certificate material addressed under the same, moved location:
 
 - `DOCKER_CONFIG`
   - Default: Unset (`~/.docker`)
@@ -918,16 +917,17 @@ environment.
 
 - For an EC2 instance the block carries `INSTANCE`, `TERRAGRUNT_DIR`,
   `STATE_KEY`, `DOCKER_CONTEXT`, `PARAMETER_PREFIX` and `CERTS_DIR`.
-- For an SSH engine the Terragrunt, state-key and Parameter Store rows do not
+- For an SSH engine the Terragrunt, state-key and Parameter Store entries do not
   exist, and the block instead carries `KIND=ssh` plus the manifest's validated
   values as `ENGINE_HOST`, `ENGINE_PORT`, `ENGINE_USER` and
   `ENGINE_DOCKER_ADDR`, and the composed `ENGINE_ENDPOINT`.
-- For an azure engine the state-key and Parameter Store rows do not exist either
-  (its deployment state lives behind the shared azure layer and its relay
+- For an azure engine the state-key and Parameter Store entries do not exist
+  either (its deployment state lives behind the shared azure layer and its relay
   carries no SSM material, so those two derivations name nothing the kind
   addresses), and the block is `INSTANCE`, `KIND=azure`, `TERRAGRUNT_DIR`,
-  `DOCKER_CONTEXT` and `CERTS_DIR`: the Terragrunt, context and certificate rows
-  the EC2 block carries, without the two that name nothing this kind addresses.
+  `DOCKER_CONTEXT` and `CERTS_DIR`: the Terragrunt, context and certificate
+  entries the EC2 block carries, without the two that name nothing this kind
+  addresses.
 - A gcp engine prints the identical five-key shape with `KIND=gcp`: its
   deployment state lives behind the gcs backend and its tunnel carries no SSM
   material for the same reasons, and the gcp specifics (instance name, zone,

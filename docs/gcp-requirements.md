@@ -164,7 +164,7 @@ together.
 
 **B. An existing platform unit you already operate.**
 
-- Skip the unit rows above and name the service account the deployment must
+- Skip the unit items above and name the service account the deployment must
   reuse instead: on the requester's side, option B is what sets their
   `var.create_platform` to false, with `var.sa_email` naming what you created.
 - The account must already carry `roles/secretmanager.secretAccessor` on the six
@@ -377,7 +377,7 @@ item above did not take effect.
   - Command: `gcloud compute firewall-rules list --project <project-id>
     --filter="network:<network-name>"
     --format="table(name,direction,sourceRanges.list(),allowed)"`
-  - Expect: One row: `INGRESS`, source `35.235.240.0/20`, tcp on the port from
+  - Expect: One rule: `INGRESS`, source `35.235.240.0/20`, tcp on the port from
     `var.docker_tls_listen_port`
 - Router and NAT exist
   - Command: `gcloud compute routers nats describe <nat> --router <router>

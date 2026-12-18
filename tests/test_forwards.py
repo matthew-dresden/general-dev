@@ -38,10 +38,23 @@ READINESS_LINE = f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc ove
 # runs the suite, which then looks like a daemon that refuses to stop.
 _NO_SUCH_PID = 999_999_999
 
+
+def _fake_pid(ordinal: int) -> int:
+    """A process id no machine has, distinct per `ordinal`.
+
+    The lifecycle probes a recorded pid with a real `os.kill(pid, 0)`, which
+    answers "alive" for any process this user can signal and for any root-owned
+    one it cannot (a PermissionError). A small invented pid can therefore name a
+    real process on the machine running the suite. These sit above every
+    pid limit a kernel sets, so the probe answers "no such process" everywhere.
+    """
+    return _NO_SUCH_PID - ordinal
+
+
 # The fake children registered by pid, so the autouse fixture below can
 # route the GROUP signals the production stop sends (`os.killpg`, pid ==
 # pgid for a start_new_session daemon) to the fake's own hooks.
-_GROUP_SIGNAL_ROUTES: dict[int, "_FakePopen"] = {}
+_GROUP_SIGNAL_ROUTES: dict[int, _FakePopen] = {}
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +132,7 @@ class _Spawner:
     themselves.
     """
 
-    def __init__(self, pid: int = 4242, *, announce: bool = True) -> None:
+    def __init__(self, pid: int = _fake_pid(4242), *, announce: bool = True) -> None:
         self.pid = pid
         self.announce = announce
         self.argv: tuple[str, ...] | None = None
@@ -164,7 +177,9 @@ def _git_root(tmp_path: Path) -> Path:
     return root
 
 
-def _record(tmp_path: Path, instance: str, *, pid: int = 4242, port: int = 50000) -> None:
+def _record(
+    tmp_path: Path, instance: str, *, pid: int = _fake_pid(4242), port: int = 50000
+) -> None:
     path = forwards.record_path(instance)
     path.parent.mkdir(parents=True, exist_ok=True)
     record = ForwardRecord(
@@ -185,9 +200,21 @@ def _record(tmp_path: Path, instance: str, *, pid: int = 4242, port: int = 50000
 # ---------------------------------------------------------------------------
 
 
+_FAKE_PID_ORDINALS = range(10_000)
+
+
+def test_no_fake_pid_names_a_live_process_on_this_machine() -> None:
+    """The invented pids are unreal by construction, so the real liveness probe the
+    lifecycle runs on a recorded pid answers dead for every one of them."""
+    alive = [
+        ordinal for ordinal in _FAKE_PID_ORDINALS if forwards.process_alive(_fake_pid(ordinal))
+    ]
+    assert not alive, f"fake pids for ordinals {alive} name live processes on this machine"
+
+
 def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
     tmp_path = _git_root(tmp_path)
-    spawner = _Spawner(pid=777)
+    spawner = _Spawner(pid=_fake_pid(777))
     port_probe_calls: list[str] = []
 
     def runner(command: object, timeout_seconds: float | None) -> CommandResult:
@@ -209,7 +236,7 @@ def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
             port_probe=lambda _port: True,
         )
 
-    assert "pid 777" in message and "51368" in message
+    assert f"pid {_fake_pid(777)}" in message and "51368" in message
     assert spawner.argv is not None
     assert spawner.argv[1:3] == ("-u", "-m")
     assert spawner.argv[3:5] == ("devcontainer_config.transport", "connect")
@@ -217,7 +244,7 @@ def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
     assert "--profile" in spawner.argv and "--region" in spawner.argv
     assert any("docker" in call and "context" in call for call in port_probe_calls)
     record = forwards.read_record("x")
-    assert record is not None and record.pid == 777 and record.port == 51368
+    assert record is not None and record.pid == _fake_pid(777) and record.port == 51368
     assert record.argv == spawner.argv
 
 
@@ -300,7 +327,7 @@ def test_open_replaces_a_stale_record_and_says_so(tmp_path: Path) -> None:
         )
 
     assert "stale record" in message
-    assert "pid 4242" in message
+    assert f"pid {_fake_pid(4242)}" in message
 
 
 def test_open_raises_with_the_log_tail_when_the_child_dies_first(tmp_path: Path) -> None:
@@ -783,7 +810,7 @@ def test_open_fails_when_the_port_never_answers_despite_the_marker(tmp_path: Pat
     cannot declare a port that refuses connections open. The daemon is
     stopped (never orphaned) and no record is written."""
     tmp_path = _git_root(tmp_path)
-    spawner = _Spawner(pid=555)
+    spawner = _Spawner(pid=_fake_pid(555))
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(forwards, "_context_port_runner", _context_port_stub)
@@ -845,7 +872,7 @@ def test_list_covers_every_discovered_instance_in_discover_order(tmp_path: Path)
 
 
 def test_stop_sends_sigint_first_then_verifies_the_port_closed(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     sent: list[tuple[int, int]] = []
     alive = {"value": True}
 
@@ -861,13 +888,13 @@ def test_stop_sends_sigint_first_then_verifies_the_port_closed(tmp_path: Path) -
         poll_clock=lambda _seconds: None,
     )
 
-    assert sent == [(4242, signal.SIGINT)]
+    assert sent == [(_fake_pid(4242), signal.SIGINT)]
     assert "stopped forward" in message
     assert forwards.read_record("x") is None
 
 
 def test_stop_escalates_sigint_sigterm_sigkill_until_the_process_dies(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     sent: list[tuple[int, int]] = []
     alive = {"value": True}
 
@@ -918,7 +945,7 @@ def test_stop_signals_a_stale_records_group_to_catch_orphaned_members(tmp_path: 
 
 
 def test_stop_raises_when_the_port_never_closes(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
 
     with pytest.raises(ForwardError, match="still listening") as exc_info:
         forwards.stop_forward(
@@ -938,7 +965,7 @@ def test_stop_raises_when_the_port_never_closes(tmp_path: Path) -> None:
 
 
 def test_stop_raises_when_the_port_probe_cannot_answer(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
 
     with pytest.raises(ForwardError, match="could not be probed"):
         forwards.stop_forward(
@@ -954,7 +981,7 @@ def test_stop_reads_its_budget_from_forward_stop_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The stop path's port-closed wait is the env var's, not a silent default."""
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     probes: list[int] = []
     monkeypatch.setenv(forwards.STOP_TIMEOUT_ENV_VAR, "2")
 
@@ -978,7 +1005,7 @@ def test_stop_reads_its_budget_from_forward_stop_timeout(
 def test_refresh_respawns_the_recorded_command_and_re_records(tmp_path: Path) -> None:
     tmp_path = _git_root(tmp_path)
     _record(tmp_path, "x", pid=_NO_SUCH_PID, port=51368)
-    spawner = _Spawner(pid=8888)
+    spawner = _Spawner(pid=_fake_pid(8888))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -995,10 +1022,10 @@ def test_refresh_respawns_the_recorded_command_and_re_records(tmp_path: Path) ->
             port_probe=lambda _port: True,
         )
 
-    assert "refreshed forward" in message and "pid 8888" in message
+    assert "refreshed forward" in message and f"pid {_fake_pid(8888)}" in message
     assert spawner.argv == _child_argv()
     record = forwards.read_record("x")
-    assert record is not None and record.pid == 8888 and record.port == 51368
+    assert record is not None and record.pid == _fake_pid(8888) and record.port == 51368
 
 
 def test_refresh_raises_naming_the_remedy_without_a_record(tmp_path: Path) -> None:
@@ -1012,7 +1039,7 @@ def test_refresh_raises_naming_the_remedy_without_a_record(tmp_path: Path) -> No
 
 
 def test_record_round_trips_through_json(tmp_path: Path) -> None:
-    _record(tmp_path, "x", pid=4242, port=51368)
+    _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     record = forwards.read_record("x")
     assert record is not None
     again = ForwardRecord.from_json(record.to_json())
@@ -1036,7 +1063,7 @@ def test_main_open_prints_the_message_and_exits_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _git_root(tmp_path)
-    spawner = _Spawner(pid=777)
+    spawner = _Spawner(pid=_fake_pid(777))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1210,7 +1237,7 @@ def test_child_argv_ssh_requires_the_engine_values() -> None:
 
 def test_record_round_trips_engine_kind_and_defaults_old_records_to_ssm() -> None:
     record = ForwardRecord(
-        pid=4242,
+        pid=_fake_pid(4242),
         instance="x",
         instance_id=_SSH_ENDPOINT,
         context="general-dev-x",
@@ -1233,7 +1260,7 @@ def test_record_round_trips_engine_kind_and_defaults_old_records_to_ssm() -> Non
 
 def test_open_forward_ssh_kind_records_the_endpoint_and_engine_kind(tmp_path: Path) -> None:
     tmp_path = _git_root(tmp_path)
-    spawner = _Spawner(pid=778)
+    spawner = _Spawner(pid=_fake_pid(778))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1271,7 +1298,7 @@ def test_open_forward_ssh_kind_reads_the_manifest_when_no_values_are_given(
     manifest = tmp_path / "remote-instances" / "x" / "engine.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps(_SSH_ENGINE), encoding="utf-8")
-    spawner = _Spawner(pid=779)
+    spawner = _Spawner(pid=_fake_pid(779))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1318,7 +1345,7 @@ def test_main_open_accepts_the_ssh_flag_form(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = _git_root(tmp_path)
-    spawner = _Spawner(pid=780)
+    spawner = _Spawner(pid=_fake_pid(780))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1458,7 +1485,7 @@ def test_open_forward_relay_kind_records_the_relay_pair_and_engine_kind(
 ) -> None:
     tmp_path = _git_root(tmp_path)
     _write_relay_address("x")
-    spawner = _Spawner(pid=781)
+    spawner = _Spawner(pid=_fake_pid(781))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1494,7 +1521,7 @@ def test_open_forward_relay_kind_fails_fast_without_the_address_record(
     tmp_path: Path,
 ) -> None:
     tmp_path = _git_root(tmp_path)
-    spawner = _Spawner(pid=782)
+    spawner = _Spawner(pid=_fake_pid(782))
 
     with pytest.raises(ForwardError) as exc_info:
         forwards.open_forward(
@@ -1568,7 +1595,7 @@ def test_main_open_accepts_the_relay_flag_form(
 ) -> None:
     root = _git_root(tmp_path)
     _write_relay_address("x")
-    spawner = _Spawner(pid=783)
+    spawner = _Spawner(pid=_fake_pid(783))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1674,7 +1701,7 @@ def test_open_forward_iap_kind_records_the_triple_and_engine_kind(
 ) -> None:
     tmp_path = _git_root(tmp_path)
     _write_gcp_address("x")
-    spawner = _Spawner(pid=784)
+    spawner = _Spawner(pid=_fake_pid(784))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(
@@ -1711,7 +1738,7 @@ def test_open_forward_iap_kind_fails_fast_without_the_address_record(
     tmp_path: Path,
 ) -> None:
     tmp_path = _git_root(tmp_path)
-    spawner = _Spawner(pid=785)
+    spawner = _Spawner(pid=_fake_pid(785))
 
     with pytest.raises(ForwardError) as exc_info:
         forwards.open_forward(
@@ -1741,7 +1768,7 @@ def test_open_forward_iap_kind_refuses_a_zone_flag_that_disagrees_with_the_recor
     daemon dialing the wrong place a spawn later."""
     tmp_path = _git_root(tmp_path)
     _write_gcp_address("x")
-    spawner = _Spawner(pid=786)
+    spawner = _Spawner(pid=_fake_pid(786))
 
     with pytest.raises(ForwardError) as exc_info:
         forwards.open_forward(
@@ -1764,7 +1791,7 @@ def test_open_forward_iap_kind_refuses_a_zone_flag_that_disagrees_with_the_recor
 
 
 def test_open_forward_iap_kind_requires_the_zone() -> None:
-    spawner = _Spawner(pid=787)
+    spawner = _Spawner(pid=_fake_pid(787))
 
     with pytest.raises(ForwardError, match="requires the zone"):
         forwards.open_forward(
@@ -1821,7 +1848,7 @@ def test_main_open_accepts_the_iap_flag_form(
 ) -> None:
     root = _git_root(tmp_path)
     _write_gcp_address("x")
-    spawner = _Spawner(pid=788)
+    spawner = _Spawner(pid=_fake_pid(788))
 
     def runner(_command: object, _timeout: float | None) -> CommandResult:
         return CommandResult(

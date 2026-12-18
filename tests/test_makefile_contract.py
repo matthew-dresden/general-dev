@@ -69,7 +69,7 @@ OFF_MACHINE_TOKENS: tuple[str, ...] = ("docker", "aws", "ssh", "curl", "http")
 # per the `test` PREREQUISITES row. Defined once so the two parametrized
 # suites that exercise each tool (row membership, guard fail-fast behavior)
 # cannot list a different tool set from one another.
-TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh")
+TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq")
 
 # The `test:` recipe's opening banner line (`@printf ... running pytest
 # suite`) has no shell operators, so this host's `make` runs it by directly

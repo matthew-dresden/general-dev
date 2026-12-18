@@ -107,3 +107,21 @@ def test_no_document_or_skill_names_a_removed_command() -> None:
     ]
 
     assert holders == []
+
+
+def test_the_hooks_page_gives_the_exit_code_to_the_module_command_and_links_the_rule() -> None:
+    page = " ".join(_text("docs/devcontainer.md").split())
+
+    assert (
+        "The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook has "
+        "drifted or is not installed"
+    ) in page
+    assert "(gd-kit.md#commands)" in page
+    assert "It exits 1 when any hook has drifted" not in page
+
+
+def test_the_doctor_skill_does_not_quote_a_message_the_command_no_longer_prints() -> None:
+    skill = " ".join(_text(".agents/skills/gd-env-doctor/SKILL.md").split())
+
+    assert "is not inside a git repository" not in skill
+    assert "a make started at `/` finds no `hooks-check` target" in skill

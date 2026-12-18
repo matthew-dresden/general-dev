@@ -830,8 +830,8 @@ _AWS = ("aws", "profiles", "example-dev")
 @pytest.mark.parametrize(
     ("field", "bad"),
     [
-        ("sso_start_url", "http://example.awsapps.com/start"),
-        ("sso_start_url", "example.awsapps.com/start"),
+        ("sso_start_url", "http://example.com/start"),
+        ("sso_start_url", "example.com/start"),
         ("sso_start_url", "https://"),
         ("sso_start_url", "https://exa mple.com/start"),
         ("sso_start_url", "https://example.com/start\nregion = x"),

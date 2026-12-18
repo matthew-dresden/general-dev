@@ -311,3 +311,47 @@ def test_a_key_that_is_only_unknown_is_still_named_so_it_can_be_found(tmp_path: 
     problems = problems_of(tmp_path, _with_key(fixture_document(), ("github",), "surprise", 1))
 
     assert mentioning(problems, "github", "unknown key", "'surprise'")
+
+
+# ---------------------------------------------------------------------------
+# the key shapes of the providers a profile names
+# ---------------------------------------------------------------------------
+
+_KEY_SHAPES = {"anthropic-key": "Anthropic API key", "openrouter-key": "OpenRouter API key"}
+
+
+def _api_key(detector_id: str) -> str:
+    """A key of the shape the detector knows, built for this case and never stored."""
+    prefixes = secrets_scan.SAMPLE_PREFIXES.get(detector_id)
+    assert prefixes, f"{detector_id} has no prefix declared in SAMPLE_PREFIXES"
+    return f"{prefixes[0]}{uuid.uuid4().hex}{uuid.uuid4().hex}"
+
+
+@pytest.mark.parametrize(("detector_id", "kind"), _KEY_SHAPES.items())
+def test_an_api_key_of_a_known_shape_pasted_into_a_field_is_refused_and_not_repeated(
+    tmp_path: Path, detector_id: str, kind: str
+) -> None:
+    key = _api_key(detector_id)
+
+    problems = problems_of(tmp_path, changed(fixture_document(), ((*_ACCOUNT, "name"), key)))
+
+    assert mentioning(problems, "name", "looks like a credential", kind), problems
+    assert all(key not in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize(("detector_id", "kind"), _KEY_SHAPES.items())
+def test_an_api_key_of_a_known_shape_used_as_a_name_is_redacted(
+    tmp_path: Path, detector_id: str, kind: str
+) -> None:
+    key = _api_key(detector_id)
+
+    problems = problems_of(tmp_path, _with_key(fixture_document(), ("secrets",), key, {}))
+
+    assert mentioning(problems, "looks like a credential", kind), problems
+    assert all(key not in problem for problem in problems), problems
+    assert _redacted_form(key) == "<redacted>"
+
+
+def _redacted_form(text: str) -> str:
+    quoted: str = profile_module("redaction").quoted(text)
+    return quoted

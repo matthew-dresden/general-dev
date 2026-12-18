@@ -158,7 +158,6 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
         *secret_entry.GITHUB_TOKEN_NAMES,
         *model.PROVIDER_SECRETS.values(),
         secret_entry.SOURCE_KEYCHAIN,
-        secret_entry.SECRET_NAME_GRAMMAR,
         profile_module().DEFAULT_IDENTITY_SCOPE,
     ]
 
@@ -406,10 +405,22 @@ def test_the_page_states_the_bound_on_a_user_name_and_not_a_short_code() -> None
 def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds() -> None:
     text = _squashed(_PAGE)
 
+    secret_entry = profile_module("secret_entry")
+
     assert "(environment-files.md#the-manifest-schema)" in text
-    assert "LD_PRELOAD" not in text
-    assert "DYLD_INSERT_LIBRARIES" not in text
     assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
+    named = sorted(name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text)
+    assert named == []
+
+
+def test_the_page_links_the_name_grammar_instead_of_restating_it() -> None:
+    text = _squashed(_PAGE)
+    grammar = profile_module("secret_entry").SECRET_NAME_GRAMMAR
+    manifest = _squashed(Path("docs") / "environment-files.md")
+
+    assert grammar not in text
+    assert f"`{grammar}`" in manifest
+    assert "(environment-files.md#the-manifest-schema)" in text
 
 
 def test_the_manifest_schema_the_page_links_to_holds_the_reserved_names() -> None:
@@ -433,6 +444,16 @@ def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one
     assert "a profile that is read and is not valid exits 1" in section
     assert "PROFILE_FILE" in section
     assert "in the environment" in section
+
+
+def test_the_exit_codes_belong_to_the_module_command_and_the_rule_for_make_is_linked() -> None:
+    section = _squashed(_PAGE).split("## Checking a profile")[1]
+    command = "`python3 -m gd_kit.profile validate` prints `approved: <name>` and exits 0"
+
+    assert command in section
+    assert section.index(command) < section.index("exits 1") < section.index("exits 2")
+    assert "is the same command as" not in section
+    assert "(gd-kit.md#commands)" in section
 
 
 def test_the_decision_record_does_not_call_a_provider_the_default() -> None:

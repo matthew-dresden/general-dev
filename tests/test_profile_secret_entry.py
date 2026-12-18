@@ -265,3 +265,24 @@ def test_hostcreds_names_each_shared_constant_by_reference_never_by_a_second_lit
     assert name in assigned, f"hostcreds no longer exposes {name}, which its callers read"
     assert not isinstance(assigned[name], ast.Constant), name
     assert getattr(hostcreds, name) == getattr(_rules(), name)
+
+
+def test_the_name_grammar_is_written_once_in_code_and_every_message_interpolates_it() -> None:
+    """A message that states the shape a name must have reads it from the one definition."""
+    grammar = _rules().SECRET_NAME_GRAMMAR
+    root = _root()
+    holders = [
+        str(path.relative_to(root))
+        for pattern in ("packages/**/*.py", ".claude/plugins/devcontainer/scripts/**/*.py")
+        for path in sorted(root.glob(pattern))
+        if grammar in path.read_text(encoding="utf-8")
+    ]
+
+    assert holders == ["packages/gd-kit/src/gd_kit/profile/secret_entry.py"]
+
+
+def test_the_fragment_writer_names_the_grammar_it_enforces(tmp_path: Path) -> None:
+    with pytest.raises(hostcreds.HostCredsError) as raised:
+        hostcreds.write_fragment(tmp_path, "lower", "x")
+
+    assert f"does not match {_rules().SECRET_NAME_GRAMMAR}," in str(raised.value)

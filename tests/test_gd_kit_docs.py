@@ -353,8 +353,8 @@ def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> No
     bullet = _github_apply_bullet()
 
     assert (
-        "refuses to turn auto-merge on unless the declared ruleset is active, includes "
-        "`~DEFAULT_BRANCH` and requires at least one status check"
+        "refuses to turn auto-merge on unless the declared ruleset is active, targets branches, "
+        "includes `~DEFAULT_BRANCH` without excluding it and requires at least one status check"
     ) in bullet
 
 
@@ -410,3 +410,93 @@ def test_the_readme_row_and_the_page_introduction_mention_the_commands_and_the_p
         assert "commands" in text.lower(), text
         assert "profile" in text.lower(), text
     assert "[Commands](#commands)" in introduction
+
+
+# ---------------------------------------------------------------------------
+# the exit status of a make target is not the exit status of the module command
+# ---------------------------------------------------------------------------
+
+_RULE = "turns the failure of any recipe into its own exit status of 2"
+
+
+def _commands_section() -> str:
+    text = _text(_PAGE).split("## Commands")[1].split("## How this repository consumes it")[0]
+    return " ".join(text.split())
+
+
+def test_the_commands_section_states_once_what_make_does_with_an_exit_status() -> None:
+    section = _commands_section()
+
+    assert f"`make` {_RULE}" in section
+    assert "prints the module's code in its `Error N` line" in section
+    assert "the split is the module command's" in section
+    assert "a make target tells success from failure only" in section
+
+
+def test_no_other_document_or_skill_restates_the_rule() -> None:
+    root = _root()
+    holders = [
+        str(path.relative_to(root))
+        for pattern in ("README.md", "docs/**/*.md", ".agents/skills/*/SKILL.md")
+        for path in sorted(root.glob(pattern))
+        if _RULE in " ".join(path.read_text(encoding="utf-8").split())
+    ]
+
+    assert holders == ["docs/gd-kit.md"]
+
+
+def _comment_above(target: str) -> str:
+    """The comment block that sits directly above the Makefile rule for `target`."""
+    lines = _makefile_text().splitlines()
+    index = lines.index(f"{target}:")
+    block: list[str] = []
+    for line in reversed(lines[:index]):
+        if not line.startswith("#"):
+            break
+        block.append(line)
+    return " ".join(" ".join(reversed(block)).replace("#", " ").split())
+
+
+@pytest.mark.parametrize("target", ["profile-check", "hooks-check"])
+def test_the_comment_of_a_target_that_runs_a_module_command_links_the_exit_status_rule(
+    target: str,
+) -> None:
+    comment = _comment_above(target)
+
+    assert "docs/gd-kit.md#commands" in comment
+    assert "make reports" in comment, comment
+    assert "its own exit 2" in comment, comment
+
+
+def test_the_hooks_check_comment_does_not_promise_a_remedy_the_check_never_prints() -> None:
+    assert "remedy" not in _comment_above("hooks-check")
+
+
+def test_the_profile_check_comment_gives_the_module_command_the_exit_codes() -> None:
+    comment = _comment_above("profile-check")
+
+    assert "`python3 -m gd_kit.profile validate`" in comment
+    assert "exits 1" in comment
+
+
+# ---------------------------------------------------------------------------
+# the introduction, and the detectors the page counts
+# ---------------------------------------------------------------------------
+
+
+def test_the_introduction_says_which_commands_the_commands_section_covers() -> None:
+    introduction = " ".join(_text(_PAGE).split("## Modules")[0].split())
+
+    assert "covers the hook and scan commands a repository calls without glue" in introduction
+    assert "two that run as commands" not in introduction
+
+
+_NUMBER_WORDS = {9: "Nine", 10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen"}
+
+
+def test_the_page_counts_the_generic_detectors_the_kit_has() -> None:
+    from gd_kit import secrets_scan
+
+    count = len(secrets_scan.GENERIC_DETECTORS)
+
+    assert f"| `secrets_scan` | {_NUMBER_WORDS[count]} generic detectors" in _text(_PAGE)

@@ -1164,6 +1164,22 @@ _UNGATED_RULESETS = [
     pytest.param(
         _set(("ruleset", "conditions", "ref_name"), []), "~DEFAULT_BRANCH", id="ref-name-a-list"
     ),
+    pytest.param(_set(("ruleset", "target"), "tag"), "target.*branch", id="a-tag-ruleset"),
+    pytest.param(_set(("ruleset", "target"), "push"), "target.*branch", id="a-push-ruleset"),
+    pytest.param(_without(("ruleset", "target")), "target.*branch", id="no-target"),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["~DEFAULT_BRANCH"]),
+        "exclude",
+        id="default-branch-excluded",
+    ),
+    pytest.param(
+        _set(
+            ("ruleset", "conditions", "ref_name", "exclude"),
+            ["refs/heads/other", "~DEFAULT_BRANCH"],
+        ),
+        "exclude",
+        id="default-branch-excluded-among-others",
+    ),
     pytest.param(_without_check_rule, "required_status_checks", id="no-check-rule"),
     pytest.param(_empty_checks, "at least one", id="empty-check-list"),
 ]
@@ -1195,6 +1211,15 @@ def test_the_same_ruleset_loads_when_auto_merge_is_off(
 
 def test_a_ruleset_that_gates_auto_merge_is_accepted(tmp_path: Path) -> None:
     assert load_settings(_write_config(generated_root(tmp_path))).repository["allow_auto_merge"]
+
+
+def test_a_ruleset_that_excludes_some_other_branch_still_gates_auto_merge(tmp_path: Path) -> None:
+    declared = _declared()
+    _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/scratch"])(declared)
+
+    settings = load_settings(_write_config(generated_root(tmp_path), declared))
+
+    assert settings.repository["allow_auto_merge"]
 
 
 def test_a_failure_to_read_the_live_settings_changes_nothing_and_writes_no_backup(

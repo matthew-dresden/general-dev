@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import sys
 import tomllib
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -166,6 +167,14 @@ def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks(
     assert holders == {"githooks.py"}
 
 
+def test_the_description_names_each_kind_of_tooling_the_kit_holds() -> None:
+    description = str(_project()["project"]["description"])
+
+    for kind in ("semver", "tagging", "secret scanning", "git hooks", "GitHub settings"):
+        assert kind in description, kind
+    assert "container profiles" in description
+
+
 def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
     readme = (_package() / "README.md").read_text(encoding="utf-8")
 
@@ -217,9 +226,12 @@ def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets()
     assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"
 
 
-def test_no_private_function_of_the_kit_is_defined_and_never_used() -> None:
-    """Dead code is code nothing calls: a module-level helper that no name in the kit refers to."""
-    trees = {module: ast.parse(module.read_text(encoding="utf-8")) for module in _modules()}
+def _unused_private_functions(sources: Mapping[str, str]) -> list[str]:
+    """The `module:name` of every module-level private function that nothing refers to.
+
+    `sources` maps the dotted name of a module to its text.
+    """
+    trees = {module: ast.parse(text) for module, text in sources.items()}
     defined = {
         (module, node.name)
         for module, tree in trees.items()
@@ -240,7 +252,54 @@ def test_no_private_function_of_the_kit_is_defined_and_never_used() -> None:
             else []
         )
     }
+    return sorted(f"{module}:{name}" for module, name in defined if name not in used)
 
-    unused = sorted(f"{module.name}:{name}" for module, name in defined if name not in used)
 
-    assert unused == []
+def _kit_sources() -> dict[str, str]:
+    return {
+        ".".join(("gd_kit", *module.relative_to(_source()).with_suffix("").parts)): (
+            module.read_text(encoding="utf-8")
+        )
+        for module in _modules()
+    }
+
+
+def test_no_private_function_of_the_kit_is_defined_and_never_used() -> None:
+    """Dead code is code nothing calls: a module-level helper that no name in the kit refers to."""
+    assert _unused_private_functions(_kit_sources()) == []
+
+
+# The check is only worth having if it can fail, so these cases are the dead code it must find.
+
+_MODEL = "gd_kit.profile.model"
+_VALIDATE = "gd_kit.profile.validate"
+_LISTED = "def _listed(names):\n    return ', '.join(names)\n"
+_REPORT = "\n\ndef report(names):\n    return _listed(names)\n"
+
+
+def test_a_dead_helper_is_found_though_another_module_uses_a_name_that_is_the_same() -> None:
+    sources = {_MODEL: _LISTED, _VALIDATE: _LISTED + _REPORT}
+
+    assert _unused_private_functions(sources) == [f"{_MODEL}:_listed"]
+
+
+def test_a_function_that_only_calls_itself_is_dead() -> None:
+    sources = {_MODEL: "def _walk(depth):\n    return _walk(depth - 1)\n"}
+
+    assert _unused_private_functions(sources) == [f"{_MODEL}:_walk"]
+
+
+def test_a_helper_used_in_its_own_module_is_not_dead() -> None:
+    assert _unused_private_functions({_MODEL: _LISTED + _REPORT}) == []
+
+
+def test_a_helper_another_module_imports_by_name_is_not_dead() -> None:
+    sources = {_MODEL: _LISTED, _VALIDATE: f"from {_MODEL} import _listed\n" + _REPORT}
+
+    assert _unused_private_functions(sources) == []
+
+
+def test_a_helper_reached_only_as_the_attribute_of_another_module_is_dead() -> None:
+    other = "def report(model, names):\n    return model._listed(names)\n"
+
+    assert _unused_private_functions({_MODEL: _LISTED, _VALIDATE: other}) == [f"{_MODEL}:_listed"]

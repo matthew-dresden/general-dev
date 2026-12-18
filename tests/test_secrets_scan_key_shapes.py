@@ -1,0 +1,124 @@
+"""The scanner knows the shape of an Anthropic API key and of an OpenRouter API key.
+
+Both are credentials a profile names and never holds, and both are what a person pastes into the
+wrong field, so `gd_kit.secrets_scan` has a detector for each, and the profile validator, which
+runs every detector that finds a credential, refuses and redacts them with no change of its own.
+
+The prefix of each shape is declared once, in `SAMPLE_PREFIXES`, which the compiled pattern is
+built from. A sample is built here from that prefix and a generated body, in memory, because a
+key-shaped literal in a test would be a finding of this repository's own scan. The module is
+imported inside the cases, not at the top, for the reason `tests/test_secrets_scan.py` gives.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import uuid
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+_SHAPES = {
+    "anthropic-key": "Anthropic API key",
+    "openrouter-key": "OpenRouter API key",
+}
+
+
+def _scan() -> ModuleType:
+    return importlib.import_module("gd_kit.secrets_scan")
+
+
+def _body(length: int = 40) -> str:
+    return (uuid.uuid4().hex + uuid.uuid4().hex)[:length]
+
+
+def _prefixes(detector_id: str) -> tuple[str, ...]:
+    prefixes = _scan().SAMPLE_PREFIXES.get(detector_id)
+    assert prefixes, f"{detector_id} has no prefix declared in SAMPLE_PREFIXES"
+    return tuple(prefixes)
+
+
+def _detector(detector_id: str) -> Any:
+    detector = _scan().GENERIC_DETECTORS_BY_ID.get(detector_id)
+    assert detector is not None, f"{detector_id} is not a generic detector"
+    return detector
+
+
+def _samples(detector_id: str) -> list[str]:
+    return [f"{prefix}{_body()}" for prefix in _prefixes(detector_id)]
+
+
+@pytest.mark.parametrize(("detector_id", "description"), _SHAPES.items())
+def test_each_shape_is_a_generic_detector_that_finds_a_credential(
+    detector_id: str, description: str
+) -> None:
+    detector = _detector(detector_id)
+
+    assert detector.description == description
+    assert detector.printable is False
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_a_key_of_the_shape_is_found_by_the_default_detectors_and_reported_redacted(
+    detector_id: str,
+) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    for sample in _samples(detector_id):
+        findings = scan.scan_lines([(1, f"key = {sample}")], scan.select_detectors())
+
+        assert [finding.detector_id for finding in findings] == [detector_id]
+        assert sample not in scan.render_finding(findings[0])
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_a_key_is_found_wherever_it_sits_in_a_line(detector_id: str) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    (sample,) = _samples(detector_id)[:1]
+
+    for line in (sample, f"export KEY={sample}", f'"{sample}"', f"({sample})", f"x {sample} y"):
+        findings = scan.scan_lines([(1, line)], scan.select_detectors([detector_id]))
+        assert len(findings) == 1, line
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_text_that_only_resembles_the_shape_is_not_a_finding(detector_id: str) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    (prefix,) = _prefixes(detector_id)
+    resembling = [
+        prefix,
+        f"{prefix}short",
+        f"{prefix}...",
+        prefix.replace("sk-", "sx-") + _body(),
+        prefix.upper() + _body(),
+    ]
+
+    for line in resembling:
+        assert scan.scan_lines([(1, line)], scan.select_detectors([detector_id])) == (), line
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_the_prefix_is_declared_once_and_the_pattern_is_built_from_it(detector_id: str) -> None:
+    scan = _scan()
+    (prefix,) = _prefixes(detector_id)
+    tree = ast.parse(Path(scan.__file__).read_text(encoding="utf-8"))
+    declarations = [
+        node for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == prefix
+    ]
+
+    assert len(declarations) == 1
+    assert _detector(detector_id).find(f"{prefix}{_body()}") is not None
+
+
+def test_the_other_detectors_still_find_what_they_found() -> None:
+    scan = _scan()
+    github = f"{scan.SAMPLE_PREFIXES['github-token'][0]}{_body()}"
+
+    assert [f.detector_id for f in scan.scan_lines([(1, github)], scan.select_detectors())] == [
+        "github-token"
+    ]

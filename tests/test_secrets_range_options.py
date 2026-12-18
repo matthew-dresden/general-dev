@@ -195,6 +195,7 @@ def test_a_binary_file_read_follows_the_marker_too(
     secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
 
     shows = [call for call in calls if call[0] == "show" and not call[1].startswith(":")]
+    assert shows
     for call in shows:
         assert call[1] == _END_OF_OPTIONS, call
 

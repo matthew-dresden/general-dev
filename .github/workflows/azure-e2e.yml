@@ -54,6 +54,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Install build prerequisites
+        shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
@@ -61,6 +62,7 @@ jobs:
           sudo npm install -g @devcontainers/cli
 
       - name: Install terraform and terragrunt
+        shell: bash
         run: |
           set -euo pipefail
           wget -qO- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
@@ -73,12 +75,13 @@ jobs:
           terragrunt --version
 
       - name: Register the resource providers a fresh subscription needs
+        shell: bash
         run: |
           set -euo pipefail
           for namespace in Microsoft.Storage Microsoft.Compute Microsoft.Network Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.Relay; do
             az provider register --namespace "$namespace" --output none
           done
-          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+          for _ in {1..20}; do
             pending=$(az provider list \
               --query "[?namespace=='Microsoft.Storage'||namespace=='Microsoft.Compute'||namespace=='Microsoft.Network'||namespace=='Microsoft.KeyVault'||namespace=='Microsoft.ManagedIdentity'||namespace=='Microsoft.Relay'].[registrationState]" \
               -o tsv | grep -cv Registered || true)
@@ -90,6 +93,7 @@ jobs:
             -o table
 
       - name: Record the deploying principal's object id
+        shell: bash
         run: |
           set -euo pipefail
           # The OIDC login is a service principal, not a user: its object id
@@ -98,6 +102,7 @@ jobs:
           echo "PRINCIPAL_OBJECT_ID=$oid" >> "$GITHUB_ENV"
 
       - name: Scaffold the disposable azure instance
+        shell: bash
         run: |
           set -euo pipefail
           # The size is quota-picked for fresh eastus subscriptions: the
@@ -106,6 +111,7 @@ jobs:
           make instance-init INSTANCE=az-e2e CLOUD=azure LOCATION=eastus VM_SIZE=Standard_D2s_v4
 
       - name: Add the deploying principal to the relay and vault grants
+        shell: bash
         run: |
           set -euo pipefail
           file=remote-instances/az-e2e/terragrunt.hcl
@@ -130,6 +136,7 @@ jobs:
           tail -6 "$file"
 
       - name: Create the publishable configuration files
+        shell: bash
         run: |
           set -euo pipefail
           # The runner's checkout carries no shell.env (gitignored by
@@ -138,24 +145,29 @@ jobs:
           make init
 
       - name: Converge (provision, certify, publish)
+        shell: bash
         run: |
           set -euo pipefail
           make instance-deploy INSTANCE=az-e2e
 
       - name: Verify certificates
+        shell: bash
         run: |
           set -euo pipefail
           make cert-status
 
       - name: Open the relay forward and prove the daemon answers
+        shell: bash
         run: |
           set -euo pipefail
           make connect-start INSTANCE=az-e2e
           ctx=$(docker context ls --format '{{.Name}}' | grep az-e2e)
           docker --context "$ctx" version
-          docker --context "$ctx" info --format '{{.SecurityOptions}}' | grep -qi rootless
+          security_options=$(docker --context "$ctx" info --format '{{.SecurityOptions}}')
+          grep -qi rootless <<<"$security_options"
 
       - name: Power-cycle the VM and re-prove the daemon
+        shell: bash
         run: |
           set -euo pipefail
           make instance-stop INSTANCE=az-e2e
@@ -166,6 +178,7 @@ jobs:
           docker --context "$ctx" version
 
       - name: Fleet status shows the azure engine
+        shell: bash
         run: |
           set -euo pipefail
           # The committed remote-dev EC2 row degrades on a runner with no AWS
@@ -176,6 +189,7 @@ jobs:
 
       - name: Tear everything down
         if: always()
+        shell: bash
         run: |
           set -euo pipefail
           make connect-stop INSTANCE=az-e2e || true
@@ -185,6 +199,7 @@ jobs:
 
       - name: Prove zero residue
         if: always()
+        shell: bash
         run: |
           set -euo pipefail
           leftover_groups=$(az group list --query "[?starts_with(name, 'az-e2e') || starts_with(name, 'rg-aze2e')].name" -o tsv)

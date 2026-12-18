@@ -100,29 +100,39 @@ jobs:
             -v "$HOME/.ssh/id_ed25519.pub":/run/ssh/authorized_keys:ro \
             ssh-engine-ci:ci
 
-      # Readiness is the ssh port answering, never a fixed wait: a bounded
-      # ssh-keyscan loop probes it, and the scan that succeeds is also what
-      # teaches this run's client to trust the container's fresh host key,
-      # which BatchMode requires to be known in advance. On exhaustion the
-      # fixture's own state is printed and the job fails.
+      # Readiness is sshd announcing that it listens, never a fixed wait: the
+      # container's own log stream is followed until that line arrives. The
+      # stream replays what was logged before this step began, so the line
+      # cannot be missed, and the follower is bounded by a deadline that a
+      # repository variable can change. One ssh-keyscan then teaches this
+      # run's client to trust the container's fresh host key, which BatchMode
+      # requires to be known in advance. When the line never arrives, or the
+      # scan answers nothing, the fixture's own state is printed and the job
+      # fails.
       - name: Wait for the ssh port and trust the host key
         shell: bash
+        env:
+          SSH_READY_TIMEOUT_SECONDS: ${{ vars.SSH_READY_TIMEOUT_SECONDS || '60' }}
         run: |
           set -euo pipefail
-          attempts="${SSH_PORT_MAX_ATTEMPTS:-30}"
-          i=0
-          until out="$(ssh-keyscan -T 2 -p 2222 127.0.0.1 2>/dev/null)" && [ -n "$out" ]; do
-            i=$((i + 1))
-            if [ "$i" -ge "$attempts" ]; then
-              echo "the sshd container's port did not answer within $attempts probes" >&2
-              docker ps -a
-              docker logs ssh-engine-ci
-              exit 1
-            fi
-            sleep 1
-          done
+          fixture_state() {
+            docker ps -a
+            docker logs ssh-engine-ci
+          }
+          if ! grep -q 'Server listening on' \
+            < <(timeout "$SSH_READY_TIMEOUT_SECONDS" docker logs --follow ssh-engine-ci 2>&1); then
+            echo "the sshd container did not report listening within ${SSH_READY_TIMEOUT_SECONDS}s, or its log ended first" >&2
+            fixture_state
+            exit 1
+          fi
+          if ! out="$(ssh-keyscan -T "$SSH_READY_TIMEOUT_SECONDS" -p 2222 127.0.0.1 2>/dev/null)" \
+            || [ -z "$out" ]; then
+            echo "the sshd container reported listening but its port 2222 gave no host key" >&2
+            fixture_state
+            exit 1
+          fi
           printf '%s\n' "$out" >> ~/.ssh/known_hosts
-          echo "ssh port ready after $i failed probe(s)"
+          echo "ssh port ready"
 
       # Step 1: scaffold the engine manifest.
       - name: engine-init

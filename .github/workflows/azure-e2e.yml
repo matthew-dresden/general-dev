@@ -74,23 +74,43 @@ jobs:
           terraform version
           terragrunt --version
 
+      # Registration is asked of every provider first so they proceed together,
+      # then each is waited on through Azure's own completion signal
+      # (`--wait`), never a fixed pause between probes, and the step is bounded
+      # by a deadline a repository variable can change. Each provider's final
+      # state is then read back and printed, and anything but Registered fails
+      # the step.
       - name: Register the resource providers a fresh subscription needs
         shell: bash
+        timeout-minutes: ${{ fromJSON(vars.AZURE_PROVIDER_REGISTRATION_TIMEOUT_MINUTES || '15') }}
         run: |
           set -euo pipefail
-          for namespace in Microsoft.Storage Microsoft.Compute Microsoft.Network Microsoft.KeyVault Microsoft.ManagedIdentity Microsoft.Relay; do
+          namespaces=(
+            Microsoft.Storage
+            Microsoft.Compute
+            Microsoft.Network
+            Microsoft.KeyVault
+            Microsoft.ManagedIdentity
+            Microsoft.Relay
+          )
+          for namespace in "${namespaces[@]}"; do
             az provider register --namespace "$namespace" --output none
           done
-          for _ in {1..20}; do
-            pending=$(az provider list \
-              --query "[?namespace=='Microsoft.Storage'||namespace=='Microsoft.Compute'||namespace=='Microsoft.Network'||namespace=='Microsoft.KeyVault'||namespace=='Microsoft.ManagedIdentity'||namespace=='Microsoft.Relay'].[registrationState]" \
-              -o tsv | grep -cv Registered || true)
-            [ "$pending" = "0" ] && break
-            sleep 15
+          for namespace in "${namespaces[@]}"; do
+            az provider register --namespace "$namespace" --wait --output none
           done
-          az provider list \
-            --query "[?namespace=='Microsoft.Storage'||namespace=='Microsoft.Compute'||namespace=='Microsoft.Network'||namespace=='Microsoft.KeyVault'||namespace=='Microsoft.ManagedIdentity'||namespace=='Microsoft.Relay'].{ns:namespace, state:registrationState}" \
-            -o table
+          unregistered=0
+          for namespace in "${namespaces[@]}"; do
+            state="$(az provider show --namespace "$namespace" --query registrationState --output tsv)"
+            echo "$namespace: $state"
+            if [ "$state" != "Registered" ]; then
+              unregistered=$((unregistered + 1))
+            fi
+          done
+          if [ "$unregistered" -ne 0 ]; then
+            echo "$unregistered resource provider(s) are not Registered" >&2
+            exit 1
+          fi
 
       - name: Record the deploying principal's object id
         shell: bash

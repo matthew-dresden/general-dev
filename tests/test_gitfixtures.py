@@ -133,8 +133,9 @@ def test_the_whole_run_carries_no_injected_git_configuration() -> None:
 # the repository a hook names
 # ---------------------------------------------------------------------------
 
-# Variables `git rev-parse --local-env-vars` reports. The first seven are the ones the hand-kept
-# list held before `gitfixtures` asked git; the rest are the ones that list left out.
+# Variables `git rev-parse --local-env-vars` reports, each of which the derived set must hold. The
+# first seven name the repository, its work tree, index, object stores and path prefix; the rest
+# are the config, graft, replace and shallow-clone settings that are local to it.
 _REPORTED_BY_GIT = [
     "GIT_DIR",
     "GIT_WORK_TREE",

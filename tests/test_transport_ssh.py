@@ -593,7 +593,7 @@ def _run_main_connect(
         real_allocate = transport_ssh.transport.allocate_local_port
 
         def allocate_and_listen(runner_arg: object, context_name: str) -> int:
-            port = real_allocate(runner_arg, context_name)
+            port: int = real_allocate(runner_arg, context_name)
             listener.bind(("127.0.0.1", port))
             listener.listen(1)
             return port
@@ -1437,6 +1437,7 @@ def test_module_entry_point_invokes_main_under_the_dunder_guard() -> None:
     every make target behind it would then do nothing successfully.
     """
     transport_ssh = _import_transport_ssh()
+    assert transport_ssh.__file__ is not None, "the module has no file to read"
     source = Path(transport_ssh.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
     guards = [
@@ -1664,12 +1665,12 @@ def test_main_verify_rejects_an_invalid_instance_name_before_anything_runs(
     def allocate_and_listen(runner_arg: object, context_name: str) -> int:
         raise AssertionError("no port may be allocated for an invalid name")
 
+    def launch(command: Sequence[str]) -> _FakeForwardProcess:
+        launched.append(tuple(command))
+        return process
+
     monkeypatch.setattr(transport_ssh.transport, "allocate_local_port", allocate_and_listen)
-    monkeypatch.setattr(
-        transport_ssh.transport,
-        "default_process_launcher",
-        lambda command: launched.append(tuple(command)) or process,
-    )
+    monkeypatch.setattr(transport_ssh.transport, "default_process_launcher", launch)
     exit_code = int(transport_ssh.main(argv))
 
     captured = capsys.readouterr()

@@ -933,6 +933,11 @@ def test_main_verify_without_client_material_names_the_cert_remedy(
 # ---------------------------------------------------------------------------
 
 
+_Answer = (
+    subprocess.CompletedProcess[str] | Callable[[tuple[str, ...]], subprocess.CompletedProcess[str]]
+)
+
+
 class _GcloudFake:
     """A strict runner double in the `(argv, stdin)` shape, answering from a
     fixture map with an optional function of the argv.
@@ -943,7 +948,7 @@ class _GcloudFake:
     to TRUE on the third poll, for example).
     """
 
-    def __init__(self, responses: dict[tuple[str, ...], object]) -> None:
+    def __init__(self, responses: dict[tuple[str, ...], _Answer]) -> None:
         self.responses = responses
         self.calls: list[tuple[str, ...]] = []
 
@@ -1005,7 +1010,7 @@ def _checksum_fixture(
 ) -> _GcloudFake:
     """The two-read fixture every comparison drives: the store's checksum and
     the VM's applied attribute, each addressable independently."""
-    responses: dict[tuple[str, ...], object] = {
+    responses: dict[tuple[str, ...], _Answer] = {
         _checksum_secret_command(): _gcp_ok(f"{published}\n"),
     }
     if applied is None:

@@ -100,7 +100,7 @@ def _expected_name(instance: str, project: str) -> str:
     return f"gdstate-{sanitized}-{_digest(instance, project)}"
 
 
-def _record_payload(instance: str, project: str) -> dict[str, str]:
+def _record_payload(instance: str, project: str) -> dict[str, object]:
     """The engine address record a gcp deploy writes for `instance`."""
     return {
         "instance_name": instances.sanitize_gcp_name(instance),

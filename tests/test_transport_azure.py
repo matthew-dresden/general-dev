@@ -363,7 +363,8 @@ def test_parse_token_expiry_accepts_epoch_and_local_string_shapes() -> None:
     parsed = transport_azure.parse_token_expiry("2026-10-13 12:00:00.000000")
     assert isinstance(parsed, float)
     assert parsed > 0
-    for bad in (True, None, [], "not-a-date"):
+    unusable: tuple[object, ...] = (True, None, [], "not-a-date")
+    for bad in unusable:
         with pytest.raises(transport_azure.RelayConfigError):
             transport_azure.parse_token_expiry(bad)
 

@@ -1461,7 +1461,7 @@ def _write_engine_manifest(
 ) -> Path:
     """A valid engine.json under `remote-instances/<name>/`, from generated values."""
     instances = _import_instances()
-    manifest = instances.engine_manifest_path(root, name)
+    manifest: Path = instances.engine_manifest_path(root, name)
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(
         json.dumps(

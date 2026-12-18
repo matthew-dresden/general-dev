@@ -24,8 +24,12 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from devcontainer_config.hostprobe import CommandResult
 
 _SCRIPTS = Path(__file__).resolve().parents[1] / ".claude" / "plugins" / "devcontainer" / "scripts"
 
@@ -57,11 +61,11 @@ class _FakeRunner:
         self._stderr = stderr
         self._timed_out = timed_out
 
-    def __call__(self, command: Sequence[str], timeout: float | None):
+    def __call__(self, command: Sequence[str], timeout: float | None) -> CommandResult:
         transport = _import_transport()
         command = tuple(command)
         self.calls.append((command, timeout))
-        result = transport.CommandResult
+        result: type[CommandResult] = transport.CommandResult
         if "send-command" in command:
             return result(exit_code=0, stdout=json.dumps({"Command": {"CommandId": _COMMAND_ID}}))
         if "wait" in command:
@@ -92,7 +96,7 @@ class _FakeRunner:
 
 def _install(runner: _FakeRunner) -> str:
     transport = _import_transport()
-    return transport.install_material(
+    installed: str = transport.install_material(
         runner,
         instance=_INSTANCE,
         instance_id=_INSTANCE_ID,
@@ -100,6 +104,7 @@ def _install(runner: _FakeRunner) -> str:
         profile=_PROFILE,
         region=_REGION,
     )
+    return installed
 
 
 def test_the_commands_fetch_exactly_the_published_set() -> None:

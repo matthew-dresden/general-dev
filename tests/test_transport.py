@@ -1152,7 +1152,7 @@ def _run_main_start_with_fake_process(
         real_allocate = transport.allocate_local_port
 
         def allocate_and_listen(runner_arg: object, context_name: str) -> int:
-            port = real_allocate(runner_arg, context_name)
+            port: int = real_allocate(runner_arg, context_name)
             listener.bind(("127.0.0.1", port))
             listener.listen(1)
             return port
@@ -1358,7 +1358,7 @@ def test_main_start_fails_fast_when_the_launched_process_has_no_stdout_pipe(
 # ---------------------------------------------------------------------------
 
 
-def _issue_client_material(root: Path, instance: str) -> object:
+def _issue_client_material(root: Path, instance: str) -> certs.CertPaths:
     """A real CA and client certificate under `root`, for one instance, via real openssl calls.
 
     Uses `devcontainer_config.certs` (E6-F1-S1-T1) directly, the same public
@@ -1674,7 +1674,9 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
     real_classify = certs.classify
     calls: list[tuple[object, object, object]] = []
 
-    def spy_classify(cert_not_after: object, reference_time: object, warn_days: object) -> object:
+    def spy_classify(
+        cert_not_after: datetime.datetime, reference_time: datetime.datetime, warn_days: int
+    ) -> str:
         calls.append((cert_not_after, reference_time, warn_days))
         return real_classify(cert_not_after, reference_time, warn_days)
 

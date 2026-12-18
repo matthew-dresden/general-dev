@@ -98,8 +98,9 @@ targets also drive. Each takes `--agent` and `--scope` (defaults `both`
 and `global`, the same values the Makefile declares; `argparse`'s
 `choices=` is the validation, so an invalid value is a usage error listing
 the accepted ones). `skills-install` at the `runtime` scope prints the
-agent's one-shot incantation -- `OPENCODE_CONFIG` for opencode, a
-`--settings` JSON for Claude Code -- and never executes it; the engine
+agent's one-shot incantation -- `OPENCODE_CONFIG` for opencode,
+`--plugin-dir` for Claude Code -- and never executes it; Claude Code has
+no other route, because it installs the released plugin. The engine
 owns every refusal and every filesystem rule (delete only our own
 repository-pointing symlink), this layer only prints its messages and
 maps `SkillsInstallError` to exit 1.
@@ -280,20 +281,21 @@ _SKILLS_AGENT_HELP = (
 
 _SKILLS_SCOPE_HELP = (
     f"Which scope to act on: {skills_install.SCOPE_GLOBAL} (the user-level "
-    f"skill directories), {skills_install.SCOPE_PROJECT} (the in-repo "
-    f"adapters), or {skills_install.SCOPE_RUNTIME} (print the one-shot "
+    f"skill directories), {skills_install.SCOPE_PROJECT} (the checkout "
+    f"itself), or {skills_install.SCOPE_RUNTIME} (print the one-shot "
     "incantation, changing nothing)."
 )
 
 _SKILLS_INSTALL_DESCRIPTION = (
     "Wire an agent's skill surface to this checkout's canonical .agents/"
     "skills home. SCOPE=global creates the general-dev-skills symlink in "
-    "the agent's user-level skill directory (absolute target, recorded); "
-    "SCOPE=project verifies, and for Claude Code wires, the in-repo "
-    "adapters; SCOPE=runtime prints the agent's one-shot incantation "
-    "(OPENCODE_CONFIG for opencode, --settings for Claude Code) and never "
-    "executes it. Never copies a skill body: a copy would be a second "
-    "source of truth."
+    "opencode's user-level skill directory (absolute target, recorded); "
+    "SCOPE=project reports that opencode reads the checkout natively; "
+    "SCOPE=runtime prints the agent's one-shot incantation (OPENCODE_CONFIG "
+    "for opencode, --plugin-dir for Claude Code) and never executes it. "
+    "Claude Code is not wired: it installs the released plugin, and the "
+    "global and project scopes say so. Never copies a skill body: a copy "
+    "would be a second source of truth."
 )
 
 _SKILLS_REMOVE_DESCRIPTION = (
@@ -307,9 +309,10 @@ _SKILLS_REMOVE_DESCRIPTION = (
 
 _SKILLS_LIST_DESCRIPTION = (
     "Report each selected agent's state at SCOPE: installed (with the "
-    "resolved target) or not installed for the global scope, native or "
-    "wired for the project scope; the runtime scope holds no persistent "
-    "state and names where its one-shot incantation is printed."
+    "resolved target) or not installed for the global scope, native for "
+    "opencode at the project scope; Claude Code reports that it installs "
+    "the released plugin. The runtime scope holds no persistent state and "
+    "names where its one-shot incantation is printed."
 )
 
 # The remedy appended to a hostcreds ManifestError on the creds commands.

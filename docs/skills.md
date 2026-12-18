@@ -2,14 +2,12 @@
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md`. Every skill name is prefixed `gd-`, and cross-references between skills use the bare `gd-<name>` form, so the roster is agent-agnostic: any agent that can read this repository can resolve every name.
 
-- The in-repo plugin's `skills/` entry, `.claude/plugins/devcontainer/skills`, is a relative symlink to `../../../.agents/skills`: a pointer rather than a copy. Claude Code does not load skills through it, because the link leaves the plugin directory and Claude Code refuses to follow a link out of its plugin.
-- Claude Code gets the roster from the released plugin instead, where each skill is the invocation `/devcontainer:gd-<name>`; see [Releasing the plugin](#releasing-the-plugin).
+- This repository holds one plugin, `devcontainer`, whose manifest is `.claude-plugin/plugin.json` at the repository root and whose `skills` field names this home. Nothing else in the repository is a plugin, a marketplace or a link to the roster.
+- Claude Code gets the roster from the released plugin, where each skill is the invocation `/devcontainer:gd-<name>`; see [Releasing the plugin](#releasing-the-plugin).
 
 The table below is the skill roster: one row per skill directory under `.agents/skills/`.
 
 - `tests/test_skill_lint.py`'s `check_plugin` asserts the row set and the directory set are equal, so the table cannot drift from what is actually installed, and enforces the rest of the structural contract in the same run:
-  - `plugin.json`'s `name` equals the plugin directory name, and `marketplace.json` has exactly one `plugins` entry whose `source` resolves to that same directory.
-  - `.claude/settings.json`, when present, does not register the plugin directory as a `directory` marketplace.
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a `name` that matches its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern, and a non-empty `description` no longer than 500 characters (opencode additionally caps descriptions at 1024; both limits are enforced).
   - Every skill that declares `Interview backend: <backend>` restricts `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` table with header `| Field | Prompt |` whose `Field` column, as a set, equals `answers.required_fields({"backend": <backend>, "aws_config_enabled": True, "host_proxy": True})`.
   - Every skill's `## Checks` table, when its header line matches exactly `| Check | Prevents | Failure message | Remedy |`, must have a unique `Check` name, a unique `Failure message`, and a non-empty `Remedy` in every row.
@@ -38,22 +36,22 @@ The families in the table's second column are the index `gd-help` maps in prose.
 | gd-creds-rotate | `gd-creds-rotate` (creds-): replaces one stored credential: deletes the old keychain item, stores the replacement through `make creds-init`, re-pushes, and verifies by re-reading the keychain and the container |
 | gd-creds-doctor | `gd-creds-doctor` (creds-): verifies the credential path end to end by running `gd-env-doctor`'s secrets checks on demand and driving each finding's repair through the creds- make targets |
 | gd-cert-lifecycle | `gd-cert-lifecycle` (cert-): asks which instance, creates the CA and issues the server and client certificates on first use, rotates the client certificate with the instance left running, reports expiry (the `make cert-status` view), states that certificate revocation does not exist and that removing the principal's `ssm:StartSession` grant is the mechanism, and ends every material-changing operation by rewriting the docker context and completing a handshake before reporting success |
-| gd-skills-install | `gd-skills-install` (skills-): wires an agent's skill surface to the canonical `.agents/skills` home by symlink, never a copy, and verifies every `gd-*` name resolves through the agent; drives `make skills-install` with AGENT= and SCOPE= (global symlink, project verify/wire, or the printed runtime incantation) |
+| gd-skills-install | `gd-skills-install` (skills-): wires opencode's skill surface to the canonical `.agents/skills` home by symlink, never a copy, and tells Claude Code's route (the released plugin) rather than wiring it; verifies every `gd-*` name resolves through the agent; drives `make skills-install` with AGENT= and SCOPE= (global symlink, project native, or the printed runtime incantation) |
 | gd-skills-remove | `gd-skills-remove` (skills-): removes a skill from one agent's surface by unwiring, deleting only a symlink resolving inside this repository, with the canonical copy verified to survive; drives `make skills-remove` |
-| gd-skills-scope | `gd-skills-scope` (skills-): records which scope an agent surface receives (global symlink, in-repo project adapters, or the printed one-shot runtime incantation), in that surface's own configuration, never by deleting from the canonical home; drives `make skills-install` and verifies with `make skills-list` |
+| gd-skills-scope | `gd-skills-scope` (skills-): records which scope an agent surface receives (global symlink, the checkout read natively, or the printed one-shot runtime incantation), in that surface's own configuration, never by deleting from the canonical home; drives `make skills-install` and verifies with `make skills-list` |
 | gd-quality | `gd-quality` (cross-cutting): asks nothing, reads the sub-target set `make validate` invokes from the Makefile itself rather than a copy embedded in the skill, interprets each failing sub-target's root cause and fixes it, never suppresses a finding (no bypass annotation, no linter-ignore entry, no raised threshold, no narrowed `LINT_EXCLUDES` or `SPELL_FILES`), stops and asks for human approval on a suspected false positive, hands anything else it cannot fix to `gd-env-doctor` or the operator, and ends by reporting the exit code of a fresh `make validate` run |
 | gd-help | `gd-help` (cross-cutting): the roster index: maps the seven families, names the one skill to invoke for a stated goal, and points at the make targets each family drives |
 
 ## Installing for agents
 
-The roster above serves any agent you run on this Mac; wiring one is the `make skills-install` family, driven interactively by `gd-skills-install` (undone by `gd-skills-remove`, recorded in an agent's own configuration by `gd-skills-scope`).
+The roster above serves any agent you run on this Mac; wiring opencode is the `make skills-install` family, driven interactively by `gd-skills-install` (undone by `gd-skills-remove`, recorded in an agent's own configuration by `gd-skills-scope`). Claude Code is not wired by this repository: it installs the released plugin.
 
 - Two selectors form the matrix, both defaulted by the Makefile (`AGENT=both`, `SCOPE=global`) and validated with their accepted sets named on any other value:
 
 | AGENT | SCOPE=global | SCOPE=project | SCOPE=runtime |
 |---|---|---|---|
 | opencode | symlink `general-dev-skills` in `~/.config/opencode/skills` | native: opencode reads `.agents/skills` directly, nothing to wire | prints the `OPENCODE_CONFIG` one-shot |
-| claude | symlink `general-dev-skills` in `~/.claude/skills` | verifies the tracked `.claude/plugins/devcontainer/skills` relative symlink, wiring it if absent | prints the `claude --settings` one-shot |
+| claude | not wired: says it installs the released plugin | not wired: says the same | prints the `claude --plugin-dir` one-shot |
 | both | both rows above | both rows above | both rows above |
 
 Every cell is a native-Mac operation touching no devcontainer: a devcontainer is not an install target, because the roster lives in the checkout that builds the container, not in any image.
@@ -66,8 +64,8 @@ The global scope's one symlink points at this checkout's `.agents/skills` with a
 
 The project scope needs no wiring on the opencode side, because `.agents/skills` is the checkout opencode runs in, so it is read natively.
 
-- Claude Code's route is the tracked relative symlink `.claude/plugins/devcontainer/skills` to `../../../.agents/skills`, which project scope verifies and, if absent, wires with exactly that relative target.
-- `make skills-remove` deliberately does not undo it: the adapters are versioned repository content, so unwiring is a git change to review, not an uninstall.
+- Claude Code has no filesystem route to wire. A symlink in `~/.claude/skills` loads nothing, because Claude Code reads one folder level there and the roster is a folder of folders, and a plugin that is a folder is not an install.
+- An earlier release did create that symlink for `AGENT=claude SCOPE=global`. `make skills-remove` and `make skills-list` still find and remove it, by the same rule as any other link: only if it resolves to this repository's skills home.
 
 The runtime scope changes no filesystem state: it prints a one-shot incantation for launching the agent against this checkout from outside it, and never executes it; the operator decides:
 
@@ -77,8 +75,8 @@ make skills-install AGENT=opencode SCOPE=runtime
 
 The opencode incantation carries one caveat worth knowing: an `OPENCODE_CONFIG` override replaces the project config rather than merging with it, so the printed JSON embeds the provider/model block read from `.devcontainer/opencode.json` at generation time plus the `skills.paths` override. A bare skills-only file would launch opencode with no provider at all.
 
-- The Claude Code incantation is a `--settings` one-shot enabling this checkout's plugin marketplace path, printed only when the installed build advertises that flag (decided from `claude --help` at run time).
-- A build without it gets an explicit unsupported message naming the manual fallback instead: install globally with `make skills-install AGENT=claude SCOPE=global`, or register the marketplace in `~/.claude/settings.json` by hand.
+- The Claude Code incantation is `claude --plugin-dir <checkout>`, which loads this checkout as the plugin for one session through its root manifest. It is a way to try a change before it is released, not an install.
+- It is printed only when the installed build advertises `--plugin-dir` (decided from `claude --help` at run time). A build without it gets an explicit unsupported message pointing at [Releasing the plugin](#releasing-the-plugin).
 
 For where this wiring sits in the fresh-machine sequence, see [environment-setup.md](environment-setup.md).
 
@@ -87,10 +85,10 @@ For where this wiring sits in the fresh-machine sequence, see [environment-setup
 Claude Code installs a plugin from its git repository with the repository root as the plugin root.
 
 - The root manifest, `.claude-plugin/plugin.json`, names the canonical roster in its `skills` field, `./.agents/skills`, a path that stays inside the root.
-- `tests/test_release_manifest.py` pins that path, and pins the manifest's `name` and `version` to those of the in-repo plugin manifest, so one release reads the same from either file.
-- A release is the git tag `devcontainer--v<version>`, where `<version>` is the manifest's `version`, a plain `major.minor.patch`.
+- `tests/test_release_manifest.py` pins that path, pins `name` to the invocation prefix documented here and `version` to a plain `major.minor.patch`, and fails when `.claude/settings.json` registers this checkout as a `directory` marketplace, so a session here loads the plugin from its release tag and never as a second copy from this folder.
+- A release is the git tag `devcontainer--v<version>`, where `<version>` is the manifest's `version`.
 
-To cut one, raise `version` in both plugin manifests in one change and merge it. Nothing else is run by hand: on every push to `main`, `.github/workflows/release.yml` runs `devcontainer_config.plugin_release`, which acts only when the version is new.
+To cut one, raise `version` in `.claude-plugin/plugin.json` and merge the change. Nothing else is run by hand: on every push to `main`, `.github/workflows/release.yml` runs `devcontainer_config.plugin_release`, which acts only when the version is new.
 
 - When the tag does not exist, it checks that the version is above every tag already released, creates the annotated tag on the merge commit, and pushes it. A version at or below a released one fails the run, so a pull request that lowers the version cannot publish an older release.
 - When the tag has no GitHub Release, it creates one with generated notes. A run that tagged and then failed to create the release is healed by running it again.

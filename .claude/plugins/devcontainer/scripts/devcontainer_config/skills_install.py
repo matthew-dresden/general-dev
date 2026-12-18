@@ -1,11 +1,19 @@
 """Make-driven skill-surface wiring for the canonical `.agents/skills` home.
 
 The canonical skills home is `.agents/skills/<name>/SKILL.md` (every name
-`gd-`-prefixed); opencode reads it natively and Claude Code consumes it
-through the plugin's `skills/` relative symlink. This module is the engine
+`gd-`-prefixed); opencode reads it natively, and Claude Code installs the
+released plugin, whose root manifest names it. This module is the engine
 behind the `make skills-install`, `make skills-remove` and `make skills-list`
 targets: it wires, unwires and reports an agent's route to that one home,
 on the native Mac, with no devcontainer involvement.
+
+Claude Code has no filesystem route here. A symlink in `~/.claude/skills` is
+not read, because Claude Code scans one folder level there and the roster is
+a folder of folders, and a plugin that is a folder is not an install: Claude
+Code installs this roster from the plugin's release tag, and the way to ask
+for that is in docs/skills.md. So for Claude Code the `global` and `project`
+scopes say so and change nothing, and only the `runtime` scope prints something
+to run: a one-session load of this checkout with `--plugin-dir`.
 
 Everything here is a pointer operation, never a copy: installing creates a
 symlink into an agent's skill directory, removing deletes only a symlink
@@ -27,16 +35,13 @@ Three scopes, one meaning each:
   resolving elsewhere is refused, so the user's own skills (aws-secrets,
   google-workspace, onepassword-secrets and anything else) can never be
   deleted by a target aimed at this repository. Sibling entries are never
-  touched: every operation addresses exactly the one named path.
-- `project` -- the repository itself. The in-repo adapters already exist
-  for both agents (opencode's `.agents/skills` is native; Claude Code's
-  `.claude/plugins/devcontainer/skills` relative symlink is tracked
-  content), so this scope verifies and, when the Claude-side link is
-  missing, wires it with the documented relative target
-  (`../../../.agents/skills`, the form `tests/test_skills_symlink.py`
-  pins). It is never removed by `remove`: the adapters are versioned
-  repository content, so unwiring them is a deliberate git change, not an
-  uninstall.
+  touched: every operation addresses exactly the one named path. Only
+  opencode is installed this way; `remove` and `list` still act on the link
+  an earlier release created for Claude Code, so it can be taken away.
+- `project` -- the repository itself. opencode reads `.agents/skills`
+  natively, so there is nothing to wire, and Claude Code installs the
+  released plugin, so there is nothing to wire for it either. Both are
+  reported, and nothing is removed, because nothing was wired.
 - `runtime` -- no filesystem change at all. `install` prints the agent's
   one-shot incantation and nothing else. For opencode that is an
   `OPENCODE_CONFIG` incantation whose JSON carries a `skills.paths`
@@ -44,11 +49,11 @@ Three scopes, one meaning each:
   than merging with it, so the printed JSON embeds the provider/model block
   read from `.devcontainer/opencode.json` at generation time -- a bare
   `{"skills": ...}` file would launch opencode with no provider at all.
-  For Claude Code that is a `--settings` one-shot (a settings JSON enabling
-  this checkout's plugin marketplace path), printed only when this Claude
-  Code build advertises the flag; `claude --help` is read at call time to
-  decide, and a build without it gets an explicit unsupported message with
-  the manual fallback. Neither incantation is ever executed here: this
+  For Claude Code that is `claude --plugin-dir <checkout>`, which loads this
+  checkout as the plugin for one session through its root manifest, printed
+  only when this Claude Code build advertises the flag; `claude --help` is
+  read at call time to decide, and a build without it gets an explicit
+  unsupported message. Neither incantation is ever executed here: this
   module prints, the operator decides.
 
 Like every module in this package except `cli`, nothing here exits a
@@ -91,21 +96,21 @@ SCOPES: tuple[str, ...] = (SCOPE_GLOBAL, SCOPE_PROJECT, SCOPE_RUNTIME)
 # incantation embeds (see the module docstring's replace-semantics note).
 OPENCODE_PROJECT_CONFIG_RELATIVE = ".devcontainer/opencode.json"
 
-# The in-repo Claude Code plugin directory: the marketplace path the
-# runtime settings JSON enables, and the parent of the tracked `skills/`
-# symlink the project scope verifies.
-CLAUDE_MARKETPLACE_RELATIVE = ".claude/plugins/devcontainer"
+# The released plugin's manifest, at the repository root. Claude Code installs
+# a plugin from its git repository with the root as the plugin root, so this
+# manifest, and its `skills` field, are what a one-session load of this checkout
+# reads.
+PLUGIN_MANIFEST_RELATIVE = ".claude-plugin/plugin.json"
 
-# The documented relative target of the plugin's `skills/` symlink, spelled
-# exactly as `tests/test_skills_symlink.py` pins it, so project-scope wiring
-# can never create an absolute (checkout-path-dependent) link.
-PLUGIN_SKILLS_RELATIVE_TARGET = "../../../.agents/skills"
+# Where docs/skills.md explains how Claude Code gets this roster. Every Claude
+# Code message that has nothing to wire points the operator there.
+RELEASED_PLUGIN_DOCS = "docs/skills.md#releasing-the-plugin"
 
-# `--settings` is the one-shot settings flag the Claude Code runtime
+# `--plugin-dir` is the one-session load flag the Claude Code runtime
 # incantation relies on. Support is decided per invocation by reading
 # `claude --help`, never assumed: a build without the flag gets the
 # explicit unsupported message instead of an incantation that would fail.
-CLAUDE_SETTINGS_FLAG = "--settings"
+CLAUDE_PLUGIN_DIR_FLAG = "--plugin-dir"
 CLAUDE_EXECUTABLE = "claude"
 
 # Bounds the `claude --help` read (a local binary printing and exiting,
@@ -146,11 +151,6 @@ def _create_symlink(link: Path, target: str) -> None:
 def canonical_skills_root(root: Path) -> Path:
     """The checkout's canonical, agent-agnostic skills home."""
     return root / ".agents" / "skills"
-
-
-def plugin_skills_link(root: Path) -> Path:
-    """The tracked plugin-side route Claude Code reads the roster through."""
-    return root / CLAUDE_MARKETPLACE_RELATIVE / "skills"
 
 
 def global_skills_dir(home: Path, agent: str) -> Path:
@@ -204,6 +204,14 @@ def _lexists(path: Path) -> bool:
     slot to create over.
     """
     return path.is_symlink() or path.exists()
+
+
+def _released_plugin_note(scope: str) -> str:
+    """What Claude Code gets in place of a wired route: the released plugin, and where to read."""
+    return (
+        f"{AGENT_CLAUDE} {scope}: not wired by this repository -- Claude Code installs this "
+        f"roster from the released plugin; see {RELEASED_PLUGIN_DOCS}"
+    )
 
 
 def _shell_single_quoted(text: str) -> str:
@@ -262,37 +270,6 @@ def _install_global(root: Path, home: Path, agent: str) -> str:
     return f"{agent} global: installed {link} -> {target} (absolute target recorded)"
 
 
-def _install_project(root: Path, agent: str) -> str:
-    """The one project-scope install for `agent`: verify, wiring where absent."""
-    canonical = canonical_skills_root(root).resolve()
-    if agent == AGENT_OPENCODE:
-        return (
-            f"{AGENT_OPENCODE} project: native -- opencode reads {canonical} "
-            "directly; nothing to wire"
-        )
-    link = plugin_skills_link(root)
-    if _lexists(link):
-        if link.is_symlink() and link.resolve() == canonical:
-            return f"{AGENT_CLAUDE} project: already wired ({link} resolves to {canonical})"
-        raise SkillsInstallError(
-            f"ERROR: {link} exists but is not the documented relative symlink to "
-            f"{canonical}\n"
-            "A real directory there would be a second, drifting copy of the roster, and "
-            "a mispointed symlink would feed Claude Code someone else's skills.\n"
-            "Replace it with a symlink whose target string is "
-            f"{PLUGIN_SKILLS_RELATIVE_TARGET!r} (git tracks that form), then re-run."
-        )
-    _create_symlink(link, PLUGIN_SKILLS_RELATIVE_TARGET)
-    if link.resolve() != canonical:
-        raise SkillsInstallError(
-            f"ERROR: wiring {link} did not resolve to {canonical}\n"
-            "The relative symlink was created but does not resolve from this checkout; "
-            "the filesystem layout under .claude/plugins may have moved.\n"
-            "Inspect the path by hand, then re-run."
-        )
-    return f"{AGENT_CLAUDE} project: wired {link} -> resolves to {canonical}"
-
-
 def _remove_global(root: Path, home: Path, agent: str) -> str:
     """The one global-scope removal for `agent`, deleting only our own link.
 
@@ -328,9 +305,8 @@ def _remove_project(agent: str) -> str:
     if agent == AGENT_OPENCODE:
         return f"{AGENT_OPENCODE} project: native -- there is no wiring to remove"
     return (
-        f"{AGENT_CLAUDE} project: the plugin skills symlink is tracked repository "
-        "content (.claude/plugins/devcontainer/skills), so unwiring it is a git "
-        "change to review, not an uninstall; nothing was removed"
+        f"{AGENT_CLAUDE} project: nothing is wired by this repository, so nothing was "
+        f"removed; Claude Code installs the released plugin (see {RELEASED_PLUGIN_DOCS})"
     )
 
 
@@ -347,6 +323,8 @@ def _report_global(root: Path, home: Path, agent: str) -> str:
     """The global-scope state line for `agent`: installed (target) or not."""
     link = global_skills_dir(home, agent) / SKILL_LINK_NAME
     if not _lexists(link):
+        if agent == AGENT_CLAUDE:
+            return _released_plugin_note(SCOPE_GLOBAL)
         return f"{agent} global: not installed"
     if not link.is_symlink():
         raise SkillsInstallError(
@@ -365,32 +343,21 @@ def _report_global(root: Path, home: Path, agent: str) -> str:
 
 
 def _report_project(root: Path, agent: str) -> str:
-    """The project-scope state line for `agent`: native, wired, or not wired."""
-    canonical = canonical_skills_root(root).resolve()
+    """The project-scope state line for `agent`: native, or the released plugin for Claude Code."""
     if agent == AGENT_OPENCODE:
-        return f"{AGENT_OPENCODE} project: native ({canonical})"
-    link = plugin_skills_link(root)
-    if not _lexists(link):
-        return f"{AGENT_CLAUDE} project: not wired ({link} absent)"
-    if not link.is_symlink() or link.resolve() != canonical:
-        raise SkillsInstallError(
-            f"ERROR: {link} is not the documented relative symlink to {canonical}\n"
-            "A real directory there is a fork of the roster; a mispointed symlink "
-            "feeds Claude Code the wrong skills.\n"
-            "Replace it with a symlink whose target string is "
-            f"{PLUGIN_SKILLS_RELATIVE_TARGET!r}, then re-run."
-        )
-    return f"{AGENT_CLAUDE} project: wired ({link} -> {canonical})"
+        return f"{AGENT_OPENCODE} project: native ({canonical_skills_root(root).resolve()})"
+    return _released_plugin_note(SCOPE_PROJECT)
 
 
 def install(root: Path, home: Path, agent: str, scope: str) -> list[str]:
     """Wire `agent`'s route to the canonical skills home at `scope`.
 
-    `global` creates the `general-dev-skills` symlink in each selected
-    agent's user-level skill directory; `project` verifies (and, for
-    Claude Code, wires) the in-repo adapters; `runtime` prints the one-shot
-    incantations and touches nothing. Every returned line is a report for
-    the caller to print; every refusal raises `SkillsInstallError`.
+    `global` creates the `general-dev-skills` symlink in opencode's
+    user-level skill directory; `project` reports that opencode reads the
+    checkout natively; `runtime` prints the one-shot incantations and
+    touches nothing. Claude Code is never wired: its `global` and `project`
+    messages say it installs the released plugin. Every returned line is a
+    report for the caller to print; every refusal raises `SkillsInstallError`.
     """
     _require_scope(scope)
     return [
@@ -404,8 +371,14 @@ def _install_one(root: Path, home: Path, agent: str, scope: str) -> list[str]:
     """The per-agent messages for one install call, dispatching on scope."""
     if scope == SCOPE_RUNTIME:
         return [_runtime_incantation(root, agent)]
+    if agent == AGENT_CLAUDE:
+        return [_released_plugin_note(scope)]
     if scope == SCOPE_PROJECT:
-        return [_install_project(root, agent)]
+        canonical = canonical_skills_root(root).resolve()
+        return [
+            f"{AGENT_OPENCODE} project: native -- opencode reads {canonical} "
+            "directly; nothing to wire"
+        ]
     return [_install_global(root, home, agent)]
 
 
@@ -413,8 +386,9 @@ def remove(root: Path, home: Path, agent: str, scope: str) -> list[str]:
     """Unwire `agent`'s route to the canonical skills home at `scope`.
 
     Only `global` deletes anything, and only a symlink resolving inside
-    this repository; `project` and `runtime` report why they leave the
-    filesystem exactly as found.
+    this repository, which for Claude Code is the link an earlier release
+    created; `project` and `runtime` report why they leave the filesystem
+    exactly as found.
     """
     _require_scope(scope)
     return [
@@ -439,7 +413,10 @@ def report(root: Path, home: Path, agent: str, scope: str) -> list[str]:
     Read-only, like `remove`'s no-op scopes: `runtime` has no persistent
     state to list and says where the incantation is printed instead.
     A name occupied by anything other than our symlink raises rather than
-    being silently rendered as an installed state.
+    being silently rendered as an installed state. Claude Code has no
+    wired state: its lines say it installs the released plugin, and the
+    global one reports the link an earlier release created if it is still
+    there.
     """
     _require_scope(scope)
     return [
@@ -465,10 +442,10 @@ def _read_claude_help() -> str:
     """The live `claude --help` text, bounded by an env-configurable timeout.
 
     The one subprocess in this module, read only on the runtime-claude path
-    when the caller supplies no help text: support for the `--settings`
+    when the caller supplies no help text: support for the `--plugin-dir`
     one-shot is decided against the installed build, never assumed from a
     version string. A missing binary or a timeout is a refusal naming the
-    remedy, not a silent fallback to the global install.
+    remedy, not a silent fallback to another route.
     """
     timeout = _claude_help_timeout_seconds()
     try:
@@ -484,16 +461,14 @@ def _read_claude_help() -> str:
             f"ERROR: {CLAUDE_EXECUTABLE} is not on PATH\n"
             "The runtime scope decides Claude Code one-shot support by reading "
             f"'{CLAUDE_EXECUTABLE} --help', which needs the binary.\n"
-            "Install Claude Code and ensure it is on PATH, or install globally "
-            "with `make skills-install AGENT=claude SCOPE=global`."
+            "Install Claude Code and ensure it is on PATH, then retry."
         ) from exc
     except subprocess.TimeoutExpired as exc:
         raise SkillsInstallError(
             f"ERROR: '{CLAUDE_EXECUTABLE} --help' did not answer within {timeout:g}s\n"
             f"This module bounds the help read via {CLAUDE_HELP_TIMEOUT_ENV_VAR}.\n"
-            "Investigate why the Claude Code binary is slow to start, raise "
-            f"{CLAUDE_HELP_TIMEOUT_ENV_VAR}, or install globally with "
-            "`make skills-install AGENT=claude SCOPE=global`."
+            "Investigate why the Claude Code binary is slow to start, or raise "
+            f"{CLAUDE_HELP_TIMEOUT_ENV_VAR}, then retry."
         ) from exc
     return completed.stdout + completed.stderr
 
@@ -567,91 +542,41 @@ def opencode_runtime_incantation(root: Path) -> str:
 
 
 def claude_runtime_incantation(root: Path, claude_help_text: str | None = None) -> str:
-    """The printable `--settings` one-shot for Claude Code; never executed.
+    """The printable `--plugin-dir` one-shot for Claude Code; never executed.
 
-    The settings JSON mirrors the project-scope wiring with this checkout's
-    absolute marketplace path, with both names read from the plugin tree's
-    own `marketplace.json` rather than restated here. When the installed
-    build does not advertise `--settings` (decided from `claude --help`,
-    injectable as `claude_help_text` so tests stay hermetic), the message
-    says so explicitly and gives the manual fallback instead of an
-    incantation that would fail.
+    It loads this checkout as the plugin for one session: the root is the
+    plugin root, and the root manifest's `skills` field names the roster.
+    That is a way to try a change before it is released, not an install; the
+    install is the released plugin. When the checkout has no root manifest, or
+    the installed build does not advertise `--plugin-dir` (decided from
+    `claude --help`, injectable as `claude_help_text` so tests stay hermetic),
+    the message says so instead of printing a command that would fail.
     """
-    help_text = _read_claude_help() if claude_help_text is None else claude_help_text
-    marketplace_dir = root / CLAUDE_MARKETPLACE_RELATIVE
-    if CLAUDE_SETTINGS_FLAG not in help_text:
-        return (
-            f"claude runtime: UNSUPPORTED -- this Claude Code build does not "
-            f"advertise {CLAUDE_SETTINGS_FLAG}\n"
-            f"'{CLAUDE_EXECUTABLE} --help' names no {CLAUDE_SETTINGS_FLAG} flag, so "
-            "there is no one-shot settings override to print.\n"
-            "Manual fallback: either install globally with "
-            "`make skills-install AGENT=claude SCOPE=global`, or add this "
-            "checkout's plugin to ~/.claude/settings.json by hand --\n"
-            f'  "extraKnownMarketplaces": {{"<marketplace>": {{"source": '
-            f'{{"source": "directory", "path": "{marketplace_dir}"}}}}}}\n'
-            '  "enabledPlugins": {"<plugin>@<marketplace>": true}\n'
-            "using the names from the plugin tree's .claude-plugin/marketplace.json."
-        )
-    marketplace_name, plugin_name = _marketplace_names(marketplace_dir)
-    settings = {
-        "extraKnownMarketplaces": {
-            marketplace_name: {"source": {"source": "directory", "path": str(marketplace_dir)}}
-        },
-        "enabledPlugins": {f"{plugin_name}@{marketplace_name}": True},
-    }
-    payload = json.dumps(settings)
-    return (
-        "# One-shot runtime surface for Claude Code; this prints, it never executes.\n"
-        f"# Verified against '{CLAUDE_EXECUTABLE} --help': {CLAUDE_SETTINGS_FLAG} accepts "
-        "a settings JSON string or file.\n"
-        f"claude {CLAUDE_SETTINGS_FLAG} {_shell_single_quoted(payload)}\n"
-    )
-
-
-def _marketplace_names(marketplace_dir: Path) -> tuple[str, str]:
-    """`(marketplace name, plugin name)` from the plugin tree's own manifest.
-
-    Read, never restated: `.claude/settings.json` already carries both
-    spellings for the project scope, and a third hardcoded copy here would
-    drift the moment the plugin is renamed.
-    """
-    manifest_path = marketplace_dir / ".claude-plugin" / "marketplace.json"
-    if not manifest_path.is_file():
+    manifest = root / PLUGIN_MANIFEST_RELATIVE
+    if not manifest.is_file():
         raise SkillsInstallError(
-            f"ERROR: {manifest_path} does not exist\n"
-            "The runtime settings JSON takes both the marketplace and plugin name "
-            "from this manifest, the same source .claude/settings.json reads.\n"
+            f"ERROR: {manifest} does not exist\n"
+            "The runtime one-shot loads this checkout as the plugin, which needs the "
+            "root manifest that names the skills folder.\n"
             "Run this from the repository checkout that carries the plugin, then retry."
         )
-    try:
-        manifest: object = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise SkillsInstallError(
-            f"ERROR: {manifest_path} is not valid JSON ({exc.msg})\n"
-            "The runtime settings JSON takes both the marketplace and plugin name "
-            "from this manifest.\n"
-            "Fix the manifest, then re-run."
-        ) from exc
-    if not isinstance(manifest, dict):
-        raise SkillsInstallError(
-            f"ERROR: {manifest_path} does not hold a JSON object\n"
-            "The runtime settings JSON needs the manifest's 'name' and "
-            "'plugins[0].name' fields.\n"
-            "Fix the manifest, then re-run."
+    help_text = _read_claude_help() if claude_help_text is None else claude_help_text
+    if CLAUDE_PLUGIN_DIR_FLAG not in help_text:
+        return (
+            f"claude runtime: UNSUPPORTED -- this Claude Code build does not "
+            f"advertise {CLAUDE_PLUGIN_DIR_FLAG}\n"
+            f"'{CLAUDE_EXECUTABLE} --help' names no {CLAUDE_PLUGIN_DIR_FLAG} flag, so "
+            "there is no one-session load to print.\n"
+            "Update Claude Code, or install the released plugin instead "
+            f"(see {RELEASED_PLUGIN_DOCS})."
         )
-    name = manifest.get("name")
-    plugins = manifest.get("plugins")
-    first_plugin = plugins[0] if isinstance(plugins, list) and plugins else None
-    plugin_name = first_plugin.get("name") if isinstance(first_plugin, dict) else None
-    if not isinstance(name, str) or not isinstance(plugin_name, str):
-        raise SkillsInstallError(
-            f"ERROR: {manifest_path} does not carry string 'name' and "
-            "'plugins[0].name' fields\n"
-            "The runtime settings JSON needs both names verbatim.\n"
-            "Fix the manifest, then re-run."
-        )
-    return name, plugin_name
+    return (
+        "# One-session runtime surface for Claude Code; this prints, it never executes.\n"
+        f"# Verified against '{CLAUDE_EXECUTABLE} --help': {CLAUDE_PLUGIN_DIR_FLAG} loads a "
+        "plugin from a directory for this session only.\n"
+        f"# The checkout root is the plugin; {PLUGIN_MANIFEST_RELATIVE} names its skills.\n"
+        f"claude {CLAUDE_PLUGIN_DIR_FLAG} {_shell_single_quoted(str(root.resolve()))}\n"
+    )
 
 
 def _runtime_incantation(root: Path, agent: str) -> str:
@@ -669,9 +594,9 @@ __all__ = [
     "AGENTS",
     "CLAUDE_HELP_TIMEOUT_DEFAULT_SECONDS",
     "CLAUDE_HELP_TIMEOUT_ENV_VAR",
-    "CLAUDE_MARKETPLACE_RELATIVE",
-    "CLAUDE_SETTINGS_FLAG",
-    "PLUGIN_SKILLS_RELATIVE_TARGET",
+    "CLAUDE_PLUGIN_DIR_FLAG",
+    "PLUGIN_MANIFEST_RELATIVE",
+    "RELEASED_PLUGIN_DOCS",
     "SCOPES",
     "SKILL_LINK_NAME",
     "SCOPE_GLOBAL",
@@ -683,7 +608,6 @@ __all__ = [
     "global_skills_dir",
     "install",
     "opencode_runtime_incantation",
-    "plugin_skills_link",
     "remove",
     "report",
 ]

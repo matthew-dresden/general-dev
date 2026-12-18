@@ -10,11 +10,16 @@ home nor a real checkout.
 The fixtures reconstruct, in miniature, the two inputs the engine reads at
 generation time: `.devcontainer/opencode.json` (whose provider/model block
 the opencode runtime incantation embeds, because an `OPENCODE_CONFIG`
-override replaces the project config) and the plugin tree's
-`.claude-plugin/marketplace.json` (whose name fields the Claude Code
-runtime settings JSON takes verbatim). Both are written as synthetic JSON
-with placeholder values, never copied from the real files, so the tests
-pin the mechanism rather than any particular provider's coordinates.
+override replaces the project config) and the released plugin's root
+manifest, `.claude-plugin/plugin.json` (whose presence the Claude Code
+one-session load requires). Both are written as synthetic JSON with
+placeholder values, never copied from the real files, so the tests pin the
+mechanism rather than any particular provider's coordinates.
+
+Claude Code is not wired by this engine: it installs the released plugin. The
+tests pin that as behavior, a message and no filesystem change, and keep the
+cases for the link an earlier release created, which `remove` and `list` still
+act on so it can be taken away.
 
 The `claude --help` seam is injectable (`claude_runtime_incantation`'s
 `claude_help_text` parameter), which is what keeps the supported and
@@ -29,7 +34,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+import shlex
 import stat
 import uuid
 from collections.abc import Callable
@@ -48,6 +53,10 @@ _PROJECT_MODEL = "example-org/example-model"
 # link this module owns: a remove run must leave every one of them exactly
 # as found, because they are the operator's own entries.
 _USER_SKILL_SIBLINGS: tuple[str, ...] = ("aws-secrets", "google-workspace", "onepassword-secrets")
+
+# A name that no real plugin carries, so a test that reads it back proves the manifest was
+# the source and not a value restated in the engine.
+_PLUGIN_NAME = "example-plugin"
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -68,8 +77,8 @@ def repo(tmp_path: Path) -> Path:
         {"$schema": "https://opencode.ai/config.json", "model": _PROJECT_MODEL},
     )
     _write_json(
-        root / ".claude" / "plugins" / "devcontainer" / ".claude-plugin" / "marketplace.json",
-        {"name": "example-marketplace", "plugins": [{"name": "example-plugin"}]},
+        root / ".claude-plugin" / "plugin.json",
+        {"name": _PLUGIN_NAME, "version": "0.1.0", "skills": "./.agents/skills"},
     )
     return root
 
@@ -82,8 +91,20 @@ def home(tmp_path: Path) -> Path:
     return home
 
 
+def _lexists(path: Path) -> bool:
+    return path.is_symlink() or path.exists()
+
+
 def _link(home: Path, agent: str) -> Path:
     return si.global_skills_dir(home, agent) / si.SKILL_LINK_NAME
+
+
+def _legacy_claude_link(repo: Path, home: Path) -> Path:
+    """The `general-dev-skills` link an earlier release created for Claude Code."""
+    link = _link(home, si.AGENT_CLAUDE)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(si.canonical_skills_root(repo))
+    return link
 
 
 def _foreign_target(tmp_path: Path) -> Path:
@@ -111,19 +132,23 @@ def _user_skill_siblings(home: Path, agent: str) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
-def test_install_global_creates_one_symlink_per_agent(repo: Path, home: Path) -> None:
+def test_install_global_links_opencode_and_leaves_claude_code_to_the_released_plugin(
+    repo: Path, home: Path
+) -> None:
     messages = si.install(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
     canonical = si.canonical_skills_root(repo)
     assert len(messages) == 2
-    for agent in si.AGENTS:
-        link = _link(home, agent)
-        assert link.is_symlink(), f"{link} was not created as a symlink"
-        assert link.resolve() == canonical.resolve()
-        # The absolute target is a recorded decision for a Mac-personal
-        # install, not a silent one: the agent's own message must carry it.
-        assert any(
-            message.startswith(f"{agent} ") and str(canonical) in message for message in messages
-        )
+    link = _link(home, si.AGENT_OPENCODE)
+    assert link.is_symlink(), f"{link} was not created as a symlink"
+    assert link.resolve() == canonical.resolve()
+    # The absolute target is a recorded decision for a Mac-personal install, not a silent
+    # one: the agent's own message must carry it.
+    assert messages[0].startswith(f"{si.AGENT_OPENCODE} ") and str(canonical) in messages[0]
+    # Claude Code reads one folder level under ~/.claude/skills, so a link to a folder of
+    # skill folders delivers none of them: nothing is created, and the message says why.
+    assert not si.global_skills_dir(home, si.AGENT_CLAUDE).exists()
+    assert messages[1].startswith(f"{si.AGENT_CLAUDE} global: not wired by this repository")
+    assert si.RELEASED_PLUGIN_DOCS in messages[1]
 
 
 def test_install_global_message_records_the_absolute_target(repo: Path, home: Path) -> None:
@@ -134,11 +159,11 @@ def test_install_global_message_records_the_absolute_target(repo: Path, home: Pa
 
 
 def test_install_global_is_idempotent_over_our_own_link(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
-    link_before = os.readlink(_link(home, si.AGENT_CLAUDE))
-    messages = si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
+    link_before = os.readlink(_link(home, si.AGENT_OPENCODE))
+    messages = si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
     assert "already installed" in messages[0]
-    assert os.readlink(_link(home, si.AGENT_CLAUDE)) == link_before
+    assert os.readlink(_link(home, si.AGENT_OPENCODE)) == link_before
 
 
 def test_install_global_refuses_a_foreign_symlink_at_the_name(
@@ -156,21 +181,21 @@ def test_install_global_refuses_a_foreign_symlink_at_the_name(
 def test_install_global_refuses_a_broken_symlink_at_the_name(
     repo: Path, home: Path, tmp_path: Path
 ) -> None:
-    link = _link(home, si.AGENT_CLAUDE)
+    link = _link(home, si.AGENT_OPENCODE)
     link.parent.mkdir(parents=True)
     link.symlink_to(tmp_path / "gone" / "nowhere")
     with pytest.raises(si.SkillsInstallError):
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+        si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
     assert link.is_symlink()
 
 
 def test_install_global_refuses_a_real_directory_at_the_name(repo: Path, home: Path) -> None:
-    _user_skill_siblings(home, si.AGENT_CLAUDE)
-    link = _link(home, si.AGENT_CLAUDE)
+    _user_skill_siblings(home, si.AGENT_OPENCODE)
+    link = _link(home, si.AGENT_OPENCODE)
     link.mkdir()
     (link / "SKILL.md").write_text("# theirs\n", encoding="utf-8")
     with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+        si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
     assert "not a symlink" in str(exc_info.value)
     assert (link / "SKILL.md").is_file(), "the real directory must survive the refusal"
 
@@ -207,75 +232,18 @@ def test_install_project_opencode_is_native(repo: Path, home: Path) -> None:
     )
 
 
-def test_install_project_wires_the_claude_plugin_link_when_missing(repo: Path, home: Path) -> None:
-    messages = si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    link = si.plugin_skills_link(repo)
-    assert link.is_symlink()
-    # The relative form is what tests/test_skills_symlink.py pins for the
-    # tracked link; wiring must produce exactly that target string.
-    assert os.readlink(link) == si.PLUGIN_SKILLS_RELATIVE_TARGET
-    assert link.resolve() == si.canonical_skills_root(repo).resolve()
-    assert "wired" in messages[0]
-
-
-def test_install_project_claude_is_idempotent(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    messages = si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert "already wired" in messages[0]
-
-
-def test_install_project_refuses_a_real_directory_at_the_plugin_link(
+def test_install_project_claude_installs_the_released_plugin_and_wires_nothing(
     repo: Path, home: Path
 ) -> None:
-    link = si.plugin_skills_link(repo)
-    link.mkdir(parents=True)
-    (link / "gd-sample").mkdir()
-    with pytest.raises(si.SkillsInstallError):
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert (link / "gd-sample").is_dir(), "a forked roster directory must survive the refusal"
-
-
-def test_install_project_refuses_a_mispointed_plugin_link(
-    repo: Path, home: Path, tmp_path: Path
-) -> None:
-    link = si.plugin_skills_link(repo)
-    link.symlink_to(_foreign_target(tmp_path))
-    with pytest.raises(si.SkillsInstallError):
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert link.is_symlink()
-
-
-def test_install_project_refuses_when_a_parent_path_is_a_regular_file(
-    repo: Path, home: Path
-) -> None:
-    """A regular file where the plugin directory belongs is refused, not a
-    raw OSError traceback: the link cannot be created under it."""
-    shutil.rmtree(repo / ".claude")
-    (repo / ".claude" / "plugins").mkdir(parents=True)
-    (repo / ".claude" / "plugins" / "devcontainer").write_text("not a dir\n", encoding="utf-8")
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert "failed (" in str(exc_info.value)
-
-
-def test_install_project_verification_catches_a_relocated_plugins_tree(
-    repo: Path, home: Path, tmp_path: Path
-) -> None:
-    """A symlinked plugins parent makes the fresh link resolve outside the
-    checkout; the write-then-verify step catches it and refuses."""
-    relocated = tmp_path / "elsewhere"
-    (relocated / "devcontainer" / ".claude-plugin").mkdir(parents=True)
-    _write_json(
-        relocated / "devcontainer" / ".claude-plugin" / "marketplace.json",
-        {"name": "example-marketplace", "plugins": [{"name": "example-plugin"}]},
+    before = sorted(path.relative_to(repo) for path in repo.rglob("*"))
+    messages = si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
+    assert messages == [
+        f"claude project: not wired by this repository -- Claude Code installs this roster "
+        f"from the released plugin; see {si.RELEASED_PLUGIN_DOCS}"
+    ]
+    assert sorted(path.relative_to(repo) for path in repo.rglob("*")) == before, (
+        "the project scope must not create a link, a manifest or a directory for Claude Code"
     )
-    shutil.rmtree(repo / ".claude")
-    (repo / ".claude").mkdir(parents=True)
-    plugins = repo / ".claude" / "plugins"
-    plugins.symlink_to(relocated)
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert "did not resolve" in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -323,13 +291,26 @@ def test_remove_global_refuses_a_symlink_resolving_outside_the_repo(
     assert link.is_symlink(), "a foreign-target symlink must survive the refusal"
 
 
+def test_remove_global_takes_away_the_link_an_earlier_release_made_for_claude_code(
+    repo: Path, home: Path
+) -> None:
+    planted = _user_skill_siblings(home, si.AGENT_CLAUDE)
+    link = _legacy_claude_link(repo, home)
+    messages = si.remove(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+    assert "removed" in messages[0]
+    assert not _lexists(link)
+    assert si.canonical_skills_root(repo).is_dir(), "the canonical home is never touched"
+    assert all((entry / "SKILL.md").is_file() for entry in planted)
+
+
 def test_remove_project_changes_nothing(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
+    before = sorted(path.relative_to(repo) for path in repo.rglob("*"))
     messages = si.remove(repo, home, si.AGENT_BOTH, si.SCOPE_PROJECT)
     assert len(messages) == 2
     assert "native" in messages[0]
     assert "nothing was removed" in messages[1]
-    assert si.plugin_skills_link(repo).is_symlink(), "the tracked adapter must survive remove"
+    assert si.RELEASED_PLUGIN_DOCS in messages[1]
+    assert sorted(path.relative_to(repo) for path in repo.rglob("*")) == before
 
 
 def test_remove_runtime_changes_nothing(repo: Path, home: Path) -> None:
@@ -346,11 +327,14 @@ def test_remove_runtime_changes_nothing(repo: Path, home: Path) -> None:
 
 def test_report_global_not_installed(repo: Path, home: Path) -> None:
     messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
-    assert all("not installed" in message for message in messages)
+    assert messages[0] == f"{si.AGENT_OPENCODE} global: not installed"
+    assert messages[1].startswith(f"{si.AGENT_CLAUDE} global: not wired by this repository")
+    assert si.RELEASED_PLUGIN_DOCS in messages[1]
 
 
 def test_report_global_installed_names_the_target(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
+    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
+    _legacy_claude_link(repo, home)
     messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
     assert len(messages) == 2
     for message in messages:
@@ -358,16 +342,15 @@ def test_report_global_installed_names_the_target(repo: Path, home: Path) -> Non
         assert str(si.canonical_skills_root(repo).resolve()) in message
 
 
-def test_report_project_native_and_wired(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
+def test_report_project_is_native_for_opencode_and_the_released_plugin_for_claude(
+    repo: Path, home: Path
+) -> None:
     messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_PROJECT)
-    assert "native" in messages[0]
-    assert "wired" in messages[1]
-
-
-def test_report_project_not_wired(repo: Path, home: Path) -> None:
-    messages = si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert "not wired" in messages[0]
+    assert messages[0] == (
+        f"{si.AGENT_OPENCODE} project: native ({si.canonical_skills_root(repo).resolve()})"
+    )
+    assert messages[1].startswith(f"{si.AGENT_CLAUDE} project: not wired by this repository")
+    assert si.RELEASED_PLUGIN_DOCS in messages[1]
 
 
 def test_report_runtime_has_no_persistent_state(repo: Path, home: Path) -> None:
@@ -391,14 +374,6 @@ def test_report_global_refuses_a_non_symlink(repo: Path, home: Path) -> None:
         si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
 
 
-def test_report_project_refuses_a_forked_plugin_link(repo: Path, home: Path) -> None:
-    link = si.plugin_skills_link(repo)
-    link.mkdir(parents=True)
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
-    assert "not the documented relative symlink" in str(exc_info.value)
-
-
 # ---------------------------------------------------------------------------
 # runtime incantations
 # ---------------------------------------------------------------------------
@@ -415,13 +390,11 @@ def test_install_runtime_prints_incantations_and_touches_nothing(
     test depend on a binary CI does not install. The stub returns exactly
     the supported shape the live read produces.
     """
-    monkeypatch.setattr(
-        si, "_read_claude_help", lambda: f"  {si.CLAUDE_SETTINGS_FLAG} <file-or-json>"
-    )
+    monkeypatch.setattr(si, "_read_claude_help", lambda: f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>")
     messages = si.install(repo, home, si.AGENT_BOTH, si.SCOPE_RUNTIME)
     assert len(messages) == 2
     assert "OPENCODE_CONFIG" in messages[0]
-    assert f"claude {si.CLAUDE_SETTINGS_FLAG}" in messages[1]
+    assert f"claude {si.CLAUDE_PLUGIN_DIR_FLAG}" in messages[1]
     assert not _link(home, si.AGENT_OPENCODE).exists()
     assert not _link(home, si.AGENT_CLAUDE).exists()
 
@@ -462,67 +435,71 @@ def test_opencode_incantation_refuses_malformed_project_json(tmp_path: Path) -> 
         si.opencode_runtime_incantation(root)
 
 
-def test_claude_incantation_carries_the_marketplace_json_when_supported(repo: Path) -> None:
+def _command_line(incantation: str) -> list[str]:
+    """The words of the one command an incantation prints, as a shell would read them."""
+    return shlex.split(incantation.strip().splitlines()[-1])
+
+
+def test_claude_incantation_loads_the_checkout_for_one_session_when_supported(repo: Path) -> None:
     incantation = si.claude_runtime_incantation(
-        repo, claude_help_text=f"  {si.CLAUDE_SETTINGS_FLAG} <file-or-json>  load settings"
+        repo, claude_help_text=f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>  load a plugin"
     )
-    assert f"claude {si.CLAUDE_SETTINGS_FLAG}" in incantation
-    # The payload rides a shell single-quoted word on the final line (the
-    # comment lines above it carry their own quotes), so isolate that line
-    # first; the payload itself never contains a single quote.
-    command_line = incantation.strip().splitlines()[-1]
-    payload = json.loads(command_line.split("'")[1])
-    marketplace_dir = str(repo / si.CLAUDE_MARKETPLACE_RELATIVE)
-    assert payload["extraKnownMarketplaces"]["example-marketplace"]["source"] == {
-        "source": "directory",
-        "path": marketplace_dir,
-    }
-    assert payload["enabledPlugins"] == {"example-plugin@example-marketplace": True}
+    assert _command_line(incantation) == [
+        "claude",
+        si.CLAUDE_PLUGIN_DIR_FLAG,
+        str(repo.resolve()),
+    ]
+    # The operator is told what the load reads and that it prints and never runs.
+    assert si.PLUGIN_MANIFEST_RELATIVE in incantation
+    assert "this prints, it never executes" in incantation
 
 
-def test_claude_incantation_states_unsupported_and_the_fallback(repo: Path) -> None:
+def test_claude_incantation_names_the_real_checkout_when_reached_through_a_symlink(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A relative or linked path would mean something else from another directory."""
+    alias = tmp_path / "alias-of-the-checkout"
+    alias.symlink_to(repo, target_is_directory=True)
+    incantation = si.claude_runtime_incantation(
+        alias, claude_help_text=f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>"
+    )
+    assert _command_line(incantation)[-1] == str(repo.resolve())
+    assert str(alias) not in incantation
+
+
+def test_claude_incantation_quotes_a_checkout_path_with_a_quote_in_it(tmp_path: Path) -> None:
+    quirky = tmp_path / "it's here"
+    (quirky / ".claude-plugin").mkdir(parents=True)
+    (quirky / si.PLUGIN_MANIFEST_RELATIVE).write_text("{}", encoding="utf-8")
+    incantation = si.claude_runtime_incantation(
+        quirky, claude_help_text=f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>"
+    )
+    assert _command_line(incantation)[-1] == str(quirky.resolve())
+
+
+def test_claude_incantation_states_unsupported_and_points_at_the_released_plugin(
+    repo: Path,
+) -> None:
     incantation = si.claude_runtime_incantation(repo, claude_help_text="no flags here")
     assert "UNSUPPORTED" in incantation
-    assert si.CLAUDE_SETTINGS_FLAG in incantation
-    assert "make skills-install AGENT=claude SCOPE=global" in incantation
-    assert "extraKnownMarketplaces" in incantation, "the manual fallback names the settings keys"
+    assert si.CLAUDE_PLUGIN_DIR_FLAG in incantation
+    assert si.RELEASED_PLUGIN_DOCS in incantation
+    assert "claude --plugin-dir" not in incantation, "an unsupported build is given no command"
+    assert "SCOPE=global" not in incantation, "the global link is not offered as a fallback"
 
 
-@pytest.mark.parametrize(
-    ("manifest_payload", "expected_fragment"),
-    [
-        (None, "does not exist"),
-        ("{not json", "not valid JSON"),
-        ([], "does not hold a JSON object"),
-        ({"plugins": [{"name": "example-plugin"}]}, "string 'name'"),
-        ({"name": "example-marketplace"}, "string 'name'"),
-        ({"name": "example-marketplace", "plugins": []}, "string 'name'"),
-        ({"name": 1, "plugins": [{"name": "example-plugin"}]}, "string 'name'"),
-    ],
-)
-def test_claude_incantation_refuses_a_drifted_marketplace_manifest(
-    repo: Path, tmp_path: Path, manifest_payload: object, expected_fragment: str
+@pytest.mark.parametrize("help_text", [None, f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>"])
+def test_claude_incantation_refuses_a_checkout_with_no_root_manifest(
+    repo: Path, help_text: str | None
 ) -> None:
-    """Both names come from the plugin tree's manifest; every way it can
-    drift (absent, unparsable, non-object, missing or mistyped names) is a
-    refusal naming the manifest, never a hardcoded name falling back."""
-    manifest_path = (
-        repo / ".claude" / "plugins" / "devcontainer" / ".claude-plugin" / "marketplace.json"
-    )
-    if manifest_payload is None:
-        manifest_path.unlink()
-    else:
-        if isinstance(manifest_payload, str):
-            manifest_path.write_text(manifest_payload, encoding="utf-8")
-        else:
-            _write_json(manifest_path, manifest_payload)
+    """The load reads the root manifest, so a checkout without one is refused before `claude`
+    is asked anything, and the message names the file."""
+    (repo / si.PLUGIN_MANIFEST_RELATIVE).unlink()
     with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.claude_runtime_incantation(
-            repo, claude_help_text=f"  {si.CLAUDE_SETTINGS_FLAG} <file-or-json>"
-        )
+        si.claude_runtime_incantation(repo, claude_help_text=help_text)
     message = str(exc_info.value)
-    assert expected_fragment in message
-    assert "marketplace.json" in message
+    assert "does not exist" in message
+    assert si.PLUGIN_MANIFEST_RELATIVE in message
 
 
 def test_claude_incantation_reads_the_live_help_when_not_injected(
@@ -535,13 +512,13 @@ def test_claude_incantation_reads_the_live_help_when_not_injected(
     # `echo` is a shell builtin, so the fake needs nothing from PATH: the
     # doctored PATH holds this directory alone.
     fake_claude.write_text(
-        "#!/bin/sh\necho '  --settings <file-or-json>  Load additional settings'\n",
+        "#!/bin/sh\necho '  --plugin-dir <path>  Load a plugin from a directory'\n",
         encoding="utf-8",
     )
     fake_claude.chmod(fake_claude.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", str(bin_dir))
     incantation = si.claude_runtime_incantation(repo)
-    assert f"claude {si.CLAUDE_SETTINGS_FLAG}" in incantation
+    assert f"claude {si.CLAUDE_PLUGIN_DIR_FLAG}" in incantation
 
 
 def test_claude_help_read_refuses_a_missing_binary(

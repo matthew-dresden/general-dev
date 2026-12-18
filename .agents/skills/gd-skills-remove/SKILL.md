@@ -25,7 +25,7 @@ left untouched, and sibling entries are never examined.
 | Step | What this skill runs | Notes |
 |---|---|---|
 | Confirm scope | None | Name the agent surface (`AGENT=opencode|claude|both`) and the scope (`SCOPE=global|project|runtime`), and state what will remain (the canonical file) before acting. `make skills-list` reports the current state first. |
-| Unwire | `make skills-remove AGENT=<agent> SCOPE=<scope>` | `SCOPE=global` deletes the `general-dev-skills` symlink from the agent's user-level skill directory; `SCOPE=project` and `SCOPE=runtime` remove nothing and say why (tracked repository content; an incantation leaves no state). |
+| Unwire | `make skills-remove AGENT=<agent> SCOPE=<scope>` | `SCOPE=global` deletes the `general-dev-skills` symlink from the agent's user-level skill directory, including the one an earlier release made in `~/.claude/skills`; `SCOPE=project` and `SCOPE=runtime` remove nothing and say why (nothing is wired for the checkout, and an incantation leaves no state). |
 | Verify | None (read) | The route no longer resolves through the agent's surface, and `.agents/skills/<name>/SKILL.md` still exists. |
 
 ## Checks

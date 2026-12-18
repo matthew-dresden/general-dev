@@ -25,8 +25,8 @@ operator confirms the fleet, in their own words, before this skill runs it.
 | Operation | What this skill runs | Confirmation | Verification |
 |---|---|---|---|
 | Report fleet state | `make list-instances`, or `make instance-status ALL=1` | None: reads only. | The per-instance table the target prints is the report; this skill restates no row it did not read. |
-| Stop the fleet | `make instance-stop ALL=1` | Name every instance the run will stop, then wait for the operator's go-ahead. | Each instance's VM reports down in the target's own output — EC2 `stopped`, azure `PowerState/deallocated`, gcp `TERMINATED`; an instance that fails to stop is reported, never retried silently. |
-| Start the fleet | `make instance-start ALL=1` | Same naming-and-wait as stop. | Each instance's engine agent reports ready in the target's own output — the EC2 SSM agent's `Online`, the azure VM agent's `Ready`, or the gcp startup script's `general-dev/provisioned` marker. |
+| Stop the fleet | `make instance-stop ALL=1` | Name every instance the run will stop, then wait for the operator's go-ahead. | Each instance's VM reports down in the target's own output: EC2 `stopped`, azure `PowerState/deallocated`, gcp `TERMINATED`; an instance that fails to stop is reported, never retried silently. |
+| Start the fleet | `make instance-start ALL=1` | Same naming-and-wait as stop. | Each instance's engine agent reports ready in the target's own output: the EC2 SSM agent's `Online`, the azure VM agent's `Ready`, or the gcp startup script's `general-dev/provisioned` marker. |
 | Destroy the fleet | `make instance-destroy ALL=1` | `CONFIRM=destroy` is the target's own requirement; this skill additionally presents the full instance list and stops for an explicit operator confirmation, never assumed from silence. | The post-run `make list-instances` shows the instances gone, with each kind's derived artifacts cleaned up. |
 
 ## Checks

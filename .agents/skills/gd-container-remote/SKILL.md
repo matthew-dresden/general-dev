@@ -9,12 +9,12 @@ This skill is the remote-backend counterpart of `gd-container-local`: same
 four actions (`make build`, `make start`, `make restart`, `make reopen`),
 same never-destroys-anything boundary, one added stage: the container
 lives on a remote engine reached through a forward under
-mutual TLS — the SSM port forward on an EC2 instance, the azure relay
+mutual TLS: the SSM port forward on an EC2 instance, the azure relay
 forward on an azure engine (whose VM-side listener `make connect-start`
 starts on demand before opening the forward), the IAP tunnel on a gcp
 engine (a supervised `gcloud compute start-iap-tunnel` child), the managed
 ssh forward on an
-engine declared by an `engine.json` manifest — so the forward and the
+engine declared by an `engine.json` manifest, so the forward and the
 context switch come first and every
 later step runs against the instance's docker context. The engine's own
 kind picks the transport, so this skill carries no per-kind branching of

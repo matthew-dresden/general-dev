@@ -325,7 +325,7 @@ def test_the_shell_check_runs_at_shellchecks_default_severity() -> None:
 
 
 def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
-    """The tracked files `make -n <target>` would hand `tool`, in the order given."""
+    """The tracked files `make -n <target>` would hand `tool`, the words after its name."""
     done = subprocess.run(
         ["make", "-n", "-s", target],
         cwd=_ROOT,
@@ -339,7 +339,9 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
     commands = [line for line in done.stdout.splitlines() if tool in line]
     assert len(commands) == 1, f"expected one `{tool}` command in:\n{done.stdout}"
     known_set = set(known)
-    return [token for token in shlex.split(commands[0]) if token in known_set]
+    tokens = shlex.split(commands[0])
+    first = next(index for index, token in enumerate(tokens) if token.endswith(tool))
+    return [token for token in tokens[first + 1 :] if token in known_set]
 
 
 _FILE_SET_TARGETS = (

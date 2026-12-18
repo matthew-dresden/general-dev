@@ -10,7 +10,7 @@ engine: the azure twin of `gd-env-setup-remote`, with an Azure Relay hybrid
 connection in place of the SSM port forward and `az` in place of the aws
 CLI. The engine it creates is a rootless Docker daemon on an Azure virtual
 machine whose only route from outside is a hybrid connection the VM dials
-out to — no inbound security rule, no public IP, and no SSH anywhere, by
+out to: no inbound security rule, no public IP, and no SSH anywhere, by
 design. `<name>` is the human-chosen instance name, the same naming
 contract every instance follows: `remote-instances/<name>/`, docker context
 `<repo-slug>-<name>` (`general-dev-<name>` in this repository),
@@ -35,8 +35,8 @@ operations-facing checklist an operator team would follow by hand is
 `docs/azure-requirements.md`; this skill drives the make targets that
 produce the same result.
 
-The questions this skill asks that no `answers` schema field carries — the
-azure location, the VM size, and the operator's own Entra object ids — are
+The questions this skill asks that no `answers` schema field carries (the
+azure location, the VM size, and the operator's own Entra object ids) are
 not interview schema fields and render into no private file: they name the
 deployment, not the developer. For that reason this skill declares no
 `Interview backend` and keeps no `## Questions` table, the same
@@ -76,7 +76,7 @@ itself.
 ## Procedure
 
 1. Probe this machine with `hostprobe`: operating system, the prerequisite
-   tools, and the configured docker contexts — plus the azure CLI, this
+   tools, and the configured docker contexts, plus the azure CLI, this
    path's one extra tool (`brew install azure-cli` installs it). Follow the
    `## Checks` remedy for any failure before continuing.
 2. Verify the three private files with `verify.verify_all`. They must be
@@ -99,9 +99,9 @@ itself.
 6. Direct the operator's one edit: add their object id to
    `relay_sender_object_ids` and `keyvault_officer_object_ids` in the
    scaffolded `inputs` block. The first grants the Azure Relay Sender role
-   on the namespace the deployment creates — the right to open the sender
+   on the namespace the deployment creates: the right to open the sender
    half of the hybrid connection the forward rides; the second grants Key
-   Vault Secrets Officer on the vault — the right to publish the
+   Vault Secrets Officer on the vault: the right to publish the
    instance's TLS material and secrets into it. This skill never edits the
    file itself; it re-reads the file and applies the `## Checks` remedy
    until both lists carry the id.
@@ -117,7 +117,7 @@ itself.
    continuing.
 9. Create the CA if one does not exist, then issue the server and client
    certificates, by calling `certs.create_ca`, `certs.issue_server` and
-   `certs.issue_client` — the same functions `gd-env-setup-remote` calls
+   `certs.issue_client`, the same functions `gd-env-setup-remote` calls
    for the EC2 kind, with the same modes, SANs and lifetimes: CA private
    key at `<certs-root>/<name>/ca/ca-key.pem` mode `0600`, server SANs
    `IP:127.0.0.1` and `DNS:localhost`, client material at
@@ -132,9 +132,9 @@ itself.
     client certificate and key never leave the laptop:
     `azure_publication_set` has no entry for any of the three.
 11. Run `make connect-start INSTANCE=<name>`. It starts the VM-side relay
-    listener first — one synchronous `az vm run-command invoke`, because
+    listener first (one synchronous `az vm run-command invoke`, because
     the listener stops itself when idle so the relay accrues listener-hours
-    only while work is happening — then opens the forward as a background
+    only while work is happening), then opens the forward as a background
     daemon, coupling the laptop's sender to the hybrid connection under a
     fresh Entra token, and returns once docker answers through it. A cold
     start on a freshly started VM can take tens of seconds; that wait is

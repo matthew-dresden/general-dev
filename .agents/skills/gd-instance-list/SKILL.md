@@ -23,8 +23,8 @@ its startup script's provisioning marker on gcp, instead of EC2 running
 state and the SSM agent, the forward check reads the relay listener and the
 hybrid-connection forward on azure and the IAP tunnel on gcp instead of the SSM one, the certificate check
 reads the same local material (every provisioned kind carries TLS material locally; an
-ssh engine carries none), and the AWS-only checks — the SSO session and
-everything SSM-shaped — have no azure or gcp counterpart at all, since nothing on
+ssh engine carries none), and the AWS-only checks (the SSO session and
+everything SSM-shaped) have no azure or gcp counterpart at all, since nothing on
 those paths touches AWS. `make list-instances` renders the same
 kind-awareness per row, and this skill's verdict carries whatever the
 resolved kind's probes answered, dashing the probes its kind does not have

@@ -221,7 +221,7 @@ the cloud authorizes (Section 3.6.2's own boundary table states the same divisio
 for who may command the daemon versus who may open the tunnel). Concretely,
 per kind: on EC2, removing the principal's `ssm:StartSession` permission;
 on azure, removing the principal's Azure Relay Sender role on the namespace,
-or deleting the relay hybrid connection itself — either one renders the
+or deleting the relay hybrid connection itself: either one renders the
 laptop's sender half uncouplable, and the certificate it presented inert;
 on gcp, removing the principal's IAP authorization (its Owner grant or its
 `roles/iap.tunnelResourceAccessor` role) renders the laptop uncouplable the

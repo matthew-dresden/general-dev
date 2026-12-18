@@ -91,7 +91,7 @@ rather than rendering them itself.
 ## Procedure
 
 1. Probe this machine with `hostprobe`: operating system, the prerequisite
-   tools, and the configured docker contexts — plus the gcloud CLI, this
+   tools, and the configured docker contexts, plus the gcloud CLI, this
    path's one extra tool (`brew install google-cloud-sdk` installs it).
    Follow the `## Checks` remedy for any failure before continuing.
 2. Verify the three private files with `verify.verify_all`. They must be
@@ -131,7 +131,7 @@ rather than rendering them itself.
    continuing.
 9. Create the CA if one does not exist, then issue the server and client
    certificates, by calling `certs.create_ca`, `certs.issue_server` and
-   `certs.issue_client` — the same functions `gd-env-setup-remote` calls
+   `certs.issue_client`, the same functions `gd-env-setup-remote` calls
    for the EC2 kind, with the same modes, SANs and lifetimes: CA private
    key at `<certs-root>/<name>/ca/ca-key.pem` mode `0600`, server SANs
    `IP:127.0.0.1` and `DNS:localhost`, client material at
@@ -147,16 +147,16 @@ rather than rendering them itself.
     private key and the client certificate and key never leave the laptop:
     the publication set has no entry for any of the three.
 11. Apply the material: run `make cert-install INSTANCE=<name>`, which
-    waits for the VM's boot-applied install — the startup script fetches
+    waits for the VM's boot-applied install (the startup script fetches
     the four secrets, compares the checksum against the
     `general-dev/tls-checksum` attribute, applies on drift, and records
-    `general-dev/provisioned=TRUE` — bounded by `GCP_MATERIAL_APPLY_TIMEOUT`.
+    `general-dev/provisioned=TRUE`), bounded by `GCP_MATERIAL_APPLY_TIMEOUT`.
     A timeout surfaces the VM's own `general-dev/error` diagnostic; apply
     the `## Checks` remedy rather than retrying blindly.
 12. Run `make connect-start INSTANCE=<name>`. It opens the IAP tunnel as a
-    background daemon — one supervised `gcloud compute start-iap-tunnel`
+    background daemon (one supervised `gcloud compute start-iap-tunnel`
     child authenticated with the ambient gcloud session, its local port
-    allocated and recorded in the instance's docker context — and returns
+    allocated and recorded in the instance's docker context) and returns
     once docker answers through it. The gcp kind has no listener unit to
     start first; the wait is the tunnel's own, bounded by
     `GCP_TUNNEL_CONNECT_TIMEOUT`.

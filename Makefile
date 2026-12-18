@@ -292,17 +292,10 @@ SPELL_FILES ?= $(MD_FILES)
 # The Python bandit scans: every tracked .py file outside tests/. The tests use
 # assert freely and run no code that ships. Override to scan another set.
 SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
-# The markdown set the prose gate reads: the same find MD_FILES runs, minus
-# the sets the other linters and consumers own -- the skills roster's
-# canonical copies (installed into agent surfaces, written against their own
-# register), CLAUDE.md (agent tooling instructions) and tests/ (fixtures).
-# The prose surfaces: user-facing markdown only. Skills and CLAUDE.md keep
-# their own voice, tests/ carries fixtures, and .terragrunt-cache holds
-# generated copies of the repo's docs that terragrunt refreshes on its own
-# schedule -- restyling a cache copy would be undone by the next init.
-# AGENTS.md is a symlink to CLAUDE.md (opencode reads AGENTS.md, Claude Code
-# reads CLAUDE.md; one content, two names), so it is exempt with its target.
-PROSE_FILES ?= $(shell find . -name '*.md' $(LINT_EXCLUDES) -not -path './.agents/skills/*' -not -name 'CLAUDE.md' -not -name 'AGENTS.md' -not -path './tests/*' -not -path '*/.terragrunt-cache/*' -not -path './.pytest_cache/*' -not -path './.venv/*')
+# The dash gate reads every file git tracks: skills, CLAUDE.md, tests, code,
+# configuration and documentation alike. A dash in any of them is still a dash, so
+# no path and no file type is left out.
+PROSE_FILES ?= $(shell git ls-files)
 PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json .devcontainer/aws-profile-map.json
 # The hostcreds manifest is private like the PRIVATE_FILES entries (make init
 # creates it from its committed example; lint-private refuses to let it be
@@ -1618,12 +1611,11 @@ lint-spell:
 	fi
 	@$(SPELL_LINT) $(SPELL_FILES)
 
-# The prose gate (.devcontainer/lint-prose.py): no em or en dash in prose,
-# no run of two or more consecutive prose lines outside fences, tables,
-# headings, list items and quotes. Findings name file, line and the
-# offending text; there is no ignore list (fail-fast, per CLAUDE.md).
+# The prose gate (.devcontainer/lint-prose.py): no em or en dash in any tracked
+# file, fenced code included. Findings name file, line and the offending text;
+# there is no ignore list (fail-fast, per CLAUDE.md).
 lint-prose:
-	@printf '\033[0;36m[LINT]\033[0m prose, dashes and paragraphs (%s files)\n' "$(words $(PROSE_FILES))"
+	@printf '\033[0;36m[LINT]\033[0m prose, dashes (%s files)\n' "$(words $(PROSE_FILES))"
 	@python3 .devcontainer/lint-prose.py $(PROSE_FILES)
 
 lint-dispatch:

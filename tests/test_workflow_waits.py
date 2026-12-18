@@ -14,12 +14,15 @@ Three kinds of test hold the workflows to that.
   provider's registration to finish. Neither reaches a container engine, a cloud or a
   network, so what they do on success, on a missing signal, on a deadline and on a
   failing tool is checked on every run of the suite, including for the Azure workflow,
-  which runs only on manual dispatch against a real subscription.
+  which runs only on manual dispatch against a real subscription. Where the `az` CLI is
+  installed, the Azure step's commands are also handed to it, logged out, to show that
+  its arguments parse; what a subscription answers stays for the live run.
 - Each step's deadline is read from a repository variable, with a default.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -337,6 +340,87 @@ def test_the_azure_step_stops_at_once_when_a_wait_fails(azure: _AzureFixture) ->
     done = azure.run(STUB_WAIT_FAILS="1")
     assert done.returncode != 0
     assert not any(call.startswith("az provider show") for call in azure.calls())
+
+
+# The stubs above prove what the step does with the answers `az` gives. They cannot show that
+# the arguments are ones `az` accepts, which only the real CLI knows, and the live workflow runs
+# against a subscription on manual dispatch only. So each distinct `az` command the step issues
+# is also handed to the installed CLI, logged out and in an empty config, and the check is that
+# the CLI gets as far as wanting a login: an argument error ends `az` with status 2, a missing
+# login with status 1. The step otherwise runs against the stub, so it completes.
+_AZ_TIMEOUT_ENV_VAR = "AZURE_STEP_TEST_TIMEOUT_SECONDS"
+_AZ_ARGUMENT_ERROR_STATUS = 2
+
+_AZ_PARSE_SHIM = """\
+echo "az $*" >> "$STUB_LOG"
+shape="$(printf '%s ' "$@" | sed -E 's/--namespace [^ ]+/--namespace NS/' | cksum | cut -d' ' -f1)"
+if [ ! -e "$STUB_SHAPES/$shape" ]; then
+  status=0
+  "$REAL_AZ" "$@" > "$STUB_LOG.real" 2>&1 || status=$?
+  if [ "$status" -eq 2 ]; then
+    echo "the installed az rejected its arguments: $*" >&2
+    cat "$STUB_LOG.real" >&2
+    exit 2
+  fi
+  : > "$STUB_SHAPES/$shape"
+fi
+if [ "$1 $2" = "provider show" ]; then echo Registered; fi
+"""
+
+
+def _real_az() -> str:
+    found = shutil.which("az")
+    if found is None:
+        pytest.skip("the az CLI is not installed, and this check hands it the step's commands")
+    return found
+
+
+def _az_timeout() -> float:
+    return float(os.environ.get(_AZ_TIMEOUT_ENV_VAR, "120"))
+
+
+def test_the_installed_az_rejects_an_unknown_flag_with_the_status_the_parse_check_relies_on(
+    tmp_path: Path,
+) -> None:
+    done = subprocess.run(
+        [_real_az(), "provider", "register", "--namespace", "Microsoft.Storage", "--no-such-flag"],
+        env={**os.environ, "AZURE_CONFIG_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=_az_timeout(),
+        check=False,
+    )
+    assert done.returncode == _AZ_ARGUMENT_ERROR_STATUS, done.stderr
+
+
+def test_every_az_command_the_azure_step_issues_parses_under_the_installed_cli(
+    tmp_path: Path,
+) -> None:
+    real_az = _real_az()
+    shapes = tmp_path / "shapes"
+    shapes.mkdir()
+    log = tmp_path / "calls.log"
+    log.write_text("", encoding="utf-8")
+    stubs = tmp_path / "stubs"
+    write_stub(stubs, "az", _AZ_PARSE_SHIM)
+    home = tmp_path / "home"
+    home.mkdir()
+    done = run_script(
+        step_named(_AZURE, _AZURE_STEP),
+        stubs=stubs,
+        home=home,
+        env={
+            "PATH": f"{stubs}:{os.environ['PATH']}",
+            "AZURE_CONFIG_DIR": str(tmp_path / "azure"),
+            "REAL_AZ": real_az,
+            "STUB_LOG": str(log),
+            "STUB_SHAPES": str(shapes),
+        },
+        deadline_seconds=_az_timeout(),
+    )
+    assert done.returncode == 0, done.stderr
+    # register, register --wait, and the read-back: three shapes of command, each parsed once.
+    assert len(list(shapes.iterdir())) == 3, log.read_text(encoding="utf-8")
 
 
 def test_the_azure_step_is_bounded_by_a_deadline_a_repository_variable_can_change() -> None:

@@ -1063,7 +1063,10 @@ _MAKEFILE_ONLY_STALE_TEXT = (
 # fires: a mention of the Makefile's `connect` recipe reading/dispatching the
 # variable with no landed-state caveat nearby, exactly the shape of text a
 # probe against the round-2 guard confirmed it accepted (test_review, round 2).
-_MAKEFILE_RECIPE_UNCAVEATED_TEXT = "make connect-start recipe reads DEVCONTAINER_TRANSPORT and dispatches it, resolve_transport only"
+_MAKEFILE_RECIPE_UNCAVEATED_TEXT = (
+    "make connect-start recipe reads DEVCONTAINER_TRANSPORT and dispatches it, "
+    "resolve_transport only"
+)
 
 # Round 3 fix (code_review/test_review REVIEW_FAIL): proves the mirror
 # branch of the mirror check, `_connect_recipe_mentions_with_landed_caveat`,

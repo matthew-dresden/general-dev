@@ -149,7 +149,10 @@ def test_a_wrong_default_is_detected(tmp_path: Path) -> None:
         "}\n",
         encoding="utf-8",
     )
-    assert _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_termination") == "false"
+    assert (
+        _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_termination")
+        == "false"
+    )
 
 
 def test_an_absent_variable_is_distinguishable_from_a_wrong_default(tmp_path: Path) -> None:

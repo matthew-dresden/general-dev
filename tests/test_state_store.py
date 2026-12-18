@@ -35,7 +35,8 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import state_store
 from devcontainer_config.state_store import StateStoreError
-_PRINCIPAL_ID_HINT = "00000000-0000-0000-0000-{:012d}".format(1)
+
+_PRINCIPAL_ID_HINT = f"00000000-0000-0000-0000-{1:012d}"
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

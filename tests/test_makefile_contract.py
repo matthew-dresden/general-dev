@@ -2262,7 +2262,8 @@ def test_cert_install_gcp_marker_carries_the_numeric_vm_id() -> None:
         'printf \'%s\\n\' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed";' in recipe
     ), "the marker records the numeric id the gate compares against"
     assert (
-        "print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)').get('instance_name', ''))"
+        "print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)')"
+        ".get('instance_name', ''))"
         not in recipe
     ), "the superseded instance_name marker write is gone, not dead code"
 

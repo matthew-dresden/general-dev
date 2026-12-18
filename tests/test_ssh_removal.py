@@ -103,7 +103,9 @@ def test_container_sh_invokes_no_script_that_is_missing() -> None:
     rd_dir = _REPO_ROOT / ".devcontainer" / "remote-docker"
     container_sh = rd_dir / "container.sh"
     assert container_sh.is_file(), "container.sh is missing"
-    referenced = set(re.findall(r'\$\{RD_DIR\}/([A-Za-z0-9._-]+)', container_sh.read_text(encoding="utf-8")))
+    referenced = set(
+        re.findall(r"\$\{RD_DIR\}/([A-Za-z0-9._-]+)", container_sh.read_text(encoding="utf-8"))
+    )
     missing = sorted(name for name in referenced if not (rd_dir / name).exists())
     assert not missing, f"container.sh invokes scripts that do not exist: {missing}"
 

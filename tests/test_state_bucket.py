@@ -384,7 +384,6 @@ def _bucket_listing_name(instance: str, region: str, account: str) -> str:
 
 
 def test_bucket_name_pattern_matches_the_composed_name(tmp_path: Path) -> None:
-    import re
 
     root = _root_with_root_hcl(tmp_path)
     pattern = state_bucket.bucket_name_pattern(root)

@@ -35,9 +35,13 @@ import ast
 import importlib
 import inspect
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 from conftest import FakeRunner, _synthetic_account_id
+
+if TYPE_CHECKING:
+    from devcontainer_config.hostprobe import ProbeResult
 
 
 def _import_hostprobe() -> ModuleType:
@@ -1008,7 +1012,7 @@ def test_end_to_end_every_probe_passes_against_a_recorded_healthy_host() -> None
         responses[command] = hostprobe.CommandResult(exit_code=0, stdout=stdout)
     runner = FakeRunner(responses)
 
-    results: list[object] = [hostprobe.probe_operating_system(runner)]
+    results: list[ProbeResult] = [hostprobe.probe_operating_system(runner)]
     results.extend(hostprobe.probe_tools(runner))
     results.extend(hostprobe.probe_docker(runner, "orbstack"))
     results.append(hostprobe.probe_aws_identity(runner, "default"))

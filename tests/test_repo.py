@@ -350,6 +350,7 @@ def _git_remote_timeout_comment_block() -> str:
     not touch (out of scope, per this unit's Description).
     """
     repo = _import_repo()
+    assert repo.__file__ is not None, "the repo module has no file to read"
     lines = Path(repo.__file__).read_text(encoding="utf-8").splitlines()
 
     assignment_needle = "GIT_REMOTE_TIMEOUT_ENV_VAR = "

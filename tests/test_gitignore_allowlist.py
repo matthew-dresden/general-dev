@@ -83,7 +83,8 @@ def _directory_form_required(path: str) -> bool:
         "directory-form decision must be computed from the queried path's live "
         "presence under repo_root(), not a frozen membership list"
     )
-    return form_required(path)
+    required: bool = form_required(path)
+    return required
 
 
 def _directory_only_reinclude_roots() -> tuple[str, ...]:

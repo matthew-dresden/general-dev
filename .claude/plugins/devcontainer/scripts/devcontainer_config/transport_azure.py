@@ -1290,8 +1290,14 @@ def wait_agent_ready(
 
 
 def websocket_accept_key(client_key: str) -> str:
-    """RFC 6455 Section 4.2.2's accept answer: base64(SHA1(key + GUID))."""
-    digest = hashlib.sha1((client_key + _WEBSOCKET_GUID).encode("ascii")).digest()
+    """RFC 6455 Section 4.2.2's accept answer: base64(SHA1(key + GUID)).
+
+    The protocol fixes SHA-1 here. It is a handshake identifier that proves the
+    server read the request, not a security primitive, hence `usedforsecurity=False`.
+    """
+    digest = hashlib.sha1(
+        (client_key + _WEBSOCKET_GUID).encode("ascii"), usedforsecurity=False
+    ).digest()
     return base64.b64encode(digest).decode("ascii")
 
 

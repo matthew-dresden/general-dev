@@ -1,0 +1,38 @@
+name: PR title
+
+# A pull request merges by squash with its title as the commit subject on main, and
+# release.yml decides the next plugin version from those subjects. This check fails a
+# pull request whose title is not an approved Conventional Commit title, and the main
+# ruleset requires it, so no title that cannot be released reaches main. `edited`
+# reruns it when only the title changes. The rules live in
+# devcontainer_config.conventional, which is tested; this workflow only runs it.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-latest
+    env:
+      # The title reaches the check through the environment, never through the shell
+      # command, so no title can run as code.
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PYTHONPATH: .claude/plugins/devcontainer/scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the title
+        shell: bash
+        run: python3 -m devcontainer_config.conventional --title-env PR_TITLE

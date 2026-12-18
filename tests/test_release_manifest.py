@@ -2,15 +2,15 @@
 
 Claude Code installs a plugin from its git repository with the repository root
 as the plugin root, and finds the release by the tag `<name>--v<version>` that
-`claude plugin tag` creates. This repository holds no other copy of the plugin:
-the root `.claude-plugin/plugin.json` is the one manifest, and it carries four
-contracts, each pinned here against what the repository itself declares rather
-than a value written into this module:
+`.github/workflows/release.yml` creates. This repository holds no other copy of
+the plugin: the root `.claude-plugin/plugin.json` is the one manifest, and it
+carries four contracts, each pinned here against what the repository itself
+declares rather than a value written into this module:
 
 - `name` is the prefix `docs/skills.md` documents every invocation under, which
   is also the prefix of the release tag.
-- `version` is a plain `major.minor.patch`, the only form a release tag and a
-  semver range in a consumer's dependency can compare.
+- There is no `version`. The release tag is the version; a `version` here is
+  only the label Claude Code displays, and it would go stale at the next release.
 - `skills` is a path that stays inside the repository root and resolves to the
   canonical skills home. A path that left the root would ship the plugin with no
   skills, because Claude Code refuses to follow it.
@@ -25,13 +25,10 @@ so a checkout outside a repository surfaces as a `RepoError` naming the cause.
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 from devcontainer_config import repo
-
-_SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 
 
 def _root() -> Path:
@@ -48,11 +45,12 @@ def _released() -> dict[str, Any]:
     return _load(_root() / ".claude-plugin" / "plugin.json")
 
 
-def test_released_version_is_plain_semver() -> None:
-    version = _released().get("version")
-    assert isinstance(version, str) and _SEMVER.match(version), (
-        f"version {version!r} is not major.minor.patch; a release tag and a "
-        "consumer's version range compare only that form"
+def test_released_manifest_carries_no_version() -> None:
+    """Claude Code resolves a consumer's range against the release tags and installs the tag's
+    commit; a `version` field changes only the label it displays, so one here would mislabel
+    every release after the first."""
+    assert "version" not in _released(), (
+        "remove 'version' from .claude-plugin/plugin.json; the release tag is the version"
     )
 
 

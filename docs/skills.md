@@ -85,14 +85,16 @@ For where this wiring sits in the fresh-machine sequence, see [environment-setup
 Claude Code installs a plugin from its git repository with the repository root as the plugin root.
 
 - The root manifest, `.claude-plugin/plugin.json`, names the canonical roster in its `skills` field, `./.agents/skills`, a path that stays inside the root.
-- `tests/test_release_manifest.py` pins that path, pins `name` to the invocation prefix documented here and `version` to a plain `major.minor.patch`, and fails when `.claude/settings.json` registers this checkout as a `directory` marketplace, so a session here loads the plugin from its release tag and never as a second copy from this folder.
-- A release is the git tag `devcontainer--v<version>`, where `<version>` is the manifest's `version`.
+- A release is the git tag `devcontainer--v<version>`, and the tag is the plugin's only version. The manifest carries no `version`: Claude Code installs the commit the tag names, and a `version` field would only change the label it displays, which would go stale at the next release.
+- `tests/test_release_manifest.py` pins the `skills` path, pins `name` to the invocation prefix documented here, fails when the manifest carries a `version`, and fails when `.claude/settings.json` registers this checkout as a `directory` marketplace, so a session here loads the plugin from its release tag and never as a second copy from this folder.
 
-To cut one, raise `version` in `.claude-plugin/plugin.json` and merge the change. Nothing else is run by hand: on every push to `main`, `.github/workflows/release.yml` runs `devcontainer_config.plugin_release`, which acts only when the version is new.
+Every merge to `main` is a release, and the pull request title decides its version. Nothing is run by hand.
 
-- When the tag does not exist, it checks that the version is above every tag already released, creates the annotated tag on the merge commit, and pushes it. A version at or below a released one fails the run, so a pull request that lowers the version cannot publish an older release.
-- When the tag has no GitHub Release, it creates one with generated notes. A run that tagged and then failed to create the release is healed by running it again.
-- A merge that leaves `version` alone finds its tag and release already there and changes nothing.
+- A pull request merges by squash, with its title as the commit subject and an empty body. The repository allows no other merge method.
+- The title must be an approved Conventional Commit title, `type(scope)!: description`, at most 100 characters, with the type one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style` or `revert`. The scope and the `!` are optional. `.github/workflows/pr-title.yml` runs the `pr-title` check on every pull request, again whenever its title is edited, and the `main` ruleset requires that check to pass before a merge.
+- On every push to `main`, `.github/workflows/release.yml` runs `devcontainer_config.plugin_release`. It reads the subjects merged since the newest release tag and releases at the highest level among them: `!` makes a major release, `feat` a minor one, and any other type a patch. Before any release exists, the first is `0.1.0`.
+- It creates the annotated tag on the merge commit, pushes it, and creates the GitHub Release with generated notes. When the newest tag has no GitHub Release, because a run pushed the tag and then failed, the next run creates it.
+- `devcontainer_config.conventional` holds the title rules, and both the check and the release read them, so a title the check approves is a title the release acts on.
 
 A consumer lists this repository in a marketplace as an unpinned `url` source and declares a semver range on the plugin. Claude Code then resolves the highest tag inside the range when it installs or updates, so a new minor or patch release arrives and a new major does not. The [claude-config documentation](https://github.com/matthew-dresden/claude-config/blob/main/docs/administration.md#external-skills) describes this Mac's configuration.
 

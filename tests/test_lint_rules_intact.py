@@ -417,6 +417,29 @@ def test_every_tracked_shell_script_is_checked_whatever_its_name() -> None:
     assert set(suffixless) <= set(handed)
 
 
+def test_the_shebang_search_runs_only_when_git_lists_a_file() -> None:
+    """Without `-r`, `xargs` runs awk once over nothing, and awk then reads its stdin."""
+    assert "xargs -0 -r awk" in _assignment("SH_FILES")
+
+
+_NEEDS_QUOTING = re.compile(r"[\s\"'`$&|;<>()*?\[\]{}#%!~\\^]")
+
+
+@pytest.mark.parametrize("name", ["a b.md", "a'b", "a$b", "a;b", "a*.md", "a\tb"])
+def test_the_file_name_check_flags_a_name_that_needs_quoting(name: str) -> None:
+    assert _NEEDS_QUOTING.search(name)
+
+
+@pytest.mark.parametrize("name", ["a-b_c.d/e@f+g=h,i:j", ".claude/hooks/x.py"])
+def test_the_file_name_check_passes_a_plain_name(name: str) -> None:
+    assert not _NEEDS_QUOTING.search(name)
+
+
+def test_no_tracked_file_name_needs_quoting() -> None:
+    """The make word lists split on whitespace and hand each word to a shell."""
+    assert [name for name in _tracked(_ROOT) if _NEEDS_QUOTING.search(name)] == []
+
+
 # ---------------------------------------------------------------------------
 # Layer 3: inline suppressions
 # ---------------------------------------------------------------------------

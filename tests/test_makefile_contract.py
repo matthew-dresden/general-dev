@@ -82,6 +82,26 @@ TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh")
 _UNGUARDED_RECIPE_UTILITIES: tuple[str, ...] = ("printf",)
 
 
+def test_the_hermetic_claim_names_its_one_exception() -> None:
+    """The policy tests start the real linters, which download themselves on a cold cache.
+
+    So `make test` is not network-free on its first run, and each place that says it is
+    (the comment above the target, the help row, this module and the quality skill) says
+    so once, with the same exception.
+    """
+    makefile = _makefile_text()
+    comment = makefile[: makefile.index("\ntest:\n")].rsplit("\n\n", 1)[-1]
+    flat = " ".join(comment.replace("#", " ").split())
+    for needle in ("first run", "download", "tests/test_lint_rules_intact.py"):
+        assert needle in flat, f"the comment above `test:` does not say {needle!r}"
+    row = re.search(r'row "make test"\s+"host"\s+"([^"]*)"', makefile)
+    assert row is not None and "first run" in row.group(1), "the help row says no network"
+    assert "first run" in (__doc__ or ""), "this module describes AC-10.14 without it"
+    skill = find_root(Path(__file__).resolve().parent) / ".agents/skills/gd-quality/SKILL.md"
+    entry = " ".join(skill.read_text(encoding="utf-8").split())
+    assert "first run" in entry[entry.index("- `test`") :][:800]
+
+
 def _phony_targets(makefile_text: str) -> set[str]:
     """Every target named in the (possibly backslash-continued) `.PHONY` list.
 

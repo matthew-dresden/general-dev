@@ -218,6 +218,22 @@ def test_exit_codes_and_success_summary_go_to_stdout(tmp_path: Path) -> None:
     assert dirty_run.stdout == ""
 
 
+def test_no_files_given_fails_instead_of_passing_on_nothing() -> None:
+    """An empty list means the caller lost its files, which must not read as a pass."""
+    result = _run_checker()
+    assert result.returncode == 1
+    assert "ERROR: no files given" in result.stderr
+    assert result.stdout == ""
+
+
+def test_a_file_that_is_not_utf8_fails_naming_it(tmp_path: Path) -> None:
+    path = tmp_path / "binary.md"
+    path.write_bytes(b"\xff\xfe")
+    result = _run_checker(path)
+    assert result.returncode == 1
+    assert f"{path}: not valid UTF-8:" in result.stderr
+
+
 def test_unreadable_file_fails_with_lint_json_wording(tmp_path: Path) -> None:
     """A path that cannot be read is a finding naming it, exit 1 (not a traceback)."""
     missing = tmp_path / "missing.md"

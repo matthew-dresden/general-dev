@@ -7,6 +7,7 @@ not in the document tests that depend on it.
 from __future__ import annotations
 
 import textwrap
+from pathlib import Path
 
 import pytest
 from markdown_blocks import Record, blocks, collapse, items, records, strip_code
@@ -98,6 +99,17 @@ def test_a_blank_line_inside_a_fence_is_not_a_block() -> None:
     text = "```text\nalpha\n\nbeta\n```\n"
 
     assert blocks(text) == ["alpha", "beta"]
+
+
+def test_the_whitespace_collapse_is_defined_once() -> None:
+    """`collapse` is the one definition; no other test module re-implements it."""
+    needle = "re.sub(" + 'r"' + "\\" + 's+", " "'
+    definers = sorted(
+        path.name
+        for path in Path(__file__).resolve().parent.glob("*.py")
+        if needle in path.read_text(encoding="utf-8")
+    )
+    assert definers == ["markdown_blocks.py"]
 
 
 def test_items_returns_each_list_item_with_its_continuation() -> None:

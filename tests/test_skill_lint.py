@@ -1202,6 +1202,25 @@ def _checks_item_missing_a_cell_mutate(spec: dict[str, Any]) -> None:
     spec["roster"] = ["gd-doctor"]
 
 
+def _checks_item_with_no_labels_mutate(spec: dict[str, Any]) -> None:
+    """A `## Checks` item that is a bare line: no `Prevents`, `Failure message` or `Remedy`."""
+    raw = "\n".join(
+        [
+            _FRONTMATTER_DELIMITER,
+            "name: gd-doctor",
+            "description: The gd-doctor skill.",
+            _FRONTMATTER_DELIMITER,
+            "",
+            _CHECKS_HEADING,
+            "",
+            "- check-a",
+            "",
+        ]
+    )
+    spec["skills"]["gd-doctor"] = {"raw": raw}
+    spec["roster"] = ["gd-doctor"]
+
+
 def _question_without_a_prompt_mutate(spec: dict[str, Any]) -> None:
     """A `## Questions` item that names a field and asks nothing."""
     skill = _default_skill("gd-sample", backend="local")
@@ -1232,6 +1251,16 @@ def _no_roster_section_mutate(spec: dict[str, Any]) -> None:
                 "expected ['Failure message', 'Prevents', 'Remedy']",
             ),
             id="checks-item-missing-a-cell",
+        ),
+        pytest.param(
+            _checks_item_with_no_labels_mutate,
+            (
+                "SKILL.md",
+                "'## Checks' item 'check-a'",
+                "has no labels",
+                "expected ['Failure message', 'Prevents', 'Remedy']",
+            ),
+            id="checks-item-with-no-labels",
         ),
         pytest.param(
             _question_without_a_prompt_mutate,

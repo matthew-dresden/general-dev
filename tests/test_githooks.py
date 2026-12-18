@@ -50,6 +50,10 @@ from gitfixtures import commit_text, generated_root, init_repo
 
 _ZERO_SHA = "0" * 40
 
+# The make target a consumer installs the hooks with. The kit names none, so every call here
+# passes one.
+_INSTALL_TARGET = "hooks-install"
+
 
 def import_githooks() -> ModuleType:
     """Import gd_kit.githooks from inside a function body.
@@ -118,7 +122,7 @@ def test_hook_body_execs_its_target_and_names_the_module(hook_name: str, exec_ta
     """AC-FUNC-001 / AC-TEST-001: each hook execs its own target, carries the authorship marker."""
     githooks = import_githooks()
 
-    body = githooks.hook_body(hook_name)
+    body = githooks.hook_body(hook_name, install_target=_INSTALL_TARGET)
 
     assert body.startswith("#!/usr/bin/env sh\n")
     assert f"exec make {exec_target}\n" in body
@@ -129,8 +133,8 @@ def test_hook_body_shares_one_template_between_both_hooks() -> None:
     """AC-FUNC-001: both bodies share the same shebang and authorship marker line."""
     githooks = import_githooks()
 
-    pre_commit = githooks.hook_body("pre-commit")
-    pre_push = githooks.hook_body("pre-push")
+    pre_commit = githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET)
+    pre_push = githooks.hook_body("pre-push", install_target=_INSTALL_TARGET)
 
     pre_commit_lines = pre_commit.splitlines()
     pre_push_lines = pre_push.splitlines()
@@ -145,7 +149,7 @@ def test_hook_body_rejects_an_unknown_hook_name() -> None:
     githooks = import_githooks()
 
     with pytest.raises(githooks.GitHooksError, match="unknown hook name"):
-        githooks.hook_body("post-checkout")
+        githooks.hook_body("post-checkout", install_target=_INSTALL_TARGET)
 
 
 # ---------------------------------------------------------------------------
@@ -159,14 +163,16 @@ def test_install_hooks_writes_both_hooks_executable(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
 
-    written = githooks.install_hooks(root)
+    written = githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
     assert len(written) == len(githooks.HOOK_NAMES)
     for hook_name in githooks.HOOK_NAMES:
         path = root / ".git" / "hooks" / hook_name
         assert path.is_file()
         assert path.stat().st_mode & stat.S_IXUSR
-        assert path.read_text(encoding="utf-8") == githooks.hook_body(hook_name)
+        assert path.read_text(encoding="utf-8") == githooks.hook_body(
+            hook_name, install_target=_INSTALL_TARGET
+        )
 
 
 def test_install_hooks_twice_leaves_byte_identical_content(tmp_path: Path) -> None:
@@ -175,12 +181,12 @@ def test_install_hooks_twice_leaves_byte_identical_content(tmp_path: Path) -> No
     root = generated_root(tmp_path)
     init_repo(root)
 
-    githooks.install_hooks(root)
+    githooks.install_hooks(root, install_target=_INSTALL_TARGET)
     first = {
         hook_name: (root / ".git" / "hooks" / hook_name).read_bytes()
         for hook_name in githooks.HOOK_NAMES
     }
-    githooks.install_hooks(root)
+    githooks.install_hooks(root, install_target=_INSTALL_TARGET)
     second = {
         hook_name: (root / ".git" / "hooks" / hook_name).read_bytes()
         for hook_name in githooks.HOOK_NAMES
@@ -195,8 +201,8 @@ def test_hooks_status_reports_match_after_install(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
 
-    githooks.install_hooks(root)
-    status = githooks.hooks_status(root)
+    githooks.install_hooks(root, install_target=_INSTALL_TARGET)
+    status = githooks.hooks_status(root, install_target=_INSTALL_TARGET)
 
     assert status == {hook_name: True for hook_name in githooks.HOOK_NAMES}
 
@@ -206,12 +212,12 @@ def test_hooks_status_reports_drift_after_the_file_is_edited(tmp_path: Path) -> 
     githooks = import_githooks()
     root = generated_root(tmp_path)
     init_repo(root)
-    githooks.install_hooks(root)
+    githooks.install_hooks(root, install_target=_INSTALL_TARGET)
     edited_path = root / ".git" / "hooks" / "pre-commit"
     edited_content = edited_path.read_text(encoding="utf-8") + "# a developer's own line\n"
     edited_path.write_text(edited_content, encoding="utf-8")
 
-    status = githooks.hooks_status(root)
+    status = githooks.hooks_status(root, install_target=_INSTALL_TARGET)
 
     assert status["pre-commit"] is False
     assert status["pre-push"] is True
@@ -224,7 +230,7 @@ def test_hooks_status_reports_missing_hooks_as_not_matching(tmp_path: Path) -> N
     root = generated_root(tmp_path)
     init_repo(root)
 
-    status = githooks.hooks_status(root)
+    status = githooks.hooks_status(root, install_target=_INSTALL_TARGET)
 
     assert status == {hook_name: False for hook_name in githooks.HOOK_NAMES}
 
@@ -239,7 +245,7 @@ def test_install_hooks_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> Non
     (hooks_dir / "pre-commit").write_bytes(b"#!/usr/bin/env sh\n# \xff\xfe not utf-8\n")
 
     with pytest.raises(githooks.GitHooksError) as exc_info:
-        githooks.install_hooks(root)
+        githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
     message = str(exc_info.value)
     assert message.startswith("ERROR:")
@@ -257,12 +263,12 @@ def test_hooks_status_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> None
     (hooks_dir / "pre-push").write_bytes(b"#!/usr/bin/env sh\n# \xff\xfe not utf-8\n")
 
     with pytest.raises(githooks.GitHooksError) as exc_info:
-        githooks.hooks_status(root)
+        githooks.hooks_status(root, install_target=_INSTALL_TARGET)
 
     message = str(exc_info.value)
     assert message.startswith("ERROR:")
     assert "not valid UTF-8" in message
-    assert "hooks-check" in message
+    assert "check again" in message
 
 
 # ---------------------------------------------------------------------------
@@ -523,7 +529,7 @@ def test_install_hooks_errors_when_the_hooks_directory_cannot_be_created(tmp_pat
 
     try:
         with pytest.raises(githooks.GitHooksError) as exc_info:
-            githooks.install_hooks(root)
+            githooks.install_hooks(root, install_target=_INSTALL_TARGET)
         message = str(exc_info.value)
         assert message.startswith("ERROR:")
         assert "writable" in message.lower()
@@ -544,12 +550,15 @@ def test_install_hooks_errors_when_writing_a_stale_authored_hook_fails(tmp_path:
     init_repo(root)
     hooks_dir = root / ".git" / "hooks"
     stale_hook = hooks_dir / "pre-commit"
-    stale_hook.write_text(githooks.hook_body("pre-commit") + "# stale\n", encoding="utf-8")
+    stale_hook.write_text(
+        githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET) + "# stale\n",
+        encoding="utf-8",
+    )
     hooks_dir.chmod(0o500)
 
     try:
         with pytest.raises(githooks.GitHooksError) as exc_info:
-            githooks.install_hooks(root)
+            githooks.install_hooks(root, install_target=_INSTALL_TARGET)
         message = str(exc_info.value)
         assert message.startswith("ERROR:")
         assert "writable" in message.lower()
@@ -568,7 +577,7 @@ def test_install_hooks_refuses_a_hook_it_did_not_write(tmp_path: Path) -> None:
     foreign_hook.write_text("#!/usr/bin/env sh\necho a developer's own hook\n", encoding="utf-8")
 
     with pytest.raises(githooks.GitHooksError) as exc_info:
-        githooks.install_hooks(root)
+        githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
     message = str(exc_info.value)
     assert message.startswith("ERROR:")
@@ -597,20 +606,28 @@ def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
     hooks_dir.mkdir(parents=True, exist_ok=True)
     earlier = hooks_dir / "pre-commit"
     earlier.write_text(
-        githooks.hook_body("pre-commit").replace(_CURRENT_MARKER, marker) + "# stale\n",
+        githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET).replace(
+            _CURRENT_MARKER, marker
+        )
+        + "# stale\n",
         encoding="utf-8",
     )
 
-    written = githooks.install_hooks(root)
+    written = githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
     assert earlier in written
-    assert earlier.read_text(encoding="utf-8") == githooks.hook_body("pre-commit")
+    assert earlier.read_text(encoding="utf-8") == githooks.hook_body(
+        "pre-commit", install_target=_INSTALL_TARGET
+    )
 
 
 def test_the_marker_a_new_hook_carries_is_the_current_one() -> None:
     githooks = import_githooks()
 
-    assert _CURRENT_MARKER in githooks.hook_body("pre-commit").splitlines()
+    assert (
+        _CURRENT_MARKER
+        in githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET).splitlines()
+    )
 
 
 @pytest.mark.parametrize(
@@ -641,7 +658,7 @@ def test_a_hook_that_merely_resembles_the_marker_is_still_a_developers_own(
     )
 
     with pytest.raises(githooks.GitHooksError, match="not written by gd_kit.githooks"):
-        githooks.install_hooks(root)
+        githooks.install_hooks(root, install_target=_INSTALL_TARGET)
 
 
 def test_each_hook_ends_by_exec_of_its_make_target_so_a_repository_needs_only_those_targets() -> (
@@ -650,7 +667,10 @@ def test_each_hook_ends_by_exec_of_its_make_target_so_a_repository_needs_only_th
     githooks = import_githooks()
 
     for hook_name, target in (("pre-commit", "hooks-run"), ("pre-push", "hooks-run-push")):
-        assert githooks.hook_body(hook_name).splitlines()[-1] == f"exec make {target}"
+        assert (
+            githooks.hook_body(hook_name, install_target=_INSTALL_TARGET).splitlines()[-1]
+            == f"exec make {target}"
+        )
 
 
 def test_ranges_from_push_refs_errors_on_a_malformed_line(tmp_path: Path) -> None:
@@ -692,8 +712,8 @@ def test_hooks_install_recipe_has_no_hook_body_text_of_its_own() -> None:
 
     assert "#!/usr/bin/env sh" not in recipe
     assert "exec make hooks-run" not in recipe
-    assert "devcontainer_config.cli" in recipe
-    assert "hooks-install" in recipe
+    assert "python3 -m gd_kit.githooks install" in recipe
+    assert "--install-target hooks-install" in recipe
 
 
 def test_hooks_run_push_target_runs_the_full_ci_set_in_order() -> None:

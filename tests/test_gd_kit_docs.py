@@ -291,3 +291,40 @@ def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error
     assert "reserves" in doc
     assert "cat-file" in doc
     assert "merge-base" in doc
+
+
+def test_the_kit_page_lists_the_commands_a_repository_can_call_instead_of_writing_glue() -> None:
+    text = _text(Path("docs") / "gd-kit.md")
+
+    for command in (
+        "python3 -m gd_kit.githooks install --install-target",
+        "python3 -m gd_kit.githooks check",
+        "python3 -m gd_kit.githooks pre-push",
+        "python3 -m gd_kit.secrets_scan staged",
+        "python3 -m gd_kit.secrets_scan range",
+    ):
+        assert command in text, command
+
+
+def test_the_kit_page_says_the_hooks_name_no_make_target_of_their_own() -> None:
+    text = " ".join(_text(Path("docs") / "gd-kit.md").split())
+
+    assert "names no make target of its own" in text
+
+
+def test_the_conventional_module_says_a_scope_is_looser_than_the_name_grammar() -> None:
+    from gd_kit import conventional
+
+    doc = " ".join((conventional.__doc__ or "").split())
+
+    assert "admits `.`, `_` and `/`" in doc
+    assert "must validate it itself" in doc
+
+
+def test_the_title_says_the_same_about_its_scope() -> None:
+    from gd_kit import conventional
+
+    doc = " ".join((conventional.Title.__doc__ or "").split())
+
+    assert "not a name" in doc
+    assert "validate" in doc

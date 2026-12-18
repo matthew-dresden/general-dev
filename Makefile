@@ -420,7 +420,7 @@ help:
 	row "make proxy-restart"    "local"  "Stop then start, picking up changed settings."; \
 	row "make proxy-stop"       "local"  "Stop it. Settings come from $(CONFIG); set HOST_PROXY=true in shell.env to make the container use it."; \
 	printf '\n\033[1mQUALITY\033[0m\n'; \
-	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding."; \
+	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \

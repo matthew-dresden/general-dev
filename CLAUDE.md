@@ -1,6 +1,8 @@
 # Engineering and Automation Standards
 
-This document defines the coding standards, automation principles, and operational guidelines for this project. Claude Code will automatically reference these rules when working on this codebase.
+This document defines the coding standards, automation principles, and
+operational guidelines for this project. Claude Code will automatically
+reference these rules when working on this codebase.
 
 ---
 
@@ -13,7 +15,8 @@ This document defines the coding standards, automation principles, and operation
 - **Never assume any operation succeeded** - always verify the result
 - Read files after writing them to confirm content matches what was intended
 - Run commands and check output to verify expected behavior
-- If delegating to another agent or tool, verify the delegated work completed successfully
+- If delegating to another agent or tool, verify the delegated work completed
+  successfully
 - Test code after writing it to ensure it works as expected
 - **All results must be:**
   1. Verified by the agent through actual checks
@@ -29,12 +32,16 @@ This document defines the coding standards, automation principles, and operation
 
 ### Evidence-Based Communication
 
-**Never make speculative claims about benefits or performance without concrete data.**
+**Never make speculative claims about benefits or performance without concrete
+data.**
 
-- **Never quantify benefits in percentages** without measurement data (e.g., "30% faster", "50% reduction")
-- **Never estimate time improvements** without benchmarks (e.g., "reduces latency by 2 seconds", "saves 5 minutes")
+- **Never quantify benefits in percentages** without measurement data (e.g.,
+  "30% faster", "50% reduction")
+- **Never estimate time improvements** without benchmarks (e.g., "reduces
+  latency by 2 seconds", "saves 5 minutes")
 - **Never claim performance gains** without profiling or testing
-- **Never assert resource savings** without metrics (e.g., "uses 40% less memory")
+- **Never assert resource savings** without metrics (e.g., "uses 40% less
+  memory")
 
 **When discussing benefits or performance:**
 
@@ -58,7 +65,8 @@ This document defines the coding standards, automation principles, and operation
 - "This change can improve performance"
 - "Caching may reduce load on the database"
 - "This approach is more efficient"
-- "Based on profiling data showing 2.5s average response time, reducing database calls from 10 to 3 per request improves response time to 1.2s (52% reduction)"
+- "Based on profiling data showing 2.5s average response time, reducing database
+  calls from 10 to 3 per request improves response time to 1.2s (52% reduction)"
 
 **Agent Responsibility:**
 
@@ -72,8 +80,8 @@ This document defines the coding standards, automation principles, and operation
 All operations must adhere to strict failure handling:
 
 - **Never introduce fallback logic** of any kind
-- **Never hard code configuration values**
-- **Never allow operations to fail silently**
+- Never hard code configuration values
+- Never allow operations to fail silently
 
 All failures must:
 
@@ -85,30 +93,35 @@ All failures must:
 
 **All code must follow SOLID principles:**
 
-1. **Single Responsibility Principle (SRP)**
-   - Each class should have one, and only one, reason to change
-   - Each method should do one thing and do it well
-   - Separate concerns into distinct classes and modules
+#### 1. Single Responsibility Principle (SRP)
 
-2. **Open/Closed Principle (OCP)**
-   - Classes should be open for extension but closed for modification
-   - Use interfaces, abstract classes, and composition to enable extensibility
-   - Avoid modifying existing code when adding new functionality
+- Each class should have one, and only one, reason to change
+- Each method should do one thing and do it well
+- Separate concerns into distinct classes and modules
 
-3. **Liskov Substitution Principle (LSP)**
-   - Subtypes must be substitutable for their base types
-   - Derived classes must not break the contract of base classes
-   - Follow the principle of behavioral subtyping
+#### 2. Open/Closed Principle (OCP)
 
-4. **Interface Segregation Principle (ISP)**
-   - Clients should not be forced to depend on interfaces they don't use
-   - Create focused, role-specific interfaces
-   - Avoid "fat" interfaces with many methods
+- Classes should be open for extension but closed for modification
+- Use interfaces, abstract classes, and composition to enable extensibility
+- Avoid modifying existing code when adding new functionality
 
-5. **Dependency Inversion Principle (DIP)**
-   - Depend on abstractions, not concretions
-   - High-level modules should not depend on low-level modules
-   - Use dependency injection to inject implementations
+#### 3. Liskov Substitution Principle (LSP)
+
+- Subtypes must be substitutable for their base types
+- Derived classes must not break the contract of base classes
+- Follow the principle of behavioral subtyping
+
+#### 4. Interface Segregation Principle (ISP)
+
+- Clients should not be forced to depend on interfaces they don't use
+- Create focused, role-specific interfaces
+- Avoid "fat" interfaces with many methods
+
+#### 5. Dependency Inversion Principle (DIP)
+
+- Depend on abstractions, not concretions
+- High-level modules should not depend on low-level modules
+- Use dependency injection to inject implementations
 
 ### DRY Principle (Don't Repeat Yourself)
 
@@ -138,33 +151,43 @@ All failures must:
 
 ### Complete Replacement of Superseded Code
 
-**When replacing old functionality with new functionality, all consumers must be updated in the same change.**
+**When replacing old functionality with new functionality, all consumers must be
+updated in the same change.**
 
 When a function, class, or pattern is replaced by a new implementation:
 
-1. **Find all references**, search the entire codebase for every call site, import, test, and documentation reference to the old code
-2. **Update all consumers**, every caller, test, and reference must be migrated to the new implementation in the same story/commit
-3. **Remove the old code**, delete the superseded function/class entirely; do not leave dead code behind
-4. **Update all tests**, tests for the old function must be replaced with tests for the new function; never patch tests to work around removed code
-5. **Verify no orphaned references**, run a final grep to confirm zero remaining references to the old function name
+1. **Find all references**, search the entire codebase for every call site,
+   import, test, and documentation reference to the old code
+2. **Update all consumers**, every caller, test, and reference must be migrated
+   to the new implementation in the same story/commit
+3. **Remove the old code**, delete the superseded function/class entirely; do
+   not leave dead code behind
+4. **Update all tests**, tests for the old function must be replaced with tests
+   for the new function; never patch tests to work around removed code
+5. **Verify no orphaned references**, run a final grep to confirm zero remaining
+   references to the old function name
 
 **This applies to:**
 
-- Replaced utility functions (e.g., old validation replaced by new shared validation)
+- Replaced utility functions (e.g., old validation replaced by new shared
+  validation)
 - Renamed or restructured APIs
 - Deprecated patterns superseded by new patterns
 - Refactored test helpers and fixtures
 
 **Anti-patterns to avoid:**
 
-- Mocking/patching tests to work around removed functions instead of updating them
+- Mocking/patching tests to work around removed functions instead of updating
+  them
 - Leaving old imports that cause ImportError at collection time
 - Keeping "backward compatibility" tests for deleted code
-- Fixing tests file-by-file reactively instead of proactively finding all references upfront
+- Fixing tests file-by-file reactively instead of proactively finding all
+  references upfront
 
 **Required approach:**
 
-- Before writing the new implementation, search for all references to the old code
+- Before writing the new implementation, search for all references to the old
+  code
 - Plan the full set of files that need updating
 - After writing the new code, update ALL consumers in one pass
 - Run the full test suite to verify zero breakage
@@ -173,75 +196,88 @@ When a function, class, or pattern is replaced by a new implementation:
 
 **All code must adhere to the 12-factor app methodology:**
 
-1. **Codebase**
-   - One codebase tracked in version control, many deploys
-   - Never maintain multiple codebases for the same application
+#### 1. Codebase
 
-2. **Dependencies**
-   - Explicitly declare and isolate dependencies
-   - Use the project's dependency manifest for all dependencies
-   - Never rely on implicit system-wide packages
+- One codebase tracked in version control, many deploys
+- Never maintain multiple codebases for the same application
 
-3. **Config**
-   - Store config in environment variables, never in code
-   - Config varies between deploys (dev, staging, production)
-   - No credentials, URLs, or environment-specific values in code or git
+#### 2. Dependencies
 
-4. **Backing Services**
-   - Treat backing services (databases, queues, APIs) as attached resources
-   - Connect via URL or credentials from environment
-   - Must be swappable without code changes
+- Explicitly declare and isolate dependencies
+- Use the project's dependency manifest for all dependencies
+- Never rely on implicit system-wide packages
 
-5. **Build, Release, Run**
-   - Strictly separate build, release, and run stages
-   - Build creates deployment artifact
-   - Release combines artifact with config
-   - Run executes the application
+#### 3. Config
 
-6. **Processes**
-   - Execute the app as one or more stateless processes
-   - Never store session state in application memory
-   - Use backing services (Redis, database) for persistent state
+- Store config in environment variables, never in code
+- Config varies between deploys (dev, staging, production)
+- No credentials, URLs, or environment-specific values in code or git
 
-7. **Port Binding**
-   - Export services via port binding
-   - Application is completely self-contained
-   - Port numbers must be configurable via environment variables
+#### 4. Backing Services
 
-8. **Concurrency**
-   - Scale out via the process model
-   - Design for horizontal scaling
-   - Processes are disposable and can be started/stopped rapidly
+- Treat backing services (databases, queues, APIs) as attached resources
+- Connect via URL or credentials from environment
+- Must be swappable without code changes
 
-9. **Disposability**
-   - Maximize robustness with fast startup and graceful shutdown
-   - Processes should be disposable (can be started or stopped at any time)
-   - Handle SIGTERM gracefully
-   - Ensure idempotent operations
+#### 5. Build, Release, Run
 
-10. **Dev/Prod Parity**
-    - Keep development, staging, and production as similar as possible
-    - Minimize time gap between development and deployment
-    - Use same backing services across environments (containerized databases, etc.)
-    - Same deployment process for all environments
+- Strictly separate build, release, and run stages
+- Build creates deployment artifact
+- Release combines artifact with config
+- Run executes the application
 
-11. **Logs**
-    - Treat logs as event streams
-    - Application writes unbuffered to stdout/stderr
-    - Never manage log files or log rotation in application code
-    - Let execution environment handle log aggregation
+#### 6. Processes
 
-12. **Admin Processes**
-    - Run admin/management tasks as one-off processes
-    - Use same codebase and config as application
-    - Admin code ships with application code
-    - Use same dependency isolation
+- Execute the app as one or more stateless processes
+- Never store session state in application memory
+- Use backing services (Redis, database) for persistent state
+
+#### 7. Port Binding
+
+- Export services via port binding
+- Application is completely self-contained
+- Port numbers must be configurable via environment variables
+
+#### 8. Concurrency
+
+- Scale out via the process model
+- Design for horizontal scaling
+- Processes are disposable and can be started/stopped rapidly
+
+#### 9. Disposability
+
+- Maximize robustness with fast startup and graceful shutdown
+- Processes should be disposable (can be started or stopped at any time)
+- Handle SIGTERM gracefully
+- Ensure idempotent operations
+
+#### 10. Dev/Prod Parity
+
+- Keep development, staging, and production as similar as possible
+- Minimize time gap between development and deployment
+- Use same backing services across environments (containerized databases, etc.)
+- Same deployment process for all environments
+
+#### 11. Logs
+
+- Treat logs as event streams
+- Application writes unbuffered to stdout/stderr
+- Never manage log files or log rotation in application code
+- Let execution environment handle log aggregation
+
+#### 12. Admin Processes
+
+- Run admin/management tasks as one-off processes
+- Use same codebase and config as application
+- Admin code ships with application code
+- Use same dependency isolation
 
 ### Idiomatic Code
 
 **All code must be idiomatic to its language and framework.**
 
-Write code that follows the conventions, patterns, and best practices of the specific technology:
+Write code that follows the conventions, patterns, and best practices of the
+specific technology:
 
 **General Guidelines:**
 
@@ -367,7 +403,8 @@ ENTRYPOINT ["/app/server"]
 
 **When to Flag Mutable Deployments:**
 
-If you encounter any of these patterns, **flag them and recommend immutable alternatives:**
+If you encounter any of these patterns, **flag them and recommend immutable
+alternatives:**
 
 ❌ **Mutable Anti-patterns:**
 
@@ -392,7 +429,8 @@ When you detect mutable deployment patterns:
 Only allow mutable deployments when:
 
 - It represents a major architectural change that's been explicitly approved
-- The project explicitly uses a mutable deployment model (rare, should be documented)
+- The project explicitly uses a mutable deployment model (rare, should be
+  documented)
 - Immediate hotfix is required (but follow up with immutable deployment)
 
 ### Input-Driven and Dynamic Configuration
@@ -424,7 +462,8 @@ This principle applies to:
 
 - Externalize all configuration via environment variables or configuration files
 - Use the framework's configuration mechanisms for all settings
-- Inject dependencies and configuration through the framework's dependency injection
+- Inject dependencies and configuration through the framework's dependency
+  injection
 - Load test data from external files or configuration
 - Use parameterized tests with data providers
 - Make all thresholds, limits, and boundaries configurable
@@ -437,7 +476,8 @@ This principle applies to:
 - Test timeouts must be configurable
 - Test endpoints and URLs must be injectable
 - Integration test configuration must be externalized
-- No hard-coded assertions on specific values (use relative comparisons or configured expected values)
+- No hard-coded assertions on specific values (use relative comparisons or
+  configured expected values)
 
 ---
 
@@ -480,19 +520,24 @@ test "user is created with correct email" {
 - No placeholder tests that always pass
 - No stub tests marked with TODO
 - Tests must include meaningful assertions
-- Integration tests must test real integrations (with test containers/test databases)
+- Integration tests must test real integrations (with test containers/test
+  databases)
 
 ---
 
 ## Security Standards
 
-**All code must meet the security requirements for highly regulated financial services.**
+**All code must meet the security requirements for highly regulated financial
+services.**
 
-This application operates in a highly regulated financial environment and must comply with strict security standards including SOC 2, PCI DSS, FINRA, SEC regulations, and data privacy laws.
+This application operates in a highly regulated financial environment and must
+comply with strict security standards including SOC 2, PCI DSS, FINRA, SEC
+regulations, and data privacy laws.
 
 ### Security Scans - Never Bypass Without Permission
 
-**When running security scans, NEVER add code exceptions to bypass failures without explicit human permission.**
+**When running security scans, NEVER add code exceptions to bypass failures
+without explicit human permission.**
 
 ❌ **Prohibited Security Bypass Patterns:**
 
@@ -562,7 +607,8 @@ rules:
 - Social Security Numbers (SSN)
 - Credit card numbers (PAN)
 - Bank account numbers
-- Personal Identifiable Information (PII): names with SSN, email with financial data
+- Personal Identifiable Information (PII): names with SSN, email with financial
+  data
 - Authentication tokens or session identifiers
 - Encryption keys or certificates
 
@@ -604,7 +650,8 @@ rules:
 
 **Required:**
 
-- Use the framework's built-in security features for authentication and authorization
+- Use the framework's built-in security features for authentication and
+  authorization
 - Implement proper session management with secure cookies
 - Use strong password policies (complexity, rotation)
 - Implement multi-factor authentication (MFA) where required
@@ -633,7 +680,8 @@ rules:
 
 - Use TLS 1.2 or higher for all network communication
 - Use AES-256 for data at rest encryption
-- Use bcrypt, scrypt, or Argon2 for password hashing (never MD5, SHA1, or plain SHA256)
+- Use bcrypt, scrypt, or Argon2 for password hashing (never MD5, SHA1, or plain
+  SHA256)
 - Use cryptographically secure random number generators
 - Implement certificate validation and pinning where appropriate
 
@@ -651,7 +699,8 @@ rules:
 - Implement rate limiting to prevent abuse
 - Use API gateways for centralized security controls
 - Validate Content-Type headers
-- Implement CORS policies appropriately (never use wildcard origins in production)
+- Implement CORS policies appropriately (never use wildcard origins in
+  production)
 - Return generic error messages (don't leak implementation details)
 - Implement request size limits
 - Use versioned APIs to maintain security controls during updates
@@ -698,7 +747,8 @@ rules:
 
 **Error Messages:**
 
-- Generic for authentication failures ("Invalid credentials", not "User not found")
+- Generic for authentication failures ("Invalid credentials", not "User not
+  found")
 - No stack traces in production
 - No database error details exposed
 - No file system paths revealed
@@ -871,7 +921,8 @@ All waits must support **variable-driven timeouts**:
 
 - Fail fast
 - Exit with non-zero exit code
-- Emit a clear diagnostic message explaining what timed out and how to investigate
+- Emit a clear diagnostic message explaining what timed out and how to
+  investigate
 
 ---
 
@@ -879,7 +930,7 @@ All waits must support **variable-driven timeouts**:
 
 ### Script Creation Policy
 
-**Never create shell scripts unless explicitly requested by the prompt**
+#### Never create shell scripts unless explicitly requested by the prompt
 
 - Shell code must not be embedded inside:
   - Application code
@@ -943,7 +994,8 @@ When adding files with git:
 
 ### Never Bypass Hooks, Linters, or Security Checks
 
-**Never use flags, options, inline comments, configuration changes, or any other mechanism that causes quality tools to skip or ignore findings:**
+**Never use flags, options, inline comments, configuration changes, or any other
+mechanism that causes quality tools to skip or ignore findings:**
 
 **Prohibited command-line flags:**
 
@@ -962,11 +1014,13 @@ When adding files with git:
 - `// eslint-disable` or `/* eslint-disable */` (ESLint ignore)
 - `# pragma: no cover` (coverage ignore)
 - `# skipcq` (DeepSource ignore)
-- Any similar annotation in any language that suppresses a linter, formatter, type checker, or security scanner finding
+- Any similar annotation in any language that suppresses a linter, formatter,
+  type checker, or security scanner finding
 
 **Prohibited configuration changes:**
 
-- Adding files or patterns to `ruff.toml`, `.eslintignore`, `.banditrc`, or similar ignore lists to hide findings
+- Adding files or patterns to `ruff.toml`, `.eslintignore`, `.banditrc`, or
+  similar ignore lists to hide findings
 - Adding `exclude` rules to security scanner configs
 - Modifying tool configurations to raise thresholds or disable rules
 
@@ -976,7 +1030,8 @@ When adding files with git:
 2. If you believe it's a false positive, ask the human for guidance
 3. Never work around the check, fix the code or fix the check
 
-**No exceptions.** If a pre-commit or pre-push hook is failing, the correct response is to fix the issue it found, not to bypass it.
+**No exceptions.** If a pre-commit or pre-push hook is failing, the correct
+response is to fix the issue it found, not to bypass it.
 
 ### Commit and PR Messages
 
@@ -1088,7 +1143,7 @@ make lint-spell SPELL_FILES="repos/<name>/docs/*.md"
 
 ### Documentation Creation Policy
 
-**Do not create summary documents unless explicitly requested**
+#### Do not create summary documents unless explicitly requested
 
 **Never generate:**
 
@@ -1099,14 +1154,16 @@ make lint-spell SPELL_FILES="repos/<name>/docs/*.md"
 - Executive summaries
 - Overview documents
 
-**Exception:** Only when the user directly requests them OR when explicitly required in backlog specifications or prompts
+**Exception:** Only when the user directly requests them OR when explicitly
+required in backlog specifications or prompts
 
 **Required documentation creation:**
 
 - When code changes affect existing documentation (updates required)
 - When new features/APIs require user-facing documentation (part of the feature)
 - When configuration changes require documentation (part of the change)
-- When backlog work units explicitly specify output documents in "Output Location" section
+- When backlog work units explicitly specify output documents in "Output
+  Location" section
 
 ### Completion Criteria
 
@@ -1128,11 +1185,13 @@ These files should be modified with care and reviewed before changes:
 
 **Build & Configuration:**
 
-- Dependency manifests (e.g., `build.gradle`, `pom.xml`, `package.json`, `requirements.txt`) and their lock files
+- Dependency manifests (e.g., `build.gradle`, `pom.xml`, `package.json`,
+  `requirements.txt`) and their lock files
 - `.devcontainer/**`
 - `shell.env`
 - Static analysis and linter configuration files
-- Application configuration files (`application*.yml`, `*.properties`, `*.toml`, etc.)
+- Application configuration files (`application*.yml`, `*.properties`, `*.toml`,
+  etc.)
 
 **CI/CD & Deployment:**
 
@@ -1150,12 +1209,14 @@ These files should be modified with care and reviewed before changes:
 
 These standards ensure:
 
-- **Security:** Defense in depth, least privilege, zero trust, compliance with financial regulations
+- **Security:** Defense in depth, least privilege, zero trust, compliance with
+  financial regulations
 - **Reliability:** Fail-fast behavior prevents silent failures
 - **Maintainability:** No hard-coded values or time-based waits
 - **Consistency:** Standardized approaches across all automation
 - **Safety:** Protected files require manual review, secure coding practices
-- **Clarity:** Clear error messages for troubleshooting (without leaking sensitive information)
+- **Clarity:** Clear error messages for troubleshooting (without leaking
+  sensitive information)
 - **Quality:** SOLID and DRY principles, idiomatic code
 - **Scalability:** 12-factor app methodology, immutable deployments
 - **Portability:** Environment-agnostic artifacts, declarative state
@@ -1166,7 +1227,8 @@ These standards ensure:
 
 When in doubt, follow these principles in order:
 
-1. Security first - validate input, protect sensitive data, follow secure patterns
+1. Security first - validate input, protect sensitive data, follow secure
+   patterns
 2. Fail fast with clear errors (without exposing implementation details)
 3. Use active detection, not time delays
 4. Externalize all configuration (especially secrets and credentials)

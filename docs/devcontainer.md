@@ -570,6 +570,21 @@ duplicated between the two `.git/hooks/*` files.
     moment the commit that added it is pushed; scanning only the tip would miss
     it.
 
+Every linter runs with its rules intact.
+
+- No rule is disabled, no severity floor or skip list narrows a tool, and no
+  path is excluded: each tool is handed every tracked file it covers, so a
+  finding is fixed in the code or the document and never hidden.
+- The only skips are bandit's four, each approved by a human and each removed by
+  an open issue.
+- Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most
+  80 columns, a heading is a heading and not bold text, no heading text repeats
+  within a document, and there is no inline HTML.
+- `tests/test_lint_rules_intact.py` pins this: it fails when a config disables,
+  ignores or loosens a rule, when a tool is handed fewer files than git tracks,
+  and when a seeded long line, bold heading, inline HTML or em dash does not
+  make `make lint` fail.
+
 Installing is idempotent: a second `make hooks-install` leaves the hooks
 byte-identical, and it refuses to overwrite a hook it did not write, in case a
 developer already has their own pre-commit or pre-push hook.

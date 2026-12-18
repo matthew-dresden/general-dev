@@ -1,11 +1,14 @@
-"""`make lint` checks Python with ruff and the workflows with actionlint.
+"""`make lint` checks Python with ruff and mypy and the workflows with actionlint.
 
-Two targets join the lint composition, so the same gate runs in the pre-commit hook,
+Three targets join the lint composition, so the same gate runs in the pre-commit hook,
 in `make validate` and in the CI `lint` job, which runs `make lint`:
 
 - `lint-python` runs `ruff check` and then `ruff format --check` over the repository.
   ruff comes from the locked `dev` dependency group, so a developer and CI check
   against one version.
+- `lint-types` runs mypy, strict as `pyproject.toml` configures it, over the
+  `devcontainer_config` package, from the same locked group. The package is found
+  through `MYPYPATH`, as pytest finds it through its `pythonpath` setting.
 - `lint-workflows` runs actionlint over `.github/workflows`, with shellcheck supplied
   to it so the shell in every `run` step is checked too. Both come through `uvx`, as
   every other lint tool here does, so `uv` stays the only host prerequisite.
@@ -26,15 +29,18 @@ from pathlib import Path
 
 import pytest
 from conftest import _makefile_text
+from devcontainer_config.repo import find_root
 from test_makefile_contract import _phony_targets, _run_make, _target_recipe_body
 from workflow_steps import write_stub
 
-_TARGETS = ("lint-python", "lint-workflows")
+_TARGETS = ("lint-python", "lint-types", "lint-workflows")
 _TIMEOUT_ENV_VAR = "MAKEFILE_LINT_TEST_TIMEOUT_SECONDS"
 
-# Records its arguments, and fails when they are exactly STUB_FAIL_ON.
+# Records its arguments, and the MYPYPATH it was started with, and fails when its
+# arguments are exactly STUB_FAIL_ON.
 _TOOL_STUB = """\
 echo "$*" >> "$STUB_LOG"
+echo "${MYPYPATH:-}" > "$STUB_LOG.mypypath"
 if [ "$*" = "${STUB_FAIL_ON:-}" ]; then
   echo "the stub tool reports a finding" >&2
   exit 1
@@ -66,6 +72,21 @@ def test_the_target_is_phony(target: str) -> None:
 
 def test_ruff_comes_from_the_locked_dev_group() -> None:
     assert _assignment("PYTHON_LINT") == "uv run --group dev ruff"
+
+
+def test_mypy_comes_from_the_locked_dev_group() -> None:
+    assert _assignment("TYPE_LINT") == "uv run --group dev mypy"
+
+
+def test_the_types_recipe_checks_the_package_with_the_scripts_directory_on_mypypath() -> None:
+    commands = re.findall(
+        r"^\t@(MYPYPATH=.*)$",
+        _target_recipe_body(_makefile_text(), "lint-types"),
+        re.MULTILINE,
+    )
+    assert commands == [
+        "MYPYPATH=$(DEVCONTAINER_SCRIPTS_DIR) $(TYPE_LINT) --package devcontainer_config"
+    ]
 
 
 def test_actionlint_is_given_shellcheck_through_uvx() -> None:
@@ -113,6 +134,10 @@ class _Run:
     def calls(self) -> list[str]:
         return self.log.read_text(encoding="utf-8").splitlines()
 
+    @property
+    def mypypath(self) -> str:
+        return Path(f"{self.log}.mypypath").read_text(encoding="utf-8").strip()
+
 
 def test_lint_python_passes_when_both_ruff_commands_pass(tmp_path: Path) -> None:
     run = _Run(tmp_path, "lint-python", "PYTHON_LINT", fail_on="never")
@@ -133,6 +158,22 @@ def test_lint_python_fails_on_a_file_ruff_would_reformat(tmp_path: Path) -> None
     run = _Run(tmp_path, "lint-python", "PYTHON_LINT", fail_on="format --check .")
     assert run.done.returncode != 0
     assert run.calls == ["check .", "format --check ."]
+
+
+def test_lint_types_checks_the_package_with_the_scripts_directory_on_mypypath(
+    tmp_path: Path,
+) -> None:
+    run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="never")
+    assert run.done.returncode == 0, run.done.stderr
+    assert run.calls == ["--package devcontainer_config"]
+    root = find_root(Path(__file__).resolve().parent)
+    assert run.mypypath == str(root / ".claude" / "plugins" / "devcontainer" / "scripts")
+
+
+def test_lint_types_fails_when_mypy_reports_an_error(tmp_path: Path) -> None:
+    run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="--package devcontainer_config")
+    assert run.done.returncode != 0
+    assert "the stub tool reports a finding" in run.done.stderr
 
 
 def test_format_fixes_the_markdown_and_then_formats_the_python(tmp_path: Path) -> None:

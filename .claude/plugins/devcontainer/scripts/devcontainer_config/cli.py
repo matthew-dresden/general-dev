@@ -917,7 +917,9 @@ _NO_INSTANCES_MESSAGE = "No instances configured under remote-instances/."
 
 def _tri_state(value: bool | None) -> str:
     """`yes`/`no` for a probe that answered, `-` for one that could not."""
-    return {True: "yes", False: "no"}.get(value, "-")
+    if value is None:
+        return "-"
+    return "yes" if value else "no"
 
 
 def _instance_row_values(row: instance_ops.InstanceState, root: Path) -> tuple[str, ...]:
@@ -986,10 +988,9 @@ def _report_probe_failures(rows: Sequence[instance_ops.InstanceState]) -> int:
     the module docstring promises, so one unreachable surface names itself
     on stderr without suppressing what the other instances answered.
     """
-    failed = [row for row in rows if row.lookup_error is not None]
-    for row in failed:
-        assert row.lookup_error is not None  # filtered above
-        print(f"ERROR: {row.name}: {row.lookup_error}", file=sys.stderr)
+    failed = [(row, row.lookup_error) for row in rows if row.lookup_error is not None]
+    for row, error in failed:
+        print(f"ERROR: {row.name}: {error}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -1107,10 +1108,9 @@ def _report_container_probe_failures(rows: Sequence[containers.EngineContainers]
     without suppressing what the other engines answered -- the same
     per-row degradation `_report_probe_failures` gives the instance fleet.
     """
-    failed = [row for row in rows if row.lookup_error is not None]
-    for row in failed:
-        assert row.lookup_error is not None  # filtered above
-        print(f"ERROR: {row.engine} (context {row.context}): {row.lookup_error}", file=sys.stderr)
+    failed = [(row, row.lookup_error) for row in rows if row.lookup_error is not None]
+    for row, error in failed:
+        print(f"ERROR: {row.engine} (context {row.context}): {error}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -1521,7 +1521,6 @@ def _run_creds_init(args: argparse.Namespace) -> int:
             continue
         if spec.name == stdin_name:
             value = stdin_value
-            assert value is not None  # guarded above: a non-empty value was read
         else:
             value = _prompt_for_credential(spec)
         if not value:

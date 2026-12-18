@@ -409,3 +409,15 @@ def test_mixed_fleet_rows_carry_their_own_kinds_probes_and_fields(
     assert rows[ssh_name]["lookup_error"] is None
     # The same field set on both rows, in the same order.
     assert list(rows[ec2_name]) == list(rows[ssh_name])
+
+
+@pytest.mark.parametrize(
+    ("probe_answer", "rendered"),
+    [(True, "yes"), (False, "no"), (None, "-")],
+    ids=["answered-yes", "answered-no", "could-not-answer"],
+)
+def test_a_probe_answer_renders_as_yes_no_or_a_dash(
+    probe_answer: bool | None, rendered: str
+) -> None:
+    cli = importlib.import_module("devcontainer_config.cli")
+    assert cli._tri_state(probe_answer) == rendered

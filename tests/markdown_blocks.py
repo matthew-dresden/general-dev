@@ -1,7 +1,7 @@
 """Read wrapped Markdown the way a reader does: by block and by list record.
 
 Every Markdown file in this repository is wrapped at 80 columns, because
-`markdownlint`'s `MD013` runs at its default and nothing disables it. A fact
+`pymarkdownlnt`'s `MD013` runs at its default and nothing disables it. A fact
 that sat on one long line is therefore spread over several, and a table whose
 rows would not fit is written as a list. A test that pins what a document says
 reads it through this module rather than line by line:
@@ -131,14 +131,6 @@ def _items(text: str, indent: int) -> list[list[str]]:
             current = None
             pending_blank = 0
     return found
-
-
-def items(text: str, indent: int = 0) -> list[str]:
-    """Every list item of `text` at `indent` spaces, nested items included, each collapsed.
-
-    The item text starts after its `- ` marker.
-    """
-    return [collapse(" ".join(lines)).removeprefix("-").strip() for lines in _items(text, indent)]
 
 
 def records(text: str, indent: int = 0) -> list[Record]:

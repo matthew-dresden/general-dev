@@ -10,7 +10,7 @@ import textwrap
 from pathlib import Path
 
 import pytest
-from markdown_blocks import Record, blocks, collapse, items, records, strip_code
+from markdown_blocks import Record, blocks, collapse, records, strip_code
 
 
 def _md(text: str) -> str:
@@ -112,33 +112,6 @@ def test_the_whitespace_collapse_is_defined_once() -> None:
     assert definers == ["markdown_blocks.py"]
 
 
-def test_items_returns_each_list_item_with_its_continuation() -> None:
-    text = _md(
-        """
-        intro
-
-        - alpha: one
-          two
-        - beta: three
-        """
-    )
-
-    assert items(text) == ["alpha: one two", "beta: three"]
-
-
-def test_items_at_an_indent_skips_items_at_other_indents() -> None:
-    text = _md(
-        """
-        - outer
-           - inner at three
-           - second inner at three
-             wrapped
-        """
-    )
-
-    assert items(text, indent=3) == ["inner at three", "second inner at three wrapped"]
-
-
 def test_a_two_column_row_splits_at_its_first_colon() -> None:
     text = "- `backend`: Not asked. Always `local`.\n- `host`: Which: host?\n"
 
@@ -224,7 +197,6 @@ def test_a_paragraph_between_lists_ends_the_first_list() -> None:
 
 def test_text_with_no_list_has_no_records() -> None:
     assert records("just prose\n") == []
-    assert items("just prose\n") == []
 
 
 @pytest.mark.parametrize(

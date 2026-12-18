@@ -422,13 +422,17 @@ def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> lis
     return findings
 
 
+def _labels_found(fields: dict[str, str]) -> str:
+    return f"labels {sorted(fields)}" if fields else "no labels"
+
+
 def _check_checks_list(skill_md_path: Path, text: str) -> list[str]:
-    """Rule 7: `## Checks` items carry exactly the `_CHECKS_FIELDS` cells, with unique
+    """Rule 7: `## Checks` items carry exactly the `_CHECKS_FIELDS` labels, with unique
     check names, unique failure messages, and no empty `Remedy`.
 
-    An item of the section with no nested cell at all is prose and is skipped;
-    one with some cells but not exactly the expected three is a finding naming
-    the cells it has and the cells expected.
+    An item without exactly the expected three labelled fields is a finding naming
+    the labels it has (none, for a bare line) and the labels expected, so a check
+    whose fields were flattened into prose cannot pass.
     """
     section = _section(text, _CHECKS_HEADING)
     findings: list[str] = []
@@ -436,13 +440,11 @@ def _check_checks_list(skill_md_path: Path, text: str) -> list[str]:
     seen_names: set[str] = set()
     message_owner: dict[str, str] = {}
     for record in records(section) if section is not None else []:
-        if not record.fields:
-            continue
         name = record.first
         if set(record.fields) != _CHECKS_FIELDS:
             findings.append(
-                f"{skill_md_path}: '## Checks' item '{name}' has cells "
-                f"{sorted(record.fields)}, expected {sorted(_CHECKS_FIELDS)}"
+                f"{skill_md_path}: '## Checks' item '{name}' has "
+                f"{_labels_found(record.fields)}, expected {sorted(_CHECKS_FIELDS)}"
             )
             continue
         message = record.fields["Failure message"]

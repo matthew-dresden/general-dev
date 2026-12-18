@@ -55,6 +55,7 @@ import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
 from gitfixtures import hermetic_git_env
+from markdown_blocks import collapse
 from test_lint_security import _SKIPS as BANDIT_APPROVED_SKIPS
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -711,15 +712,11 @@ def test_the_shell_lint_fails_on_an_info_level_finding_in(
 _STATEMENT = "every linter runs with its rules intact"
 
 
-def _normalized(text: str) -> str:
-    return re.sub(r"\s+", " ", text).lower()
-
-
 def test_exactly_one_doc_says_every_linter_runs_with_its_rules_intact() -> None:
     saying = [
         name
         for name in _tracked(_ROOT, "*.md")
-        if not (_ROOT / name).is_symlink() and _STATEMENT in _normalized(_read(_ROOT, name))
+        if not (_ROOT / name).is_symlink() and _STATEMENT in collapse(_read(_ROOT, name)).lower()
     ]
     assert saying == ["docs/devcontainer.md"]
 

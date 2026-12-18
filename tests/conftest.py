@@ -27,8 +27,8 @@ Makefile's assignment syntax would have had to be fixed in two places, and
 the AC-TEST-006 drift check itself could have silently mis-resolved while
 `tests/test_makefile_contract.py` stayed green.
 
-`_postcreate_text`, `_devcontainer_docs_text`, `_normalize_whitespace`,
-`_function_body`, `_provisioning_flow_steps` and
+`_postcreate_text`, `_devcontainer_docs_text`, `_function_body`,
+`_provisioning_flow_steps` and
 `_provisioning_flow_required_steps_prose` are shared
 `.devcontainer/.devcontainer.postcreate.sh` / `docs/devcontainer.md` text
 extractors for `tests/test_postcreate_hooks.py`
@@ -85,7 +85,7 @@ from typing import Any
 import pytest
 from devcontainer_config import repo
 from gitfixtures import hermetic_git_env
-from markdown_blocks import Record, records
+from markdown_blocks import Record, collapse, records
 
 ROOT_HCL_RELATIVE = "remote-instances/root.hcl"
 
@@ -412,19 +412,6 @@ def _devcontainer_docs_text() -> str:
     return (root / "docs" / "devcontainer.md").read_text(encoding="utf-8")
 
 
-def _normalize_whitespace(text: str) -> str:
-    """`text` with every run of whitespace, including line breaks, collapsed to one space.
-
-    Consumers: `tests/test_docs_environment_files.py` (`MD013` runs at its
-    default, so `docs/environment-files.md` wraps prose at 80 columns and a
-    fact a test pins may sit across a line break) and
-    `_provisioning_flow_required_steps_prose` below, which needs the same
-    collapse so its enumeration can be split on `; ` without an embedded
-    line wrap breaking one item in two.
-    """
-    return re.sub(r"\s+", " ", text)
-
-
 def _function_body(name: str, text: str | None = None) -> str:
     """The body of shell function `name() { ... }`, scanned by brace depth.
 
@@ -507,7 +494,7 @@ def _provisioning_flow_required_steps_prose() -> str:
     `required` mention anywhere else in the file (the table rows
     themselves, or unrelated prose) cannot satisfy an assertion meant for
     this one enumeration. Line wraps are collapsed to single spaces via
-    `_normalize_whitespace` so the semicolon-delimited items can be split
+    `markdown_blocks.collapse` so the semicolon-delimited items can be split
     without an embedded newline breaking one in two.
     """
     doc_text = _devcontainer_docs_text()
@@ -517,4 +504,4 @@ def _provisioning_flow_required_steps_prose() -> str:
         re.DOTALL,
     )
     assert match is not None, "no provisioning-flow exception-step enumeration found"
-    return _normalize_whitespace(match.group(1))
+    return collapse(match.group(1))

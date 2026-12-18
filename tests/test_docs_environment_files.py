@@ -111,10 +111,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import _makefile_text, _normalize_whitespace, _removed_identifiers
+from conftest import _makefile_text, _removed_identifiers
 from devcontainer_config import repo, transport
 from gitignore_check import repo_root
-from markdown_blocks import Record, records, strip_code
+from markdown_blocks import Record, collapse, records, strip_code
 
 _DOC_RELATIVE_PATH = "docs/environment-files.md"
 
@@ -152,7 +152,7 @@ def _secrets_section_text() -> str:
 
 
 def _secrets_section_text_normalized() -> str:
-    return _normalize_whitespace(_secrets_section_text())
+    return collapse(_secrets_section_text())
 
 
 def test_retired_shell_env_caveat_is_absent() -> None:
@@ -462,7 +462,7 @@ def _transport_section_text() -> str:
 
 
 def _transport_section_text_normalized() -> str:
-    return _normalize_whitespace(_transport_section_text())
+    return collapse(_transport_section_text())
 
 
 def _transport_variable_names() -> tuple[str, ...]:
@@ -593,7 +593,7 @@ def _connect_recipe_body() -> str:
     `_cert_status_recipe_body`); this is a fifth, file-local copy for
     `connect-start:`. A shared `_recipe_body(makefile_text, target)` helper in
     `tests/conftest.py`, which this module already imports `_makefile_text`
-    and `_normalize_whitespace` from, would let all five call sites share
+    and `collapse` from, would let all five call sites share
     one implementation. `tests/test_makefile_contract.py` and
     `tests/conftest.py` are outside this unit's Changes Manifest
     (`docs/environment-files.md` and this file only), so that extraction is
@@ -1442,7 +1442,7 @@ def _repo_section_text() -> str:
 
 
 def _repo_section_text_normalized() -> str:
-    return _normalize_whitespace(_repo_section_text())
+    return collapse(_repo_section_text())
 
 
 def _repo_variable_names() -> tuple[str, ...]:

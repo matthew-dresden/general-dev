@@ -337,26 +337,39 @@ def test_each_lint_command_is_exactly_the_pinned_one(variable: str) -> None:
     assert _assignment(variable) == _PINNED_LINT_COMMANDS[variable]
 
 
-def test_every_tool_variable_the_makefile_defines_is_pinned() -> None:
-    defined = set(re.findall(r"^([A-Z]+_LINT)\s*[?:]?=", _makefile(), re.MULTILINE))
-    assert defined == set(_PINNED_LINT_COMMANDS), "a lint command is defined but not pinned"
+# Every way a Makefile can assign a variable. The name is not part of a longer word and not a
+# `$(NAME)` use, so using a lint command is not assigning it.
+_ASSIGNMENT_OPERATORS = ("=", "?=", ":=", "::=", "+=", "!=")
+_ASSIGNMENT_OPERATOR = r"(?P<operator>::=|[:?+!]?=)(?!=)"
+_NOT_PART_OF_A_NAME = r"(?<![\w$.-])"
+
+
+def _assignments(text: str, name: str) -> list[str]:
+    """The operator of each assignment to `name` in `text`, wherever on a line it sits."""
+    pattern = rf"{_NOT_PART_OF_A_NAME}{re.escape(name)}\s*{_ASSIGNMENT_OPERATOR}"
+    return [match.group("operator") for match in re.finditer(pattern, text)]
 
 
 def _lint_assignment_problems(text: str) -> list[str]:
-    """What is wrong with the way `text` assigns the lint commands."""
+    """What is wrong with the way `text` assigns the lint commands.
+
+    Each command is assigned once, with `?=`, and nowhere else. The pin reads the first
+    assignment, so a second line (`SPELL_LINT += --skip=docs`) would narrow the tool and
+    leave the pin untouched; a `:=` or `::=` line would replace it, and `+=` or `!=` extend
+    or compute it. A variable that names a tool and the pin does not know is refused too.
+    """
+    named = rf"{_NOT_PART_OF_A_NAME}(?P<name>[A-Z][A-Z0-9_]*_LINT)\s*{_ASSIGNMENT_OPERATOR}"
+    defined = {match.group("name") for match in re.finditer(named, text)}
     problems = []
-    for name, pinned in _PINNED_LINT_COMMANDS.items():
-        match = re.search(rf"^{name}\s*[?:]?=\s*(.+)$", text, re.MULTILINE)
-        if match is None or match.group(1).strip() != pinned:
-            problems.append(f"{name} is not assigned the pinned command")
-    for name in re.findall(r"^([A-Z]+_LINT)\s*[?:]?=", text, re.MULTILINE):
+    for name in sorted(defined | set(_PINNED_LINT_COMMANDS)):
+        operators = _assignments(text, name)
+        if operators != ["?="]:
+            problems.append(
+                f"{name} is assigned by {operators}; it takes one `?=` line and no more"
+            )
         if name not in _PINNED_LINT_COMMANDS:
             problems.append(f"{name} is defined but not pinned")
     return problems
-
-
-# Every way a Makefile can assign a variable.
-_ASSIGNMENT_OPERATORS = ("=", "?=", ":=", "::=", "+=", "!=")
 
 
 def test_the_makefile_assigns_each_lint_command_once_and_only_once() -> None:

@@ -26,8 +26,8 @@ network (spec Section 10.2; only the lint policy tests download the linters,
 on their first run), so a test drives a probe with recorded command output
 instead of shelling out to whatever the test machine happens to have; and a
 probe's own logic -- which command to issue, how to read its output, what a
-failure means -- is then testable independent
-of any real binary ever being on PATH. `CommandResult.binary_missing` and
+failure means -- is then testable independent of any real binary ever being
+on PATH. `CommandResult.binary_missing` and
 `CommandResult.timed_out` are carried on the result rather than inferred
 from a bare exit code, because "the tool was never on PATH", "the daemon
 never answered in time" and "the tool ran and failed on its own terms" are

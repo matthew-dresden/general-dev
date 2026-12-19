@@ -43,18 +43,23 @@ invocation map: each family's make targets, beside its members.
 - container-
   - Members: `gd-container-local`, `gd-container-remote`, `gd-container-verify`,
     `gd-container-lifecycle`
-  - Drives: `make build`, `make start`, `make restart`, `make reopen`,
-    `make status`, `make check`, `make clean`, `make rebuild`,
-    `make list-containers`; `PROFILE=<name>` selects the container, `ALL=1`
-    takes the fleet forms
+  - Drives: `make build PROFILE=<name>`, `make start PROFILE=<name>`,
+    `make restart PROFILE=<name>`, `make reopen PROFILE=<name>`,
+    `make status`, `make check PROFILE=<name>`, `make clean PROFILE=<name>`,
+    `make rebuild PROFILE=<name>`, `make list-containers`; `PROFILE=<name>`
+    selects the container, `ALL=1` takes the fleet forms of `start`, `stop`,
+    `restart`, `check` and `clean`, and `make status` and
+    `make list-containers` list every profile
 - creds-
   - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
-  - Drives: `make creds-init`, `make push-creds`, `make verify-container`
+  - Drives: `make creds-init PROFILE=<name>`, `make push-creds PROFILE=<name>`,
+    `make verify-container PROFILE=<name>`
 - profile-
   - Members: `gd-profile-create`, `gd-profile-apply`, `gd-profile-doctor`
-  - Drives: `make profile-list`, `make profile-init`, `make profile-check`,
-    `make profile-validate`, `make profile-diff`, `make push-creds`;
-    `PROFILE=<name>` selects the profile
+  - Drives: `make profile-list`, `make profile-init PROFILE=<new>
+    FROM=<existing>`, `make profile-check PROFILE_FILE=<path>`,
+    `make profile-validate PROFILE=<name>`, `make profile-diff PROFILE=<name>`,
+    `make push-creds PROFILE=<name>`; `PROFILE=<name>` selects the profile
 - cert-
   - Members: `gd-cert-lifecycle`
   - Drives: `make cert-ca`, `make cert-client`, `make cert-publish`,
@@ -69,11 +74,14 @@ invocation map: each family's make targets, beside its members.
 
 ## Resolution rules
 
-1. Goal mentions a fresh clone or first run: `gd-project-onboard`.
+1. Goal mentions a fresh clone or first run: `gd-project-onboard`, which ends at
+   the env- setup for the engine and then at `gd-profile-create`.
 2. Goal is about where builds run (this machine, an instance, fleet state,
    or removing an instance): the instance- family, in that order.
 3. Goal is about a container's build, run, state or destruction: the
-   container- family; verification before action.
+   container- family, which names the profile on every target; verification
+   before action. A container is built from a profile, so a goal with no
+   profile yet starts at `gd-profile-create`.
 4. Goal mentions credentials, the keychain or the secrets: the creds-
    family; `gd-creds-doctor` when the question is "is it working".
 5. Goal mentions certificates or expiry: `gd-cert-lifecycle`.

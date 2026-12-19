@@ -2,9 +2,10 @@
 
 `devcontainer_config` imports `gd_kit` (the git hooks, the secret detectors, the shared command
 runner), and this repository reaches both packages through `PYTHONPATH` alone: the root is not a
-package and `make test` installs nothing. A caller that names only the scripts directory therefore
-fails at import time with `ModuleNotFoundError`, and only when that caller runs, which for a shell
-helper is the first time an operator uses it. These cases hold the callers to one definition:
+package and `make test` installs nothing from this repository. A caller that names only the
+scripts directory therefore fails at import time with `ModuleNotFoundError`, and only when that
+caller runs, which for a shell helper is the first time an operator uses it. These cases hold the
+callers to one definition:
 
 - `.devcontainer/remote-docker/lib.sh` defines `RD_PYTHONPATH` once, with both directories, and
   every other remote-docker script uses it rather than rebuilding the path;

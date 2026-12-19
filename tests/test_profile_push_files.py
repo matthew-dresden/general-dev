@@ -103,6 +103,8 @@ def test_managed_settings_modes_survive_a_zero_umask_exec(tmp_path: Path) -> Non
     writers = [call for call in container.calls if call.argv[3:5] == ("write", target)]
     assert len(writers) == 1 and writers[0].root, "the file is root's to write"
     assert container.mode(".git-credentials") == 0o600, "the zero umask widens nothing else"
+    for folder in (".aws", ".config/git"):
+        assert container.mode(folder) == 0o700, f"{folder} was made for a private file"
     assert container.mode(_STORE) == 0o700
     assert container.mode(f"{_STORE}/ZAI_API_KEY.env") == 0o600
 

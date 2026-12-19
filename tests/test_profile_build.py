@@ -332,6 +332,28 @@ def test_project_name_is_not_derived_from_the_folder(tmp_path: Path) -> None:
     assert '-z "${PROJECT_NAME:-}"' not in setter, "the environment cannot change the project name"
 
 
+def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_child() -> None:
+    script = (
+        f'source "{_LIB_SH}"\n'
+        "rd_set_project_name\n"
+        "printf '%s\\n' \"$PROJECT_NAME\"\n"
+        'sh -c \'printf "%s\\n" "$PROJECT_NAME"\'\n'
+    )
+
+    done = subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={**hermetic_git_env(os.environ), "PROJECT_NAME": "named-by-the-environment"},
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [PROJECT, PROJECT], (
+        "the setter's own process and a child it starts both see the pinned name"
+    )
+
+
 # ---------------------------------------------------------------------------
 # the build is one path: seeded from the checkout, carried through the seam
 # ---------------------------------------------------------------------------

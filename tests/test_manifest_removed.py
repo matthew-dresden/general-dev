@@ -12,6 +12,7 @@ This file is the one place the removed names are written, so it is not among the
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -21,7 +22,8 @@ from gitfixtures import run_cli
 from push_wire_support import ROOT
 
 # The names the manifest path was made of. Each is specific enough that it names that path and
-# nothing else in the repository.
+# nothing else in the repository, when it is read as a whole name: the engine manifest has its own
+# `ENGINE_MANIFEST_FILENAME`, which holds `MANIFEST_FILENAME` as a part and is not this one.
 REMOVED_NAMES = (
     "MANIFEST_FILENAME",
     "MANIFEST_EXAMPLE_FILENAME",
@@ -75,9 +77,17 @@ def tracked_files() -> list[Path]:
     return [path for path in paths if path.parts[0] != "tests" and (ROOT / path).is_file()]
 
 
+def names_it(name: str, content: bytes) -> bool:
+    """Whether `content` holds `name` as a whole name, not as the tail or head of a longer one."""
+    return (
+        re.search(rb"(?<![A-Za-z0-9_])" + re.escape(name.encode()) + rb"(?![A-Za-z0-9_])", content)
+        is not None
+    )
+
+
 @pytest.mark.parametrize("name", REMOVED_NAMES)
 def test_a_removed_name_is_in_no_tracked_file_outside_the_tests(name: str) -> None:
-    holders = [str(path) for path in tracked_files() if name.encode() in (ROOT / path).read_bytes()]
+    holders = [str(path) for path in tracked_files() if names_it(name, (ROOT / path).read_bytes())]
 
     assert holders == [], f"{name} is still named in: {holders}"
 

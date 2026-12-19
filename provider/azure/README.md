@@ -36,6 +36,10 @@ exactly three `module` blocks:
   toggle is `true` or from the matching replacement input when it is `false`.
 - `module.compute` is written once and does not know which mode produced the
   values it receives.
+- `module.compute` passes its cloud-init, with the relay listener script that
+  cloud-init embeds, as the virtual machine's `custom_data`. Azure has no
+  in-place update for it, so a change to either replaces the instance on the
+  next `make instance-deploy`.
 
 The compute submodule never takes a CIDR of any kind, and the network submodule
 never takes an image URN: addressing and instance provisioning are strictly

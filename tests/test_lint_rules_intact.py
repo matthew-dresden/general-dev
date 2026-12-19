@@ -587,8 +587,9 @@ def test_no_tracked_file_name_needs_quoting() -> None:
 
 _PYTHON_DIRECTIVE = re.compile(
     r"\bnoqa\b|\bnosec\b|\bskipcq\b|type:\s*ignore|pragma:\s*no\s*(?:cover|branch)"
-    r"|\b(?:pylint|mypy|pyright|ruff|flake8|isort|fmt|yapf|black|coverage):"
-    r"\s*(?:disable|ignore|off|skip|noqa)",
+    r"|\b(?:pylint|pyright|ruff|flake8|isort|fmt|yapf|black|coverage):"
+    r"\s*(?:disable|ignore|off|skip|noqa)"
+    r"|\bmypy:\s*\S",
     re.IGNORECASE,
 )
 

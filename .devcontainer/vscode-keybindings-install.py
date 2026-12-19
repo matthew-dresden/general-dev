@@ -110,7 +110,7 @@ def load_current(path: str) -> list[Binding]:
     return current
 
 
-def identity(binding: Binding) -> tuple[Any, ...]:
+def identity(binding: Binding) -> tuple[object, ...]:
     return tuple(binding.get(field) for field in MATCH_ON)
 
 

@@ -573,7 +573,8 @@ duplicated between the two `.git/hooks/*` files.
 Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
-  every tracked file it covers, except bandit, which skips `tests/` ([issue
+  every tracked file it covers, and mypy runs over every tracked Python file.
+  The one exception is bandit, which skips `tests/` ([issue
   #66](https://github.com/matthew-dresden/general-dev/issues/66)). A finding is
   fixed in the code or the document and never hidden.
 - The only skips are bandit's four, each approved by a human and each removed by
@@ -583,8 +584,9 @@ Every linter runs with its rules intact.
   within a document, and there is no inline HTML.
 - `tests/test_lint_rules_intact.py` pins this: it fails when a config disables,
   ignores or loosens a rule, when a tool is handed fewer files than git tracks,
-  and when a seeded long line, bold heading, inline HTML or em dash does not
-  make `make lint` fail.
+  and when a seeded long line, bold heading, inline HTML or em dash, or a type
+  error in each kind of tracked Python file (a test, a script, a hook, a
+  provider script and both packages), does not make `make lint` fail.
 
 Installing is idempotent: a second `make hooks-install` leaves the hooks
 byte-identical, and it refuses to overwrite a hook it did not write, in case a

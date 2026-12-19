@@ -47,7 +47,7 @@ deployment, not the developer. For that reason this skill declares no
 precedent `gd-instance-list` states for a question that belongs to
 something other than the `answers` schema; the local development-machine
 interview those schemas govern is `gd-env-setup-local`'s and
-`gd-env-setup-remote`'s, and this skill requires the three private files to
+`gd-env-setup-remote`'s, and this skill requires the two private files to
 verify clean before it provisions anything rather than rendering them
 itself.
 
@@ -55,7 +55,7 @@ itself.
 
 - Probe and verify local configuration
   - What this skill runs: `hostprobe`, `verify.verify_all`
-  - Notes: The machine probe plus the azure CLI presence check; the three
+  - Notes: The machine probe plus the azure CLI presence check; the two
     private files must verify clean before anything is provisioned.
 - Verify the azure login
   - What this skill runs: `az account show` through `hostprobe`'s runner
@@ -93,8 +93,10 @@ itself.
     and points docker and VS Code at the engine.
 - Handshake and handoff
   - What this skill runs: The docker version handshake, then name
-    `make build INSTANCE=<name>`
-  - Notes: This skill never runs the build.
+    `gd-profile-create` for a profile whose `engine` names `<name>`, then
+    `make build PROFILE=<name>`
+  - Notes: This skill never runs either. The profile names its own engine, so
+    the build needs no `INSTANCE`.
 
 ## Checks
 
@@ -105,7 +107,7 @@ itself.
   - Remedy: State `az login`, wait for the operator to complete the browser
     login, then re-probe before continuing. Never proceed on the assumption the
     login succeeded.
-- the three private files complete and consistent
+- the two private files complete and consistent
   - Prevents: a build whose rendered configuration disagrees with the machine
     that pushed it
   - Failure message: `verify.verify_all` reports a finding naming the file and
@@ -144,7 +146,7 @@ itself.
     for the operator; never restart the forward on top of a listener that will
     not run.
 - docker answers over the relay forward
-  - Prevents: `make build INSTANCE=<name>`, and every command that needs the
+  - Prevents: `make build PROFILE=<name>`, and every command that needs the
     daemon reachable through the relay
   - Failure message: `docker version` did not answer within
     `DOCKER_HANDSHAKE_TIMEOUT` over the forwarded port
@@ -159,7 +161,7 @@ itself.
    tools, and the configured docker contexts, plus the azure CLI, this
    path's one extra tool (`brew install azure-cli` installs it). Follow the
    `## Checks` remedy for any failure before continuing.
-2. Verify the three private files with `verify.verify_all`. They must be
+2. Verify the two private files with `verify.verify_all`. They must be
    complete, placeholder-free and mutually consistent before anything is
    provisioned; where a finding's remedy is a re-render, name the setup
    skill that owns it and stop.
@@ -223,8 +225,10 @@ itself.
     addresses, bounded by `DOCKER_HANDSHAKE_TIMEOUT`, reporting the server
     version reached. On a 401 first, apply the `## Checks` remedy: `az
     login`, wait, then `make connect-refresh INSTANCE=<name>`, and re-probe.
-13. End by naming `make build INSTANCE=<name>`, then VS Code → **Dev
-    Containers: Attach to Running Container…**. This skill runs neither.
+13. End by naming `gd-profile-create`, for a container that has no profile whose
+    `engine` names `<name>` yet, then `make build PROFILE=<name>` and
+    `make reopen PROFILE=<name>`, which attaches VS Code by the container's name.
+    This skill runs none of them.
 
 ## Failure semantics
 

@@ -87,11 +87,12 @@ QUALITY
   make lint-types         host    mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list.
   make lint-security      host    bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code.
   make lint-workflows     host    actionlint over .github/workflows, with shellcheck over the shell in each run step.
-  make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list.
+  make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list.
   make format             host    Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left.
   make lint-spell         host    US English spelling over this repo's markdown. SPELL_FILES overrides the set.
   make spell-fix          host    Auto-fix spelling, British-to-American included, in the same set. Rewrites the files.
   make hooks-install      host    Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write.
+  make hooks-check        host    Check the installed hooks match what hooks-install writes. It writes nothing.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
   make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
   make test               host    Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run.
@@ -103,6 +104,9 @@ RELEASE AND GITHUB
   make pr-title           host    Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs.
   make github-verify      host    Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed.
   make github-apply       host    Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first.
+
+PROFILES
+  make profile-check      host    Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid.
 
 SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved
   make skills-install     host    Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime
@@ -123,7 +127,7 @@ TARGETS                   REQUIREMENTS
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli
   lint                    uv                                      brew install uv
-  test                    uv, zsh   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
+  test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
 
   Every target checks what it needs and fails with the command that installs it.
 

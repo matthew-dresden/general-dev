@@ -54,11 +54,9 @@ seed ~/.git-credentials. No resolved value ever reaches stdout, stderr,
 argv or a log line on any of these paths: the fragment files are the only
 place a value is written down.
 
-`hooks-install` and `hooks-check` (spec Section 4.5) wrap
-`gd_kit.githooks.install_hooks` and `.hooks_status`:
-`hooks-install` writes the pre-commit and pre-push hooks and `hooks-check`
-reports whether the installed hooks still match what `hooks-install` would
-write, without rewriting them. `hooks-pre-push` (spec Section 4.6) is what
+The hooks are installed and checked by the kit's own commands, `python3 -m gd_kit.githooks
+install` and `check`, which `make hooks-install` and `make hooks-check` run, so this module keeps
+no copy of either. `hooks-pre-push` (spec Section 4.6) is what
 the pre-push hook itself execs (via `make hooks-run-push`): it reads git's
 own pre-push stdin contract, derives the pushed range for every ref with
 `gd_kit.githooks.ranges_from_push_refs`, and scans each range
@@ -123,13 +121,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from pathlib import Path
 
-from gd_kit.githooks import (
-    HOOK_NAMES,
-    GitHooksError,
-    hooks_status,
-    install_hooks,
-    ranges_from_push_refs,
-)
+from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -180,18 +172,6 @@ _LINT_SECRETS_RANGE_HELP = (
 _LINT_SECRETS_STAGED_HELP = (
     "Scan the content staged for the next commit (the git index). This is "
     "the default when neither --staged nor --range is given."
-)
-
-_HOOKS_INSTALL_DESCRIPTION = (
-    "Writes the pre-commit and pre-push hooks under .git/hooks, executable. "
-    "Idempotent: a second run leaves byte-identical content. Refuses to "
-    "overwrite a hook it did not author, in case it is a developer's own hook."
-)
-
-_HOOKS_CHECK_DESCRIPTION = (
-    "Reports, for each hook, whether the installed content still matches "
-    "what 'hooks-install' would write, without rewriting it. Exits 1 if any "
-    "hook has drifted or is not installed, 0 if every hook matches."
 )
 
 _HOOKS_PRE_PUSH_DESCRIPTION = (
@@ -411,20 +391,6 @@ def _build_parser() -> argparse.ArgumentParser:
     mode_group.add_argument("--staged", action="store_true", help=_LINT_SECRETS_STAGED_HELP)
     mode_group.add_argument("--range", metavar="<a>..<b>", help=_LINT_SECRETS_RANGE_HELP)
     lint_secrets_parser.set_defaults(handler=_run_lint_secrets)
-
-    hooks_install_parser = subparsers.add_parser(
-        "hooks-install",
-        help="Install the pre-commit and pre-push hooks (spec Section 4.5).",
-        description=_HOOKS_INSTALL_DESCRIPTION,
-    )
-    hooks_install_parser.set_defaults(handler=_run_hooks_install)
-
-    hooks_check_parser = subparsers.add_parser(
-        "hooks-check",
-        help="Report whether the installed hooks match what hooks-install would write.",
-        description=_HOOKS_CHECK_DESCRIPTION,
-    )
-    hooks_check_parser.set_defaults(handler=_run_hooks_check)
 
     hooks_pre_push_parser = subparsers.add_parser(
         "hooks-pre-push",
@@ -1275,34 +1241,6 @@ def _run_lint_secrets(args: argparse.Namespace) -> int:
     report = run_staged_scan(root)
     print(render_lint_report(report))
     return 1 if report.findings else 0
-
-
-def _run_hooks_install(args: argparse.Namespace) -> int:
-    """Install both hooks under the current repository root; always exits 0.
-
-    `install_hooks` itself raises `GitHooksError` on any real failure
-    (an unwritable `.git/hooks`, or a hook it did not author), which `main`
-    converts into a non-zero exit code -- there is no failure this handler
-    reports as anything but that exception.
-    """
-    root = repo.find_root(Path.cwd())
-    for path in install_hooks(root):
-        print(f"[DONE] installed {path.relative_to(root)}")
-    return 0
-
-
-def _run_hooks_check(args: argparse.Namespace) -> int:
-    """Report each hook's drift status under the current repository root.
-
-    Exits 1 if any hook is missing or does not match what `install_hooks`
-    would write, 0 if every hook matches (AC-FUNC-003).
-    """
-    root = repo.find_root(Path.cwd())
-    status = hooks_status(root)
-    for hook_name in HOOK_NAMES:
-        state = "match" if status[hook_name] else "drift"
-        print(f"[HOOKS] {hook_name}: {state}")
-    return 0 if all(status.values()) else 1
 
 
 def _run_hooks_pre_push(args: argparse.Namespace) -> int:

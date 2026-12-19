@@ -1,0 +1,6 @@
+{
+  "env": {
+    "EXAMPLE_TEMPLATE_FLAG": "1"
+  },
+  "model": "example-model"
+}

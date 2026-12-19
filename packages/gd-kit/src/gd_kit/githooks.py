@@ -5,7 +5,11 @@ authorship marker naming this module, so `install_hooks` can tell its own work a
 developer's own hook later. Each hook does one thing, `exec make <target>`, so a repository needs
 only those two make targets and nothing else from this package: pre-commit execs `make hooks-run`,
 and pre-push execs `make hooks-run-push`, a different target, because it has to scan a range that
-only pre-push knows. `ranges_from_push_refs` reads git's own pre-push stdin contract, one
+only pre-push knows. The hook also names, in a comment, the make target that installed it. That
+target is the repository's own, so the kit does not name it: it is a parameter (`install_target`) of
+every function that renders or compares a hook. The name ends up in a line of a shell script, so
+one that is not a plain target name is refused before anything is written.
+`ranges_from_push_refs` reads git's own pre-push stdin contract, one
 `<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed, and turns it into the
 `<a>..<b>` ranges `gd_kit.secrets_scan.scan_range` understands.
 
@@ -44,14 +48,26 @@ The subprocess wrapper and the empty-tree derivation are not reimplemented here:
 `gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back as
 `GitHooksError`. That includes the merge-base call, whose "no common ancestor" exit code is the one
 outcome `run_git` is told to tolerate.
+
+The module is also a command, `python3 -m gd_kit.githooks`, so a repository calls the kit and writes
+no glue. `install --install-target <target>` writes the hooks, `check --install-target <target>`
+reports which hooks still match what `install` would write, and `pre-push` reads git's pre-push
+standard input, derives each range and scans it with every generic detector the kit ships. `--root`
+names the repository and defaults to the one the working directory is in. An exit of 0 is clean, 1
+is a finding or a drifted hook, and 2 is a command that could not run, with `ERROR:` and a remedy on
+standard error.
 """
 
 from __future__ import annotations
 
+import argparse
 import re
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
-from gd_kit.gitcmd import empty_tree_object_id, run_git
+from gd_kit import secrets_scan
+from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
 
 # The order `install_hooks` writes hooks in and `hooks_status` reports on;
 # also the order the former Makefile inline loop used, preserved here so
@@ -92,9 +108,14 @@ def _carries_a_known_marker(text: str) -> bool:
 _HOOK_TEMPLATE = (
     "#!/usr/bin/env sh\n"
     f"{_AUTHOR_MARKER}\n"
-    '# Installed by "make hooks-install". Runs the same checks "make {target}" runs.\n'
+    '# Installed by "make {install_target}". Runs the same checks "make {target}" runs.\n'
     "exec make {target}\n"
 )
+
+# What a make target name the caller supplies may be. The name is written into a comment line of a
+# shell script, so it starts with a letter or a digit, which also keeps it from reading as an
+# option, and holds only characters that can neither end the comment nor change the line's meaning.
+_TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 # git pads an unset object id with zeros to the hash algorithm's length (40
 # for SHA-1, 64 for SHA-256); matching on "one or more zero digits" instead
@@ -119,17 +140,37 @@ class GitHooksError(RuntimeError):
     """
 
 
-def hook_body(hook_name: str) -> str:
+def _require_target_name(install_target: str) -> None:
+    """Refuse an `install_target` that is not a plain make target name.
+
+    Raises:
+        GitHooksError: if `install_target` does not match `_TARGET_NAME`.
+    """
+    if _TARGET_NAME.fullmatch(install_target) is None:
+        raise GitHooksError(
+            f"ERROR: install target {install_target!r} is not a make target name\n"
+            "The hook names the target that installed it in a comment line of a shell script, "
+            "so the name must start with a letter or a digit and hold only letters, digits, "
+            "'.', '_' and '-'.\n"
+            "Pass the name of the make target that runs the install."
+        )
+
+
+def hook_body(hook_name: str, *, install_target: str) -> str:
     """The full text of the `hook_name` hook, rendered from one shared template.
 
     Both `pre-commit` and `pre-push` come from `_HOOK_TEMPLATE`, differing
     only in which make target they exec; nothing about the
     shebang, the authorship marker, or the installed-by comment can drift
     between the two, because there is only one place either is written.
+    `install_target` is the repository's make target that installs the hooks,
+    named in the installed-by comment; the kit does not name it.
 
     Raises:
-        GitHooksError: if `hook_name` is not one of `HOOK_NAMES`.
+        GitHooksError: if `hook_name` is not one of `HOOK_NAMES`, or if
+            `install_target` is not a plain make target name.
     """
+    _require_target_name(install_target)
     target = _HOOK_TARGETS.get(hook_name)
     if target is None:
         raise GitHooksError(
@@ -138,7 +179,7 @@ def hook_body(hook_name: str) -> str:
             "Pass one of those names, or add the new hook to HOOK_NAMES and "
             "_HOOK_TARGETS together before calling this again."
         )
-    return _HOOK_TEMPLATE.format(target=target)
+    return _HOOK_TEMPLATE.format(install_target=install_target, target=target)
 
 
 def _hooks_dir(root: Path) -> Path:
@@ -146,16 +187,16 @@ def _hooks_dir(root: Path) -> Path:
     return root / ".git" / "hooks"
 
 
-def _read_hook_text(path: Path, *, make_target: str) -> str | None:
+def _read_hook_text(path: Path, *, then: str) -> str | None:
     """`path`'s decoded text if it exists, `None` if it does not.
 
     Both `install_hooks` and `hooks_status` need "read whatever hook is
-    already on disk, if any, as text", differing only in which make target
-    belongs in the remediation line if decoding fails; that shape lives
-    here once so a hook that is not valid UTF-8 -- a developer's own hook
-    is under no obligation to be one -- becomes a `GitHooksError` naming the
-    file and a remedy in exactly one place, not two, and never an unhandled
-    `UnicodeDecodeError`.
+    already on disk, if any, as text", differing only in what the operator
+    does once the file is out of the way (`then`, the end of the remediation
+    sentence); that shape lives here once so a hook that is not valid UTF-8 --
+    a developer's own hook is under no obligation to be one -- becomes a
+    `GitHooksError` naming the file and a remedy in exactly one place, not
+    two, and never an unhandled `UnicodeDecodeError`.
 
     Raises:
         GitHooksError: if `path` exists but its content cannot be decoded
@@ -168,13 +209,16 @@ def _read_hook_text(path: Path, *, make_target: str) -> str | None:
     except UnicodeDecodeError as exc:
         raise GitHooksError(
             f"ERROR: {path} is not valid UTF-8\n"
-            f"{make_target} could not decode the existing content of {path}: {exc}\n"
-            f"Move {path} aside or remove it yourself, then re-run 'make {make_target}'."
+            f"The existing content of {path} could not be decoded: {exc}\n"
+            f"Move {path} aside or remove it yourself, then {then}."
         ) from exc
 
 
-def install_hooks(root: Path) -> tuple[Path, ...]:
+def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
     """Write both hooks under `root`'s `.git/hooks`, executable; the paths written.
+
+    `install_target` is the repository's make target that runs this install:
+    the hooks name it, and the remedies below tell the operator to re-run it.
 
     Idempotent: a hook already holding exactly the content
     `hook_body` would render is left untouched rather than rewritten, so a
@@ -186,10 +230,12 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
     wrote is a developer's own work, not this control's to replace.
 
     Raises:
-        GitHooksError: if `.git/hooks` cannot be created or written to; if
-            an existing hook's content cannot be decoded as UTF-8; or if an
-            existing hook's content lacks the authorship marker.
+        GitHooksError: if `install_target` is not a plain make target name; if
+            `.git/hooks` cannot be created or written to; if an existing
+            hook's content cannot be decoded as UTF-8; or if an existing
+            hook's content lacks the authorship marker.
     """
+    bodies = {name: hook_body(name, install_target=install_target) for name in HOOK_NAMES}
     hooks_dir = _hooks_dir(root)
     try:
         hooks_dir.mkdir(parents=True, exist_ok=True)
@@ -204,9 +250,9 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
 
     written: list[Path] = []
     for hook_name in HOOK_NAMES:
-        expected = hook_body(hook_name)
+        expected = bodies[hook_name]
         path = hooks_dir / hook_name
-        existing = _read_hook_text(path, make_target="hooks-install")
+        existing = _read_hook_text(path, then=f"re-run 'make {install_target}'")
         if existing is not None:
             if existing == expected:
                 written.append(path)
@@ -217,7 +263,7 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
                     "install_hooks refuses to overwrite a hook it did not author, "
                     "in case it is a developer's own hook.\n"
                     f"Move {path} aside or remove it yourself, then re-run "
-                    "'make hooks-install'."
+                    f"'make {install_target}'."
                 )
         try:
             path.write_text(expected, encoding="utf-8")
@@ -233,23 +279,26 @@ def install_hooks(root: Path) -> tuple[Path, ...]:
     return tuple(written)
 
 
-def hooks_status(root: Path) -> dict[str, bool]:
+def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
     """Whether each hook under `root` currently matches what `install_hooks` would write.
+
+    `install_target` is the one `install_hooks` is given: the hook text names
+    it, so a hook installed under another target counts as drifted.
 
     Read-only: this never writes, so running it to look for
     drift cannot itself introduce drift. A missing hook counts as not
     matching, the same as one whose content has been edited.
 
     Raises:
-        GitHooksError: if an existing hook's content cannot be decoded as
-            UTF-8.
+        GitHooksError: if `install_target` is not a plain make target name, or
+            if an existing hook's content cannot be decoded as UTF-8.
     """
     hooks_dir = _hooks_dir(root)
     status: dict[str, bool] = {}
     for hook_name in HOOK_NAMES:
-        path = hooks_dir / hook_name
-        existing = _read_hook_text(path, make_target="hooks-check")
-        status[hook_name] = existing is not None and existing == hook_body(hook_name)
+        expected = hook_body(hook_name, install_target=install_target)
+        existing = _read_hook_text(hooks_dir / hook_name, then="check again")
+        status[hook_name] = existing is not None and existing == expected
     return status
 
 
@@ -315,7 +364,7 @@ def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, .
     if not remote_ids:
         return empty_tree_object_id(root, error_type=GitHooksError)
     stdout = run_git(
-        ["merge-base", local_sha, *remote_ids],
+        ["merge-base", END_OF_OPTIONS, local_sha, *remote_ids],
         root=root,
         error_type=GitHooksError,
         tolerated_exit_code=_MERGE_BASE_NO_COMMON_ANCESTOR_EXIT_CODE,
@@ -385,3 +434,103 @@ def ranges_from_push_refs(stdin_text: str, root: Path) -> tuple[str, ...]:
             base = remote_sha
         ranges.append(f"{base}..{local_sha}")
     return tuple(ranges)
+
+
+# --- The command ---
+#
+# `python3 -m gd_kit.githooks` installs the hooks, checks them, and runs what the pre-push hook
+# runs, so a repository that has no detector of its own calls the kit instead of writing glue.
+
+_EXIT_CLEAN = 0
+_EXIT_FINDING = 1
+_EXIT_ERROR = 2
+
+_COMMAND_INSTALL = "install"
+_COMMAND_CHECK = "check"
+_COMMAND_PRE_PUSH = "pre-push"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog=f"python3 -m {_MODULE_NAME}",
+        description=(
+            "Install the pre-commit and pre-push hooks, check them, or run the pre-push scan. "
+            "Exit 0 if clean, 1 if a hook has drifted or a secret was found, 2 if the command "
+            "could not run."
+        ),
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    install = commands.add_parser(
+        _COMMAND_INSTALL,
+        help="write both hooks under .git/hooks",
+        description="Write both hooks, executable. A second run leaves them byte-identical, and a "
+        "hook this module did not write is refused rather than overwritten.",
+    )
+    check = commands.add_parser(
+        _COMMAND_CHECK,
+        help="report whether each hook matches what install would write",
+        description="Print `<hook>: match` or `<hook>: drift` for each hook and write nothing.",
+    )
+    pre_push = commands.add_parser(
+        _COMMAND_PRE_PUSH,
+        help="scan the range of every ref git lists on standard input",
+        description="Read git's pre-push standard input, derive the range of each ref and scan "
+        "every commit in it with every generic detector.",
+    )
+    for command in (install, check):
+        command.add_argument(
+            "--install-target",
+            required=True,
+            metavar="TARGET",
+            help="the make target of this repository that runs the install; the hooks name it",
+        )
+    for command in (install, check, pre_push):
+        command.add_argument(
+            "--root",
+            type=Path,
+            default=None,
+            help="a directory inside the repository (default: the working directory)",
+        )
+    return parser
+
+
+def _install(root: Path, install_target: str) -> int:
+    for path in install_hooks(root, install_target=install_target):
+        print(f"installed {path.relative_to(root)}")
+    return _EXIT_CLEAN
+
+
+def _check(root: Path, install_target: str) -> int:
+    status = hooks_status(root, install_target=install_target)
+    for hook_name in HOOK_NAMES:
+        print(f"{hook_name}: {'match' if status[hook_name] else 'drift'}")
+    return _EXIT_CLEAN if all(status.values()) else _EXIT_FINDING
+
+
+def _pre_push(root: Path) -> int:
+    detectors = secrets_scan.select_detectors()
+    found = False
+    for revision_range in ranges_from_push_refs(sys.stdin.read(), root):
+        scan = secrets_scan.scan_range(root, revision_range, detectors)
+        print(secrets_scan.render_range_report(scan))
+        found = found or bool(scan.findings)
+    return _EXIT_FINDING if found else _EXIT_CLEAN
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command line and return its exit status; see the module docstring."""
+    arguments = _parser().parse_args(argv)
+    try:
+        root = repository_root(arguments.root or Path.cwd(), error_type=GitHooksError)
+        if arguments.command == _COMMAND_INSTALL:
+            return _install(root, arguments.install_target)
+        if arguments.command == _COMMAND_CHECK:
+            return _check(root, arguments.install_target)
+        return _pre_push(root)
+    except (GitHooksError, secrets_scan.SecretScanError) as error:
+        print(error, file=sys.stderr)
+        return _EXIT_ERROR
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

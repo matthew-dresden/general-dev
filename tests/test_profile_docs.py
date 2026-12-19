@@ -1,0 +1,479 @@
+"""`docs/profiles.md` and the decision record behind profiles, held to the code they describe.
+
+The page is the one place the profile schema is written down, so what it says is checked against
+what exists: the example is the fixture profile and so it validates, every key of the schema and
+every value a field accepts is named, each rendered file shown is what the renderer writes for that
+example, every make target named exists, and no other document restates the schema. The record
+carries the sections a record needs and the decision it exists to keep.
+
+It reads files and renders in memory.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import _makefile_text
+from devcontainer_config.repo import find_root
+from gd_kit.semver import NAME_GRAMMAR
+from markdown_blocks import blocks, collapse
+from profile_support import (
+    FIXTURE,
+    SOURCE,
+    changed,
+    fixture_document,
+    golden,
+    profile_module,
+    realize,
+)
+
+_PAGE = Path("docs") / "profiles.md"
+_ADR = Path("docs") / "adr" / "0003-profiles.md"
+_KIT_PAGE = Path("docs") / "gd-kit.md"
+_ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
+_REQUIRED_HEADINGS = (
+    "## Example profile",
+    "## Schema reference",
+    "## Cross-field rules",
+    "## What the renderers write",
+    "## Desired state and difference",
+    "## Checking a profile",
+)
+
+
+def _root() -> Path:
+    return find_root(Path(__file__).resolve().parent)
+
+
+def _text(relative: Path) -> str:
+    return (_root() / relative).read_text(encoding="utf-8")
+
+
+def _fence_after(heading: str, page: str | None = None) -> str:
+    """The body of the first fenced block after the line that starts with `heading`."""
+    lines = (_text(_PAGE) if page is None else page).splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(heading))
+    opening = next(i for i in range(start, len(lines)) if lines[i].startswith("```"))
+    closing = next(i for i in range(opening + 1, len(lines)) if lines[i].startswith("```"))
+    return "\n".join(lines[opening + 1 : closing]) + "\n"
+
+
+def _schema_keys(document: dict[str, Any]) -> set[str]:
+    """Every key the schema fixes, leaving out the names a profile's author chooses."""
+    chosen = {
+        ("github", "accounts"),
+        ("github", "orgs"),
+        ("secrets",),
+        ("aws", "profiles"),
+    }
+    keys: set[str] = set()
+
+    def walk(node: object, path: tuple[str, ...]) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if path not in chosen:
+                    keys.add(key)
+                walk(value, (*path, key) if path not in chosen else (*path, "*"))
+
+    walk(document, ())
+    return keys
+
+
+def _documents() -> list[dict[str, Any]]:
+    """The fixture, a Bedrock profile and a profile on a remote instance: every key between them."""
+    bedrock = {
+        "provider": "bedrock",
+        "bedrock": {"aws_profile": "example-dev", "region": "us-east-1"},
+    }
+    return [
+        fixture_document(),
+        changed(fixture_document(), (("claude",), bedrock)),
+        changed(fixture_document(), (("engine",), {"instance": "remote-one"})),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# the page
+# ---------------------------------------------------------------------------
+
+
+def test_the_page_exists_and_says_something() -> None:
+    assert _text(_PAGE).strip()
+
+
+@pytest.mark.parametrize("heading", _REQUIRED_HEADINGS)
+def test_the_page_has_the_section(heading: str) -> None:
+    assert re.search(rf"^{re.escape(heading)}$", _text(_PAGE), re.MULTILINE), heading
+
+
+def test_the_example_is_the_fixture_profile_and_validates() -> None:
+    module = profile_module()
+    example = json.loads(realize(_fence_after("## Example profile")))
+
+    assert example == fixture_document()
+    assert module.parse_profile(example, name="example").claude.provider == "anthropic-oauth"
+
+
+def test_every_json_example_on_the_page_that_is_a_profile_validates() -> None:
+    module = profile_module()
+    blocks = re.findall(r"```json\n(.*?)```", _text(_PAGE), re.DOTALL)
+    profiles = [json.loads(realize(block)) for block in blocks if '"schema"' in block]
+
+    assert len(profiles) >= 2, "the page shows the fixture and a Bedrock profile at least"
+    for document in profiles:
+        assert module.parse_profile(document, name="example")
+
+
+def test_a_bedrock_example_is_shown() -> None:
+    blocks = re.findall(r"```json\n(.*?)```", _text(_PAGE), re.DOTALL)
+
+    assert any(
+        json.loads(realize(block)).get("claude", {}).get("provider") == "bedrock"
+        for block in blocks
+        if '"schema"' in block
+    )
+
+
+def test_every_key_of_the_schema_is_named() -> None:
+    page = _text(_PAGE)
+    keys = set().union(*(_schema_keys(document) for document in _documents()))
+
+    missing = sorted(key for key in keys if f"`{key}`" not in page)
+
+    assert missing == []
+    assert {"instance", "bedrock", "aws_profile", "sso_start_url"} <= keys
+
+
+def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
+    page = _text(_PAGE)
+    model = profile_module("model")
+    secret_entry = profile_module("secret_entry")
+    fixed = [
+        *model.CLAUDE_PROVIDERS,
+        *model.OPENCODE_PROVIDERS,
+        *model.AWS_OUTPUTS,
+        *secret_entry.GITHUB_TOKEN_NAMES,
+        *model.PROVIDER_SECRETS.values(),
+        secret_entry.SOURCE_KEYCHAIN,
+        profile_module().DEFAULT_IDENTITY_SCOPE,
+    ]
+
+    missing = sorted(value for value in fixed if f"`{value}`" not in page)
+
+    assert missing == []
+
+
+def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:
+    """The page names the two a profile adds and links the rest, so the rest are on that page."""
+    manifest = _text(Path("docs") / "environment-files.md")
+    secret_entry = profile_module("secret_entry")
+
+    missing = sorted(
+        name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" not in manifest
+    )
+
+    assert missing == []
+    assert set(secret_entry.PROFILE_RESERVED_SECRET_NAMES) == {
+        *secret_entry.RESERVED_SECRET_NAMES,
+        *secret_entry.GITHUB_TOKEN_NAMES,
+    }
+
+
+def test_the_grammars_the_code_enforces_are_stated() -> None:
+    page = _text(_PAGE)
+
+    assert NAME_GRAMMAR in page
+    assert "`repo`" in page
+
+
+# A hard tab in a markdown file is a lint finding, so the page shows the tab git config files are
+# indented with as four spaces, and says so.
+_TAB_SHOWN_AS = " " * 4
+
+
+@pytest.mark.parametrize(
+    ("heading", "name"),
+    [
+        ("### `~/.config/git/config`", "git-credential-config"),
+        ("### `~/.config/git/profile-identity`", "git-profile-identity"),
+        ("### `~/.config/git/identity-<account>`", "git-identity-work-user"),
+        ("### The include stanza in `~/.gitconfig`", "git-include-stanza"),
+        ("### `~/.aws/config`", "aws-config"),
+    ],
+)
+def test_each_rendered_file_shown_is_what_the_renderer_writes_for_the_example(
+    heading: str, name: str
+) -> None:
+    assert realize(_fence_after(heading)) == golden(name).replace("\t", _TAB_SHOWN_AS)
+
+
+def test_the_page_says_a_tab_is_shown_as_four_spaces() -> None:
+    page = _text(_PAGE)
+
+    assert "tab" in page
+    assert "four spaces" in page
+    assert "\t" not in page
+
+
+def test_the_claude_and_opencode_sections_name_what_they_write() -> None:
+    page = _text(_PAGE)
+
+    for name in (
+        "/etc/claude-code/managed-settings.json",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "ZAI_ENABLED",
+        "OPENROUTER_ENABLED",
+    ):
+        assert f"`{name}`" in page, name
+
+
+def test_the_page_names_the_functions_a_later_unit_calls() -> None:
+    page = _text(_PAGE)
+
+    for name in (
+        "load_profile",
+        "parse_profile",
+        "render_credential_config",
+        "render_identity",
+        "ensure_identity_include",
+        "render_aws_config",
+        "render_claude_settings",
+        "render_opencode_toggles",
+        "desired_state",
+        "diff",
+    ):
+        assert f"`{name}" in page, name
+
+
+def test_every_make_target_the_page_names_exists() -> None:
+    defined = set(re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", _makefile_text(), re.MULTILINE))
+    named = set(re.findall(r"`make ([a-z][a-z0-9-]*)", _text(_PAGE)))
+
+    assert "profile-check" in named
+    assert named <= defined, sorted(named - defined)
+
+
+def test_the_page_gives_the_command_the_profiles_repository_runs() -> None:
+    assert "python3 -m gd_kit.profile validate" in _text(_PAGE)
+
+
+def test_the_page_says_no_value_belongs_in_a_profile() -> None:
+    page = _text(_PAGE).lower()
+
+    assert "names only" in page
+    assert "never a value" in page or "no value" in page
+
+
+# ---------------------------------------------------------------------------
+# reachable, and stated once
+# ---------------------------------------------------------------------------
+
+
+def test_the_readme_links_the_page_and_lists_it_in_the_layout() -> None:
+    readme = _text(Path("README.md"))
+
+    assert "(docs/profiles.md)" in readme
+    layout = readme.split("## Layout", 1)[1]
+    assert "`docs/profiles.md`" in layout
+    assert "0003-profiles.md" in layout
+
+
+def test_the_kit_page_lists_the_profile_module_and_links_the_page_instead_of_the_schema() -> None:
+    kit = _text(_KIT_PAGE)
+    (entry,) = [item for item in blocks(kit) if item.startswith("- `profile`:")]
+
+    assert "profiles.md" in entry
+    assert "sso_start_url" not in kit
+    assert "anthropic-api-key" not in kit
+
+
+def test_no_document_other_than_the_page_restates_the_schema() -> None:
+    schema_only = ("sso_start_url", "OPENROUTER_ENABLED", "aws_profile")
+    holders = [
+        str(relative)
+        for relative in (
+            Path("README.md"),
+            *sorted(path.relative_to(_root()) for path in (_root() / "docs").glob("*.md")),
+        )
+        if all(token in _text(relative) for token in schema_only)
+    ]
+
+    assert holders == [str(_PAGE)]
+
+
+@pytest.mark.parametrize("relative", [_PAGE, _ADR])
+def test_every_relative_link_in_the_document_resolves(relative: Path) -> None:
+    text = _text(relative)
+    broken = [
+        target
+        for target in re.findall(r"\]\((?!https?://|#|mailto:)([^)\s#]+)", text)
+        if not ((_root() / relative).parent / target).resolve().exists()
+    ]
+
+    assert broken == []
+
+
+# ---------------------------------------------------------------------------
+# the decision record
+# ---------------------------------------------------------------------------
+
+
+def test_the_record_has_the_sections_a_record_needs() -> None:
+    text = _text(_ADR)
+
+    assert text.startswith("# ")
+    for section in _ADR_SECTIONS:
+        assert section in text, section
+
+
+def test_the_record_keeps_the_decisions_it_exists_to_keep() -> None:
+    text = _text(_ADR).lower()
+
+    for fact in (
+        "private profiles repository",
+        "one profile per container",
+        "names only",
+        "never a value",
+        "declarative",
+        "anthropic-oauth",
+        "default",
+    ):
+        assert fact in text, fact
+
+
+def test_the_record_links_the_schema_instead_of_repeating_it() -> None:
+    text = _text(_ADR)
+
+    assert "profiles.md" in text
+    assert "sso_start_url" not in text
+
+
+def test_the_page_links_the_record_and_the_record_links_the_page() -> None:
+    assert "adr/0003-profiles.md" in _text(_PAGE)
+    assert "../profiles.md" in _text(_ADR)
+
+
+def test_the_fixture_the_page_shows_is_the_one_on_disk() -> None:
+    shown = json.loads(realize(_fence_after("## Example profile")))
+
+    assert FIXTURE.is_file()
+    assert json.loads(realize(SOURCE.read_text(encoding="utf-8"))) == shown
+
+
+def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_number() -> None:
+    tracked = [
+        SOURCE,
+        *sorted((SOURCE.parent.parent / "golden").iterdir()),
+        _root() / _PAGE,
+    ]
+
+    for path in tracked:
+        assert re.search(r"\b\d{12}\b", path.read_text(encoding="utf-8")) is None, path
+
+
+# ---------------------------------------------------------------------------
+# what each sentence says is what the code does
+# ---------------------------------------------------------------------------
+
+
+def _squashed(relative: Path) -> str:
+    return collapse(_text(relative))
+
+
+_ADR = Path("docs") / "adr" / "0003-profiles.md"
+
+
+def test_the_example_is_said_to_be_valid_once_its_placeholders_are_replaced() -> None:
+    text = _squashed(_PAGE)
+
+    assert "valid once each placeholder is replaced with twelve digits" in text
+    assert "This is a complete, valid profile." not in text
+
+
+def test_the_page_states_the_bound_on_a_user_name_and_not_a_short_code() -> None:
+    text = _squashed(_PAGE)
+
+    assert "the whole name, code included, is at most 39 characters" in text
+    assert "short code" not in text
+
+
+def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds() -> None:
+    text = _squashed(_PAGE)
+
+    secret_entry = profile_module("secret_entry")
+
+    assert "(environment-files.md#the-manifest-schema)" in text
+    assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
+    named = sorted(name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text)
+    assert named == []
+
+
+def test_the_page_links_the_name_grammar_instead_of_restating_it() -> None:
+    text = _squashed(_PAGE)
+    grammar = profile_module("secret_entry").SECRET_NAME_GRAMMAR
+    manifest = _squashed(Path("docs") / "environment-files.md")
+
+    assert grammar not in text
+    assert f"`{grammar}`" in manifest
+    assert "(environment-files.md#the-manifest-schema)" in text
+
+
+def test_the_manifest_schema_the_page_links_to_holds_the_reserved_names() -> None:
+    page = _squashed(Path("docs") / "environment-files.md")
+
+    assert "#### The manifest schema" in _text(Path("docs") / "environment-files.md")
+    assert "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
+
+
+def test_the_page_says_what_the_problems_of_the_error_hold() -> None:
+    text = _squashed(_PAGE)
+
+    assert "without the `ERROR: <file>:` prefix" in text
+    assert "with the same lines in its `problems`" not in text
+
+
+def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one() -> None:
+    section = _squashed(_PAGE).split("## Checking a profile")[1]
+
+    assert "cannot be read, or the path is not supplied, exits 2" in section
+    assert "a profile that is read and is not valid exits 1" in section
+    assert "PROFILE_FILE" in section
+    assert "in the environment" in section
+
+
+def test_the_exit_codes_belong_to_the_module_command_and_the_rule_for_make_is_linked() -> None:
+    section = _squashed(_PAGE).split("## Checking a profile")[1]
+    command = "`python3 -m gd_kit.profile validate` prints `approved: <name>` and exits 0"
+
+    assert command in section
+    assert section.index(command) < section.index("exits 1") < section.index("exits 2")
+    assert "is the same command as" not in section
+    assert "(gd-kit.md#commands)" in section
+
+
+def test_the_decision_record_does_not_call_a_provider_the_default() -> None:
+    text = _squashed(_ADR)
+
+    assert "The default Claude provider" not in text
+    assert "`anthropic-oauth` is the provider that needs no secret" in text
+
+
+def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_it() -> None:
+    text = _squashed(_ADR)
+
+    assert "twelve-digit" not in text
+    assert "(../profiles.md#example-profile)" in text
+    assert "## Example profile" in _text(_PAGE)
+
+
+def test_the_page_states_the_label_rule_the_code_applies() -> None:
+    text = _squashed(_PAGE)
+
+    assert "A label is a non-empty string of printable characters with no quote." in text
+    assert "carriage return" not in text

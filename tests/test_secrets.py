@@ -864,6 +864,7 @@ def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> Non
         range_base="a",
         commit_count=1,
         findings=(),
+        full_history=False,
         hostcreds_value_count=0,
         hostcreds_unavailable_names=(),
         hostcreds_manifest_present=False,

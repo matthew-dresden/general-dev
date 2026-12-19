@@ -1,0 +1,6 @@
+{
+  "apiKeyHelper": "printenv ZAI_API_KEY",
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://llm.example.com/anthropic"
+  }
+}

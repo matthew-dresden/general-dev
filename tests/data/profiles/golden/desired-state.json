@@ -1,0 +1,24 @@
+{
+  "secrets": ["EXAMPLE_API_TOKEN", "ZAI_API_KEY"],
+  "aws_export": ["example-dev"],
+  "gh_accounts": ["personal-user", "work-user"],
+  "git_accounts": ["personal-user", "work-user"],
+  "identity": {
+    "(default)": "personal-user",
+    "example-org": "work-user"
+  },
+  "provider": "anthropic-oauth",
+  "opencode": {
+    "OPENROUTER_ENABLED": "0",
+    "ZAI_ENABLED": "1"
+  },
+  "files": [
+    ".aws/config",
+    ".config/gh/hosts.yml",
+    ".config/git/config",
+    ".config/git/identity-work-user",
+    ".config/git/profile-identity",
+    ".git-credentials",
+    "/etc/claude-code/managed-settings.json"
+  ]
+}

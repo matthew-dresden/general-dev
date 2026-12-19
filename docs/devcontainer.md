@@ -545,7 +545,8 @@ driven by `shell.env`, which had two problems.
 
 `make hooks-install` installs a pre-commit and a pre-push hook, both written by
 `gd_kit.githooks`, so hook content has exactly one source instead of being
-duplicated between the two `.git/hooks/*` files.
+duplicated between the two `.git/hooks/*` files. The command behind it is in
+[the kit page](gd-kit.md#commands).
 
 - **pre-commit** execs `make hooks-run`, which is `make lint`: private files
   untracked, no nested repos, JSON parses, shellcheck over every tracked shell
@@ -564,7 +565,9 @@ duplicated between the two `.git/hooks/*` files.
     a remote-tracking ref this checkout knows about, so a branch forked from
     `main` scans only its own new commits, not `main`'s history too; an all-zero
     local id (a delete) contributes nothing to scan.
-  - Each range is scanned with the same detectors staged mode uses.
+  - Each range is scanned with the same detectors staged mode uses, over each
+    commit's added lines and its message, since the squash commit that lands on
+    the default branch carries the pull request title.
   - The whole range is scanned, not just the tip, because a credential
     introduced early and removed later still reaches the remote in history the
     moment the commit that added it is pushed; scanning only the tip would miss
@@ -596,9 +599,14 @@ To check for drift, whether an installed hook still matches what
 `make hooks-install` would write, without rewriting it, run:
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src \
-  python3 -m devcontainer_config.cli hooks-check
+make hooks-check
 ```
+
+It runs the one implementation of the check, with the install target
+`make hooks-install` names, and prints a `match` or `drift` line for each hook.
+The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook
+has drifted or is not installed, and [the commands section of the kit
+page](gd-kit.md#commands) says what a make target does with that code.
 
 - `make hooks-uninstall` removes both hooks.
 - Running that command (or any of the other patterns the Bypass denial section

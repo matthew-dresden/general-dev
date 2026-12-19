@@ -120,17 +120,15 @@ place:
   - Source: `gd_kit.secrets_scan.scan_lines` run over `shell.env`'s active
     `export` lines, the same scope `verify._active_configuration_text` already
     isolates for the placeholder check, reused here rather than re-deriving it,
-    restricted to seven credential-bearing detectors: the six of
-    `gd_kit.secrets_scan.GENERIC_DETECTORS` that carry a credential
-    (`aws-access-key-id`, `aws-secret-access-key`, `private-key-block`,
-    `github-token`, `slack-token`, `bearer-token`) and the `hostcreds-value`
-    detector `devcontainer_config.secrets.source_detectors` builds from the
-    resolved hostcreds values. The three printable detectors (`sso-portal-url`,
-    `account-id`, `ec2-instance-id`) are excluded: `shell.env` legitimately
-    carries a resolved AWS account or instance identifier as configuration, not
-    a credential, so flagging one would be a false positive by design.
-    `shell-env-line`, the other detector `source_detectors` builds, is excluded
-    too: it needs a comparison source this scan is not a comparison against.
+    restricted to the credential-bearing detectors: every entry of
+    `gd_kit.secrets_scan.GENERIC_DETECTORS` whose `printable` is false, and the
+    `hostcreds-value` detector `devcontainer_config.secrets.source_detectors`
+    builds from the resolved hostcreds values. The entries whose `printable` is
+    true find data `shell.env` legitimately carries as configuration, such as a
+    resolved AWS account or instance identifier, so flagging one would be a
+    false positive by design. `shell-env-line`, the other detector
+    `source_detectors` builds, is excluded too: it needs a comparison source
+    this scan is not a comparison against.
   - Remedy: Name the manifest entry the value belongs to (the `hostcreds-value`
     finding names the credential), add it to the hostcreds manifest and store it
     with `make creds-init` (never on a command line), then delete the offending
@@ -290,29 +288,23 @@ by side:
     the `gd-cert-lifecycle` skill (Section 4.2's roster; already authored,
     E4-F3-S2-T2), then re-run `gd-env-doctor`.
 - Hooks installed on the host are also installed inside the container
-  - Source: `hooks_status(root)` (`gd_kit.githooks`) run on the host, compared
-    against the identical call run inside the container. For a local backend the
-    two are definitionally equal, since the container mounts the host's working
-    tree directly (the same fact `rdc_check`'s local-branch finding above
-    states); for a remote backend, run inside the container over the resolved
-    docker context with `rdc_exec` (`container.sh`, the same helper `rdc_check`
-    already uses): `rdc_exec <container-id> sh -c "cd '<CONTAINER_WORKSPACE>' &&
-    env
-    PYTHONPATH=<CONTAINER_WORKSPACE>/.claude/plugins/devcontainer/scripts:<CONTAINER_WORKSPACE>/packages/gd-kit/src
-    python3 -m devcontainer_config.cli hooks-check"`, where
-    `<CONTAINER_WORKSPACE>` is `repo.container_workspace(root)`. The explicit
-    `cd` is required, not cosmetic: `cli._run_hooks_check` resolves the
-    repository with `repo.find_root(Path.cwd())`, and `rdc_exec` forwards
-    everything after the container id straight through as the command
+  - Source: `make hooks-check` run on the host, compared against the same
+    command run inside the container. For a local backend the two are
+    definitionally equal, since the container mounts the host's working tree
+    directly (the same fact `rdc_check`'s local-branch finding above states);
+    for a remote backend, run it inside the container over the resolved docker
+    context with `rdc_exec` (`container.sh`, the same helper `rdc_check` already
+    uses): `rdc_exec <container-id> make -C <CONTAINER_WORKSPACE> hooks-check`,
+    where `<CONTAINER_WORKSPACE>` is `repo.container_workspace(root)`. The `-C`
+    is required, not cosmetic: `rdc_exec` forwards everything after the
+    container id straight through as the command
     (`rd_docker exec -u "$CONTAINER_USER" "$id" "$@"`, `container.sh:86-89`), so
-    there is no way to inject a bare `-w` after the container id; without the
-    `cd`, the process starts at `/`, where `find_root` fails with "is not inside
-    a git repository" instead of reporting hook drift, the same
-    `sh -c "cd '${CONTAINER_WORKSPACE}' && ..."` pattern `container.sh`'s own
-    `rdc_exec_probe` call already uses (line 479). This is exactly the gap
-    AC-4.7 (Section 4.6) exists to prevent: "Hooks are installed on the host by
-    `make hooks-install` and inside the container by postCreate, so a commit
-    made from a container terminal is guarded identically."
+    there is no way to inject a bare `-w` after the container id, and `make`
+    started at `/` finds no `hooks-check` target instead of reporting hook
+    drift. This is exactly the gap AC-4.7 (Section 4.6) exists to prevent:
+    "Hooks are installed on the host by `make hooks-install` and inside the
+    container by postCreate, so a commit made from a container terminal is
+    guarded identically."
   - Remedy: Re-run `make hooks-install` on whichever side (host or container,
     named by which `hooks-check` failed) reports drift, then re-run
     `gd-env-doctor`.

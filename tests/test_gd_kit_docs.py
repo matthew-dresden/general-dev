@@ -5,7 +5,7 @@ only make targets the Makefile defines and only modules the package carries, the
 page, every relative link in the new documents resolves, and each decision record carries the
 sections a record needs and the fact it exists to keep.
 
-Hermetic: reads files, runs nothing, and needs no network.
+It reads files and runs nothing.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from conftest import _makefile_text
 from devcontainer_config.repo import find_root
-from markdown_blocks import blocks
+from markdown_blocks import blocks, collapse
 
 _PAGE = Path("docs") / "gd-kit.md"
 _ADR_DIRECTORY = Path("docs") / "adr"
@@ -32,6 +32,8 @@ _MODULES = (
     "secrets_scan",
     "githooks",
     "github_settings",
+    "nesting",
+    "profile",
 )
 
 
@@ -244,3 +246,256 @@ def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> Non
 
     assert "[a-z0-9]+(-[a-z0-9]+)*" in text
     assert "admits a name with a trailing or doubled hyphen" not in text
+
+
+def test_the_package_docstring_lists_every_module_group_including_the_profile_package() -> None:
+    import gd_kit
+
+    assert gd_kit.__doc__ is not None
+    assert "- `profile`:" in gd_kit.__doc__
+    assert "- `nesting`:" in gd_kit.__doc__
+
+
+def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_ruleset() -> None:
+    text = collapse(_text(_ADR_MERGE))
+
+    assert "the backup of the live repository settings and ruleset" in text
+    assert "the backup of the live ruleset" not in text
+
+
+def test_the_skills_page_links_the_merge_method_instead_of_restating_it() -> None:
+    section = _text(Path("docs") / "skills.md").split("## Releasing the plugin", 1)[1]
+    (bullet,) = [item for item in blocks(section) if item.startswith("- A pull request merges")]
+
+    assert "gd-kit.md#github-settings" in bullet
+    assert "empty body" not in bullet
+    assert "no other merge method" not in bullet
+
+
+def test_the_conventional_module_says_semver_calculates_and_release_publishes() -> None:
+    from gd_kit import conventional
+
+    doc = collapse(conventional.__doc__ or "")
+
+    assert (
+        "`gd_kit.semver`, which reads the subjects merged since the last release and calculates"
+        in doc
+    )
+    assert "`gd_kit.release` then publishes" in doc
+
+
+def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error_code() -> None:
+    from gd_kit import gitcmd
+
+    doc = collapse(gitcmd.run_git.__doc__ or "")
+
+    assert "reserves" in doc
+    assert "cat-file" in doc
+    assert "merge-base" in doc
+
+
+def test_the_kit_page_lists_the_commands_a_repository_can_call_instead_of_writing_glue() -> None:
+    text = _text(Path("docs") / "gd-kit.md")
+
+    for command in (
+        "python3 -m gd_kit.githooks install --install-target",
+        "python3 -m gd_kit.githooks check",
+        "python3 -m gd_kit.githooks pre-push",
+        "python3 -m gd_kit.secrets_scan staged",
+        "python3 -m gd_kit.secrets_scan range",
+    ):
+        assert command in text, command
+
+
+def test_the_kit_page_says_the_hooks_name_no_make_target_of_their_own() -> None:
+    text = collapse(_text(Path("docs") / "gd-kit.md"))
+
+    assert "names no make target of its own" in text
+
+
+def test_the_conventional_module_says_a_scope_is_looser_than_the_name_grammar() -> None:
+    from gd_kit import conventional
+
+    doc = collapse(conventional.__doc__ or "")
+
+    assert "admits `.`, `_` and `/`" in doc
+    assert "must validate it itself" in doc
+
+
+def test_the_title_says_the_same_about_its_scope() -> None:
+    from gd_kit import conventional
+
+    doc = collapse(conventional.Title.__doc__ or "")
+
+    assert "not a name" in doc
+    assert "validate" in doc
+
+
+# ---------------------------------------------------------------------------
+# what `make github-apply` does, as the page says it
+# ---------------------------------------------------------------------------
+
+
+def _github_apply_bullet() -> str:
+    items = [
+        item
+        for item in blocks(_text(_PAGE))
+        if item.startswith("- `make github-apply RULESET_BACKUP=<path>`")
+    ]
+    assert len(items) == 1
+    return items[0]
+
+
+def test_the_apply_bullet_says_an_existing_backup_path_is_refused() -> None:
+    assert "with a path that already exists" in _github_apply_bullet()
+
+
+def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> None:
+    bullet = _github_apply_bullet()
+
+    assert (
+        "refuses to turn auto-merge on unless the declared ruleset is active, targets branches, "
+        "includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check"
+    ) in bullet
+
+
+def test_the_apply_bullet_says_what_a_failed_write_reports_and_what_to_run() -> None:
+    bullet = _github_apply_bullet()
+
+    assert "attempted, outcome unknown: <write>" in bullet
+    assert "`make github-verify`" in bullet
+
+
+def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> None:
+    makefile = _makefile_text()
+
+    assert (
+        "The live repository settings and ruleset are saved there before anything is written."
+        in makefile
+    )
+    assert "The live ruleset is saved there" not in makefile
+
+
+# ---------------------------------------------------------------------------
+# the page says why two targets keep their own glue, and says it once
+# ---------------------------------------------------------------------------
+
+
+def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> None:
+    text = collapse(_text(_PAGE))
+
+    assert (
+        "`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not "
+        "the kit's, because they add this repository's hostcreds and `shell.env` detectors and "
+        "print their count lines, which only this repository can supply."
+    ) in text
+    assert text.count("run `devcontainer_config` commands and not the kit's") == 1
+
+
+# ---------------------------------------------------------------------------
+# the entry points reach the whole page
+# ---------------------------------------------------------------------------
+
+
+def test_the_readme_row_and_the_page_introduction_mention_the_commands_and_the_profile_module() -> (
+    None
+):
+    entry = next(
+        item for item in blocks(_text(Path("README.md"))) if item.startswith("- `docs/gd-kit.md`:")
+    )
+    introduction = _text(_PAGE).split("## Modules")[0]
+
+    for text in (entry, introduction):
+        assert "commands" in text.lower(), text
+        assert "profile" in text.lower(), text
+    assert "[Commands](#commands)" in introduction
+
+
+# ---------------------------------------------------------------------------
+# the exit status of a make target is not the exit status of the module command
+# ---------------------------------------------------------------------------
+
+_RULE = "turns the failure of any recipe into its own exit status of 2"
+
+
+def _commands_section() -> str:
+    text = _text(_PAGE).split("## Commands")[1].split("## How this repository consumes it")[0]
+    return collapse(text)
+
+
+def test_the_commands_section_states_once_what_make_does_with_an_exit_status() -> None:
+    section = _commands_section()
+
+    assert f"`make` {_RULE}" in section
+    assert "prints the module's code in its `Error N` line" in section
+    assert "the split is the module command's" in section
+    assert "a make target tells success from failure only" in section
+
+
+def test_no_other_document_or_skill_restates_the_rule() -> None:
+    root = _root()
+    holders = [
+        str(path.relative_to(root))
+        for pattern in ("README.md", "docs/**/*.md", ".agents/skills/*/SKILL.md")
+        for path in sorted(root.glob(pattern))
+        if _RULE in collapse(path.read_text(encoding="utf-8"))
+    ]
+
+    assert holders == ["docs/gd-kit.md"]
+
+
+def _comment_above(target: str) -> str:
+    """The comment block that sits directly above the Makefile rule for `target`."""
+    lines = _makefile_text().splitlines()
+    index = lines.index(f"{target}:")
+    block: list[str] = []
+    for line in reversed(lines[:index]):
+        if not line.startswith("#"):
+            break
+        block.append(line)
+    return collapse(" ".join(line.removeprefix("#") for line in reversed(block)))
+
+
+@pytest.mark.parametrize("target", ["profile-check", "hooks-check"])
+def test_the_comment_of_a_target_that_runs_a_module_command_links_the_exit_status_rule(
+    target: str,
+) -> None:
+    comment = _comment_above(target)
+
+    assert "docs/gd-kit.md#commands" in comment
+    assert "make reports" in comment, comment
+    assert "its own exit 2" in comment, comment
+
+
+def test_the_hooks_check_comment_does_not_promise_a_remedy_the_check_never_prints() -> None:
+    assert "remedy" not in _comment_above("hooks-check")
+
+
+def test_the_profile_check_comment_gives_the_module_command_the_exit_codes() -> None:
+    comment = _comment_above("profile-check")
+
+    assert "`python3 -m gd_kit.profile validate`" in comment
+    assert "exits 1" in comment
+
+
+# ---------------------------------------------------------------------------
+# the introduction, and the detectors the page counts
+# ---------------------------------------------------------------------------
+
+
+def test_the_introduction_says_which_commands_the_commands_section_covers() -> None:
+    introduction = collapse(_text(_PAGE).split("## Modules")[0])
+
+    assert "covers the hook and scan commands a repository calls without glue" in introduction
+    assert "two that run as commands" not in introduction
+
+
+_NUMBER_WORDS = {9: "Nine", 10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen"}
+
+
+def test_the_page_counts_the_generic_detectors_the_kit_has() -> None:
+    from gd_kit import secrets_scan
+
+    count = len(secrets_scan.GENERIC_DETECTORS)
+
+    assert f"- `secrets_scan`: {_NUMBER_WORDS[count]} generic detectors" in collapse(_text(_PAGE))

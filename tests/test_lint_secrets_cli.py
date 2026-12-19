@@ -659,11 +659,14 @@ def test_sys_exit_call_sites_are_exactly_the_public_entry_points() -> None:
     "module_path",
     [
         pytest.param(_plugin_scripts_module_path("secrets.py"), id="devcontainer_config.secrets"),
-        pytest.param(_gd_kit_module_path("secrets_scan.py"), id="gd_kit.secrets_scan"),
     ],
 )
 def test_the_secrets_modules_never_call_sys_exit(module_path: Path) -> None:
-    """AC-FUNC-006: the secrets modules raise SecretScanError and never exit."""
+    """AC-FUNC-006: the secrets modules raise SecretScanError and never exit.
+
+    The kit's `gd_kit.secrets_scan` is a command as well as a library, so it exits from its program
+    guard alone; `tests/test_secrets_scan.py` holds that narrower rule.
+    """
     secrets_tree = ast.parse(module_path.read_text(encoding="utf-8"))
 
     assert "sys" not in _imported_top_level_modules(secrets_tree)

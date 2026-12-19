@@ -8,7 +8,7 @@ name = "gd-kit"
 # repository that holds it, and a consumer pins that tag in the install URL (see the README), so a
 # number here would only be a second version that goes stale at the next release.
 version = "0.0.0"
-description = "Release and repository tooling shared by more than one repository: semver, tagging, secret scanning, git hooks and GitHub settings."
+description = "Release and repository tooling shared by more than one repository: semver, tagging, secret scanning, git hooks, GitHub settings and container profiles."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

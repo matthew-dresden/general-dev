@@ -1,0 +1,4 @@
+# BEGIN profile identity (managed, keep last)
+[include]
+	path = ~/.config/git/profile-identity
+# END profile identity

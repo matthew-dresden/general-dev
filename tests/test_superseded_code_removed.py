@@ -2,7 +2,7 @@
 
 A function that moved is replaced in one change: every caller, test and document points at the new
 home, and the old definition is deleted rather than kept as a second copy that could drift. These
-cases are that rule made executable, in three parts:
+cases are that rule made executable, in four parts:
 
 - the modules that moved whole no longer exist under `devcontainer_config`;
 - the modules that moved in part no longer define what moved;
@@ -10,7 +10,7 @@ cases are that rule made executable, in three parts:
 - no tracked file outside this one names a removed name at all, bare or qualified, in code, a
   docstring, a comment or a document.
 
-The old addresses are built from parts below, so this file does not itself contain one.
+This file is excluded from its own scan, so it names what it checks.
 """
 
 from __future__ import annotations
@@ -61,19 +61,32 @@ _MOVED_IN_PART = {
         "empty_tree_object_id",
         "RangeFinding",
     ),
+    # The rules for a secret entry moved to `gd_kit.profile.secret_entry`, which a profile's
+    # `secrets` reads too: the name grammar, the reserved names, the label rule, the AWS variable
+    # names the reserved set holds, and the messages built from them.
+    "hostcreds": (
+        "_CREDENTIAL_NAME_PATTERN",
+        "_RESERVED_CREDENTIAL_NAMES",
+        "_UNSAFE_LABEL_CHARACTERS",
+        "_AWS_ENVIRONMENT_VARS",
+        "_invalid_name_problem",
+        "_reserved_name_problem",
+        "_non_string_label_problem",
+        "_unsafe_label_problem",
+    ),
 }
 
 
 # Names the move deleted outright: no module defines any of them now, so a bare mention anywhere is
 # a reference to something that does not exist. Each is checked below against the modules that
-# could define it, so the list cannot go stale silently, and each is built from parts so this file
-# does not contain it.
+# could define it, so the list cannot go stale silently. This file is excluded from its own scan
+# (see `_tracked_text_files`), so it may spell them out.
 _REMOVED_NAMES = (
-    "Scan" + "Sources",
-    "_scan" + "_sources",
-    "DETECTORS" + "_BY_ID",
-    "PATTERN" + "S",
-    "Plugin" + "Release",
+    "ScanSources",
+    "_scan_sources",
+    "DETECTORS_BY_ID",
+    "PATTERNS",
+    "PluginRelease",
 )
 
 

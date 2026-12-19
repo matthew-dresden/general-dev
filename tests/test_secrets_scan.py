@@ -1,10 +1,11 @@
 """Tests for gd_kit.secrets_scan: the Scanner suite for the kit's generic detectors.
 
-The kit ships nine pattern detectors (AWS access key ids and secret assignments, private key
-blocks, GitHub tokens, Slack tokens, bearer tokens, SSO portal URLs, twelve-digit account ids and
-EC2 instance ids). A caller selects among them by name, adds detectors of its own, and scans lines,
-the git index, or a commit range with the resulting set. There is no ignore list and no inline
-suppression, and a credential-bearing finding is always rendered redacted.
+The kit ships eleven pattern detectors (AWS access key ids and secret assignments, private key
+blocks, GitHub tokens, Slack tokens, Anthropic and OpenRouter API keys, bearer tokens, SSO portal
+URLs, twelve-digit account ids and EC2 instance ids). A caller selects among them by name, adds
+detectors of its own, and scans lines, the git index, or a commit range with the resulting set.
+There is no ignore list and no inline suppression, and a credential-bearing finding is always
+rendered redacted.
 
 The `gd_kit` import is deferred into function bodies (via `_import_scan`) instead of done once at
 module scope, and the case table at `tests/data/secret_scanner_cases.json` is loaded with plain
@@ -34,6 +35,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from gitfixtures import commit_text, generated_root, init_repo, stage_bytes, stage_text
@@ -275,6 +277,47 @@ def test_a_scan_with_no_detector_is_refused_rather_than_reporting_a_clean_result
     assert "select_detectors" in message
 
 
+def _scan_nothing(entry_point: str, detectors: object, tmp_path: Path) -> Any:
+    """Run a repository scan entry point where there is nothing to scan: an empty index, and a
+    range that holds no commit. Only the entry point's own guard can notice the empty detectors."""
+    scan = _import_scan()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    if entry_point == "scan_staged":
+        return scan.scan_staged(root, detectors)
+    tip = commit_text(root, "a.txt", "base\n", "base")
+    return scan.scan_range(root, f"{tip}..{tip}", detectors)
+
+
+@pytest.mark.parametrize("entry_point", ["scan_staged", "scan_range"])
+@pytest.mark.parametrize(
+    "empty",
+    [pytest.param((), id="empty-tuple"), pytest.param(iter(()), id="exhausted-iterator")],
+)
+def test_the_repository_scans_refuse_no_detector_even_with_nothing_to_scan(
+    tmp_path: Path, entry_point: str, empty: object
+) -> None:
+    """The guard sits at the entry point, so it is not the line scanner that refuses here."""
+    scan = _import_scan()
+
+    with pytest.raises(scan.SecretScanError, match="no detector") as exc_info:
+        _scan_nothing(entry_point, empty, tmp_path)
+
+    assert str(exc_info.value).startswith("ERROR:")
+    assert "select_detectors" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("entry_point", ["scan_staged", "scan_range"])
+def test_the_repository_scans_with_a_detector_and_nothing_to_scan_are_clean(
+    tmp_path: Path, entry_point: str
+) -> None:
+    scan = _import_scan()
+
+    result = _scan_nothing(entry_point, scan.select_detectors(), tmp_path)
+
+    assert result.findings == ()
+
+
 def test_every_scan_entry_point_refuses_an_empty_detector_set_with_the_same_message(
     tmp_path: Path,
 ) -> None:
@@ -493,10 +536,66 @@ def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
     assert offending == set()
 
 
-def test_module_never_exits_the_process() -> None:
+def _is_the_program_guard(node: ast.stmt) -> bool:
+    """Whether `node` is the module's `if __name__ == "__main__":` block."""
+    return (
+        isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name)
+        and node.test.left.id == "__name__"
+    )
+
+
+def _exit_sites_outside_the_program_guard(tree: ast.Module) -> list[int]:
+    """Line numbers of every way to end the process, other than in the program guard.
+
+    A call to `exit`, `quit`, `_exit` or any `.exit` attribute, and a `raise SystemExit`. The
+    scanner is a library first: only the command's own guard may end the process, so a function
+    that is called by another program raises `SecretScanError` and never exits.
+    """
+    exit_names = {"exit", "quit", "_exit"}
+    lines: list[int] = []
+    for statement in tree.body:
+        if _is_the_program_guard(statement):
+            continue
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Call):
+                function = node.func
+                if isinstance(function, ast.Attribute) and function.attr in exit_names:
+                    lines.append(node.lineno)
+                elif isinstance(function, ast.Name) and function.id in exit_names:
+                    lines.append(node.lineno)
+            elif isinstance(node, ast.Raise) and node.exc is not None:
+                raised = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
+                if isinstance(raised, ast.Name) and raised.id == "SystemExit":
+                    lines.append(node.lineno)
+    return lines
+
+
+def test_module_exits_the_process_only_from_its_program_guard() -> None:
     tree = ast.parse(_module_path().read_text(encoding="utf-8"))
 
-    assert "sys" not in _imported_top_level_modules(tree)
+    assert _exit_sites_outside_the_program_guard(tree) == []
+    guards = [statement for statement in tree.body if _is_the_program_guard(statement)]
+    assert len(guards) == 1
+    assert any(
+        isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call)
+        for node in ast.walk(guards[0])
+    )
+
+
+def test_the_exit_check_sees_an_exit_outside_the_guard() -> None:
+    """The check above can fail: each way of ending the process outside the guard is found."""
+    source = (
+        "import sys\n"
+        "def a():\n    sys.exit(1)\n"
+        "def b():\n    raise SystemExit(2)\n"
+        "def c():\n    raise SystemExit\n"
+        "def d():\n    exit(3)\n"
+        "if __name__ == '__main__':\n    raise SystemExit(a())\n"
+    )
+
+    assert _exit_sites_outside_the_program_guard(ast.parse(source)) == [3, 5, 7, 9]
 
 
 def test_render_finding_of_a_finding_from_another_policy_still_uses_its_own() -> None:

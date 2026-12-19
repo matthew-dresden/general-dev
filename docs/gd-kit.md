@@ -38,9 +38,10 @@ Each module has one job. The import name is `gd_kit`.
 ## How this repository consumes it
 
 Through `PYTHONPATH` only. The repository root is neither a package nor a uv
-workspace, so `make test` installs nothing and stays hermetic.
-`devcontainer_config` imports `gd_kit`, so every command that runs one needs
-both source trees on the path, and each place that sets a path names both:
+workspace, so `make test` installs nothing, and the lint policy tests download
+the linters on their first run. `devcontainer_config` imports `gd_kit`, so every
+command that runs one needs both source trees on the path, and each place that
+sets a path names both:
 
 - the Makefile, as `PYTHON_SRC_PATH`;
 - the remote-docker scripts, as `RD_PYTHONPATH` in

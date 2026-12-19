@@ -87,9 +87,9 @@ section that goes deeper.
 
 - Containers keep running (`shutdownAction: "none"`); only your laptop's route
   to the engine is gone.
-- `make connect-status` names the daemon's state, `make connect-refresh` reopens
-  it from the recorded command, and `make remote` is the one-step version that
-  also points docker at it.
+- `make connect-status INSTANCE=<name>` names the daemon's state,
+  `make connect-refresh INSTANCE=<name>` reopens it from the recorded command,
+  and `make remote` is the one-step version that also points docker at it.
 - If the SSO session expired, the refresh says so:
   `aws sso login --profile <profile>`, then refresh again.
 - See the "Daily workflow, connect & disconnect" section below.
@@ -618,7 +618,8 @@ Two rules keep it honest, and both matter when editing these scripts:
     different uncommitted changes. Check both before assuming work is lost:
     `docker exec -u vscode <container> git -C /workspaces/<project> status`.
 - **`docker version` hangs / SSH fails:** AWS SSO session expired, run
-  `aws sso login --profile default`. Then re-run `make connect-refresh`.
+  `aws sso login --profile default`. Then re-run
+  `make connect-refresh INSTANCE=<name>`.
 - **An azure connect fails with 401:** the sender's Entra token expired (it
   lives roughly an hour). Run `az login`, then
   `make connect-refresh INSTANCE=<name>`.

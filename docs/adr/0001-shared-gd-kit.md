@@ -27,10 +27,10 @@ what it knows to the kit.
   [gd-kit.md](../gd-kit.md) describes each.
 - This repository reaches the kit through `PYTHONPATH`, never by installing it.
   The root stays unbuilt (`[tool.uv] package = false`, no build system, no
-  workspace), so `make test` installs nothing and stays hermetic. Every place
-  that sets a Python path names both source trees, `packages/gd-kit/src` beside
-  the scripts directory, and a test fails when one names only the scripts
-  directory.
+  workspace), so `make test` installs nothing, and the lint policy tests
+  download the linters on their first run. Every place that sets a Python path
+  names both source trees, `packages/gd-kit/src` beside the scripts directory,
+  and a test fails when one names only the scripts directory.
 - Another repository installs the kit with pip, pinning a release tag of this
   repository and naming the subdirectory `packages/gd-kit`. The package has a
   build backend and a README for that purpose.

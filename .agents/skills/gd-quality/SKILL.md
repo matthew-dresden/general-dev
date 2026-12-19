@@ -191,7 +191,7 @@ sub-target's own author never gave it.
 - `lint-md`
   - Failure means: `pymarkdownlnt`, at its default rule settings, reported a
     violation in a tracked `*.md` file. `docs/devcontainer.md` states which
-    rules those are, in its lint section.
+    rules those are, in its `## Git hooks` section.
   - Root cause: The document's own Markdown does not conform to the cited rule
     ID (`MD013`, `MD036`, `MD024` or `MD033`).
   - Fix: Correct the Markdown at the cited line: wrap it (`MD013`), make the

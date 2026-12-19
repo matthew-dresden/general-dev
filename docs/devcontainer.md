@@ -574,9 +574,10 @@ Every linter runs with its rules intact.
 
 - No rule is disabled and no severity floor narrows a tool. Each tool is handed
   every tracked file it covers, except two scopes that are narrower than git
-  tracks: bandit skips `tests/` (issue #66), and mypy checks the
-  `devcontainer_config` and `gd_kit` packages, not every tracked Python file.
-  A finding is fixed in the code or the document and never hidden.
+  tracks: bandit skips `tests/` ([issue
+  #66](https://github.com/matthew-dresden/general-dev/issues/66)), and mypy
+  checks the `devcontainer_config` and `gd_kit` packages, not every tracked
+  Python file. A finding is fixed in the code or the document and never hidden.
 - The only skips are bandit's four, each approved by a human and each removed by
   an open issue.
 - Markdown is checked at `pymarkdownlnt`'s default rules, so a line is at most

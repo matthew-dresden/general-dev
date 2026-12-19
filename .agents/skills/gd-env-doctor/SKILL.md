@@ -27,7 +27,7 @@ primitives
 `.devcontainer/remote-docker/container.sh`) already own those questions,
 per Section 4.5's module split and Section 3.3's "DO NOT reinvent"
 primitives. This skill's only job is calling each of them once per run and
-reporting every result as one line in `## Findings`, grouped exactly as
+reporting every result as one finding in `## Findings`, grouped exactly as
 configuration, secrets, container state and drift.
 
 Unlike `gd-instance-list` and `gd-env-setup-remote`, this skill takes no

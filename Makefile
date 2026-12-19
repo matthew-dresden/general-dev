@@ -260,13 +260,20 @@ SCOPE ?= global
 export UV_PROJECT_ENVIRONMENT ?= $(HOME)/.venvs/$(notdir $(CURDIR))
 MARKDOWN_LINT ?= $(UVX) pymarkdownlnt --config .pymarkdown.json
 SPELL_LINT ?= $(UVX) codespell --builtin clear,rare,en-GB_to_en-US
-SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck
+# -x lets shellcheck follow each file a script sources, which it reads from the
+# `# shellcheck source=<path>` hint above the source line; it adds checking and
+# narrows nothing.
+SHELL_LINT ?= $(UVX) --from shellcheck-py shellcheck -x
 # ruff comes from the locked dev group, so a developer and CI check against one
 # version; its rules and line length are in pyproject.toml [tool.ruff].
 PYTHON_LINT ?= uv run --group dev ruff
 # mypy, strict as pyproject.toml [tool.mypy] configures it, from the same locked
 # group.
 TYPE_LINT ?= uv run --group dev mypy
+# Where mypy finds the modules the checked files import: both packages, as pytest's
+# `pythonpath` does, and tests/, which pytest puts on sys.path for the helpers its
+# test modules import from one another.
+TYPE_PATH := $(PYTHON_SRC_PATH):$(CURDIR)/tests
 # bandit, from the same locked group, reading [tool.bandit] in pyproject.toml.
 SECURITY_LINT ?= uv run --group dev bandit
 # actionlint checks the shell in each workflow `run` step with shellcheck, so
@@ -281,29 +288,26 @@ TEST_PREREQUISITE_TOOLS := uv zsh jq
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
 TEST_INSTALL_HINT_jq := brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
-# repos/ holds clones of other repositories. Their contents are not this
-# repo's to lint, and an unparseable file in one of them failed the build here.
-LINT_EXCLUDES ?= -not -path './.git/*' -not -path './devbench/*' -not -path './node_modules/*' -not -path './repos/*'
-MD_FILES = $(shell find . -name '*.md' $(LINT_EXCLUDES))
-SH_FILES = $(shell find . -name '*.sh' $(LINT_EXCLUDES))
-JSON_FILES = $(shell find . -name '*.json' $(LINT_EXCLUDES))
+# Every linter is handed every file git tracks of its kind, so there is no exclusion
+# list and no path is left out. A clone under repos/, a node_modules tree or any other
+# untracked directory is not part of this repository and is never listed. A shell
+# script is a tracked *.sh file or a tracked file whose first line is a sh, bash, dash
+# or ksh shebang, so the scripts with no suffix are checked too.
+MD_FILES = $(shell git ls-files '*.md')
+# Every tracked Python file is type-checked: tests, scripts, hooks and both packages.
+TYPE_FILES = $(shell git ls-files '*.py')
+SH_FILES = $(sort $(shell git ls-files '*.sh') $(shell git ls-files -z | xargs -0 -r awk 'FNR == 1 && $$0 ~ "^\#!.*[ /](ba|da|k)?sh( |$$)" { print FILENAME } { nextfile }'))
+JSON_FILES = $(shell git ls-files '*.json')
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
 # under repos/:  make lint-spell SPELL_FILES="repos/<name>/*.md"
 SPELL_FILES ?= $(MD_FILES)
 # The Python bandit scans: every tracked .py file outside tests/. The tests use
 # assert freely and run no code that ships. Override to scan another set.
 SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
-# The markdown set the prose gate reads: the same find MD_FILES runs, minus
-# the sets the other linters and consumers own -- the skills roster's
-# canonical copies (installed into agent surfaces, written against their own
-# register), CLAUDE.md (agent tooling instructions) and tests/ (fixtures).
-# The prose surfaces: user-facing markdown only. Skills and CLAUDE.md keep
-# their own voice, tests/ carries fixtures, and .terragrunt-cache holds
-# generated copies of the repo's docs that terragrunt refreshes on its own
-# schedule -- restyling a cache copy would be undone by the next init.
-# AGENTS.md is a symlink to CLAUDE.md (opencode reads AGENTS.md, Claude Code
-# reads CLAUDE.md; one content, two names), so it is exempt with its target.
-PROSE_FILES ?= $(shell find . -name '*.md' $(LINT_EXCLUDES) -not -path './.agents/skills/*' -not -name 'CLAUDE.md' -not -name 'AGENTS.md' -not -path './tests/*' -not -path '*/.terragrunt-cache/*' -not -path './.pytest_cache/*' -not -path './.venv/*')
+# The dash gate reads every file git tracks: skills, CLAUDE.md, tests, code,
+# configuration and documentation alike. A dash in any of them is still a dash, so
+# no path and no file type is left out.
+PROSE_FILES ?= $(shell git ls-files)
 PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json .devcontainer/aws-profile-map.json
 # The hostcreds manifest is private like the PRIVATE_FILES entries (make init
 # creates it from its committed example; lint-private refuses to let it be
@@ -424,9 +428,9 @@ help:
 	row "make proxy-restart"    "local"  "Stop then start, picking up changed settings."; \
 	row "make proxy-stop"       "local"  "Stop it. Settings come from $(CONFIG); set HOST_PROXY=true in shell.env to make the container use it."; \
 	printf '\n\033[1mQUALITY\033[0m\n'; \
-	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding."; \
+	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
-	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list."; \
+	row "make lint-types"       "host"   "mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list."; \
@@ -437,7 +441,7 @@ help:
 	row "make hooks-check"      "host"   "Check the installed hooks match what hooks-install writes. It writes nothing."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
-	row "make test"             "host"   "Run the hermetic pytest suite in tests/. No docker, no AWS, no network."; \
+	row "make test"             "host"   "Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run."; \
 	row "make coverage"         "host"   "The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced."; \
 	row "make validate"         "host"   "The green-baseline contract automation depends on. Runs lint then test."; \
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
@@ -1568,7 +1572,10 @@ github-apply:
 profile-check:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
 
-# Host only, hermetic: no docker, no AWS, no network (AC-10.14). Every tool
+# Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
+# in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which
+# download themselves on the first run with a cold cache; every later run, and every
+# other test, stays offline. Every tool
 # named in the "test" PREREQUISITES row above is checked here, in one loop
 # over TEST_PREREQUISITE_TOOLS, before pytest ever runs, so a missing
 # prerequisite fails with the command that installs it instead of failing
@@ -1645,12 +1652,11 @@ lint-spell:
 	fi
 	@$(SPELL_LINT) $(SPELL_FILES)
 
-# The prose gate (.devcontainer/lint-prose.py): no em or en dash in prose,
-# no run of two or more consecutive prose lines outside fences, tables,
-# headings, list items and quotes. Findings name file, line and the
-# offending text; there is no ignore list (fail-fast, per CLAUDE.md).
+# The prose gate (.devcontainer/lint-prose.py): no em or en dash in any tracked
+# file, fenced code included. Findings name file, line and the offending text;
+# there is no ignore list (fail-fast, per CLAUDE.md).
 lint-prose:
-	@printf '\033[0;36m[LINT]\033[0m prose, dashes and paragraphs (%s files)\n' "$(words $(PROSE_FILES))"
+	@printf '\033[0;36m[LINT]\033[0m prose, dashes (%s files)\n' "$(words $(PROSE_FILES))"
 	@python3 .devcontainer/lint-prose.py $(PROSE_FILES)
 
 lint-dispatch:
@@ -1659,7 +1665,7 @@ lint-dispatch:
 
 lint-sh:
 	@printf '\033[0;36m[LINT]\033[0m shell (%s files)\n' "$(words $(SH_FILES))"
-	@$(SHELL_LINT) -S warning $(SH_FILES)
+	@$(SHELL_LINT) $(SH_FILES)
 
 # Python: the lint rules, then the formatter's verdict, over the files ruff
 # finds from here (it honors .gitignore, so a clone under repos/ is not
@@ -1670,12 +1676,14 @@ lint-python:
 	@$(PYTHON_LINT) check .
 	@$(PYTHON_LINT) format --check .
 
-# The devcontainer_config and gd_kit packages, type-checked strictly. Neither sits on the
-# interpreter's path, so MYPYPATH names both trees the way pytest's `pythonpath`
-# setting does. A finding is fixed in the code; there is no ignore list.
+# Every tracked Python file, type-checked strictly. None of the trees sits on the
+# interpreter's path, so MYPYPATH names them (TYPE_PATH) the way pytest does, and
+# --explicit-package-bases names each file by the MYPYPATH entry that holds it, so a
+# file under tests/data and a script with a hyphen in its name are each checked once.
+# A finding is fixed in the code; there is no ignore list.
 lint-types:
-	@printf '\033[0;36m[LINT]\033[0m types, mypy strict over devcontainer_config and gd_kit\n'
-	@MYPYPATH=$(PYTHON_SRC_PATH) $(TYPE_LINT) --package devcontainer_config --package gd_kit
+	@printf '\033[0;36m[LINT]\033[0m types, strict (%s files)\n' "$(words $(TYPE_FILES))"
+	@MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)
 
 # The security scan: bandit over SECURITY_FILES at every severity, with the rules
 # [tool.bandit] skips named in pyproject.toml, each tied to the issue that removes it.

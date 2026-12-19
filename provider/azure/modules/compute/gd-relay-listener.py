@@ -332,7 +332,17 @@ class RelayWebSocket:
 
 
 class RelayHandshakeError(Exception):
-    """The relay service refused the WebSocket upgrade; the status line says why."""
+    """The relay service refused the WebSocket upgrade; the status line says why.
+
+    Both fields arrive already scrubbed of the connection's token, because the
+    message is what the systemd journal keeps. The body is quoted, so a response
+    head that spans lines is still one journal entry.
+    """
+
+    def __init__(self, *, status_line: str, body: str) -> None:
+        self.status_line = status_line
+        self.body = body
+        super().__init__(f"{status_line}; response head {body!r}")
 
 
 def _dial_wss(host: str, port: int, timeout_seconds: float) -> socket.socket:

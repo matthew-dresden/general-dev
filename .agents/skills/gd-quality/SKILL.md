@@ -1,11 +1,18 @@
 ---
 name: gd-quality
-description: Drives `make validate` to green by reading its own sub-target set from the Makefile rather than a copy embedded here, interpreting each failing sub-target's root cause and fixing it, never a suppression, an ignore-list entry, a raised threshold, or a narrowed `LINT_EXCLUDES`/`SPELL_FILES`; stops and asks for human approval on a suspected false positive, hands anything else it cannot fix to `gd-env-doctor` or the operator, and ends by reporting the exit code of a fresh `make validate` run.
+description: >-
+  Drives `make validate` to green by reading its own sub-target set from the
+  Makefile rather than a copy embedded here, interpreting each failing
+  sub-target's root cause and fixing it, never a suppression, an ignore-list
+  entry, a raised threshold, or a narrowed `SPELL_FILES`; stops and asks for
+  human approval on a suspected false positive, hands anything else it cannot
+  fix to `gd-env-doctor` or the operator, and ends by reporting the exit code
+  of a fresh `make validate` run.
 ---
 
 # gd-quality
 
-Section 4.2's own roster row gives `gd-quality` three words for what it does,
+Section 4.2's own roster entry gives `gd-quality` three words for what it does,
 quoted here exactly: it "Asks" "Nothing"; it "Does" "Runs `validate`,
 interprets findings, fixes root causes"; and it "Ends by" "Green, or a
 findings list." AC-3.5.1 (Section 3.5, Standards audit) is the rule this
@@ -33,16 +40,41 @@ never assume silence is a yes.
 
 ## Invocation map
 
-| Step | What this skill runs | Notes |
-|---|---|---|
-| Baseline | `make validate` | Its `validate:` line names `lint` and `test`, and `lint:` names the sub-targets `## Findings` interprets; both sets are read from the Makefile, never copied here. |
-| Interpret | `## Findings`, per failing sub-target | A sub-target with no row is reported by its own name and raw output. |
-| Reproduce a hook failure | `make hooks-run` (exactly what pre-commit runs) or `make hooks-run-push` (exactly what pre-push runs: lint, the pushed-range secrets scan, then `make test` and `make coverage`) | Reproduction only; the fix follows `## Findings`, and `## Never` governs every response. |
-| Close | A fresh `make validate` | `## Completion`'s only source of truth. |
-| Check a pull request title | `make pr-title` with `PR_TITLE` set in the environment | The same check the `pr-title` job runs. A title it refuses is reworded, never worked around. |
-| Compare GitHub settings | `make github-verify` | Read-only: reports every difference between `config/github-settings.json` and the live repository. |
-| Check a profile | `make profile-check PROFILE_FILE=<path>` | Read-only: prints `approved: <name>`, or every problem in the file, one `ERROR` line each. `docs/profiles.md` is the schema it checks against. |
-| Never run by this skill | `make release`, `make github-apply` | `release` tags and pushes and `github-apply` rewrites the live repository's settings, so each is the operator's call, never a step of getting `make validate` green. |
+- Baseline
+  - What this skill runs: `make validate`
+  - Notes: Its `validate:` line names `lint` and `test`, and `lint:` names the
+    sub-targets `## Findings` interprets; both sets are read from the Makefile,
+    never copied here.
+- Interpret
+  - What this skill runs: `## Findings`, per failing sub-target
+  - Notes: A sub-target with no entry is reported by its own name and raw
+    output.
+- Reproduce a hook failure
+  - What this skill runs: `make hooks-run` (exactly what pre-commit runs) or
+    `make hooks-run-push` (exactly what pre-push runs: lint, the pushed-range
+    secrets scan, then `make test` and `make coverage`)
+  - Notes: Reproduction only; the fix follows `## Findings`, and `## Never`
+    governs every response.
+- Close
+  - What this skill runs: A fresh `make validate`
+  - Notes: `## Completion`'s only source of truth.
+- Check a pull request title
+  - What this skill runs: `make pr-title` with `PR_TITLE` set in the environment
+  - Notes: The same check the `pr-title` job runs. A title it refuses is
+    reworded, never worked around.
+- Compare GitHub settings
+  - What this skill runs: `make github-verify`
+  - Notes: Read-only: reports every difference between
+    `config/github-settings.json` and the live repository.
+- Check a profile
+  - What this skill runs: `make profile-check PROFILE_FILE=<path>`
+  - Notes: Read-only: prints `approved: <name>`, or every problem in the file,
+    one `ERROR` line each. `docs/profiles.md` is the schema it checks against.
+- Never run by this skill
+  - What this skill runs: `make release`, `make github-apply`
+  - Notes: `release` tags and pushes and `github-apply` rewrites the live
+    repository's settings, so each is the operator's call, never a step of
+    getting `make validate` green.
 
 ## Procedure
 
@@ -58,13 +90,13 @@ never assume silence is a yes.
 3. On a non-zero exit, identify which sub-target(s) from step 1's set
    produced the failing output, and capture each one's own output rather
    than only `make validate`'s aggregate exit code.
-4. For each failing sub-target, classify it against `## Findings`: a row
-   below names its meaning, root cause and fix; a sub-target with no row
-   below is reported by its own name and raw output rather than given
-   invented guidance (`## Findings`'s own closing rule).
-5. State which case applies (a real defect with a known fix, a real
-   defect with no row yet, or a suspected false positive, `##
-   False positives`) before changing anything.
+4. For each failing sub-target, classify it against `## Findings`: an entry
+   below names its meaning, root cause and fix; a sub-target with no entry below
+   is reported by its own name and raw output rather than given invented
+   guidance (`## Findings`'s own closing rule).
+5. State which case applies (a real defect with a known fix, a real defect with
+   no entry yet, or a suspected false positive, `## False positives`) before
+   changing anything.
 6. Apply the minimal fix the classification in step 5 names, refusing
    every response `## Never` lists; a candidate fix that narrows what is
    checked is refused with the reason stated, not silently substituted for
@@ -77,27 +109,133 @@ never assume silence is a yes.
 
 ## Findings
 
-One row per sub-target this skill has interpretation for today. A
-sub-target `## Procedure` step 1 finds failing that has no row here (for
-example, one `lint` gains after this table was written) is reported by its
+One entry per sub-target this skill has interpretation for today. A
+sub-target `## Procedure` step 1 finds failing that has no entry here (for
+example, one `lint` gains after this list was written) is reported by its
 own name and its own raw output; this skill states plainly that it has no
 interpretation on file for it rather than inventing a root cause the
 sub-target's own author never gave it.
 
-| Sub-target | Failure means | Root cause | Fix |
-|---|---|---|---|
-| `lint-private` | A file this repository requires to stay untracked reached the git index. | `git add` picked up `shell.env`, `devcontainer-environment-variables.json` or `.devcontainer/aws-profile-map.json` (the `PRIVATE_FILES` set) despite `.gitignore`, typically after `git add -f` or a rename. | Untrack the named file: `lint-private`'s own failure line already states the exact `git rm --cached <path>` command; and confirm a fresh run no longer finds it tracked. Never add it to an ignore exception; these files hold identity or secrets. |
-| `lint-nested` | A path in the index is a gitlink (mode `160000`) rather than ordinary tracked content. | A clone of another repository was `git add`ed from inside this checkout instead of being kept outside it or wired in as a real submodule. | Untrack the pointer: `lint-nested`'s own failure line already states the exact `git rm -r --cached <path>` command; and keep the other repository's clone outside this one's tree. |
-| `lint-json` | A `*.json` file in scope does not parse. | A syntax error in that file's own content (for example `.claude-plugin/plugin.json`, `.claude/settings.json`). | Correct the JSON at the path `.devcontainer/lint-json.py` names. Never widen `LINT_EXCLUDES` to skip the file (`## Never`). |
-| `lint-sh` | Shellcheck reported a warning-level or higher finding in a `*.sh` file. | A real shell-scripting defect, named by shellcheck's own rule id and line. | Correct the script per the cited diagnostic. A `# shellcheck disable=` directive is this sub-target's own instance of `## Never`'s suppression prohibition, not an exception to it. |
-| `lint-python` | `ruff check` reported a rule violation, or `ruff format --check` found a Python file that formatting would change. | A real defect or style break in that file, named by ruff's own rule code and line; or a file edited without being formatted. | Correct the code per the cited rule. For a formatting finding, `make format` rewrites the files; its diff is reviewed before it is trusted. A `# noqa` annotation, or a rule added to `pyproject.toml`'s ignore list, is this sub-target's own instance of `## Never`'s suppression prohibition, not an exception to it. |
-| `lint-types` | `mypy` in strict mode reported a type error in the `devcontainer_config` or `gd_kit` package. | A real mismatch between what the code declares and what it does, named by mypy's own error code and line. | Correct the code or its annotations per the cited error. A `# type: ignore` comment, or a relaxed option in `pyproject.toml`'s `[tool.mypy]` table, is this sub-target's own instance of `## Never`'s suppression prohibition, not an exception to it. |
-| `lint-security` | `bandit` reported a finding in a tracked `*.py` file outside `tests/`. | A real weakness or fragile construct, named by bandit's own rule id, severity and line (for example a weak hash, an `assert` that ships, or a swallowed exception). | Correct the code per the cited rule. A `# nosec` annotation, a new entry in `[tool.bandit]`'s `skips`, a severity floor or an excluded path is this sub-target's own instance of `## Never`'s suppression prohibition. The four skips already there (B105, B404, B603, B607) were approved by a human and each is removed by an open issue; do not add a fifth. |
-| `lint-workflows` | `actionlint` reported a finding in a file under `.github/workflows`, including a shellcheck finding in a `run` step. | A real defect in the workflow, such as a wrong expression, an unknown key, or shell that misquotes a value, named by actionlint's own message and line. | Correct the workflow per the cited message. A `# shellcheck disable=` line in a `run` step, or an `ignore` entry in an actionlint configuration, is the suppression `## Never` prohibits. The workflow files are critical files: list the change in the pull request body for the owner. That listing is advisory: once the required checks gate the merge (`docs/adr/0002-autonomous-merge.md`), it does not hold the merge. |
-| `lint-md` | `pymarkdownlnt` reported a structural or formatting rule violation in a `*.md` file. | The document's own Markdown does not conform to the cited rule. | Correct the Markdown at the cited line. `make format` applies the auto-fixable subset; its diff is reviewed before it is trusted, the same discipline `lint-spell`'s row below states for `make spell-fix`. |
-| `lint-spell` | A British form or a misspelling reached a document `SPELL_FILES` covers. | The word itself, not the dictionary. | `make spell-fix` rewrites what its dictionary can map; the diff is reviewed, not trusted, since a rewrite can be wrong on a proper noun. A word the dictionary does not know that is a legitimate term is a `## False positives` case, never a silent addition to a personal dictionary or an exclusion from `SPELL_FILES` (`## Never`). |
-| `lint-secrets` | A credential-shaped value reached staged content or a commit in the pushed range. | Stated in full in `## Secret findings` rather than restated here: Section 4.6's own consequence and its two remedies apply, not a same-shape fix as the rows above. | See `## Secret findings`. |
-| `test` | The hermetic pytest suite (`make test`; no docker, no AWS, no network, Section 4.1.2) reported a failure, or its own leading prerequisite loop found a tool of `TEST_PREREQUISITE_TOOLS` missing. | A missing host tool needs no further diagnosis: the prerequisite loop's own printed line already names the install command. A test failure is either the production code under test behaving incorrectly, or the test's own expectation being wrong. | Install the missing tool with the command the prerequisite loop already printed. For a test failure, state which of the two causes applies, then fix it: the production code for a genuine defect, or the test's own expectation for a wrong one, never by skipping it, marking it `xfail`, or asserting around it instead (`## Never`, AC-FINAL-013). |
+- `lint-private`
+  - Failure means: A file this repository requires to stay untracked reached the
+    git index.
+  - Root cause: `git add` picked up `shell.env`,
+    `devcontainer-environment-variables.json` or
+    `.devcontainer/aws-profile-map.json` (the `PRIVATE_FILES` set) despite
+    `.gitignore`, typically after `git add -f` or a rename.
+  - Fix: Untrack the named file: `lint-private`'s own failure line already
+    states the exact `git rm --cached <path>` command; and confirm a fresh run
+    no longer finds it tracked. Never add it to an ignore exception; these files
+    hold identity or secrets.
+- `lint-nested`
+  - Failure means: A path in the index is a gitlink (mode `160000`) rather than
+    ordinary tracked content.
+  - Root cause: A clone of another repository was `git add`ed from inside this
+    checkout instead of being kept outside it or wired in as a real submodule.
+  - Fix: Untrack the pointer: `lint-nested`'s own failure line already states
+    the exact `git rm -r --cached <path>` command; and keep the other
+    repository's clone outside this one's tree.
+- `lint-json`
+  - Failure means: A `*.json` file in scope does not parse.
+  - Root cause: A syntax error in that file's own content (for example
+    `.claude-plugin/plugin.json`, `.claude/settings.json`).
+  - Fix: Correct the JSON at the path `.devcontainer/lint-json.py` names. Never
+    leave the file out of what the check is handed (`## Never`).
+- `lint-sh`
+  - Failure means: Shellcheck reported a finding, at any severity, in a tracked
+    shell script: a `*.sh` file, or a file whose first line is a `sh`, `bash`,
+    `dash` or `ksh` shebang.
+  - Root cause: A real shell-scripting defect, named by shellcheck's own rule id
+    and line.
+  - Fix: Correct the script per the cited diagnostic. A `# shellcheck disable=`
+    directive is this sub-target's own instance of `## Never`'s suppression
+    prohibition, not an exception to it.
+- `lint-python`
+  - Failure means: `ruff check` reported a rule violation, or
+    `ruff format --check` found a Python file that formatting would change.
+  - Root cause: A real defect or style break in that file, named by ruff's own
+    rule code and line; or a file edited without being formatted.
+  - Fix: Correct the code per the cited rule. For a formatting finding,
+    `make format` rewrites the files; its diff is reviewed before it is trusted.
+    A `# noqa` annotation, or a rule added to `pyproject.toml`'s ignore list, is
+    this sub-target's own instance of `## Never`'s suppression prohibition, not
+    an exception to it.
+- `lint-types`
+  - Failure means: `mypy` in strict mode reported a type error in a tracked
+    `*.py` file: a test, a script, a hook or one of the two packages.
+  - Root cause: A real mismatch between what the code declares and what it does,
+    named by mypy's own error code and line.
+  - Fix: Correct the code or its annotations per the cited error. A
+    `# type: ignore` comment, or a relaxed option in `pyproject.toml`'s
+    `[tool.mypy]` table, is this sub-target's own instance of `## Never`'s
+    suppression prohibition, not an exception to it.
+- `lint-security`
+  - Failure means: `bandit` reported a finding in a tracked `*.py` file outside
+    `tests/`.
+  - Root cause: A real weakness or fragile construct, named by bandit's own rule
+    id, severity and line (for example a weak hash, an `assert` that ships, or a
+    swallowed exception).
+  - Fix: Correct the code per the cited rule. A `# nosec` annotation, a new
+    entry in `[tool.bandit]`'s `skips`, a severity floor or an excluded path is
+    this sub-target's own instance of `## Never`'s suppression prohibition. The
+    four skips already there (B105, B404, B603, B607) were approved by a human
+    and each is removed by an open issue; do not add a fifth.
+- `lint-workflows`
+  - Failure means: `actionlint` reported a finding in a file under
+    `.github/workflows`, including a shellcheck finding in a `run` step.
+  - Root cause: A real defect in the workflow, such as a wrong expression, an
+    unknown key, or shell that misquotes a value, named by actionlint's own
+    message and line.
+  - Fix: Correct the workflow per the cited message. A `# shellcheck disable=`
+    line in a `run` step, or an `ignore` entry in an actionlint configuration,
+    is the suppression `## Never` prohibits. The workflow files are critical
+    files: list the change in the pull request body for the owner. That listing
+    is advisory: once the required checks gate the merge
+    (`docs/adr/0002-autonomous-merge.md`), it does not hold the merge.
+- `lint-md`
+  - Failure means: `pymarkdownlnt`, at its default rule settings, reported a
+    violation in a tracked `*.md` file. `docs/devcontainer.md` states which
+    rules those are, in its `## Git hooks` section.
+  - Root cause: The document's own Markdown does not conform to the cited rule
+    ID (`MD013`, `MD036`, `MD024` or `MD033`).
+  - Fix: Correct the Markdown at the cited line: wrap it (`MD013`), make the
+    bold line a heading (`MD036`), rename the repeated heading (`MD024`),
+    replace the HTML with Markdown (`MD033`).
+    `make format` applies the auto-fixable subset; its diff is reviewed before
+    it is trusted, the same discipline `lint-spell`'s entry below states for
+    `make spell-fix`. Raising the line length or disabling a rule in
+    `.pymarkdown.json` is this sub-target's own instance of `## Never`'s
+    suppression prohibition.
+- `lint-spell`
+  - Failure means: A British form or a misspelling reached a document
+    `SPELL_FILES` covers.
+  - Root cause: The word itself, not the dictionary.
+  - Fix: `make spell-fix` rewrites what its dictionary can map; the diff is
+    reviewed, not trusted, since a rewrite can be wrong on a proper noun. A word
+    the dictionary does not know that is a legitimate term is a
+    `## False positives` case, never a silent addition to a personal dictionary
+    or an exclusion from `SPELL_FILES` (`## Never`).
+- `lint-secrets`
+  - Failure means: A credential-shaped value reached staged content or a commit
+    in the pushed range.
+  - Root cause: Stated in full in `## Secret findings` rather than restated
+    here: Section 4.6's own consequence and its two remedies apply, not a
+    same-shape fix as the entries above.
+  - Fix: See `## Secret findings`.
+- `test`
+  - Failure means: The pytest suite (`make test`; no docker, no AWS, and no
+    network after the first run, when the lint policy tests download their
+    linters, Section 4.1.2) reported a failure, or its own leading prerequisite
+    loop found a tool of `TEST_PREREQUISITE_TOOLS` missing.
+  - Root cause: A missing host tool needs no further diagnosis: the prerequisite
+    loop's own printed line already names the install command. A test failure is
+    either the production code under test behaving incorrectly, or the test's
+    own expectation being wrong.
+  - Fix: Install the missing tool with the command the prerequisite loop already
+    printed. For a test failure, state which of the two causes applies, then fix
+    it: the production code for a genuine defect, or the test's own expectation
+    for a wrong one, never by skipping it, marking it `xfail`, or asserting
+    around it instead (`## Never`, AC-FINAL-013).
 
 ## Never
 
@@ -125,14 +263,13 @@ even once an approval is being sought elsewhere (`## False positives`):
   path or pattern to a linter's own ignore list or config `exclude` rule,
   or raising a threshold so a finding it already caught stops being
   reported.
-- Narrowing `LINT_EXCLUDES` or `SPELL_FILES` to remove the file a finding
-  named from what gets checked. Neither name looks like a suppression:
-  `LINT_EXCLUDES` exists to keep `repos/`'s own clones and `node_modules`
-  or `devbench` out of scope, and `SPELL_FILES` exists to let a caller
-  spell-check a set this repository does not own; but narrowing either
-  one specifically to drop the file a finding named is the same
-  suppression as any entry above, spelled as a Make variable instead of a
-  code comment, and this skill treats it identically.
+- Narrowing `SPELL_FILES`, or any other variable naming the files a linter
+  is handed, to remove the file a finding named from what gets checked.
+  The name does not look like a suppression: `SPELL_FILES` exists to let a
+  caller spell-check a set this repository does not own; but narrowing it
+  specifically to drop the file a finding named is the same suppression as
+  any entry above, spelled as a Make variable instead of a code comment,
+  and this skill treats it identically.
 
 Every one of the above is refused with the reason stated, per this
 document's own Error Handling Contract; the fix that follows always
@@ -158,26 +295,25 @@ anything needing approval.
 
 ## Secret findings
 
-`lint-secrets` failing is not the same shape of finding as `## Findings`'
-other rows, and this section states Section 4.6's own consequence directly
-rather than leaving it implied: "The value is in history, so removing it
-now is not enough." A value already staged or already pushed is reachable
-from every clone that fetched it, and deleting the line in a later commit
-leaves it recoverable from every commit before that one. Section 4.6 names
-exactly two remedies, listed here in the order the procedure on
-[the secrets scanner](../../../docs/environment-files.md#the-secrets-scanner)
-gives them, and which also says that a push never goes past the hook:
+`lint-secrets` failing is not the same shape of finding as `## Findings`' other
+entries, and this section states Section 4.6's own consequence directly rather
+than leaving it implied: "The value is in history, so removing it now is not
+enough." A value already staged or already pushed is reachable from every clone
+that fetched it, and deleting the line in a later commit leaves it recoverable
+from every commit before that one. Section 4.6 names exactly two remedies,
+listed here in the order the procedure on [the secrets
+scanner](../../../docs/environment-files.md#the-secrets-scanner) gives them, and
+which also says that a push never goes past the hook:
 
-- **Rotate the exposed value**: replace the exposed value at its real
-  source, the credential's own issuer, so the leaked value stops being
-  valid, then store the replacement in the keychain through the hostcreds
-  manifest (`make creds-init`) and re-push it into the container
-  (`make push-creds`), the rotation `gd-creds-setup` performs, with the
-  rotation recorded.
-- **Rewrite history**: `git rebase -i <before>` (edit the offending
-  commit, remove the value, continue), for a value that has not left the
-  operator's own unpublished branch, or that the operator chooses to
-  force-push despite having shared it.
+- **Rotate the exposed value**: replace the exposed value at its real source,
+  the credential's own issuer, so the leaked value stops being valid, then store
+  the replacement in the keychain through the hostcreds manifest
+  (`make creds-init`) and re-push it into the container (`make push-creds`), the
+  rotation `gd-creds-setup` performs, with the rotation recorded.
+- **Rewrite history**: `git rebase -i <before>` (edit the offending commit,
+  remove the value, continue), for a value that has not left the operator's own
+  unpublished branch, or that the operator chooses to force-push despite having
+  shared it.
 
 This skill never rewrites history and never rotates a value itself: both
 remedies change something outside the file that failed the check, and
@@ -189,7 +325,7 @@ flow of `docs/skills.md`'s Flows section. When the same value that failed
 in the developer's own `shell.env`, one of the conditions `lint-secrets`
 itself detects (Section 4.6), the finding is also a `gd-env-doctor`
 configuration finding (its own "`shell.env`'s active configuration holds
-no credential-shaped value" row); this skill names that overlap and hands
+no credential-shaped value" item); this skill names that overlap and hands
 it to `gd-env-doctor` per `## Handoff` rather than re-deriving
 doctor's own remedy a second way.
 
@@ -205,7 +341,7 @@ reports exactly that run's own exit code:
   result, not a projection from the fix that was just made.
 - **Non-zero**: report the sub-target that is still red, its output, and
   that the baseline remains red, as a findings list, per Section 4.2's own
-  roster row for this skill ("Green, or a findings list"). Never reported
+  roster entry for this skill ("Green, or a findings list"). Never reported
   as green from the run that preceded the fix, and this skill never
   commits anything while `make validate` is red.
 
@@ -218,7 +354,7 @@ which run, the fresh one, its exit code came from.
 Two destinations, never left implied:
 
 - **`gd-env-doctor`**, for a finding that is also a state finding
-  doctor's own table already covers, concretely a `lint-secrets`
+  doctor's own list already covers, concretely a `lint-secrets`
   finding that also names a value present in `shell.env` (`##
   Secret findings`), which is simultaneously doctor's own configuration
   finding. This skill names the overlap and points at
@@ -238,14 +374,40 @@ or a fix already applied under `## Findings`.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| A precondition check fails | This skill has no precondition of its own ahead of the first `make validate` run: `make test`'s own leading prerequisite loop (a missing tool of `TEST_PREREQUISITE_TOOLS`, `## Findings`'s `test` row) is the one precondition `make validate` itself can fail on before any sub-target actually runs, and this skill reports it exactly as that row states, then stops rather than attempting `## Procedure`'s later steps against a suite that never ran. |
-| An action the skill took did not verify | Every fix this skill applies is verified only by `## Completion`'s own fresh `make validate` run, never by the fix's own edit alone. A fix that run still reports failing is reported exactly as `## Completion` states: the sub-target, its output, and that the baseline is still red, and never retried silently a second time without a new, distinct operator request.inct fix. |
-| A step needs the operator (SSO, `sudo`, a key) | `## Secret findings`'s two remedies and `## False positives`'s approval request are this skill's own instances of this row: state the exact command or the exact request, wait, and verify (the git state a rewrite or a rotation leaves, or the recorded answer an approval leaves) before continuing, never assumed to have happened. |
-| A gate is reached (Section 4.4) | This skill reaches no Section 4.4 gate: every fix it applies edits a file already in the working tree, and it creates or destroys no AWS resource and runs no `terragrunt apply` or `terragrunt destroy`. |
-| An answer fails validation | This skill asks nothing of its own (Section 4.2's own roster row: "Asks: Nothing") and calls no interview validator, so this condition never arises for it. The only answer it ever waits on is the human approval `## False positives` requests, and an ambiguous or unclear one is treated as not yet granted, never as a yes. |
-| The operator aborts | Nothing is reported green, and nothing is left implied as fixed, until `## Completion`'s own fresh `make validate` run has actually reported it. An aborted run leaves whatever fixes had already landed in the working tree exactly as they are, still unverified; re-invoking this skill resumes at `## Procedure` step 2 (run `make validate` again) rather than repeating a fix already applied. |
+- A precondition check fails: This skill has no precondition of its own ahead of
+  the first `make validate` run: `make test`'s own leading prerequisite loop (a
+  missing tool of `TEST_PREREQUISITE_TOOLS`, `## Findings`'s `test` entry) is
+  the one precondition `make validate` itself can fail on before any sub-target
+  actually runs, and this skill reports it exactly as that entry states, then
+  stops rather than attempting `## Procedure`'s later steps against a suite that
+  never ran.
+- An action the skill took did not verify: Every fix this skill applies is
+  verified only by `## Completion`'s own fresh `make validate` run, never by the
+  fix's own edit alone. A fix that run still reports failing is reported exactly
+  as `## Completion` states: the sub-target, its output, and that the baseline
+  is still red, and never retried silently a second time without a new, distinct
+  operator request.inct fix.
+- A step needs the operator (SSO, `sudo`, a key): `## Secret findings`'s two
+  remedies and `## False positives`'s approval request are this skill's own
+  instances of this condition: state the exact command or the exact request,
+  wait, and verify (the git state a rewrite or a rotation leaves, or the
+  recorded answer an approval leaves) before continuing, never assumed to have
+  happened.
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: every
+  fix it applies edits a file already in the working tree, and it creates or
+  destroys no AWS resource and runs no `terragrunt apply` or
+  `terragrunt destroy`.
+- An answer fails validation: This skill asks nothing of its own (Section 4.2's
+  own roster entry: "Asks: Nothing") and calls no interview validator, so this
+  condition never arises for it. The only answer it ever waits on is the human
+  approval `## False positives` requests, and an ambiguous or unclear one is
+  treated as not yet granted, never as a yes.
+- The operator aborts: Nothing is reported green, and nothing is left implied as
+  fixed, until `## Completion`'s own fresh `make validate` run has actually
+  reported it. An aborted run leaves whatever fixes had already landed in the
+  working tree exactly as they are, still unverified; re-invoking this skill
+  resumes at `## Procedure` step 2 (run `make validate` again) rather than
+  repeating a fix already applied.
 
 ## Related specifications
 
@@ -253,22 +415,22 @@ or a fix already applied under `## Findings`.
   AC-3.5.1, quoted in this document's introduction, and the clause table
   `## Never` and `## False positives` together satisfy for "No bypassing
   checks."
-- Section 4.1.2: `make validate`'s own row ("Already exists. Gains `test`
+- Section 4.1.2: `make validate`'s own entry ("Already exists. Gains `test`
   when the suite lands.") and `make test`'s host-only, no-docker-no-AWS
   contract, which `## Handoff` relies on to state that nothing here ever
   surfaces a container-state or drift finding.
-- Section 4.2: `gd-quality`'s own roster row, quoted in this document's
+- Section 4.2: `gd-quality`'s own roster entry, quoted in this document's
   introduction, and the interaction contract every skill obeys, applied
   here in `## False positives` and `## Secret findings`.
 - Section 4.2.2: the failure-semantics table this document's own
-  `## Failure semantics` table instantiates.
+  `## Failure semantics` list instantiates.
 - Section 4.6: "There is no ignore list", the false-positive/human-approval
   rule `## False positives` states, and the two remedies `##
   Secret findings` reproduces.
 - Section 4.6.1: the `PreToolUse` bypass-denial hook `## Never`'s
   command-line-bypass bullet cross-references rather than restates.
 - Section 14.1: the `make help` `QUALITY` section naming `make validate`,
-  `make test`, `make test-live`, `make lint-secrets` and
+  `make test`, `make lint-secrets` and
   `make hooks-install` as the same targets this document interprets.
 - AC-3.5.1 (Section 3.5): `make validate` passes on every commit produced
   by this spec; a work unit leaving it red is incomplete regardless of its

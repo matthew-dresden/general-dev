@@ -150,10 +150,14 @@ def _accept_for(request_head: bytes) -> str:
 
 
 class _ServerSocket:
-    """A socket whose peer answers the upgrade with `accept` derived from the request."""
+    """A socket whose peer answers the upgrade with `accept` derived from the request.
 
-    def __init__(self, *, correct: bool) -> None:
+    With `refusal`, the peer sends those bytes instead, as a relay that refuses the upgrade does.
+    """
+
+    def __init__(self, *, correct: bool, refusal: bytes | None = None) -> None:
         self._correct = correct
+        self._refusal = refusal
         self._sent = b""
         self.closed = False
 
@@ -164,6 +168,8 @@ class _ServerSocket:
         self._sent += data
 
     def recv(self, _size: int) -> bytes:
+        if self._refusal is not None:
+            return self._refusal
         accept = _accept_for(self._sent) if self._correct else "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
         return (
             "HTTP/1.1 101 Switching Protocols\r\n"
@@ -200,4 +206,27 @@ def test_a_wrong_accept_value_fails_the_handshake_and_closes_the_socket(
         listener.RelayWebSocket(
             "wss://relay.example/hc", None, timeout_seconds=1.0, dial=_dial(peer)
         )
+    assert peer.closed
+
+
+def test_a_refused_upgrade_raises_the_handshake_error_with_the_token_scrubbed(
+    listener: ModuleType,
+) -> None:
+    """A relay that answers the upgrade with a status other than 101 is a handshake error.
+
+    The status line and the response head are what the journal keeps, so neither may carry
+    the connection's own token, which an error page can reflect back.
+    """
+    token = "secret-token-value"
+    head = f"HTTP/1.1 401 Unauthorized\r\nX-Reflected: {token}\r\n\r\n"
+    peer = _ServerSocket(correct=True, refusal=head.encode("ascii"))
+    with pytest.raises(listener.RelayHandshakeError) as raised:
+        listener.RelayWebSocket(
+            "wss://relay.example/hc", token, timeout_seconds=1.0, dial=_dial(peer)
+        )
+    error = raised.value
+    assert error.status_line == "HTTP/1.1 401 Unauthorized"
+    assert "X-Reflected: ***" in error.body
+    assert token not in str(error)
+    assert "401 Unauthorized" in str(error)
     assert peer.closed

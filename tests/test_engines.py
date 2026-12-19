@@ -119,7 +119,8 @@ def _engine_user() -> str:
 def _engine_port() -> int:
     """A valid port number unique per call, inside the manifest's documented bounds."""
     instances = _import_instances()
-    return instances.MIN_ENGINE_PORT + 20000 + uuid.uuid4().int % 20000
+    floor: int = instances.MIN_ENGINE_PORT
+    return floor + 20000 + uuid.uuid4().int % 20000
 
 
 def _git_root(tmp_path: Path) -> Path:
@@ -986,7 +987,7 @@ def _seed_registered_engine(root: Path, name: str) -> Path:
         ),
         encoding="utf-8",
     )
-    cert_directory = instances.certs_dir(name)
+    cert_directory: Path = instances.certs_dir(name)
     cert_directory.mkdir(parents=True, exist_ok=True)
     (cert_directory / instance_ops.INSTANCE_ID_FILENAME).write_text("i-stale\n", encoding="utf-8")
     (cert_directory / "forward.json").write_text("{}\n", encoding="utf-8")

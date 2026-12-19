@@ -63,7 +63,8 @@ _CASES: tuple[dict[str, object], ...] = _load_cases()
 
 def _sample_prefixes_for(detector_id: str) -> tuple[str, ...]:
     """The registry-declared prefixes for `detector_id`, read when the case table is expanded."""
-    return _import_scan().SAMPLE_PREFIXES[detector_id]
+    prefixes: tuple[str, ...] = _import_scan().SAMPLE_PREFIXES[detector_id]
+    return prefixes
 
 
 def _positive_cases() -> tuple[tuple[dict[str, object], str], ...]:

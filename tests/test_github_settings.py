@@ -212,7 +212,8 @@ def _drift(live: FakeGitHub, mutate: Callable[[FakeGitHub], None]) -> FakeGitHub
 
 def _check_rule(live: FakeGitHub) -> dict[str, Any]:
     (rule,) = [r for r in live.live_ruleset()["rules"] if r["type"] == "required_status_checks"]
-    return rule["parameters"]
+    parameters: dict[str, Any] = rule["parameters"]
+    return parameters
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +263,8 @@ def _set(path: tuple[str, ...], value: object) -> Callable[[dict[str, Any]], Non
 
 def _check_entries(declared: dict[str, Any]) -> list[dict[str, Any]]:
     (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
-    return rule["parameters"]["required_status_checks"]
+    entries: list[dict[str, Any]] = rule["parameters"]["required_status_checks"]
+    return entries
 
 
 @pytest.mark.parametrize(
@@ -552,7 +554,8 @@ def _live_with(mutate: Callable[[dict[str, Any]], None]) -> FakeGitHub:
 
 def _first_check(ruleset: dict[str, Any]) -> dict[str, Any]:
     (rule,) = [r for r in ruleset["rules"] if r["type"] == "required_status_checks"]
-    return rule["parameters"]["required_status_checks"][0]
+    first: dict[str, Any] = rule["parameters"]["required_status_checks"][0]
+    return first
 
 
 @pytest.mark.parametrize(

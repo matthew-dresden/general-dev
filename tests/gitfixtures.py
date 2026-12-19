@@ -115,6 +115,29 @@ def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
     return kept
 
 
+def tracked_files(root: Path, *pathspec: str, timeout: float) -> list[str]:
+    """Every file git tracks under `root`, sorted, optionally narrowed by `pathspec`.
+
+    Git's own list and nothing else: no walk of the working tree, no exclusion, a symlink listed
+    under its link name. The names are read NUL-separated, so one with a space or a newline stays
+    whole, and git runs under `hermetic_git_env`, so a hook's `GIT_DIR` cannot turn the answer into
+    one about the repository that runs the tests. `timeout` is the caller's, read from its own
+    environment variable, because no bound is hard coded here. It raises, naming `root` and what
+    git said, when git cannot list it.
+    """
+    done = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--", *pathspec],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=hermetic_git_env(os.environ),
+        timeout=timeout,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"`git ls-files` failed in {root}: {done.stderr.strip()}")
+    return sorted(name for name in done.stdout.split("\0") if name)
+
+
 def import_cli() -> ModuleType:
     """Import devcontainer_config.cli from inside a function body.
 

@@ -209,7 +209,7 @@ def _lib_snippet_script(snippet: str) -> str:
 
 def _run_snippet(
     snippet: str, *, path_prepend: str | None = None, path_only: str | None = None
-) -> subprocess.CompletedProcess:
+) -> subprocess.CompletedProcess[str]:
     """The snippet under a controlled PATH.
 
     `path_prepend` puts a directory first while keeping the machine's tools
@@ -722,7 +722,7 @@ def _run_write_config_payload(
     *,
     repo_root: Path | None = None,
     dest_name: str = "payload-dest",
-) -> subprocess.CompletedProcess:
+) -> subprocess.CompletedProcess[str]:
     """Render a payload the way a caller of the helper would.
 
     `source_env` and `profile_map` pin the sources explicitly; `None` leaves
@@ -1160,7 +1160,7 @@ _DELIVERY_RUN_UNSET = (
 
 def _run_push_secrets(
     tmp_path: Path, bin_dir: Path, extra_env: dict[str, str] | None = None
-) -> tuple[subprocess.CompletedProcess, list[str], Path]:
+) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
     """push-secrets.sh end to end: stand-in resolver, docker stub, real fixtures.
 
     The resolver answers `_resolver_block`'s ssh block; the fixture sources

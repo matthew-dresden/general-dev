@@ -6,7 +6,7 @@ renders that block once through `devcontainer_config.cli shell-block`
 (`render_hostcreds_shell_block`) and appends it to both startup files,
 aborting provisioning via `exit_with_error` on a non-zero render. This
 module owns the two facts of the 'Provisioning flow (postCreate)' section
-that describe that step: the step-table row for `shell.env` sourcing
+that describe that step: the step-list item for `shell.env` sourcing
 (AC-DOC-001, AC-DOC-002), and the sentence above the table enumerating
 every `required` step that aborts the build through `exit_with_error`
 (AC-DOC-003).
@@ -31,7 +31,7 @@ call through `|| exit_with_error` on the same statement, and that
 `render_hostcreds_shell_block` itself sets `PYTHONPATH` and invokes
 `python3 -m devcontainer_config.cli shell-block`.
 
-`_function_body`, `_provisioning_flow_table` and
+`_function_body`, `_provisioning_flow_steps` and
 `_provisioning_flow_required_steps_prose` are imported from
 `tests/conftest.py` rather than defined here: `tests/test_postcreate_hooks.py`
 needs the identical script reader, the identical brace-depth
@@ -50,7 +50,7 @@ import pytest
 from conftest import (
     _function_body,
     _provisioning_flow_required_steps_prose,
-    _provisioning_flow_table,
+    _provisioning_flow_steps,
 )
 
 _DOCS_RELATIVE_PATH = "docs/devcontainer.md"
@@ -66,29 +66,34 @@ _REQUIRED_ROW_SUBSTRINGS: tuple[tuple[str, str], ...] = (
         "`python3` with `PYTHONPATH` holding the plugin scripts directory "
         "and `packages/gd-kit/src`",
     ),
-    # The trailing ", required |" shape, not the bare word "required": a
+    # The trailing ", required" shape, not the bare word "required": a
     # tighter needle than the word alone, which could be satisfied by an
-    # unrelated occurrence anywhere in the row.
-    ("required_marker_present", ", required |"),
+    # unrelated occurrence anywhere in the row. `_ANCHORED_FACTS` also requires
+    # it to close the row.
+    ("required_marker_present", ", required"),
 )
+
+# The one fact that must close the item, not merely appear in it: the `required`
+# marker is the last cell of the step, so a stray ", required" elsewhere in the
+# row cannot satisfy it.
+_ANCHORED_FACTS = frozenset({"required_marker_present"})
 
 
 def _provisioning_flow_row() -> str:
-    """The step-table row documenting `shell.env` sourcing.
+    """The step-list item documenting `shell.env` sourcing, as `step: depends on`.
 
-    Located by its stable row-opening prefix (`| `shell.env` sourcing`)
-    within the shared `_provisioning_flow_table()` text, rather than a
-    fixed line number, so a row inserted or removed elsewhere in the table
-    does not move this assertion off its target. A table row is always
-    exactly one line, so no whitespace normalization is needed the way it
-    is for the wrapped prose `_provisioning_flow_required_steps_prose`
-    returns.
+    Located by its stable item-opening prefix (`` `shell.env` sourcing ``) within
+    the shared `_provisioning_flow_steps()` list, rather than a fixed line
+    number, so a step inserted or removed elsewhere in the list does not move
+    this assertion off its target. The item is whitespace-collapsed, since the
+    document wraps it over several lines.
     """
-    match = re.search(r"^ *\| `shell\.env` sourcing.*\|$", _provisioning_flow_table(), re.MULTILINE)
-    assert match is not None, (
-        f"no 'shell.env sourcing' row found in the provisioning-flow table of {_DOCS_RELATIVE_PATH}"
+    for step in _provisioning_flow_steps():
+        if step.first.startswith("`shell.env` sourcing"):
+            return f"{step.first}: {step.second}"
+    raise AssertionError(
+        f"no 'shell.env sourcing' step found in the provisioning-flow list of {_DOCS_RELATIVE_PATH}"
     )
-    return match.group(0)
 
 
 @pytest.mark.parametrize(
@@ -98,7 +103,8 @@ def _provisioning_flow_row() -> str:
 )
 def test_provisioning_flow_row_states_startup_block_fact(fact_id: str, needle: str) -> None:
     row = _provisioning_flow_row()
-    assert needle in row, (
+    found = row.endswith(needle) if fact_id in _ANCHORED_FACTS else needle in row
+    assert found, (
         f"provisioning-flow row is missing fact {fact_id!r}: expected {needle!r} in {row!r}"
     )
 

@@ -54,6 +54,7 @@ from conftest import (
 )
 from devcontainer_config import render as render_module
 from devcontainer_config import repo
+from markdown_blocks import collapse
 
 # A placeholder-shaped token distinct from any value the real `.example`
 # files ship, so a test that greps for it cannot accidentally match
@@ -840,10 +841,10 @@ def test_check_function_docstrings_name_what_the_failure_prevents() -> None:
     """
     verify = _import_verify()
 
-    placeholder_doc = " ".join((verify._placeholder_findings.__doc__ or "").split())
+    placeholder_doc = collapse(verify._placeholder_findings.__doc__ or "")
     assert "reaches the running container as literal text" in placeholder_doc
 
-    json_parse_doc = " ".join((verify._json_parse_finding.__doc__ or "").split())
+    json_parse_doc = collapse(verify._json_parse_finding.__doc__ or "")
     assert "container startup step" in json_parse_doc
     assert "consistency check" in json_parse_doc
 
@@ -860,7 +861,7 @@ def test_identity_findings_docstring_names_actual_render_behavior_per_shape() ->
     "either shape (RenderError)".
     """
     verify = _import_verify()
-    doc = " ".join((verify._identity_findings.__doc__ or "").split())
+    doc = collapse(verify._identity_findings.__doc__ or "")
 
     assert "either shape (`RenderError`" not in doc
     assert "RenderError" in doc

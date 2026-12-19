@@ -37,18 +37,28 @@ import datetime
 import hashlib
 import importlib
 import json
+import os
 import shutil
 import socket
 import stat
 import subprocess
 import sys
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from devcontainer_config.certs import (
+        CertPaths,
+        KeyVaultClient,
+        SecretManagerClient,
+        ServerCertificate,
+    )
 
 
 def _import_certs() -> ModuleType:
@@ -150,8 +160,8 @@ def _hash_instance_directory(instance_dir: Path) -> dict[str, str]:
 @dataclass(frozen=True)
 class _IssuedMaterial:
     certs: ModuleType
-    paths: object
-    server: object
+    paths: CertPaths
+    server: ServerCertificate
 
 
 @pytest.fixture(scope="module")
@@ -946,7 +956,7 @@ def test_rotate_client_final_move_failure_leaves_previous_pair_intact(
 
     real_replace = certs.os.replace
 
-    def _fail_on_cert_install(src: object, dst: object) -> None:
+    def _fail_on_cert_install(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
         # Only the install of the freshly issued certificate (source name
         # "issued-cert.pem", inside _issue_certificate's own temporary
         # directory) is made to fail here -- never the backup this failure
@@ -1611,7 +1621,7 @@ class _RecordingRunner:
     def __init__(
         self,
         failure: subprocess.CompletedProcess[str] | None = None,
-        tamper: object | None = None,
+        tamper: Callable[[str, str], str] | None = None,
     ) -> None:
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
         self.document_modes: list[int] = []
@@ -2177,7 +2187,7 @@ class _KeyVaultRecordingRunner:
     def __init__(
         self,
         failure: subprocess.CompletedProcess[str] | None = None,
-        tamper: object | None = None,
+        tamper: Callable[[str, str], str] | None = None,
     ) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.file_modes: list[int] = []
@@ -2218,8 +2228,9 @@ class _KeyVaultRecordingRunner:
         return dict(self._stored)
 
 
-def _key_vault_client(certs: ModuleType, runner: _KeyVaultRecordingRunner) -> object:
-    return certs.KeyVaultClient(runner, vault_name="gd-vault")
+def _key_vault_client(certs: ModuleType, runner: _KeyVaultRecordingRunner) -> KeyVaultClient:
+    client: KeyVaultClient = certs.KeyVaultClient(runner, vault_name="gd-vault")
+    return client
 
 
 def test_key_vault_set_argv_carries_the_file_never_a_value(
@@ -2607,7 +2618,7 @@ class _SecretManagerRecordingRunner:
     def __init__(
         self,
         failure: subprocess.CompletedProcess[str] | None = None,
-        tamper: object | None = None,
+        tamper: Callable[[str, str], str] | None = None,
     ) -> None:
         self.calls: list[tuple[str, ...]] = []
         self.file_modes: list[int] = []
@@ -2663,8 +2674,11 @@ class _SecretManagerRecordingRunner:
         return dict(self._stored)
 
 
-def _secret_manager_client(certs: ModuleType, runner: _SecretManagerRecordingRunner) -> object:
-    return certs.SecretManagerClient(runner, project_id="gd-test-project")
+def _secret_manager_client(
+    certs: ModuleType, runner: _SecretManagerRecordingRunner
+) -> SecretManagerClient:
+    client: SecretManagerClient = certs.SecretManagerClient(runner, project_id="gd-test-project")
+    return client
 
 
 def test_secret_manager_create_argv_carries_the_file_never_a_value() -> None:

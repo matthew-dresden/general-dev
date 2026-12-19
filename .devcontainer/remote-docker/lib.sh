@@ -56,12 +56,12 @@ rd_load_config() {
   if [ -f "$shell_env" ]; then
     local assignments
     assignments="$(sed -nE -e "s/^[[:space:]]*(export[[:space:]]+)?((REMOTE_|LOCAL_DOCKER_|TINYPROXY_)[A-Z_]+)='(.*)'[[:space:]]*$/: \"\\\${\2:=\4}\"/p" \
-      -e 's/^[[:space:]]*(export[[:space:]]+)?((REMOTE_|LOCAL_DOCKER_|TINYPROXY_)[A-Z_]+)="(.*)"[[:space:]]*$/: "${\2:=\4}"/p' \
-      -e 's/^[[:space:]]*(export[[:space:]]+)?((REMOTE_|LOCAL_DOCKER_|TINYPROXY_)[A-Z_]+)=([^"'"'"'].*)$/: "${\2:=\4}"/p' "$shell_env" || true)"
+      -e "s/^[[:space:]]*(export[[:space:]]+)?((REMOTE_|LOCAL_DOCKER_|TINYPROXY_)[A-Z_]+)=\"(.*)\"[[:space:]]*\$/: \"\${\2:=\4}\"/p" \
+      -e "s/^[[:space:]]*(export[[:space:]]+)?((REMOTE_|LOCAL_DOCKER_|TINYPROXY_)[A-Z_]+)=([^\"'].*)\$/: \"\${\2:=\4}\"/p" "$shell_env" || true)"
     [ -z "$assignments" ] || eval "$assignments"
   fi
 
-  # shellcheck source=config.env
+  # shellcheck source=.devcontainer/remote-docker/config.env
   source "$config_file"
 }
 

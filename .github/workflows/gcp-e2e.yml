@@ -3,7 +3,7 @@
 # Runs the real lifecycle against a disposable instance in us-east4-a:
 # provision, converge, publish, tunnel, daemon handshake, power cycle,
 # teardown, and a zero-residue check. Costs real money for the duration of
-# the run (a cheap VM plus disks); it exists because the hermetic suite can
+# the run (a cheap VM plus disks); it exists because the unit suite can
 # fake gcloud but cannot fake Google Cloud.
 #
 # Authentication is Workload Identity Federation, not a stored key: a

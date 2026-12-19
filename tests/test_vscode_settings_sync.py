@@ -73,6 +73,17 @@ def test_whole_line_comments_are_removed_only_when_asked(
     )
 
 
+@pytest.mark.parametrize("body", ["[]", "3", '"text"', "null"])
+def test_a_file_that_is_not_a_json_object_is_refused(
+    body: str, script: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "settings.json"
+    path.write_text(body, encoding="utf-8")
+    assert _exit_message(script.load, capsys, str(path)) == (
+        f"{_PREFIX}{path} must hold a JSON object\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # devcontainer_config
 # ---------------------------------------------------------------------------

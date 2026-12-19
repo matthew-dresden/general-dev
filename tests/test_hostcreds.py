@@ -1300,7 +1300,7 @@ def _run_block(
 
 
 def _store(home: Path, hc: ModuleType) -> Path:
-    directory = home / hc.DEFAULT_STORE_DIR_NAME
+    directory: Path = home / hc.DEFAULT_STORE_DIR_NAME
     directory.mkdir(parents=True)
     return directory
 

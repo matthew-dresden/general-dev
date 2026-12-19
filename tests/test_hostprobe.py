@@ -14,7 +14,7 @@ looks a recorded `CommandResult` up by the exact command tuple it was
 called with, and records every call (command and timeout) it received, so a
 test can assert the *exact* sequence of commands a probe issued (AC-TEST-002)
 rather than merely that the probe "did something". A command not present in
-the fixture map is a test-authoring bug, not a hermetic-suite escape hatch,
+the fixture map is a test-authoring bug, not a way around hermeticity,
 so `FakeRunner` raises `AssertionError` naming the unexpected command rather
 than falling back to a default result.
 
@@ -35,9 +35,13 @@ import ast
 import importlib
 import inspect
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 from conftest import FakeRunner, _synthetic_account_id
+
+if TYPE_CHECKING:
+    from devcontainer_config.hostprobe import ProbeResult
 
 
 def _import_hostprobe() -> ModuleType:
@@ -1008,7 +1012,7 @@ def test_end_to_end_every_probe_passes_against_a_recorded_healthy_host() -> None
         responses[command] = hostprobe.CommandResult(exit_code=0, stdout=stdout)
     runner = FakeRunner(responses)
 
-    results: list[object] = [hostprobe.probe_operating_system(runner)]
+    results: list[ProbeResult] = [hostprobe.probe_operating_system(runner)]
     results.extend(hostprobe.probe_tools(runner))
     results.extend(hostprobe.probe_docker(runner, "orbstack"))
     results.append(hostprobe.probe_aws_identity(runner, "default"))

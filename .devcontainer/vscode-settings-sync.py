@@ -5,16 +5,17 @@ import json
 import os
 import re
 import sys
+from typing import Any, NoReturn
 
 FULL_LINE_COMMENT = re.compile(r"^\s*//.*$", re.MULTILINE)
 
 
-def fail(message):
+def fail(message: str) -> NoReturn:
     sys.stderr.write(f"vscode-settings-sync: {message}\n")
     raise SystemExit(1)
 
 
-def load(path, strip_comments=False):
+def load(path: str, strip_comments: bool = False) -> dict[str, Any]:
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     if not text.strip():
@@ -22,12 +23,15 @@ def load(path, strip_comments=False):
     if strip_comments:
         text = FULL_LINE_COMMENT.sub("", text)
     try:
-        return json.loads(text)
+        loaded = json.loads(text)
     except ValueError as error:
         fail(f"{path} is not valid JSON ({error})")
+    if not isinstance(loaded, dict):
+        fail(f"{path} must hold a JSON object")
+    return loaded
 
 
-def devcontainer_config(root):
+def devcontainer_config(root: str) -> str:
     pattern = os.path.join(root, "*", ".devcontainer", "devcontainer.json")
     matches = sorted(glob.glob(pattern))
     if len(matches) != 1:
@@ -40,7 +44,7 @@ def devcontainer_config(root):
     return matches[0]
 
 
-def main():
+def main() -> None:
     root = os.environ.get("DEVCONTAINER_WORKSPACES_ROOT", "/workspaces")
     config = os.environ.get("DEVCONTAINER_CONFIG") or devcontainer_config(root)
     default_settings = os.path.expanduser("~/.vscode-server/data/Machine/settings.json")

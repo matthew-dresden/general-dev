@@ -38,7 +38,14 @@ import gitfixtures
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import commit_text, generated_root, hermetic_git_env, init_repo, rev_parse
+from gitfixtures import (
+    commit_text,
+    generated_root,
+    hermetic_git_env,
+    init_repo,
+    rev_parse,
+    stage_text,
+)
 
 _DROPPED = [
     "GIT_CONFIG_SYSTEM",
@@ -426,3 +433,75 @@ def test_the_process_environment_is_restored_when_the_session_ends(tmp_path: Pat
         name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
     )
     assert changed == [], f"the session ended without restoring: {changed}"
+
+
+# ---------------------------------------------------------------------------
+# tracked_files: the one listing of what git tracks
+# ---------------------------------------------------------------------------
+
+_LISTING_TIMEOUT_ENV_VAR = "GIT_LISTING_TEST_TIMEOUT_SECONDS"
+_LISTING_DEFAULT_TIMEOUT_SECONDS = 30.0
+_NAME_WITH_A_NEWLINE = "odd\nname.md"
+_NAMES_TRACKED = ["a.md", "b.md", "d.txt", "docs/c.md", "has space.md", _NAME_WITH_A_NEWLINE]
+
+
+def _listing_timeout() -> float:
+    return read_positive_seconds(_LISTING_TIMEOUT_ENV_VAR, _LISTING_DEFAULT_TIMEOUT_SECONDS)
+
+
+def _repository_with_tracked_files(parent: Path) -> Path:
+    """A repository tracking `_NAMES_TRACKED` and holding one file git does not track."""
+    root = generated_root(parent)
+    init_repo(root)
+    for name in _NAMES_TRACKED:
+        stage_text(root, name, "tracked\n")
+    (root / "untracked.md").write_text("not tracked\n", encoding="utf-8")
+    return root
+
+
+def test_the_listing_names_every_tracked_file_in_order_and_no_untracked_one(
+    tmp_path: Path,
+) -> None:
+    root = _repository_with_tracked_files(tmp_path)
+    listed = gitfixtures.tracked_files(root, timeout=_listing_timeout())
+    assert listed == sorted(_NAMES_TRACKED)
+    assert "untracked.md" not in listed
+
+
+def test_the_listing_keeps_a_name_with_a_space_or_a_newline_whole(tmp_path: Path) -> None:
+    listed = gitfixtures.tracked_files(
+        _repository_with_tracked_files(tmp_path), timeout=_listing_timeout()
+    )
+    assert "has space.md" in listed
+    assert _NAME_WITH_A_NEWLINE in listed
+
+
+def test_the_listing_is_narrowed_by_a_pathspec(tmp_path: Path) -> None:
+    root = _repository_with_tracked_files(tmp_path)
+    markdown = gitfixtures.tracked_files(root, "*.md", timeout=_listing_timeout())
+    assert markdown == sorted(name for name in _NAMES_TRACKED if name.endswith(".md"))
+    assert gitfixtures.tracked_files(root, "docs", timeout=_listing_timeout()) == ["docs/c.md"]
+
+
+def test_the_listing_is_about_the_root_it_is_given_whatever_git_dir_says(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hook's `GIT_DIR` names the repository that runs the suite, never the one to list."""
+    mine = _repository_with_tracked_files(tmp_path)
+    other = generated_root(tmp_path)
+    init_repo(other)
+    stage_text(other, "other.md", "tracked elsewhere\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    listed = gitfixtures.tracked_files(mine, timeout=_listing_timeout())
+    assert listed == sorted(_NAMES_TRACKED)
+    assert "other.md" not in listed
+
+
+def test_the_listing_fails_naming_the_root_when_git_cannot_list_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    not_a_repository = generated_root(tmp_path)
+    with pytest.raises(RuntimeError, match=r"git ls-files") as raised:
+        gitfixtures.tracked_files(not_a_repository, timeout=_listing_timeout())
+    assert str(not_a_repository) in str(raised.value)

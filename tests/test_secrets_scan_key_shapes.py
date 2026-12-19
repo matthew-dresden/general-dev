@@ -106,6 +106,7 @@ def test_text_that_only_resembles_the_shape_is_not_a_finding(detector_id: str) -
 def test_the_prefix_is_declared_once_and_the_pattern_is_built_from_it(detector_id: str) -> None:
     scan = _scan()
     (prefix,) = _prefixes(detector_id)
+    assert scan.__file__ is not None
     tree = ast.parse(Path(scan.__file__).read_text(encoding="utf-8"))
     declarations = [
         node for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == prefix

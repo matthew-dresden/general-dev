@@ -200,7 +200,7 @@ def test_the_three_aws_variables_are_named_once_and_are_reserved() -> None:
 
 
 def test_hostcreds_imports_the_shared_module_instead_of_keeping_its_own_rules() -> None:
-    assert hostcreds.secret_entry is _rules()
+    assert vars(hostcreds)["secret_entry"] is _rules()
 
 
 @pytest.mark.parametrize("name", [*_VALID_NAMES, *_INVALID_NAMES, *sorted(_HOSTCREDS_RESERVED)])

@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import subprocess
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from gd_kit.gitcmd import empty_tree_object_id, repository_root, run_git
@@ -66,7 +68,8 @@ def test_run_git_raises_the_caller_supplied_error_type(
 
 
 def test_run_git_requires_an_explicit_error_type(tmp_path: Path) -> None:
-    arguments: dict[str, object] = {
+    # Built as a mapping so the call can leave out the argument under test.
+    arguments: dict[str, Any] = {
         "root": tmp_path,
         "not_installed_message": lambda: "ERROR: git is not installed",
         "failure_message": lambda stderr: f"ERROR: {stderr}",
@@ -161,7 +164,8 @@ def test_empty_tree_object_id_forwards_the_caller_supplied_error_type(
 
 
 def test_empty_tree_object_id_requires_an_explicit_error_type(tmp_path: Path) -> None:
-    arguments: dict[str, object] = {}
+    # Built as a mapping so the call can leave out the argument under test.
+    arguments: dict[str, Any] = {}
     with pytest.raises(TypeError, match="error_type"):
         empty_tree_object_id(tmp_path, **arguments)
 
@@ -223,6 +227,6 @@ def test_repository_root_forwards_the_caller_supplied_error_type_when_git_is_mis
 
 
 def test_repository_root_requires_an_explicit_error_type(tmp_path: Path) -> None:
-    arguments: dict[str, object] = {}
+    called_without_the_keyword: Callable[..., object] = repository_root
     with pytest.raises(TypeError, match="error_type"):
-        repository_root(tmp_path, **arguments)
+        called_without_the_keyword(tmp_path)

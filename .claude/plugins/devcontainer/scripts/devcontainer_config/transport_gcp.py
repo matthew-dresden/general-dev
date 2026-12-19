@@ -114,7 +114,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import IO, NoReturn
 
 from devcontainer_config import certs, instances, repo, transport
 from devcontainer_config.hostprobe import (
@@ -292,16 +292,13 @@ class _StderrTail:
     was noticed.
     """
 
-    def __init__(self, stream: object) -> None:
+    def __init__(self, stream: IO[bytes]) -> None:
         self._lines: collections.deque[str] = collections.deque(maxlen=_STDERR_TAIL_LINES)
         self._thread = threading.Thread(target=self._drain, args=(stream,), daemon=True)
         self._thread.start()
 
-    def _drain(self, stream: object) -> None:
-        readline = getattr(stream, "readline", None)
-        if readline is None:  # pragma: no cover - launcher contract violation
-            return
-        for raw_line in iter(readline, b""):
+    def _drain(self, stream: IO[bytes]) -> None:
+        for raw_line in iter(stream.readline, b""):
             line = _REDACT_PATTERN.sub(r"\1***", raw_line.decode("utf-8", errors="replace"))
             self._lines.append(line)
             sys.stderr.write(line)

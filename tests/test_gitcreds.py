@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from devcontainer_config import gitcreds
+from devcontainer_config import gitcreds, hostcreds
 
 _HOST = "github.com"
 _SECRETS = {
@@ -368,8 +368,6 @@ def _main(args: list[str]) -> int:
 def test_the_seed_command_prints_the_accounts_and_never_a_value(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from devcontainer_config import hostcreds
-
     monkeypatch.setattr(hostcreds, "subprocess_runner", _FakeGit())
     args = ["git-creds-seed", "--container", "cid", "--user", "vscode", "--host", _HOST]
     assert _main(args) == 0
@@ -384,8 +382,6 @@ def test_the_seed_command_prints_the_accounts_and_never_a_value(
 def test_the_seed_command_exits_1_naming_an_account_that_does_not_resolve(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from devcontainer_config import hostcreds
-
     fake = _FakeGit(secrets={"personal-user": "personal-secret-value"})
     monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
     args = ["git-creds-seed", "--container", "cid", "--user", "vscode", "--host", _HOST]
@@ -399,8 +395,6 @@ def test_the_seed_command_exits_1_naming_an_account_that_does_not_resolve(
 def test_the_verify_command_reports_every_account(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from devcontainer_config import hostcreds
-
     def runner(
         argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
@@ -427,7 +421,7 @@ _REMEDY = (
 )
 
 
-def _answering(stdout: str, code: int = 0, stderr: str = "") -> gitcreds.hostcreds.Runner:
+def _answering(stdout: str, code: int = 0, stderr: str = "") -> hostcreds.Runner:
     def runner(
         argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:

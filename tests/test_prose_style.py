@@ -9,23 +9,27 @@ broken checker surfaces as a failure inside a test body, not as a
 collection error, the property the deferred-import convention (see
 `tests/test_repo.py`'s module docstring) exists to keep.
 
-The repo layer replicates the Makefile's `PROSE_FILES` derivation in
-Python (the same `find` expression: every `*.md` under the checkout, minus
-`LINT_EXCLUDES`'s four trees and the prose gate's own three excludes) and
-runs the checker over the live tree, asserting zero findings. That
-assertion is RED today by design -- the repository's own docs carry em
-dashes and hard-wrapped paragraph walls the gate refuses -- and turns
-green when the documentation restyle lands; its failure message carries
-the checker's own file:line report so the restyle is actionable line by
-line. The Makefile wiring itself (composition, `.PHONY`, the
-`PROSE_FILES` excludes, the checker path) is pinned in
+The gate has one rule: the em dash (U+2014) and the en dash (U+2013) appear
+nowhere. It reads every line of every file it is given, fenced code and
+tables included, whatever the file's type, because the rule it enforces
+(no em dash in docs, code, comments or tests) has no exception for any of
+them. It has no paragraph rule: the markdown linter's default line length
+requires paragraphs and list items to wrap over several lines, and a rule
+forbidding consecutive prose lines would contradict it.
+
+The repo layer asks git for every tracked file, the set `make lint-prose` is
+handed, and runs the checker over it, asserting zero findings. A separate
+test reads the same files with no checker in between, so the rule is held
+by two independent readers. The Makefile wiring itself (composition,
+`.PHONY`, the `PROSE_FILES` derivation, the checker path) is pinned in
 `tests/test_makefile_contract.py`, the established home for
 lint-composition pins (`test_validate_requires_lint_and_test`,
-`test_lint_secrets_recipe_forwards_range_variable_to_the_cli`).
+`test_lint_secrets_recipe_forwards_range_variable_to_the_cli`), and the
+files each lint target receives are compared with git's list in
+`tests/test_lint_rules_intact.py`.
 
-Every dash literal the unit fixtures need is spelled as an escape
-(`\\u2014`, `\\u2013`) so the source states the code point it means; the
-escape sequence and the character can never be told apart by a reader.
+Every dash literal the unit fixtures need is built with `chr`, so this
+file never contains the character it forbids.
 """
 
 from __future__ import annotations
@@ -34,13 +38,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
 
 CHECKER_RELATIVE = Path(".devcontainer") / "lint-prose.py"
 
-EM_DASH = "\u2014"
-EN_DASH = "\u2013"
+EM_DASH = chr(0x2014)
+EN_DASH = chr(0x2013)
 
 # A bounded safety net for the subprocesses this file runs, not a readiness
 # wait: the checker reads files and prints, it never blocks on anything.
@@ -76,7 +82,7 @@ def _write(tmp_path: Path, name: str, text: str) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# Rule D: dashes
+# Dashes
 # ---------------------------------------------------------------------------
 
 
@@ -98,19 +104,39 @@ def test_en_dash_fails_naming_file_line_and_offending_line(tmp_path: Path) -> No
     assert f"years 1995{EN_DASH}1999" in result.stderr
 
 
-def test_dash_inside_a_fenced_block_passes(tmp_path: Path) -> None:
+def test_dash_inside_a_fenced_block_fails(tmp_path: Path) -> None:
+    """The rule has no exception for code: a fenced dash is a dash."""
     path = _write(
         tmp_path,
         "fenced.md",
         f"Before the fence:\n\n```sh\necho one{EM_DASH}two\n```\n",
     )
     result = _run_checker(path)
-    assert result.returncode == 0, result.stderr
-    assert "1 file(s) pass the prose rules" in result.stdout
+    assert result.returncode == 1
+    assert f"{path}: line 4:" in result.stderr
+    assert "em dash (U+2014)" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("module.py", f"# a clause{EM_DASH}split here\nvalue = 1\n"),
+        ("script.sh", f"#!/usr/bin/env bash\n# a clause{EM_DASH}split here\n"),
+        ("workflow.yml", f"name: a{EM_DASH}b\n"),
+        ("config.json", f'{{"key": "a{EM_DASH}b"}}\n'),
+        ("Makefile", f"# a clause{EM_DASH}split here\n"),
+    ],
+)
+def test_dash_in_a_file_that_is_not_markdown_fails(tmp_path: Path, name: str, text: str) -> None:
+    path = _write(tmp_path, name, text)
+    result = _run_checker(path)
+    assert result.returncode == 1
+    assert "em dash (U+2014)" in result.stderr
+    assert str(path) in result.stderr
 
 
 def test_dash_inside_a_table_line_fails(tmp_path: Path) -> None:
-    """Table lines are exempt from the paragraph rule, never from Rule D."""
+    """A table line is prose like any other: a dash in a cell is a dash."""
     path = _write(
         tmp_path,
         "table.md",
@@ -120,13 +146,10 @@ def test_dash_inside_a_table_line_fails(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert f"{path}: line 3:" in result.stderr
     assert "em dash (U+2014)" in result.stderr
-    assert "paragraph run" not in result.stderr, (
-        "a table line must never be charged to the paragraph rule"
-    )
 
 
 # ---------------------------------------------------------------------------
-# Rule P: paragraph walls
+# Paragraphs: wrapped prose is legal
 # ---------------------------------------------------------------------------
 
 
@@ -137,12 +160,21 @@ def test_single_prose_line_passes_as_a_lead_in(tmp_path: Path) -> None:
     assert result.stdout == "  1 file(s) pass the prose rules\n"
 
 
-def test_two_consecutive_prose_lines_fail_naming_the_first_line(tmp_path: Path) -> None:
-    path = _write(tmp_path, "wall.md", "First wall line.\nSecond wall line.\n")
+def test_a_paragraph_wrapped_over_several_lines_passes(tmp_path: Path) -> None:
+    """The markdown linter's line limit makes wrapping mandatory, so the gate allows it."""
+    path = _write(
+        tmp_path,
+        "wrapped.md",
+        "A paragraph that the line limit forces onto\n"
+        "a second line, and then onto\n"
+        "a third line.\n"
+        "\n"
+        "- A list item wrapped over\n"
+        "  two lines.\n",
+    )
     result = _run_checker(path)
-    assert result.returncode == 1
-    assert f"{path}: line 1:" in result.stderr
-    assert "'First wall line.'" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "  1 file(s) pass the prose rules\n"
 
 
 def test_paragraphs_separated_by_a_blank_line_pass(tmp_path: Path) -> None:
@@ -152,7 +184,6 @@ def test_paragraphs_separated_by_a_blank_line_pass(tmp_path: Path) -> None:
 
 
 def test_list_item_run_passes(tmp_path: Path) -> None:
-    """Consecutive list items are structure, not a paragraph wall."""
     cases = ("- one\n- two\n- three\n", "1. one\n2. two\n3. three\n")
     files = [_write(tmp_path, f"list{index}.md", text) for index, text in enumerate(cases)]
     result = _run_checker(*files)
@@ -160,11 +191,11 @@ def test_list_item_run_passes(tmp_path: Path) -> None:
     assert "2 file(s) pass the prose rules" in result.stdout
 
 
-def test_heading_lead_in_and_fence_pass(tmp_path: Path) -> None:
+def test_heading_lead_in_and_fence_without_a_dash_pass(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
         "mixed.md",
-        f"# Title\n\nLead-in sentence:\n\n```text\nwall{EM_DASH}of{EM_DASH}dashes\n```\n",
+        "# Title\n\nLead-in sentence:\n\n```text\na wall of words\n```\n",
     )
     result = _run_checker(path)
     assert result.returncode == 0, result.stderr
@@ -186,6 +217,22 @@ def test_exit_codes_and_success_summary_go_to_stdout(tmp_path: Path) -> None:
     assert dirty_run.stdout == ""
 
 
+def test_no_files_given_fails_instead_of_passing_on_nothing() -> None:
+    """An empty list means the caller lost its files, which must not read as a pass."""
+    result = _run_checker()
+    assert result.returncode == 1
+    assert "ERROR: no files given" in result.stderr
+    assert result.stdout == ""
+
+
+def test_a_file_that_is_not_utf8_fails_naming_it(tmp_path: Path) -> None:
+    path = tmp_path / "binary.md"
+    path.write_bytes(b"\xff\xfe")
+    result = _run_checker(path)
+    assert result.returncode == 1
+    assert f"{path}: not valid UTF-8:" in result.stderr
+
+
 def test_unreadable_file_fails_with_lint_json_wording(tmp_path: Path) -> None:
     """A path that cannot be read is a finding naming it, exit 1 (not a traceback)."""
     missing = tmp_path / "missing.md"
@@ -195,70 +242,51 @@ def test_unreadable_file_fails_with_lint_json_wording(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Repo layer: the live tree, through the derivation make would use
+# Repo layer: every tracked file, as git lists it
 # ---------------------------------------------------------------------------
 
 
-def _repo_prose_files() -> list[Path]:
-    """The live `PROSE_FILES` set, replicated from the Makefile's find.
+def _tracked_files() -> list[Path]:
+    """Every file git tracks, relative to the repository root.
 
-    Same selection as
-    `find . -name '*.md' $(LINT_EXCLUDES) -not -path './.agents/skills/*'
-    -not -name 'CLAUDE.md' -not -name 'AGENTS.md' -not -path './tests/*'
-    -not -path '*/.terragrunt-cache/*' -not -path './.pytest_cache/*'
-    -not -path './.venv/*'`:
-    every markdown file under the checkout, minus the four `LINT_EXCLUDES`
-    trees (`.git`, `devbench`, `node_modules`, `repos`), the prose gate's
-    own three excludes (the `.agents/skills` roster, `CLAUDE.md` and its
-    `AGENTS.md` symlink, and `tests/`), and the generated caches --
-    `.terragrunt-cache` copies of
-    the repo's docs that terragrunt refreshes on its own schedule, and
-    `.pytest_cache` whose README pytest itself writes at session start
-    (the CI run creates it before this test executes). The make-side find
-    excludes both for the same reason.
-    Returned relative to the repository root, the shape make hands the
-    checker.
+    The same set `make lint-prose` is handed: git's own list, with no walk of
+    the working tree and no exclusion, so a skill, `CLAUDE.md`, a fixture under
+    `tests/` and a file that is not markdown are all covered. A symlink is
+    listed with its link name, as git tracks it.
     """
     root = find_root(Path(__file__).resolve().parent)
-    excluded_top_dirs = {
-        ".git",
-        "devbench",
-        "node_modules",
-        "repos",
-        "tests",
-        ".pytest_cache",
-        ".venv",
-    }
-    files: list[Path] = []
-    for path in sorted(root.rglob("*.md")):
-        relative = path.relative_to(root)
-        parts = relative.parts
-        if parts[0] in excluded_top_dirs:
-            continue
-        if ".terragrunt-cache" in parts:
-            continue
-        if parts[0] == ".agents" and len(parts) > 1 and parts[1] == "skills":
-            continue
-        if relative.name in ("CLAUDE.md", "AGENTS.md"):
-            continue
-        files.append(relative)
-    return files
+    return [Path(name) for name in tracked_files(root, timeout=CHECKER_TIMEOUT_SECONDS)]
+
+
+def test_the_dash_check_reads_every_tracked_file() -> None:
+    files = _tracked_files()
+    assert Path(".agents/skills/gd-help/SKILL.md") in files
+    assert Path("CLAUDE.md") in files
+    assert Path("tests/test_prose_style.py") in files
+    assert Path(".devcontainer/lint-prose.py") in files
 
 
 def test_repo_prose_files_pass_the_gate() -> None:
-    """The repository's own prose files pass the gate. RED today, by design.
-
-    The tree carries em dashes and hard-wrapped paragraph walls the gate
-    refuses; this assertion turns green when the documentation restyle
-    lands. The failure message carries the checker's own report so every
-    finding is actionable as file:line.
-    """
+    """Every tracked file passes the checker. The failure carries its file:line report."""
     root = find_root(Path(__file__).resolve().parent)
-    files = _repo_prose_files()
-    assert files, "the PROSE_FILES derivation resolved to nothing; the walk is broken"
+    files = _tracked_files()
+    assert files, "git listed no tracked file; the walk is broken"
     result = _run_checker(*(root / relative for relative in files))
     assert result.returncode == 0, (
-        "the repository's prose files fail the gate: rewrite every dash the "
-        "report names, reflow every paragraph wall it names, then re-run:\n"
-        f"{result.stderr}"
+        "tracked files carry a dash the gate refuses: rewrite each sentence the "
+        f"report names with the punctuation it needs, then re-run:\n{result.stderr}"
     )
+
+
+def test_no_tracked_file_contains_an_em_or_en_dash() -> None:
+    """The same rule, read with no checker in between, so the two readers confirm each other."""
+    root = find_root(Path(__file__).resolve().parent)
+    found: list[str] = []
+    for relative in _tracked_files():
+        path = root / relative
+        if path.is_symlink():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if EM_DASH in line or EN_DASH in line:
+                found.append(f"{relative}:{number}: {line.strip()[:100]}")
+    assert not found, "dashes found:\n" + "\n".join(found)

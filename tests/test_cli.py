@@ -48,6 +48,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 from gitfixtures import (
@@ -59,6 +60,10 @@ from gitfixtures import (
     rev_parse,
     run_cli,
 )
+from markdown_blocks import collapse
+
+if TYPE_CHECKING:
+    from devcontainer_config.hostcreds import Runner
 
 
 def _run_cli_with_stdin(
@@ -139,7 +144,7 @@ def test_range_help_states_every_commit_scanned_and_why_tip_insufficient(
         cli.main(["lint-secrets", "--help"])
 
     out = capsys.readouterr().out
-    normalized = " ".join(out.lower().split())
+    normalized = collapse(out.lower())
     assert exc_info.value.code == 0
     assert "every commit" in normalized
     # A bare "tip" substring would still pass if the causal clause explaining
@@ -415,7 +420,7 @@ def run_hostcreds_cli(
     return code
 
 
-def _install_fake_keychain(monkeypatch: pytest.MonkeyPatch, fake: _FakeKeychain) -> None:
+def _install_fake_keychain(monkeypatch: pytest.MonkeyPatch, fake: Runner) -> None:
     """Point hostcreds.subprocess_runner at `fake` for the current test.
 
     The creds handlers read the runner from the hostcreds module at call
@@ -453,6 +458,7 @@ def test_creds_init_prompts_once_and_stores_the_value_on_stdin_never_argv(
     stores = [(argv, stdin) for argv, stdin in fake.calls if argv == ("security", "-i")]
     assert len(stores) == 1
     (store_argv, store_stdin) = stores[0]
+    assert store_stdin is not None, "the store document rides stdin"
     assert "add-generic-password" in store_stdin
     assert '-a "API_TOKEN"' in store_stdin, (
         "add-generic-password without -a fails on current macOS; the "
@@ -1863,7 +1869,7 @@ def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
     checksum = "a" * 64
     calls: list[tuple[str, ...]] = []
 
-    def fake_runner(argv: list[str], stdin: str | None):
+    def fake_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
         calls.append(tuple(argv))
         if "versions" in argv and "access" in argv:
             return subprocess.CompletedProcess(args=[], returncode=0, stdout=checksum, stderr="")
@@ -1910,7 +1916,7 @@ def test_gcp_applied_checksum_surfaces_a_wait_failure_with_its_remedy(
         },
     )
 
-    def failing_runner(argv: list[str], stdin: str | None):
+    def failing_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="Your credentials have expired"
         )
@@ -1956,7 +1962,7 @@ def test_instance_list_renders_a_gcp_engine_s_status_in_the_state_column(
     )
     commands: list[tuple[str, ...]] = []
 
-    def fake_runner(argv: list[str], stdin: str | None):
+    def fake_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
         commands.append(tuple(argv))
         if "compute" in argv and "describe" in argv:
             return subprocess.CompletedProcess(args=[], returncode=0, stdout="RUNNING\n", stderr="")

@@ -24,9 +24,11 @@ import json
 import os
 import signal
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+from conftest import _repo_root
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
@@ -79,7 +81,7 @@ def _killpg_reaches_the_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
         else:
             process.terminate()
 
-    monkeypatch.setattr(forwards.os, "killpg", fake_killpg)
+    monkeypatch.setattr(os, "killpg", fake_killpg)
 
 
 @pytest.fixture(autouse=True)
@@ -217,8 +219,8 @@ def test_open_spawns_the_transport_confirms_and_records(tmp_path: Path) -> None:
     spawner = _Spawner(pid=_fake_pid(777))
     port_probe_calls: list[str] = []
 
-    def runner(command: object, timeout_seconds: float | None) -> CommandResult:
-        port_probe_calls.append(" ".join(str(part) for part in command))  # type: ignore[arg-type]
+    def runner(command: Sequence[str], timeout_seconds: float | None) -> CommandResult:
+        port_probe_calls.append(" ".join(str(part) for part in command))
         return CommandResult(
             exit_code=0, stdout=json.dumps({"docker": {"Host": "tcp://127.0.0.1:51368"}})
         )
@@ -637,7 +639,7 @@ def test_stop_child_signals_the_process_group_with_the_escalation(
     """A child that ignores SIGINT and SIGTERM is answered with SIGKILL, and
     every signal lands on the group, never the bare pid."""
     sent: list[tuple[int, int]] = []
-    monkeypatch.setattr(forwards.os, "killpg", lambda pid, sig: sent.append((pid, sig)))
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: sent.append((pid, sig)))
     waits = {"count": 0}
 
     class _StubbornChild:
@@ -646,10 +648,11 @@ def test_stop_child_signals_the_process_group_with_the_escalation(
         def wait(self, timeout: float | None = None) -> int:
             waits["count"] += 1
             if waits["count"] <= 2:
+                assert timeout is not None, "a wait with no timeout never expires"
                 raise subprocess.TimeoutExpired(cmd="child", timeout=timeout)
             return 0
 
-    forwards._stop_child(_StubbornChild())  # type: ignore[arg-type]
+    forwards._stop_child(_StubbornChild())
 
     assert sent == [
         (4711, signal.SIGINT),
@@ -669,7 +672,7 @@ def test_stop_child_treats_a_vanished_group_as_already_stopped(
         sent.append((pid, sig))
         raise ProcessLookupError
 
-    monkeypatch.setattr(forwards.os, "killpg", raise_missing)
+    monkeypatch.setattr(os, "killpg", raise_missing)
     waits: list[float | None] = []
 
     class _Child:
@@ -679,7 +682,7 @@ def test_stop_child_treats_a_vanished_group_as_already_stopped(
             waits.append(timeout)
             return 0
 
-    forwards._stop_child(_Child())  # type: ignore[arg-type]
+    forwards._stop_child(_Child())
 
     assert sent == [(5, signal.SIGINT)], "only the first signal is sent before the exit wins"
     assert waits == [None], "the vanished group reaps the child and returns"
@@ -985,12 +988,16 @@ def test_stop_reads_its_budget_from_forward_stop_timeout(
     probes: list[int] = []
     monkeypatch.setenv(forwards.STOP_TIMEOUT_ENV_VAR, "2")
 
+    def listening_probe(port: int) -> bool:
+        probes.append(port)
+        return True
+
     with pytest.raises(ForwardError, match="still listening"):
         forwards.stop_forward(
             "x",
             send_signal=lambda _pid, _sig: None,
             alive_probe=lambda _pid: False,
-            listening_probe=lambda _port: probes.append(_port) or True,
+            listening_probe=listening_probe,
             poll_clock=lambda _seconds: None,
         )
 
@@ -1457,7 +1464,7 @@ _RELAY_PAIR = f"relay://{_RELAY_NAMESPACE}/{_RELAY_HYBRID_CONNECTION}"
 
 def _write_relay_address(instance: str) -> None:
     instances.write_engine_address(
-        None,
+        _repo_root(),
         instance,
         {
             "relay_namespace": _RELAY_NAMESPACE,
@@ -1666,7 +1673,7 @@ _GCP_TRIPLE = f"iap://{_GCP_PROJECT}/{_GCP_ZONE}/x"
 
 def _write_gcp_address(instance: str) -> None:
     instances.write_engine_address(
-        None,
+        _repo_root(),
         instance,
         {
             "instance_name": instance,

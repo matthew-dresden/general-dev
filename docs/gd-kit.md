@@ -1,56 +1,127 @@
 # gd-kit
 
-`packages/gd-kit` is the release and repository tooling that more than one repository needs, packaged on its own: standard library only, Python 3.11 or later, no runtime dependency. This repository uses it for the release, the title check, the secret scan, the git hooks, the GitHub settings and the container profiles; another repository installs it by tag and uses the same code. The modules are listed below, and the [Commands](#commands) section covers the hook and scan commands a repository calls without glue. [ADR 0001](adr/0001-shared-gd-kit.md) records why it was extracted.
+`packages/gd-kit` is the release and repository tooling that more than one
+repository needs, packaged on its own: standard library only, Python 3.11 or
+later, no runtime dependency. This repository uses it for the release, the title
+check, the secret scan, the git hooks, the GitHub settings and the container
+profiles; another repository installs it by tag and uses the same code. The
+modules are listed below, and the [Commands](#commands) section covers the hook
+and scan commands a repository calls without glue. [ADR
+0001](adr/0001-shared-gd-kit.md) records why it was extracted.
 
 ## Modules
 
 Each module has one job. The import name is `gd_kit`.
 
-| Module | What it does |
-|---|---|
-| `conventional` | Which pull request titles are approved (`type(scope)!: description`, an approved type, at most 100 characters) and the release level each one makes: `!` is major, `feat` is minor, anything else is a patch. A scope admits `.`, `_` and `/`, so it is not a name, and a caller that uses one as a name validates it itself. |
-| `semver` | Strict `major.minor.patch` versions and their bumps, the newest release tag for a tag prefix (chosen by value, ignoring every other tag form), the next version a list of titles calls for, and `PathFilter`, which narrows the commits that count to those touching some paths: an include is a plain path, and an exclude is exactly `:(exclude)<path>`. Also the name grammar `[a-z0-9]+(-[a-z0-9]+)*` and a caller-supplied set of reserved names. |
-| `release` | Tag, push and create the GitHub Release at the version the merged titles call for, for any prefix and release name, and heal a tag whose GitHub Release is missing. |
-| `secrets_scan` | Eleven generic detectors selectable by name, extra detectors a caller supplies, and the staged-index and commit-range scans. A range scan reads each commit's message as well as its added lines, says when it covers the whole history, and closes a finding with the way out the caller names. There is no ignore list. |
-| `githooks` | Pre-commit and pre-push hook content, installation that refuses to overwrite a hook it did not write, and the push-range derivation the pre-push hook needs. The make target that installs the hooks is the caller's. |
-| `github_settings` | A declared repository and branch ruleset, verified against the live repository and applied to it. |
-| `profile` | Container profiles: a `profile.json` read into a typed, frozen profile and validated completely, the pure renderers from a profile to the text of the files a container is built with, and the comparison of a profile with a container by name. The schema and each rendered file are in [profiles.md](profiles.md). |
-| `runner` and `gitcmd` | The injected command runner every function that runs `git` or `gh` takes, and the one git subprocess wrapper the rest share. |
+- `conventional`: Which pull request titles are approved
+  (`type(scope)!: description`, an approved type, at most 100 characters) and
+  the release level each one makes: `!` is major, `feat` is minor, anything else
+  is a patch. A scope admits `.`, `_` and `/`, so it is not a name, and a caller
+  that uses one as a name validates it itself.
+- `semver`: Strict `major.minor.patch` versions and their bumps, the newest
+  release tag for a tag prefix (chosen by value, ignoring every other tag form),
+  the next version a list of titles calls for, and `PathFilter`, which narrows
+  the commits that count to those touching some paths: an include is a plain
+  path, and an exclude is exactly `:(exclude)<path>`. Also the name grammar
+  `[a-z0-9]+(-[a-z0-9]+)*` and a caller-supplied set of reserved names.
+- `release`: Tag, push and create the GitHub Release at the version the merged
+  titles call for, for any prefix and release name, and heal a tag whose GitHub
+  Release is missing.
+- `secrets_scan`: Eleven generic detectors selectable by name, extra detectors a
+  caller supplies, and the staged-index and commit-range scans. A range scan
+  reads each commit's message as well as its added lines, says when it covers
+  the whole history, and closes a finding with the way out the caller names.
+  There is no ignore list.
+- `githooks`: Pre-commit and pre-push hook content, installation that refuses to
+  overwrite a hook it did not write, and the push-range derivation the pre-push
+  hook needs. The make target that installs the hooks is the caller's.
+- `github_settings`: A declared repository and branch ruleset, verified against
+  the live repository and applied to it.
+- `profile`: Container profiles: a `profile.json` read into a typed, frozen
+  profile and validated completely, the pure renderers from a profile to the
+  text of the files a container is built with, and the comparison of a profile
+  with a container by name. The schema and each rendered file are in
+  [profiles.md](profiles.md).
+- `runner` and `gitcmd`: The injected command runner every function that runs
+  `git` or `gh` takes, and the one git subprocess wrapper the rest share.
 
 ## Commands
 
-The `githooks` and `secrets_scan` modules run as commands, so a repository that has no detector of its own calls the kit and writes no glue. Each takes `--root`, a directory inside the repository, and uses the repository the working directory is in without it. An exit of 0 is clean, 1 is a finding or a drifted hook, and 2 is a command that could not run, with `ERROR:` and a remedy on standard error.
+The `githooks` and `secrets_scan` modules run as commands, so a repository that
+has no detector of its own calls the kit and writes no glue. Each takes `--root`,
+a directory inside the repository, and uses the repository the working directory
+is in without it. An exit of 0 is clean, 1 is a finding or a drifted hook, and 2
+is a command that could not run, with `ERROR:` and a remedy on standard error.
 
-`make` turns the failure of any recipe into its own exit status of 2 and prints the module's code in its `Error N` line, so a make target that runs a module command does not pass its code on: the split is the module command's, and a make target tells success from failure only. This is the one place the rule is stated, and every page that gives a module command an exit code links here.
+`make` turns the failure of any recipe into its own exit status of 2 and prints
+the module's code in its `Error N` line, so a make target that runs a module
+command does not pass its code on: the split is the module command's, and a make
+target tells success from failure only. This is the one place the rule is
+stated, and every page that gives a module command an exit code links here.
 
-| Command | What it does |
-|---|---|
-| `python3 -m gd_kit.githooks install --install-target <target>` | Writes the pre-commit and pre-push hooks, and refuses a hook the kit did not write. |
-| `python3 -m gd_kit.githooks check --install-target <target>` | Prints `<hook>: match` or `<hook>: drift` for each hook, and writes nothing. |
-| `python3 -m gd_kit.githooks pre-push` | Reads git's pre-push standard input, derives the range of each ref and scans it with every generic detector. |
-| `python3 -m gd_kit.secrets_scan staged` | Scans the content staged for the next commit. |
-| `python3 -m gd_kit.secrets_scan range <a>..<b>` | Scans each commit in the range, its added lines and its message. An endpoint that starts with `-` is refused, because git would read it as an option and scan nothing. |
+- `python3 -m gd_kit.githooks install --install-target <target>`: Writes the
+  pre-commit and pre-push hooks, and refuses a hook the kit did not write.
+- `python3 -m gd_kit.githooks check --install-target <target>`: Prints
+  `<hook>: match` or `<hook>: drift` for each hook, and writes nothing.
+- `python3 -m gd_kit.githooks pre-push`: Reads git's pre-push standard input,
+  derives the range of each ref and scans it with every generic detector.
+- `python3 -m gd_kit.secrets_scan staged`: Scans the content staged for the next
+  commit.
+- `python3 -m gd_kit.secrets_scan range <a>..<b>`: Scans each commit in the
+  range, its added lines and its message. An endpoint that starts with `-` is
+  refused, because git would read it as an option and scan nothing.
 
-The install command names no make target of its own. The hooks record the target that installed them in a comment, which is the repository's, so it is passed as `--install-target` and must be a plain target name. The hooks themselves run `make hooks-run` and `make hooks-run-push`, which the repository defines.
+The install command names no make target of its own. The hooks record the target
+that installed them in a comment, which is the repository's, so it is passed as
+`--install-target` and must be a plain target name. The hooks themselves run
+`make hooks-run` and `make hooks-run-push`, which the repository defines.
 
-A scan of a range whose base is the empty tree, which is what a first push with no remote-tracking ref scans, is headed as the full history and hints at `git rebase -i --root`, since there is no commit to rebase onto. The report ends by naming a way out only when the caller passes one to `render_range_report` as `remedy`: the kit names none of its own, because which one is right belongs to the repository that runs the scan.
+A scan of a range whose base is the empty tree, which is what a first push with
+no remote-tracking ref scans, is headed as the full history and hints at
+`git rebase -i --root`, since there is no commit to rebase onto. The report ends
+by naming a way out only when the caller passes one to `render_range_report` as
+`remedy`: the kit names none of its own, because which one is right belongs to
+the repository that runs the scan.
 
 ## How this repository consumes it
 
-Through `PYTHONPATH` only. The repository root is neither a package nor a uv workspace, so `make test` installs nothing and stays hermetic. `devcontainer_config` imports `gd_kit`, so every command that runs one needs both source trees on the path, and each place that sets a path names both:
+Through `PYTHONPATH` only. The repository root is neither a package nor a uv
+workspace, so `make test` installs nothing from this repository, and the lint
+policy tests download the linters on their first run. `devcontainer_config`
+imports `gd_kit`, so every command that runs one needs both source trees on
+the path, and each place that sets a path names both:
 
 - the Makefile, as `PYTHON_SRC_PATH`;
-- the remote-docker scripts, as `RD_PYTHONPATH` in `.devcontainer/remote-docker/lib.sh`;
+- the remote-docker scripts, as `RD_PYTHONPATH` in
+  `.devcontainer/remote-docker/lib.sh`;
 - postCreate, as `DEVCONTAINER_SCRIPTS_DIR` and `GD_KIT_SRC_DIR`;
-- pytest, as `pythonpath` in `pyproject.toml`, which also names both packages as coverage sources.
+- pytest, as `pythonpath` in `pyproject.toml`, which also names both packages as
+  coverage sources.
 
-`tests/test_python_path_wiring.py` fails when a script or an example sets the path to the scripts directory alone. The kit's tests are in this repository's `tests/`, because `make test` runs that directory.
+`tests/test_python_path_wiring.py` fails when a script or an example sets the
+path to the scripts directory alone. The kit's tests are in this repository's
+`tests/`, because `make test` runs that directory.
 
-`make hooks-install` and `make hooks-check` run the kit's install and check commands, and both read the install target from the one Makefile variable `HOOKS_INSTALL_TARGET`, so the hooks name the target that wrote them and the check compares against that name. What only this repository knows stays in `devcontainer_config`. `plugin_release` reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds the two detectors that need this repository's data, every resolved hostcreds value and every line of `shell.env`, and hands them to the kit as extra detectors, so the output of `make lint-secrets` is the kit's report with those two count lines in it, and the closing remedy of a range finding is this repository's: rotate the exposed value first, then follow [the procedure in the environment files page](environment-files.md#the-secrets-scanner).
+`make hooks-install` and `make hooks-check` run the kit's install and check
+commands, and both read the install target from the one Makefile variable
+`HOOKS_INSTALL_TARGET`, so the hooks name the target that wrote them and the
+check compares against that name. What only this repository knows stays in
+`devcontainer_config`. `plugin_release` reads the plugin name from
+`.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a
+manifest that carries a `version`. `secrets` builds the two detectors that need
+this repository's data, every resolved hostcreds value and every line of
+`shell.env`, and hands them to the kit as extra detectors, so the output of
+`make lint-secrets` is the kit's report with those two count lines in it, and
+the closing remedy of a range finding is this repository's: rotate the exposed
+value first, then follow [the procedure in the environment files
+page](environment-files.md#the-secrets-scanner).
 
-`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not the kit's, because they add this repository's hostcreds and `shell.env` detectors and print their count lines, which only this repository can supply.
+`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands
+and not the kit's, because they add this repository's hostcreds and `shell.env`
+detectors and print their count lines, which only this repository can supply.
 
-This repository has one release tag class, `devcontainer--v<semver>`. The kit has no tag of its own: its version is the tag of the commit that holds it.
+This repository has one release tag class, `devcontainer--v<semver>`. The kit
+has no tag of its own: its version is the tag of the commit that holds it.
 
 ## How another repository consumes it
 
@@ -60,7 +131,8 @@ Pin a release tag of this repository and name the package's subdirectory:
 pip install "gd-kit @ git+https://github.com/matthew-dresden/general-dev@devcontainer--v<version>#subdirectory=packages/gd-kit"
 ```
 
-Then use the modules the repository needs. Release a series from the commits that touch its own paths:
+Then use the modules the repository needs. Release a series from the commits
+that touch its own paths:
 
 ```python
 from gd_kit.release import publish
@@ -77,25 +149,76 @@ publish(
 )
 ```
 
-The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are found and bumped on their own, and a tag of another prefix is never read as a release of this one. A prefix does not end in a digit or a dot, because a version begins with a digit and two series could then claim the same tag. An exclusion needs an inclusion beside it, so `PathFilter(include=(".",), exclude=(":(exclude)profiles/",))` releases everything except the profiles.
+The tag prefix makes each series separate: `demo--v1.2.0` and `core--v3.0.1` are
+found and bumped on their own, and a tag of another prefix is never read as a
+release of this one. A prefix does not end in a digit or a dot, because a
+version begins with a digit and two series could then claim the same tag. An
+exclusion needs an inclusion beside it, so
+`PathFilter(include=(".",), exclude=(":(exclude)profiles/",))` releases
+everything except the profiles.
 
 ## Releasing and checking titles
 
-`make release` is what `.github/workflows/release.yml` runs on every push to `main`. It tags the commit, pushes the tag and creates the GitHub Release, so it needs git, gh and `GH_TOKEN`, and it is for a merge to the default branch. `make pr-title` is what `.github/workflows/pr-title.yml` runs: it checks the title in the environment variable `PR_TITLE` and prints the release it makes. Set `PR_TITLE` in the environment, never on the command line, when a title holds a dollar sign, because make expands a variable given as an argument. [Releasing the plugin](skills.md#releasing-the-plugin) describes the release itself.
+`make release` is what `.github/workflows/release.yml` runs on every push to
+`main`. It tags the commit, pushes the tag and creates the GitHub Release, so it
+needs git, gh and `GH_TOKEN`, and it is for a merge to the default branch.
+`make pr-title` is what `.github/workflows/pr-title.yml` runs: it checks the
+title in the environment variable `PR_TITLE` and prints the release it makes.
+Set `PR_TITLE` in the environment, never on the command line, when a title holds
+a dollar sign, because make expands a variable given as an argument. [Releasing
+the plugin](skills.md#releasing-the-plugin) describes the release itself.
 
 ## GitHub settings
 
-`config/github-settings.json` declares what GitHub is set to, and this section is the one place those settings are listed in prose. Another document links here instead of listing them again.
+`config/github-settings.json` declares what GitHub is set to, and this section
+is the one place those settings are listed in prose. Another document links here
+instead of listing them again.
 
-- Merging: squash is the only merge method, the squash commit subject is the pull request title with a blank body, auto-merge is on, and a merged branch is deleted.
-- The `main-protection` ruleset covers the default branch and has no bypass actor. It forbids deleting the branch and non-fast-forward pushes, and requires a pull request that merges by squash.
-- That ruleset requires the checks `lint`, `test`, `ssh-engine-integration` and `pr-title`, each bound to the GitHub Actions app, without requiring the branch to be up to date.
+- Merging: squash is the only merge method, the squash commit subject is the
+  pull request title with a blank body, auto-merge is on, and a merged branch is
+  deleted.
+- The `main-protection` ruleset covers the default branch and has no bypass
+  actor. It forbids deleting the branch and non-fast-forward pushes, and
+  requires a pull request that merges by squash.
+- That ruleset requires the checks `lint`, `test`, `ssh-engine-integration` and
+  `pr-title`, each bound to the GitHub Actions app, without requiring the branch
+  to be up to date.
 
 The targets that act on the declaration:
 
-- `make github-verify` reads the live settings with `gh api` and prints every difference. It changes nothing, and make exits non-zero when the settings differ.
-- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the live value of every declared repository setting and the live ruleset to the path as JSON first, and refuses to run without a path or with a path that already exists, since a backup is never overwritten. It refuses to turn auto-merge on unless the declared ruleset is active, targets branches, includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check, because auto-merge would otherwise merge a pull request that nothing checked. It writes only what differs, prints each step as it completes, and with auto-merge on it writes the ruleset first, reads it back and stops if it still differs, so auto-merge is never enabled before the checks that gate it are required. It reads the settings back at the end and fails if anything still differs. When a step fails it names the writes already made and the backup path, and a write that was sent and not confirmed is reported as `attempted, outcome unknown: <write>` with the instruction to run `make github-verify`, which shows what GitHub holds now.
+- `make github-verify` reads the live settings with `gh api` and prints every
+  difference. It changes nothing, and make exits non-zero when the settings
+  differ.
+- `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the
+  live value of every declared repository setting and the live ruleset to the
+  path as JSON first, and refuses to run without a path or with a path that
+  already exists, since a backup is never overwritten. It refuses to turn
+  auto-merge on unless the declared ruleset is active, targets branches,
+  includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status
+  check, because auto-merge would otherwise merge a pull request that nothing
+  checked. It writes only what differs, prints each step as it completes, and
+  with auto-merge on it writes the ruleset first, reads it back and stops if it
+  still differs, so auto-merge is never enabled before the checks that gate it
+  are required. It reads the settings back at the end and fails if anything
+  still differs. When a step fails it names the writes already made and the
+  backup path, and a write that was sent and not confirmed is reported as
+  `attempted, outcome unknown: <write>` with the instruction to run
+  `make github-verify`, which shows what GitHub holds now.
 
-Run as `python3 -m gd_kit.github_settings verify --config config/github-settings.json`, the module exits 1 on drift, 0 when the settings match and 2 for a bad declaration or a failed call; `apply` exits 2 for any failure, with the cause on standard error.
+Run as
+`python3 -m gd_kit.github_settings verify --config config/github-settings.json`,
+the module exits 1 on drift, 0 when the settings match and 2 for a bad
+declaration or a failed call; `apply` exits 2 for any failure, with the cause on
+standard error.
 
-The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout gh runs in. Only a ruleset the repository itself holds counts, so an organization ruleset of the same name is never read or written, and a listing that fills its one page is refused rather than guessed past. `tests/test_github_settings_config.py` fails when a job that runs on `pull_request` is missing from the required checks, so a red check could not merge, and when a required check is reported by no such job, so nothing could ever merge. Adding a job to a workflow that runs on pull requests means adding its name to the required checks in the same change. [ADR 0002](adr/0002-autonomous-merge.md) records why a pull request merges on its own once those checks pass.
+The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout
+gh runs in. Only a ruleset the repository itself holds counts, so an
+organization ruleset of the same name is never read or written, and a listing
+that fills its one page is refused rather than guessed past.
+`tests/test_github_settings_config.py` fails when a job that runs on
+`pull_request` is missing from the required checks, so a red check could not
+merge, and when a required check is reported by no such job, so nothing could
+ever merge. Adding a job to a workflow that runs on pull requests means adding
+its name to the required checks in the same change. [ADR
+0002](adr/0002-autonomous-merge.md) records why a pull request merges on its own
+once those checks pass.

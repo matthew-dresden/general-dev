@@ -18,12 +18,13 @@ requires-python = ">=3.11"
 # the root is neither a package nor a uv workspace. `[tool.uv] package =
 # false` (below) still keeps `uv run` and `uv sync` from ever attempting to
 # build this project or fetch a backend, so `make test` and `make validate`
-# stay hermetic and network-free (AC-10.14).
+# install nothing from it (AC-10.14); the lint policy tests download the
+# linters on their first run.
 
 [tool.uv]
 # `package = false` keeps `uv run`/`uv sync` from ever attempting to build
-# or install this project, so `make test` and `make validate` stay
-# hermetic (AC-10.14): the dev toolchain (pytest, ruff, mypy, ...) is
+# or install this project, so `make test` and `make validate` install
+# nothing from it (AC-10.14): the dev toolchain (pytest, ruff, mypy, ...) is
 # installed from the dependency group below and the source tree is put on
 # PYTHONPATH by pytest's `pythonpath` setting instead of an install.
 package = false
@@ -35,6 +36,8 @@ package = false
 # mentions a target string cannot pass a contract test that never runs it.
 # Nothing under .claude/plugins/devcontainer/scripts/devcontainer_config
 # imports it (spec Section 3.4 keeps new source on the standard library).
+# types-pyyaml is the type stubs for it, so mypy checks those tests' use of yaml
+# strictly instead of treating the module as untyped.
 dev = [
     "pytest",
     "pytest-cov",
@@ -42,6 +45,7 @@ dev = [
     "mypy",
     "bandit",
     "pyyaml",
+    "types-pyyaml",
 ]
 
 # pythonpath is required because devcontainer_config lives inside the plugin

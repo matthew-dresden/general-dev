@@ -20,11 +20,11 @@ the binary does not exist. After this unit lands, every check
 `plugin_install.dockerfile_findings` runs passes against the real file,
 which is the source-level fact behind the observed successful `--version`
 in the rebuilt image. This suite never builds or runs a container itself
-(Makefile's `test:` target is hermetic: no docker, no AWS, no network,
-AC-10.14); the actual `docker build` before-and-after evidence for
-AC-TEST-001/AC-TEST-002, and the deliberately-corrupted-signature build
-failure for AC-TEST-003, are isolated `docker build` runs recorded in this
-unit's `## TDD Cycle Log`, not pytest tests.
+(Makefile's `test:` target runs no docker and no AWS, and reaches no network beyond
+the one first-run exception its comment names, AC-10.14); the actual `docker
+build` before-and-after evidence for AC-TEST-001/AC-TEST-002, and the
+deliberately-corrupted-signature build failure for AC-TEST-003, are isolated
+`docker build` runs recorded in this unit's `## TDD Cycle Log`, not pytest tests.
 
 Every other test below proves one of `dockerfile_findings`'s or
 `postcreate_findings`'s checks is load-bearing rather than decorative
@@ -92,7 +92,9 @@ def _dockerfile_text() -> str:
 def _devcontainer_json_document() -> dict[str, object]:
     root = repo.find_root(Path(__file__).resolve().parent)
     text = (root / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    return json.loads(text)
+    document = json.loads(text)
+    assert isinstance(document, dict), "devcontainer.json is not a JSON object"
+    return document
 
 
 # ---------------------------------------------------------------------------

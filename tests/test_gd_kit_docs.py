@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from conftest import _makefile_text
 from devcontainer_config.repo import find_root
+from markdown_blocks import blocks
 
 _PAGE = Path("docs") / "gd-kit.md"
 _ADR_DIRECTORY = Path("docs") / "adr"
@@ -196,17 +197,17 @@ def test_no_other_document_lists_the_required_checks() -> None:
 
 @pytest.mark.parametrize("relative", [Path("README.md"), Path("docs") / "skills.md"])
 def test_a_document_that_names_the_settings_file_links_the_one_list(relative: Path) -> None:
-    lines = [line for line in _text(relative).splitlines() if "config/github-settings.json" in line]
+    named = [block for block in blocks(_text(relative)) if "config/github-settings.json" in block]
 
-    assert lines, f"{relative} no longer names config/github-settings.json"
-    for line in lines:
-        assert "gd-kit.md#github-settings" in line, f"{relative}: {line[:100]}"
+    assert named, f"{relative} no longer names config/github-settings.json"
+    for block in named:
+        assert "gd-kit.md#github-settings" in block, f"{relative}: {block[:100]}"
 
 
 def test_the_page_does_not_say_the_make_target_exits_one() -> None:
     """The tool exits 1 on drift; make reports a failed recipe as its own non-zero status."""
     section = _settings_section()
-    (bullet,) = [line for line in section.splitlines() if line.startswith("- `make github-verify`")]
+    (bullet,) = [block for block in blocks(section) if block.startswith("- `make github-verify`")]
 
     assert "non-zero" in bullet
     assert "exits 1" in section, "the module's own exit code is still stated, for the module"
@@ -232,11 +233,11 @@ def test_the_merge_record_links_the_settings_list_instead_of_repeating_it() -> N
 
 def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
     skill = _text(Path(".agents") / "skills" / "gd-quality" / "SKILL.md")
-    (row,) = [line for line in skill.splitlines() if line.startswith("| `lint-workflows`")]
+    (entry,) = [block for block in blocks(skill) if block.startswith("- `lint-workflows`")]
 
-    assert "flag the change for human review" not in row
-    assert "advisory" in row
-    assert "pull request body" in row
+    assert "flag the change for human review" not in entry
+    assert "advisory" in entry
+    assert "pull request body" in entry
 
 
 def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> None:

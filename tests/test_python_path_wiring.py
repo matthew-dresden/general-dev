@@ -2,9 +2,10 @@
 
 `devcontainer_config` imports `gd_kit` (the git hooks, the secret detectors, the shared command
 runner), and this repository reaches both packages through `PYTHONPATH` alone: the root is not a
-package and `make test` installs nothing. A caller that names only the scripts directory therefore
-fails at import time with `ModuleNotFoundError`, and only when that caller runs, which for a shell
-helper is the first time an operator uses it. These cases hold the callers to one definition:
+package and `make test` installs nothing from this repository. A caller that names only the
+scripts directory therefore fails at import time with `ModuleNotFoundError`, and only when that
+caller runs, which for a shell helper is the first time an operator uses it. These cases hold the
+callers to one definition:
 
 - `.devcontainer/remote-docker/lib.sh` defines `RD_PYTHONPATH` once, with both directories, and
   every other remote-docker script uses it rather than rebuilding the path;
@@ -27,6 +28,7 @@ from pathlib import Path
 import pytest
 from conftest import _function_body, _postcreate_text
 from devcontainer_config.repo import find_root
+from markdown_blocks import blocks
 
 _REMOTE_DOCKER = Path(".devcontainer") / "remote-docker"
 _SCRIPTS_RELATIVE = Path(".claude") / "plugins" / "devcontainer" / "scripts"
@@ -203,14 +205,32 @@ _NAMES_THE_SCRIPTS = re.compile(
 _NAMES_THE_KIT = re.compile(r"gd-kit|gd_kit|GD_KIT|PYTHON_SRC_PATH|RD_PYTHONPATH")
 
 
-def _prose_offenders(text: str) -> list[tuple[int, str]]:
-    """Lines that put `PYTHONPATH` and the scripts directory together without the kit."""
+def _sentences(text: str, *, wrapped: bool) -> list[str]:
+    """Every sentence of `text`; for wrapped prose, the lines of a sentence joined.
+
+    A Markdown document wraps at 80 columns, so a sentence that names the path variable on
+    one line and the kit tree on the next is still one sentence, and is read whole. A
+    sentence ends at a full stop, a question mark or an exclamation mark followed by a space
+    and the start of the next one. Any other file (a script, a workflow) is read line by
+    line, as it never wraps prose.
+    """
+    if not wrapped:
+        return text.splitlines()
     return [
-        (number, line.strip())
-        for number, line in enumerate(text.splitlines(), start=1)
-        if re.search(r"\bPYTHONPATH\b", line)
-        and _NAMES_THE_SCRIPTS.search(line)
-        and not _NAMES_THE_KIT.search(line)
+        sentence
+        for block in blocks(text)
+        for sentence in re.split(r"(?<=[.!?]) (?=[A-Z`(])", block)
+    ]
+
+
+def _prose_offenders(text: str, *, wrapped: bool = True) -> list[str]:
+    """Sentences that put `PYTHONPATH` and the scripts directory together without the kit."""
+    return [
+        sentence
+        for sentence in _sentences(text, wrapped=wrapped)
+        if re.search(r"\bPYTHONPATH\b", sentence)
+        and _NAMES_THE_SCRIPTS.search(sentence)
+        and not _NAMES_THE_KIT.search(sentence)
     ]
 
 
@@ -250,9 +270,11 @@ def test_the_prose_check_accepts_a_sentence_that_names_both_trees(sentence: str)
 def test_no_prose_names_the_python_path_and_the_scripts_directory_without_the_kit() -> None:
     """A reader who follows the sentence gets `ModuleNotFoundError: gd_kit` as well."""
     offenders = [
-        f"{relative}:{number}: {line[:120]}"
+        f"{relative}: {sentence[:120]}"
         for relative in _tracked_text_files_outside_tests()
-        for number, line in _prose_offenders((_root() / relative).read_text(encoding="utf-8"))
+        for sentence in _prose_offenders(
+            (_root() / relative).read_text(encoding="utf-8"), wrapped=relative.suffix == ".md"
+        )
     ]
 
     assert not offenders, "\n".join(offenders)

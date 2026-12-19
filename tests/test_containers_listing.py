@@ -111,6 +111,9 @@ def _make_instance(root: Path, name: str) -> None:
 
 _LOCAL_CONTEXT = "orbstack-test"
 
+# The project name every container is labeled with, pinned by decision D16.
+_PINNED_PROJECT_NAME = "general-dev"
+
 
 def _ps_line(name: str, state: str, image: str, created: str) -> str:
     return f"{name}\t{state}\t{image}\t{created}"
@@ -206,15 +209,18 @@ def test_an_engine_with_no_containers_reports_a_none_row(
     assert "0 container(s) listed across 1 engine(s)" in out
 
 
-def test_the_label_filter_names_this_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The filter is this checkout's name, so any fork lists its own containers."""
+def test_the_label_filter_is_the_pinned_project_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filter is the one pinned project name, not the folder the checkout sits in."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(_ok(""))
     _run_container_list(monkeypatch, root, runner)
     argv = " ".join(runner.calls[0])
-    assert f"label=devcontainer.project={root.name}" in argv, (
-        f"the probe must filter on this repo's label; got {argv!r}"
+    assert root.name != _PINNED_PROJECT_NAME
+    assert f"label=devcontainer.project={_PINNED_PROJECT_NAME}" in argv, (
+        f"the probe must filter on the project label; got {argv!r}"
     )
 
 

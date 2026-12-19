@@ -25,7 +25,7 @@ nothing.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -299,6 +299,24 @@ def test_the_target_scanner_leaves_the_english_verb_alone() -> None:
 
 def test_the_english_words_hide_no_make_target() -> None:
     assert _ENGLISH_AFTER_MAKE.isdisjoint(_defined_targets())
+
+
+def stale_english_words(words: frozenset[str], documents: Mapping[str, str]) -> list[str]:
+    """The words in `words` that follow `make` in none of `documents`, sorted."""
+    seen = {match.group(1) for text in documents.values() for match in _MAKE_WORD.finditer(text)}
+    return sorted(words - seen)
+
+
+def test_a_word_no_document_puts_after_make_is_reported() -> None:
+    documents = {"a.md": "To make sure it works.\n", "b.md": "Then make\nclones of it.\n"}
+    assert stale_english_words(frozenset({"sure", "clones", "gone"}), documents) == ["gone"]
+    assert stale_english_words(frozenset({"sure", "clones"}), documents) == []
+
+
+def test_every_english_word_after_make_still_follows_make_in_a_document() -> None:
+    documents = {name: _read(name) for name in _tracked_markdown()}
+    assert documents, "no document is tracked, so this check would pass on nothing"
+    assert stale_english_words(_ENGLISH_AFTER_MAKE, documents) == []
 
 
 def test_the_target_scanner_reads_a_target_that_wraps_onto_the_next_line() -> None:

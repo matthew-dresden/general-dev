@@ -342,6 +342,60 @@ def test_every_tool_variable_the_makefile_defines_is_pinned() -> None:
     assert defined == set(_PINNED_LINT_COMMANDS), "a lint command is defined but not pinned"
 
 
+def _lint_assignment_problems(text: str) -> list[str]:
+    """What is wrong with the way `text` assigns the lint commands."""
+    problems = []
+    for name, pinned in _PINNED_LINT_COMMANDS.items():
+        match = re.search(rf"^{name}\s*[?:]?=\s*(.+)$", text, re.MULTILINE)
+        if match is None or match.group(1).strip() != pinned:
+            problems.append(f"{name} is not assigned the pinned command")
+    for name in re.findall(r"^([A-Z]+_LINT)\s*[?:]?=", text, re.MULTILINE):
+        if name not in _PINNED_LINT_COMMANDS:
+            problems.append(f"{name} is defined but not pinned")
+    return problems
+
+
+# Every way a Makefile can assign a variable.
+_ASSIGNMENT_OPERATORS = ("=", "?=", ":=", "::=", "+=", "!=")
+
+
+def test_the_makefile_assigns_each_lint_command_once_and_only_once() -> None:
+    assert _lint_assignment_problems(_makefile()) == []
+
+
+@pytest.mark.parametrize("operator", _ASSIGNMENT_OPERATORS)
+@pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
+def test_a_second_assignment_of_a_lint_command_is_refused(variable: str, operator: str) -> None:
+    """`SPELL_LINT += --skip=docs` leaves the first line, the one the pin reads, untouched."""
+    seeded = f"{_makefile()}\n{variable} {operator} --skip=docs\n"
+    assert _lint_assignment_problems(seeded), f"`{variable} {operator}` is not refused"
+
+
+_SEEDED_PLACES = {
+    "override": "override SPELL_LINT += --skip=docs",
+    "export": "export SPELL_LINT := $(SPELL_LINT) --skip=docs",
+    "indented": "  SPELL_LINT += --skip=docs",
+    "target-specific": "lint-spell: SPELL_LINT += --skip=docs",
+    "eval": "$(eval SPELL_LINT += --skip=docs)",
+    "recipe": '\t@SPELL_LINT="codespell --skip=docs" $(MAKE) lint-spell',
+}
+
+
+@pytest.mark.parametrize("line", _SEEDED_PLACES.values(), ids=list(_SEEDED_PLACES))
+def test_an_assignment_is_refused_wherever_the_makefile_puts_it(line: str) -> None:
+    assert _lint_assignment_problems(f"{_makefile()}\n{line}\n")
+
+
+@pytest.mark.parametrize("operator", _ASSIGNMENT_OPERATORS)
+def test_a_lint_command_variable_the_pin_does_not_name_is_refused(operator: str) -> None:
+    assert _lint_assignment_problems(f"{_makefile()}\nEXTRA_LINT {operator} codespell\n")
+
+
+def test_using_a_lint_command_is_not_assigning_it() -> None:
+    uses = "lint-spell:\n\t@$(SPELL_LINT) $(SPELL_FILES)\n\t@echo $(SPELL_LINT)\n"
+    assert _lint_assignment_problems(f"{_makefile()}\n{uses}") == []
+
+
 @pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
 def test_no_lint_command_carries_a_flag_that_narrows_it(variable: str) -> None:
     command = _assignment(variable)

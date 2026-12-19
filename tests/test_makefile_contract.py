@@ -52,6 +52,7 @@ from the other while its sibling suite stayed green.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -130,44 +131,157 @@ def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> No
     assert "first run" in text, f"{name} does not name the first-run download"
 
 
-# The suite is not called hermetic anywhere outside tests/: the policy tests download the
-# linters on their first run. A test module may call itself hermetic, which only says it
-# starts no docker and reaches no cloud.
+# What the guard below covers. It reads every tracked text file, tests/ included, for a
+# sentence that says the repository's whole suite, or `make test`, is hermetic or
+# network-free. None is, quite: the policy tests download the linters on their first run
+# (AC-10.14), so a claim holds only with the exception it names.
+#
+# Said of the whole suite, it is refused everywhere: "the hermetic suite", "a hermetic test
+# suite", "the unit suite runs hermetically", "the whole suite is network-free", "make test is
+# hermetic" and the hyphenated compound. Said of one module it is left alone, and so is a
+# test, a fixture or a git environment called hermetic, and "not network-free". A bare "the
+# suite stays hermetic" is such a module sentence inside tests/, where a docstring says "the
+# suite" of its own file, so there only the whole-suite forms count; anywhere else the bare
+# form is a claim about the whole suite too.
+#
+# The sentences below are built from `_WORD` and `_FREE`, so this module quotes no claim
+# for the scan to find in itself.
+_WORD = "hermetic"
+_FREE = "network-" + "free"
+
+# (RED) the three forms the scan knew.
 _CALLS_THE_SUITE_HERMETIC = re.compile(
     r"\bhermetic suite\b|\bsuite stays? hermetic\b|\bmust stay hermetic\b", re.IGNORECASE
 )
 
 
-def _suite_claims(text: str) -> list[str]:
-    """Each place `text` calls the suite hermetic, with a wrapped line or comment joined."""
+def _prose(text: str) -> str:
+    """`text` as plain words: wrapped lines and comment markers joined, code ticks dropped."""
     joined = re.sub(r"\s*\n\s*(?:#\s*)?", " ", text)
-    return [match.group(0) for match in _CALLS_THE_SUITE_HERMETIC.finditer(joined)]
+    return re.sub(r"[`()]", "", joined)
 
 
-def test_the_suite_claim_scan_reads_a_phrase_wrapped_over_a_comment_line() -> None:
-    assert _suite_claims("# it exists because the hermetic\n# suite can fake az") == [
-        "hermetic suite"
-    ]
-    assert _suite_claims("(`make test`) must stay hermetic") == ["must stay hermetic"]
-    assert _suite_claims("so the suite stays hermetic") == ["suite stays hermetic"]
-    assert _suite_claims("injectable so tests stay hermetic") == []
-    assert _suite_claims("hermetic_git_env keeps the git environment hermetic") == []
+def _suite_claims(text: str, *, in_tests: bool = False) -> list[str]:
+    """Each place `text` calls the whole suite, or `make test`, hermetic or network-free."""
+    return [match.group(0) for match in _CALLS_THE_SUITE_HERMETIC.finditer(_prose(text))]
 
 
-def test_no_tracked_file_outside_the_tests_calls_the_suite_hermetic() -> None:
+# Said of the whole suite: found wherever it is written.
+_WHOLE_SUITE_SENTENCES = {
+    "unit-suite-runs": f"the unit suite runs {_WORD}ally",
+    "make-test-is": f"`make test` is {_WORD} and {_FREE}",
+    "whole-suite-is": f"The whole suite is {_WORD}",
+    "entire-suite-is": f"the entire suite is {_FREE}",
+    "test-suite": f"a {_WORD} test suite",
+    "the-suite": f"which the {_WORD} suite cannot guarantee",
+    "compound": f"spec Section 10.1's {_WORD}-suite contract",
+    "wrapped": f"# it exists because the {_WORD}\n# suite can fake az",
+    "must-stay": f"(`make test`) must stay {_WORD}",
+    "test-target": f"Makefile's `test:` target is {_WORD}: no docker",
+    "network-free-suite": f"a {_FREE} suite",
+}
+
+# Said of a module: a claim outside tests/, a sentence about its own file inside them.
+_MODULE_SENTENCES = {
+    "suite-stays": f"committed files, so the suite stays {_WORD} -- the terraform init",
+    "this-suite": f"container.sh drives docker, so this {_WORD} suite cannot run it",
+    "suite-is": f"The suite is {_WORD} in the same ways `tests/test_transport.py` is",
+    "bare-must-stay": f"the guard must stay {_WORD}",
+}
+
+# Not a claim about the suite, in tests/ or outside it.
+_NOT_ABOUT_THE_SUITE = {
+    "tests-stay": f"injectable so tests stay {_WORD}",
+    "git-environment": f"{_WORD}_git_env keeps the git environment {_WORD}",
+    "not-network-free": f"So `make test` is not {_FREE} on its first run",
+    "one-test": f"so a {_WORD} test substitutes a fake there",
+    "tested": f"here needs patching to be tested {_WORD}ally",
+    "the-module": f"The module is {_WORD} in the same sense the sibling suites are",
+    "module-suite": f"The unit suite drives this module {_WORD}ally through its explicit root",
+    "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.skills_install` (U3).",
+}
+
+
+@pytest.mark.parametrize("in_tests", [False, True], ids=["outside-tests", "in-tests"])
+@pytest.mark.parametrize("text", _WHOLE_SUITE_SENTENCES.values(), ids=list(_WHOLE_SUITE_SENTENCES))
+def test_the_suite_claim_scan_finds_a_claim_about_the_whole_suite(
+    text: str, in_tests: bool
+) -> None:
+    assert _suite_claims(text, in_tests=in_tests), f"not found: {text!r}"
+
+
+@pytest.mark.parametrize("text", _MODULE_SENTENCES.values(), ids=list(_MODULE_SENTENCES))
+def test_the_suite_claim_scan_reads_the_suite_of_a_test_module_as_its_own(text: str) -> None:
+    assert _suite_claims(text, in_tests=False), f"not found outside tests/: {text!r}"
+    assert _suite_claims(text, in_tests=True) == [], f"found inside tests/: {text!r}"
+
+
+@pytest.mark.parametrize("in_tests", [False, True], ids=["outside-tests", "in-tests"])
+@pytest.mark.parametrize("text", _NOT_ABOUT_THE_SUITE.values(), ids=list(_NOT_ABOUT_THE_SUITE))
+def test_the_suite_claim_scan_leaves_alone_what_is_not_about_the_suite(
+    text: str, in_tests: bool
+) -> None:
+    assert _suite_claims(text, in_tests=in_tests) == [], f"found: {text!r}"
+
+
+@functools.cache
+def _tracked_texts() -> tuple[tuple[str, str], ...]:
+    """Each tracked text file as `(name, content)`; a symlink, a directory and a binary are not."""
     root = find_root(Path(__file__).resolve().parent)
     timeout = read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
-    offenders: list[str] = []
+    texts = []
     for name in tracked_files(root, timeout=timeout):
         path = root / name
-        if name.startswith("tests/") or path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
         try:
-            text = path.read_text(encoding="utf-8")
+            texts.append((name, path.read_text(encoding="utf-8")))
         except UnicodeDecodeError:
             continue
-        offenders.extend(f"{name}: {claim}" for claim in _suite_claims(text))
-    assert not offenders, "the suite is called hermetic:\n" + "\n".join(offenders)
+    return tuple(texts)
+
+
+def test_no_tracked_file_calls_the_suite_hermetic_or_network_free() -> None:
+    offenders = [
+        f"{name}: {claim}"
+        for name, text in _tracked_texts()
+        for claim in _suite_claims(text, in_tests=name.startswith("tests/"))
+    ]
+    assert not offenders, "the suite is called hermetic or network-free:\n" + "\n".join(offenders)
+
+
+# `make test` runs `uv run --group dev pytest`, which creates the environment and installs the
+# dev group on first use. What it does not install is this repository, hence the words.
+_INSTALLS_NOTHING = re.compile(r"\bmake test\W+installs nothing\b(?! from this repository)", re.I)
+
+
+_PHRASE = "installs " + "nothing"  # kept apart, so this module quotes no claim of its own
+_QUALIFIER = "from this repository"
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        (f"so `make test` {_PHRASE}, and the lint", True),
+        ("so (`make test`) installs\n# nothing and uses no docker", True),
+        (f"so `make test` {_PHRASE} {_QUALIFIER}, and", False),
+        (f"so `make test` {_PHRASE} from\n# this repository, and", False),
+        ("`make test` and `make validate` install nothing from it", False),
+        ("The postcreate step installs nothing; everything is a feature", False),
+    ],
+    ids=["bare", "wrapped", "qualified", "qualified-wrapped", "plural-verb", "other-subject"],
+)
+def test_the_installs_nothing_scan_reads_the_words_that_follow(text: str, found: bool) -> None:
+    assert bool(_INSTALLS_NOTHING.search(_prose(text))) is found
+
+
+def test_no_tracked_file_says_make_test_installs_nothing_without_saying_from_what() -> None:
+    offenders = [
+        f"{name}: {match.group(0)}"
+        for name, text in _tracked_texts()
+        for match in _INSTALLS_NOTHING.finditer(_prose(text))
+    ]
+    assert not offenders, "`make test` installs the dev group:\n" + "\n".join(offenders)
 
 
 def _phony_targets(makefile_text: str) -> set[str]:

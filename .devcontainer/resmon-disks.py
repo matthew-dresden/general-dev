@@ -47,7 +47,7 @@ import json
 import os
 import subprocess
 import sys
-from typing import Any, NoReturn
+from typing import NoReturn
 
 SETTING = "resmon.disk.drives"
 MOUNTS = "/proc/self/mounts"
@@ -147,7 +147,7 @@ def device_for(mount: str) -> str:
     return lines[1]
 
 
-def load(path: str) -> dict[str, Any]:
+def load(path: str) -> dict[str, object]:
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     if not text.strip():

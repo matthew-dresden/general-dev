@@ -96,20 +96,25 @@ def _read(root: Path, relative: str) -> str:
 
 
 _SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|da|k)?sh\b")
+# A first line that starts Python: python, pypy, or `uv run`, which runs a script under
+# Python. `.*` before the name lets `env`, `env -S` and its flags, a path and a CRLF ending
+# through; the pattern is matched from the start of the line, so a shebang on a later line
+# does not count.
+_PYTHON_SHEBANG = re.compile(rb"#!.*\b(?:python|pypy|uv\s+run\b)")
+
+
+def _first_line(root: Path, relative: str) -> bytes:
+    """The first line of a tracked file, up to 200 bytes; empty for a symlink or a directory."""
+    path = root / relative
+    if path.is_symlink() or not path.is_file():
+        return b""
+    with path.open("rb") as handle:
+        return handle.readline(200)
 
 
 def _is_shell_script(root: Path, relative: str) -> bool:
     """True for a `.sh` file and for any tracked file whose first line is a shell shebang."""
-    if relative.endswith(".sh"):
-        return True
-    path = root / relative
-    if path.is_symlink() or not path.is_file():
-        return False
-    with path.open("rb") as handle:
-        return _SHELL_SHEBANG.match(handle.readline(200)) is not None
-
-
-_PYTHON_SHEBANG = re.compile(rb"#!.*\bpython")
+    return relative.endswith(".sh") or _SHELL_SHEBANG.match(_first_line(root, relative)) is not None
 
 
 def _suffixless_python_scripts(root: Path = _ROOT) -> list[str]:
@@ -117,15 +122,11 @@ def _suffixless_python_scripts(root: Path = _ROOT) -> list[str]:
 
     `TYPE_FILES` is every tracked `*.py`, so such a file would escape mypy.
     """
-    found: list[str] = []
-    for name in _tracked(root):
-        path = root / name
-        if name.endswith(".py") or path.is_symlink() or not path.is_file():
-            continue
-        with path.open("rb") as handle:
-            if _PYTHON_SHEBANG.match(handle.readline(200)):
-                found.append(name)
-    return found
+    return [
+        name
+        for name in _tracked(root)
+        if not name.endswith(".py") and _PYTHON_SHEBANG.match(_first_line(root, name))
+    ]
 
 
 def _shell_scripts(root: Path = _ROOT) -> list[str]:

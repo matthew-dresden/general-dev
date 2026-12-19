@@ -17,7 +17,6 @@ from dataclasses import replace
 import pytest
 from devcontainer_config.hostcreds import CredentialSpec
 from profile_push_support import Edit, module, profile_of
-from profile_support import ACCOUNT_ID_DEV
 
 _PROJECT = "demo-project"
 
@@ -27,23 +26,6 @@ def _specs(*edits: Edit) -> tuple[CredentialSpec, ...]:
     assert hasattr(hostcreds, "specs_from_profile"), "hostcreds.specs_from_profile does not exist"
     specs: tuple[CredentialSpec, ...] = hostcreds.specs_from_profile(profile_of(*edits), _PROJECT)
     return specs
-
-
-def _aws_profiles(*names: str) -> Edit:
-    return (
-        ("aws", "profiles"),
-        {
-            name: {
-                "sso_start_url": "https://example-sso.identitycenter.example.com/start",
-                "sso_region": "us-east-1",
-                "account_id": ACCOUNT_ID_DEV,
-                "account_name": "Example",
-                "role_name": "Example",
-                "region": "us-west-2",
-            }
-            for name in names
-        },
-    )
 
 
 def test_the_secrets_of_a_profile_become_keychain_specs_with_the_labels_it_gave() -> None:
@@ -95,10 +77,14 @@ def test_the_fragment_of_a_spec_is_a_file_that_can_be_read_back_to_its_name() ->
 
 
 def test_two_exports_that_name_one_variable_are_refused() -> None:
+    """The profile schema accepts one export at most, so a profile with two is built past it to
+    pin the refusal of two names that become one variable."""
     hostcreds = module("hostcreds")
+    profile = profile_of()
+    clash = replace(profile, aws=replace(profile.aws, export=("a-b", "a.b")))
 
     with pytest.raises(hostcreds.HostCredsError, match="AWS_EXPORT_A_B"):
-        _specs(_aws_profiles("a-b", "a.b"), (("aws", "export"), ["a-b", "a.b"]))
+        hostcreds.specs_from_profile(clash, _PROJECT)
 
 
 def test_an_export_whose_variable_is_a_declared_secret_is_refused() -> None:

@@ -243,7 +243,7 @@ def test_rendered_header_does_not_claim_every_value_is_a_secret() -> None:
 
     assert "treat every value here as a secret" not in collapsed_header.lower()
     assert "never a credential" in collapsed_header
-    assert "hostcreds manifest" in collapsed_header
+    assert "a secret the profile declares" in collapsed_header
 
 
 # ---------------------------------------------------------------------------
@@ -720,8 +720,8 @@ def test_shared_fixture_helpers_are_defined_once() -> None:
 
 # ---------------------------------------------------------------------------
 # shell.env.example, the committed template render rewrites: its header and
-# its Project-specific block must state the hostcreds truth -- a credential
-# belongs in the hostcreds manifest, never in this file -- and must not
+# its Project-specific block must state the credential truth -- a credential
+# belongs in the secrets of the profile, never in this file -- and must not
 # reintroduce the retired "treat every value as a secret" misdirection.
 # Relocated from the deleted shellrc suite when the superseded renderer
 # went away; the template itself is render's source of truth, so its pins
@@ -760,10 +760,10 @@ def _project_specific_block() -> str:
     return match.group(1)
 
 
-def test_shell_env_example_project_block_points_at_the_hostcreds_manifest() -> None:
-    """The project block names the hostcreds manifest and its make targets."""
+def test_shell_env_example_project_block_points_at_the_secrets_of_the_profile() -> None:
+    """The project block names the secrets of the profile and its make targets."""
     block = _project_specific_block()
-    assert "hostcreds manifest" in block
+    assert "`secrets` of the profile" in block
     assert "make creds-init" in block
     assert "make push-creds" in block
 
@@ -792,11 +792,11 @@ def test_shell_env_example_header_documents_identity_and_configuration_only() ->
     text = _shell_env_example_text()
     header = text.split("########################", 1)[0]
     assert "credential" in header.lower()
-    assert "hostcreds" in header.lower()
+    assert "`secrets` of the profile" in header
 
 
 def test_shell_env_example_header_documents_automatic_export_at_shell_startup() -> None:
-    """The header states hostcreds credentials arrive automatically at shell
+    """The header states the credentials of the profile arrive automatically at shell
     startup.
     """
     text = _shell_env_example_text()

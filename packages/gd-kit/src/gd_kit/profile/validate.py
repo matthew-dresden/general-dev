@@ -535,6 +535,12 @@ def _aws(reader: _Reader, value: object) -> Aws | None:
         if "export" in found
         else None
     )
+    if export is not None and len(export) > 1:
+        reader.add(
+            "aws.export",
+            "names more than one profile, but every exported session sets AWS_ACCESS_KEY_ID, "
+            "AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, so only one profile can be exported",
+        )
     output: str | None = None
     if "output" in found:
         output = found["output"]

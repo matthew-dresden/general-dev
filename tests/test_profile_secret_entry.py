@@ -1,16 +1,16 @@
 """The rules for a secret entry live once, in `gd_kit.profile.secret_entry`.
 
-A profile's `secrets` and the hostcreds manifest both name a credential, and both refuse the same
-bad names and the same unsafe labels. The rules are one definition, and `devcontainer_config.
+A profile's `secrets` name credentials, and the push turns each into a file name in the store
+directory of the container. The rules for an entry are one definition, and `devcontainer_config.
 hostcreds` imports it: a name outside the grammar, a reserved name and a label that is empty or
-unsafe get one answer whichever file they are in. What the profile adds, the two names `gh` reads
-for its own sign-in, is added to the shared set and never repeated in the manifest.
+unsafe get one answer wherever it is asked. What the profile adds, the two names `gh` reads for its
+own sign-in, is added to the shared set and never repeated. What a profile refuses is
+`tests/test_profile_schema.py`'s.
 """
 
 from __future__ import annotations
 
 import ast
-import json
 from pathlib import Path
 from types import ModuleType
 
@@ -19,7 +19,7 @@ from devcontainer_config import hostcreds
 from devcontainer_config.repo import find_root
 from profile_support import profile_module
 
-_HOSTCREDS_RESERVED = {
+_SHARED_RESERVED = {
     "PATH",
     "LD_PRELOAD",
     "DYLD_INSERT_LIBRARIES",
@@ -41,27 +41,21 @@ def _root() -> Path:
     return find_root(Path(__file__).resolve().parent)
 
 
-def _write_manifest(root: Path, manifest: object) -> None:
-    path = root / ".devcontainer" / "hostcreds.map.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest), encoding="utf-8")
-
-
 # ---------------------------------------------------------------------------
 # the shared rules
 # ---------------------------------------------------------------------------
 
 
-def test_the_shared_reserved_names_are_the_ones_hostcreds_refused() -> None:
+def test_the_shared_reserved_names_are_the_loader_and_aws_variables() -> None:
     rules = _rules()
 
-    assert set(rules.RESERVED_SECRET_NAMES) == _HOSTCREDS_RESERVED
+    assert set(rules.RESERVED_SECRET_NAMES) == _SHARED_RESERVED
 
 
 def test_a_profile_also_reserves_the_names_gh_reads_for_its_own_sign_in() -> None:
     rules = _rules()
 
-    assert set(rules.PROFILE_RESERVED_SECRET_NAMES) == _HOSTCREDS_RESERVED | _PROFILE_ONLY_RESERVED
+    assert set(rules.PROFILE_RESERVED_SECRET_NAMES) == _SHARED_RESERVED | _PROFILE_ONLY_RESERVED
     assert set(rules.GITHUB_TOKEN_NAMES) == _PROFILE_ONLY_RESERVED
 
 
@@ -95,7 +89,7 @@ def test_a_name_outside_the_grammar_is_a_problem_that_states_the_grammar(name: s
     assert repr(name) in problem
 
 
-@pytest.mark.parametrize("name", sorted(_HOSTCREDS_RESERVED))
+@pytest.mark.parametrize("name", sorted(_SHARED_RESERVED))
 def test_a_reserved_name_is_a_problem_that_says_why(name: str) -> None:
     rules = _rules()
 
@@ -108,7 +102,7 @@ def test_a_reserved_name_is_a_problem_that_says_why(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(_PROFILE_ONLY_RESERVED))
 def test_the_names_only_a_profile_reserves_are_open_to_the_default_rules(name: str) -> None:
-    """hostcreds has always accepted these; only the profile's wider set refuses them."""
+    """The shared default set does not hold these; only the profile's wider set refuses them."""
     rules = _rules()
 
     assert rules.name_problem(name) is None
@@ -203,56 +197,6 @@ def test_hostcreds_imports_the_shared_module_instead_of_keeping_its_own_rules() 
     assert vars(hostcreds)["secret_entry"] is _rules()
 
 
-@pytest.mark.parametrize("name", [*_VALID_NAMES, *_INVALID_NAMES, *sorted(_HOSTCREDS_RESERVED)])
-def test_the_manifest_refuses_exactly_the_names_the_shared_rule_refuses(
-    tmp_path: Path, name: str
-) -> None:
-    problem = _rules().name_problem(name)
-    _write_manifest(tmp_path, {name: {"source": "keychain"}})
-
-    if problem is None:
-        assert [spec.name for spec in hostcreds.load_manifest(tmp_path)] == [name]
-        return
-    with pytest.raises(hostcreds.ManifestError) as raised:
-        hostcreds.load_manifest(tmp_path)
-    assert problem in str(raised.value)
-
-
-@pytest.mark.parametrize("name", sorted(_PROFILE_ONLY_RESERVED))
-def test_the_manifest_still_accepts_the_names_only_a_profile_reserves(
-    tmp_path: Path, name: str
-) -> None:
-    _write_manifest(tmp_path, {name: {"source": "keychain"}})
-
-    assert [spec.name for spec in hostcreds.load_manifest(tmp_path)] == [name]
-
-
-@pytest.mark.parametrize(
-    ("label", "value"),
-    [
-        ("service", ""),
-        ("service", 5),
-        ("account", None),
-        ("service", "a\nb"),
-        ("account", "a'b"),
-        ("service", 'a"b'),
-        ("account", "a\rb"),
-    ],
-)
-def test_the_manifest_reports_a_bad_label_with_the_shared_rules_own_words(
-    tmp_path: Path, label: str, value: object
-) -> None:
-    problem = _rules().label_problem(label, value)
-    _write_manifest(tmp_path, {"EXAMPLE_KEY": {"source": "keychain", label: value}})
-
-    with pytest.raises(hostcreds.ManifestError) as raised:
-        hostcreds.load_manifest(tmp_path)
-
-    assert problem is not None
-    assert problem in str(raised.value)
-    assert "EXAMPLE_KEY" in str(raised.value)
-
-
 def _hostcreds_assignments() -> dict[str, ast.expr]:
     source = (
         _root()
@@ -309,8 +253,8 @@ def test_the_name_grammar_is_written_once_in_code_and_every_message_interpolates
     assert holders == ["packages/gd-kit/src/gd_kit/profile/secret_entry.py"]
 
 
-def test_the_fragment_writer_names_the_grammar_it_enforces(tmp_path: Path) -> None:
+def test_the_fragment_file_name_names_the_grammar_it_enforces() -> None:
     with pytest.raises(hostcreds.HostCredsError) as raised:
-        hostcreds.write_fragment(tmp_path, "lower", "x")
+        hostcreds.secret_fragment_filename("lower")
 
     assert f"does not match {_rules().SECRET_NAME_GRAMMAR}," in str(raised.value)

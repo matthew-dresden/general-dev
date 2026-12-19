@@ -35,11 +35,14 @@ class VerifyReport:
     def ok(self) -> bool:
         return not self.findings
 
+    def passed_lines(self) -> tuple[str, ...]:
+        return tuple(f"PASS {item}" for item in self.passed)
+
+    def failed_lines(self) -> tuple[str, ...]:
+        return tuple(f"FAIL {finding.item}: {finding.problem}" for finding in self.findings)
+
     def lines(self) -> tuple[str, ...]:
-        return (
-            *(f"PASS {item}" for item in self.passed),
-            *(f"FAIL {finding.item}: {finding.problem}" for finding in self.findings),
-        )
+        return (*self.passed_lines(), *self.failed_lines())
 
 
 def verify(profile: Profile, *, templates_dir: Path, container: ContainerRunner) -> VerifyReport:

@@ -41,8 +41,8 @@ RENDERED_HEADER = """\
 #
 # Gitignored, and blocked from being committed by the pre-commit hook.
 # Carries per-developer identity and configuration only, never a credential:
-# every credential is named in the hostcreds manifest and resolved from this
-# machine by `make creds-init` and `make push-creds`, not stored in this file.
+# every credential is a secret the profile declares, stored in the keychain by
+# `make creds-init` and pushed by `make push-creds`, not kept in this file.
 #
 # Re-run gd-env-setup-local (or gd-env-setup-remote for a
 # remote backend) to change any of it, or edit in place: the file is read

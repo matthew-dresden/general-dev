@@ -2,9 +2,9 @@
 
 `gd_kit.secrets_scan` owns the generic detectors, the selection by name, and the staged and range
 scans (`tests/test_secrets_scan.py`). What stays here is what only this repository knows: every
-resolved hostcreds credential value, every line of the developer's own `shell.env` (less the lines
-the tracked `shell.env.example` shares between the index and `HEAD`), and the report lines that
-show how many of each were compared. They reach the kit's scanner as extra detectors, so the
+keychain secret value of every profile, every line of the developer's own `shell.env` (less the
+lines the tracked `shell.env.example` shares between the index and `HEAD`), and the report lines
+that show how many of each were compared. They reach the kit's scanner as extra detectors, so the
 output of `make lint-secrets` is the kit's report with those lines between its counts and its
 findings.
 
@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import ast
 import importlib
-import json
 import subprocess
 import uuid
 from collections.abc import Sequence
@@ -33,6 +32,9 @@ from typing import Any
 import pytest
 from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, init_repo, stage_bytes, stage_text
+from profile_push_support import a_mac
+from profile_select_support import profiles_repo
+from profile_support import fixture_document
 
 
 def _import_secrets() -> ModuleType:
@@ -405,11 +407,28 @@ def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
     return identifiers
 
 
+def _environment_reads(tree: ast.Module) -> list[str]:
+    """The source text of the key of every read of the process environment in `tree`."""
+    reads: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            if (ast.unparse(node.func.value), node.func.attr) in {
+                ("os.environ", "get"),
+                ("os", "getenv"),
+            }:
+                reads.append(ast.unparse(node.args[0]))
+        elif isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ":
+            reads.append(ast.unparse(node.slice))
+    return reads
+
+
 def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
-    """No allowlist, inline marker or environment variable disables a detector."""
+    """No allowlist or inline marker disables a detector, and the one thing the environment
+    decides is which profiles' secrets are compared: the folder `GD_PROFILES_DIR` names, which the
+    report prints as a count of profiles."""
     tree = ast.parse(_secrets_module_path().read_text(encoding="utf-8"))
 
-    assert "os" not in _imported_top_level_modules(tree)
+    assert _environment_reads(tree) == ["profile_select.PROFILES_DIR_ENV"]
 
     forbidden_substrings = ("allowlist", "allow_list", "ignorelist", "ignore_list", "suppress")
     offending = {
@@ -613,153 +632,65 @@ def test_run_staged_scan_still_flags_a_leak_staged_into_shell_env_example_itself
     }
 
 
-class _QueuedRunner:
-    """A `hostcreds.Runner` double answering from a queue; spawns nothing.
-
-    The hermetic stand-in for `hostcreds.subprocess_runner`, twin of
-    `tests/test_hostcreds.py`'s `_FakeRunner` (kept local rather than
-    shared because `tests/gitfixtures.py` is outside this unit's files):
-    every hostcreds resolution in this file goes through it, so no test
-    touches the real keychain, the real git credential store, aws or any
-    network.
-    """
-
-    def __init__(self, *results: subprocess.CompletedProcess[str]) -> None:
-        self._results = list(results)
-        self.calls: list[tuple[tuple[str, ...], str | None]] = []
-
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
-        self.calls.append((tuple(argv), stdin))
-        assert self._results, "_QueuedRunner was invoked with no queued response"
-        return self._results.pop(0)
+def _profiles(tmp_path: Path, **documents: object) -> str:
+    """A repository of these profiles, as the value `GD_PROFILES_DIR` has."""
+    repository = profiles_repo(tmp_path, documents)
+    (repository / "profiles").mkdir(exist_ok=True)
+    return str(repository)
 
 
-def _runner_ok(stdout: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
-
-
-def _runner_failed(stderr: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=stderr)
-
-
-def _write_hostcreds_manifest(root: Path, payload: str) -> None:
-    """Write `payload` as `root`'s hostcreds manifest, at the path hostcreds spells.
-
-    Uses `hostcreds.manifest_path` rather than a hard-coded filename so the
-    manifest location stays declared in exactly one place, the same way the
-    loader under test resolves it.
-    """
-    hostcreds = importlib.import_module("devcontainer_config.hostcreds")
-    path = hostcreds.manifest_path(root)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(payload, encoding="utf-8")
-
-
-def test_hostcreds_values_with_no_manifest_resolves_nothing(tmp_path: Path) -> None:
-    """An absent manifest is the fresh-clone state: no values, nothing unavailable,
-    and the runner is never handed a command at all."""
+def test_profile_secret_values_with_no_folder_resolves_nothing() -> None:
+    """Not set, or set to nothing, is no profile at all: nothing is read, nothing is asked."""
     secrets = _import_secrets()
-    runner = _QueuedRunner()  # empty queue: any invocation fails the assertion inside
+    mac, _ = a_mac(keychain_project="general-dev")
 
-    source = secrets.hostcreds_values(tmp_path, runner)
+    for unset in (None, ""):
+        found = secrets.profile_secret_values(unset, mac)
 
-    assert source.values == ()
-    assert source.unavailable_names == ()
-    assert source.manifest_present is False
-    assert runner.calls == []
+        assert found.values == ()
+        assert found.profile_count == 0
+    assert mac.calls == []
 
 
-def test_hostcreds_values_with_an_empty_manifest_present_resolves_nothing(
+def test_profile_secret_values_reads_each_keychain_secret_a_profile_declares(
     tmp_path: Path,
 ) -> None:
-    """An explicitly empty manifest is present but holds no credentials, distinct
-    from no manifest at all."""
+    """Each secret is read once, through the injected runner, and labelled with its profile."""
     secrets = _import_secrets()
-    _write_hostcreds_manifest(tmp_path, "{}")
-    runner = _QueuedRunner()
+    mac, values = a_mac(keychain_project="general-dev")
 
-    source = secrets.hostcreds_values(tmp_path, runner)
+    found = secrets.profile_secret_values(_profiles(tmp_path, demo=fixture_document()), mac)
 
-    assert source.values == ()
-    assert source.unavailable_names == ()
-    assert source.manifest_present is True
-    assert runner.calls == []
+    assert found.profile_count == 1
+    assert dict(found.values) == {
+        "demo/EXAMPLE_API_TOKEN": values["keychain-token"],
+        "demo/ZAI_API_KEY": values["keychain-zai"],
+    }
+    assert len(mac.calls) == 2
 
 
-def test_hostcreds_values_resolves_each_manifest_spec_through_the_runner(
-    tmp_path: Path,
-) -> None:
-    """Each spec resolves exactly once, in manifest order, under the injected runner."""
+def test_profile_secret_values_reads_an_item_two_profiles_name_once(tmp_path: Path) -> None:
+    """An item the profiles share is asked of the keychain once, and both profiles are counted."""
     secrets = _import_secrets()
-    first_value, second_value = uuid.uuid4().hex, uuid.uuid4().hex
-    _write_hostcreds_manifest(
-        tmp_path,
-        json.dumps({"ZAI_API_KEY": {"source": "keychain"}, "GH_TOKEN": {"source": "keychain"}}),
-    )
-    runner = _QueuedRunner(_runner_ok(first_value + "\n"), _runner_ok(second_value + "\n"))
+    mac, _ = a_mac(keychain_project="general-dev")
+    documents = {"one": fixture_document(), "two": fixture_document()}
 
-    source = secrets.hostcreds_values(tmp_path, runner)
+    found = secrets.profile_secret_values(_profiles(tmp_path, **documents), mac)
 
-    assert source.values == (("ZAI_API_KEY", first_value), ("GH_TOKEN", second_value))
-    assert source.unavailable_names == ()
-    assert source.manifest_present is True
-    assert len(runner.calls) == 2
+    assert found.profile_count == 2
+    assert len(mac.calls) == 2, "two items, each asked once however many profiles name it"
 
 
-def test_hostcreds_values_skips_a_failed_resolution_and_records_its_name(
-    tmp_path: Path,
-) -> None:
-    """A ResolutionError skips exactly that credential -- a scan's availability must
-    not depend on live credentials -- while the resolved siblings still load, and the
-    skipped name is recorded so the report can show the gap."""
+def test_profile_secret_values_fails_when_the_folder_cannot_be_read(tmp_path: Path) -> None:
+    """A folder that is not there fails the scan and names the variable, rather than reading
+    zero secrets."""
     secrets = _import_secrets()
-    probe = uuid.uuid4().hex
-    payload = json.dumps(
-        {"ZAI_API_KEY": {"source": "keychain"}, "LEGACY_TOKEN": {"source": "keychain"}}
-    )
-    _write_hostcreds_manifest(tmp_path, payload)
-    runner = _QueuedRunner(_runner_ok(probe + "\n"), _runner_failed("synthetic: no such item\n"))
+    mac, _ = a_mac(keychain_project="general-dev")
 
-    source = secrets.hostcreds_values(tmp_path, runner)
+    with pytest.raises(_import_scan().SecretScanError, match="GD_PROFILES_DIR"):
+        secrets.profile_secret_values(str(tmp_path / "nowhere"), mac)
 
-    assert source.values == (("ZAI_API_KEY", probe),)
-    assert source.unavailable_names == ("LEGACY_TOKEN",)
-    assert source.manifest_present is True
-
-
-def test_hostcreds_values_treats_a_whitespace_only_resolution_as_unavailable(
-    tmp_path: Path,
-) -> None:
-    """A resolution that succeeds but yields a whitespace-only value is skipped and
-    named unavailable, the same policy as a ResolutionError: `source_detectors` rejects
-    a blank value outright with a `SecretScanError`, and its remedy (remove the entry)
-    is an action no caller of this loader can take, so the loader never hands one over
-    and the scan proceeds with the resolved sibling."""
-    secrets = _import_secrets()
-    probe = uuid.uuid4().hex
-    payload = json.dumps(
-        {"ZAI_API_KEY": {"source": "keychain"}, "BLANK_TOKEN": {"source": "keychain"}}
-    )
-    _write_hostcreds_manifest(tmp_path, payload)
-    runner = _QueuedRunner(_runner_ok(probe + "\n"), _runner_ok(" \n"))
-
-    source = secrets.hostcreds_values(tmp_path, runner)
-
-    assert source.values == (("ZAI_API_KEY", probe),)
-    assert source.unavailable_names == ("BLANK_TOKEN",)
-    assert source.manifest_present is True
-
-
-def test_hostcreds_values_fails_fast_on_a_manifest_that_cannot_be_loaded(
-    tmp_path: Path,
-) -> None:
-    """A manifest that exists but cannot be parsed fails the scan rather than
-    silently narrowing it to zero hostcreds values."""
-    secrets = _import_secrets()
-    _write_hostcreds_manifest(tmp_path, "{ not json")
-
-    with pytest.raises(_import_scan().SecretScanError, match="cannot load the hostcreds manifest"):
-        secrets.hostcreds_values(tmp_path, _QueuedRunner())
+    assert mac.calls == []
 
 
 def test_run_staged_scan_still_flags_a_leak_staged_as_a_comment_into_shell_env_example(
@@ -811,8 +742,7 @@ def _lint_report(**fields: object) -> object:
         "shell_env_line_count": 3,
         "shell_env_excluded_line_count": 1,
         "hostcreds_value_count": 1,
-        "hostcreds_unavailable_names": (),
-        "hostcreds_manifest_present": True,
+        "hostcreds_profile_count": 1,
     }
     arguments.update(fields)
     return secrets.LintReport(**arguments)
@@ -829,7 +759,7 @@ def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines()
         "[LINT] secrets in staged content",
         "  staged paths scanned: 2",
         "  shell.env lines: 3 (1 template lines excluded)",
-        "  hostcreds values: 1",
+        "  hostcreds values: 1 (1 profile)",
         "src/a.py:4: shell.env line: XXXX... (16 chars withheld)",
     ]
 
@@ -838,18 +768,18 @@ def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines()
     ("fields", "line"),
     [
         pytest.param(
-            {"hostcreds_manifest_present": False, "hostcreds_value_count": 0},
-            "  hostcreds values: 0 (no manifest)",
-            id="no-manifest",
+            {"hostcreds_profile_count": 0, "hostcreds_value_count": 0},
+            "  hostcreds values: 0 (0 profiles)",
+            id="no-profile",
         ),
         pytest.param(
-            {"hostcreds_unavailable_names": ("LEGACY", "OTHER")},
-            "  hostcreds values: 1 (2 unavailable: LEGACY, OTHER)",
-            id="some-unavailable",
+            {"hostcreds_profile_count": 2, "hostcreds_value_count": 3},
+            "  hostcreds values: 3 (2 profiles)",
+            id="two-profiles",
         ),
     ],
 )
-def test_the_hostcreds_line_tells_the_three_states_apart(
+def test_the_hostcreds_line_says_how_many_values_and_profiles_were_compared(
     fields: dict[str, object], line: str
 ) -> None:
     secrets = _import_secrets()
@@ -866,14 +796,13 @@ def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> Non
         findings=(),
         full_history=False,
         hostcreds_value_count=0,
-        hostcreds_unavailable_names=(),
-        hostcreds_manifest_present=False,
+        hostcreds_profile_count=0,
     )
 
     assert secrets.render_range_report(report).splitlines() == [
         "[LINT] secrets in pushed range a..b",
         "  commits scanned: 1",
-        "  hostcreds values: 0 (no manifest)",
+        "  hostcreds values: 0 (0 profiles)",
     ]
 
 
@@ -897,7 +826,7 @@ def test_scan_range_flags_a_shell_env_line_added_in_history(tmp_path: Path) -> N
     assert report.commit_count == 2
     assert report.revision_range == f"{base}..{tip}"
     assert report.range_base == base
-    assert report.hostcreds_manifest_present is False
+    assert report.hostcreds_profile_count == 0
 
 
 def test_scan_range_flags_a_hostcreds_value_and_never_prints_it(
@@ -906,11 +835,10 @@ def test_scan_range_flags_a_hostcreds_value_and_never_prints_it(
     secrets = _import_secrets()
     root = generated_root(tmp_path)
     init_repo(root)
-    probe = uuid.uuid4().hex
-    _write_hostcreds_manifest(root, json.dumps({"ZAI_API_KEY": {"source": "keychain"}}))
-    monkeypatch.setattr(
-        "devcontainer_config.hostcreds.subprocess_runner", _QueuedRunner(_runner_ok(probe + "\n"))
-    )
+    mac, values = a_mac(keychain_project="general-dev")
+    probe = values["keychain-zai"]
+    monkeypatch.setenv("GD_PROFILES_DIR", _profiles(tmp_path, demo=fixture_document()))
+    monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", mac)
     base = commit_text(root, "README.md", "base\n", "base")
     adding = commit_text(root, "src/leaked.py", f"token = {probe}\n", "add the value")
 
@@ -919,9 +847,8 @@ def test_scan_range_flags_a_hostcreds_value_and_never_prints_it(
     assert [(item.commit, item.finding.detector_id) for item in report.findings] == [
         (adding, "hostcreds-value")
     ]
-    assert report.hostcreds_value_count == 1
-    assert report.hostcreds_unavailable_names == ()
-    assert report.hostcreds_manifest_present is True
+    assert report.hostcreds_value_count == 2
+    assert report.hostcreds_profile_count == 1
     assert probe not in secrets.render_range_report(report)
 
 
@@ -949,7 +876,7 @@ def _unreadable_shell_env(root: Path) -> Path:
         pytest.param(f"{uuid.uuid4().hex}..HEAD", "cannot resolve range", id="unresolvable"),
     ],
 )
-def test_scan_range_checks_the_range_before_it_reads_shell_env_or_resolves_hostcreds(
+def test_scan_range_checks_the_range_before_it_reads_shell_env_or_the_profiles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision_range: str, message: str
 ) -> None:
     """A bad range is the first error, whatever else is wrong with the sources."""
@@ -957,12 +884,12 @@ def test_scan_range_checks_the_range_before_it_reads_shell_env_or_resolves_hostc
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base")
-    _write_hostcreds_manifest(root, json.dumps({"ZAI_API_KEY": {"source": "keychain"}}))
     shell_env = _unreadable_shell_env(root)
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("hostcreds must not be resolved before the range is checked")
+        raise AssertionError("the keychain must not be asked before the range is checked")
 
+    monkeypatch.setenv("GD_PROFILES_DIR", str(tmp_path / "not-read-before-the-range-is-checked"))
     monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", forbidden)
     try:
         with pytest.raises(_import_scan().SecretScanError, match=message) as exc_info:
@@ -971,6 +898,7 @@ def test_scan_range_checks_the_range_before_it_reads_shell_env_or_resolves_hostc
         shell_env.chmod(0o600)
 
     assert "shell.env" not in str(exc_info.value)
+    assert "GD_PROFILES_DIR" not in str(exc_info.value)
 
 
 def test_scan_range_still_reports_an_unreadable_shell_env_for_a_good_range(
@@ -1016,4 +944,4 @@ def test_the_staged_scan_report_is_a_kit_staged_scan(tmp_path: Path) -> None:
 
     assert isinstance(report, scan.StagedScan)
     assert report.staged_path_count == 1
-    assert report.hostcreds_manifest_present is False
+    assert report.hostcreds_profile_count == 0

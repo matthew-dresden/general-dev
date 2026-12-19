@@ -63,6 +63,7 @@ def beta_document() -> dict[str, object]:
     return changed(
         fixture_document(),
         (("secrets",), {"BETA_ONLY": {"source": "keychain", "service": BETA_SERVICE}}),
+        (("opencode", "providers"), []),
         (("aws", "export"), []),
     )
 

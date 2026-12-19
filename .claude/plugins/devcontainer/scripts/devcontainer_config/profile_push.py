@@ -50,6 +50,7 @@ from gd_kit.profile.state import (
     GH_HOSTS_PATH,
     SECTION_OPENCODE,
     Diff,
+    Entry,
     State,
     desired_state,
     diff,
@@ -82,6 +83,7 @@ from devcontainer_config.profile_state import (
     read_file,
 )
 
+DEVCONTAINER_DIRECTORY = ".devcontainer"
 PROVIDER_TEMPLATES_DIRECTORY = "claude-providers"
 
 # Arguments: the path, the mode of the file, the mode of its directory or `-`, and the umask. The
@@ -118,7 +120,7 @@ class PushError(RuntimeError):
 
 def provider_templates_dir(root: Path) -> Path:
     """The folder of the Claude provider templates in the checkout at `root`."""
-    return root / hostcreds.DEVCONTAINER_DIRECTORY / PROVIDER_TEMPLATES_DIRECTORY
+    return root / DEVCONTAINER_DIRECTORY / PROVIDER_TEMPLATES_DIRECTORY
 
 
 def load_provider_template(templates_dir: Path, provider: str) -> dict[str, object]:
@@ -505,6 +507,30 @@ def compare(profile: Profile, settings_text: str, container: ContainerRunner) ->
     return diff(desired_state(profile), collect(profile, container, settings_text))
 
 
+def diff_lines(profile_name: str, difference: Diff) -> tuple[str, ...]:
+    """What `difference` says, one line for each entry: a mark, the section and the name.
+
+    `+` is what a push would add, `~` what it would change and `-` what it would remove. A
+    toggle that differs says which command changes it, since a push cannot. No line holds a
+    value. A difference with no entry is one line that says the container matches.
+    """
+    if difference.is_empty:
+        return (f"the container matches the profile {profile_name}",)
+    toggles = set(rebuild_toggles(difference))
+
+    def line(mark: str, entry: Entry) -> str:
+        text = f"{mark} {entry.section} {entry.name}"
+        if entry.section == SECTION_OPENCODE and entry.name in toggles:
+            text += f" (needs a rebuild: make rebuild PROFILE={profile_name})"
+        return text
+
+    return (
+        *(line("+", entry) for entry in difference.added),
+        *(line("~", entry) for entry in difference.changed),
+        *(line("-", entry) for entry in difference.removed),
+    )
+
+
 def diff_profile(profile: Profile, *, templates_dir: Path, container: ContainerRunner) -> Diff:
     """`compare`, with the managed settings text taken from the profile's provider template.
 
@@ -531,7 +557,7 @@ def prepare(planned: Plan, context: Context) -> tuple[Step, ...]:
             GitConfigError,
             CollectError,
         ) as error:
-            raise PushError(f"{operation.item}: {error}") from error
+            raise PushError(f"{operation.item}: {str(error).removeprefix('ERROR: ')}") from error
     return tuple(steps)
 
 

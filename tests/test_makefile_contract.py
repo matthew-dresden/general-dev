@@ -63,6 +63,7 @@ from conftest import _make_variable, _makefile_text, _removed_identifiers, _reso
 from devcontainer_config import helpline, instances
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gitfixtures import hermetic_git_env
 from markdown_blocks import collapse
 from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
@@ -110,11 +111,13 @@ def test_the_hermetic_claim_names_its_one_exception() -> None:
 
 
 # Where else the claim lives: the two documents that describe how this repository reaches
-# gd-kit, and the comment in pyproject.toml that explains `package = false`.
+# gd-kit, the comment in pyproject.toml that explains `package = false`, and the comment in
+# the integration workflow that says what separates it from the unit suite.
 _FILES_THAT_DESCRIBE_THE_SUITE = (
     "docs/gd-kit.md",
     "docs/adr/0001-shared-gd-kit.md",
     "pyproject.toml",
+    ".github/workflows/integration.yml",
 )
 
 
@@ -125,6 +128,53 @@ def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> No
     for claim in ("stays hermetic", "stay hermetic", "network-free"):
         assert claim not in text, f"{name} still says the suite {claim}"
     assert "first run" in text, f"{name} does not name the first-run download"
+
+
+# The suite is not called hermetic anywhere outside tests/: the policy tests download the
+# linters on their first run. A test module may call itself hermetic, which only says it
+# starts no docker and reaches no cloud.
+_CALLS_THE_SUITE_HERMETIC = re.compile(
+    r"\bhermetic suite\b|\bsuite stays? hermetic\b|\bmust stay hermetic\b", re.IGNORECASE
+)
+
+
+def _suite_claims(text: str) -> list[str]:
+    """Each place `text` calls the suite hermetic, with a wrapped line or comment joined."""
+    joined = re.sub(r"\s*\n\s*(?:#\s*)?", " ", text)
+    return [match.group(0) for match in _CALLS_THE_SUITE_HERMETIC.finditer(joined)]
+
+
+def test_the_suite_claim_scan_reads_a_phrase_wrapped_over_a_comment_line() -> None:
+    assert _suite_claims("# it exists because the hermetic\n# suite can fake az") == [
+        "hermetic suite"
+    ]
+    assert _suite_claims("(`make test`) must stay hermetic") == ["must stay hermetic"]
+    assert _suite_claims("so the suite stays hermetic") == ["suite stays hermetic"]
+    assert _suite_claims("injectable so tests stay hermetic") == []
+    assert _suite_claims("hermetic_git_env keeps the git environment hermetic") == []
+
+
+def test_no_tracked_file_outside_the_tests_calls_the_suite_hermetic() -> None:
+    root = find_root(Path(__file__).resolve().parent)
+    listing = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=hermetic_git_env(os.environ),
+        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    ).stdout
+    offenders = []
+    for name in sorted(listing.split("\0")):
+        path = root / name
+        if not name or name.startswith("tests/") or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        offenders.extend(f"{name}: {claim}" for claim in _suite_claims(text))
+    assert not offenders, "the suite is called hermetic:\n" + "\n".join(offenders)
 
 
 def _phony_targets(makefile_text: str) -> set[str]:

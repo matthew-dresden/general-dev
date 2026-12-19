@@ -17,6 +17,13 @@ those questions, and `hostprobe` owns every fact about this machine. This
 skill's only job is sequencing calls to those four modules and reporting
 their results.
 
+The interview covers two files and nothing else: `shell.env` and
+`devcontainer-environment-variables.json`, the configuration of this machine and
+of the build. Who a container commits as, the accounts it signs in as, its
+secrets, its AWS profiles and the provider Claude Code calls belong to a profile,
+not to this interview, so this skill asks for none of them; `gd-profile-create`
+creates the profile, and `docs/profiles.md` is the schema.
+
 Where this skill cannot act itself (installing an absent prerequisite,
 starting a stopped engine), it states the exact command, waits for the
 operator to run it, then re-probes with `hostprobe` itself before
@@ -44,10 +51,13 @@ operator to re-invoke `gd-env-setup-local` to force a re-check.
   - What this skill runs: `docker context use <local_docker_context>`, re-probed
     afterward
   - Notes: The operator-invocable equivalent is `make local` (which runs
-    `make disconnect`); this skill performs the same selection itself.
+    `make disconnect`); this skill performs the same selection itself. It is
+    optional for a build, since a profile names its own engine.
 - Handoff
-  - What this skill runs: Name `make build`
-  - Notes: This skill never runs it; the container- family owns the build.
+  - What this skill runs: Name `gd-profile-create` for a new profile, then
+    `make build PROFILE=<name>`
+  - Notes: This skill never runs either; the profile- family owns the profile
+    and the container- family owns the build.
 
 Interview backend: local
 
@@ -58,7 +68,7 @@ Interview backend: local
 - git_provider_url: What is your git provider's host?
 - default_git_branch: What is your default git branch?
 - template_name: What should this devcontainer template be named?
-- local_docker_context: Which docker context should `make build` use?
+- local_docker_context: Which docker context should a local build use?
 - host_proxy: Are you behind a host-side network proxy?
 - host_proxy_url: Asked only when the answered `host_proxy` is `true`
   (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy
@@ -78,29 +88,28 @@ also named by Section 4.2.1's local list; this skill collects `host_proxy` and
 `host_proxy_url` in its own interview but does not probe either one, because the
 `gd-instance-list` skill (E4-F2-S2-T1) owns the full Section 4.2.1 validation
 contract and runs both checks. An unreachable proxy written here surfaces there,
-or at `make build` time, rather than during this interview.
+or when a container is built, rather than during this interview.
 
 - docker CLI present
-  - Prevents: every later docker check, and `make build` itself
+  - Prevents: every later docker check, and the build itself
   - Failure message: docker is not on PATH
   - Remedy: Install docker with the command this result's `ProbeResult.remedy`
     names (`hostprobe.probe_tools`, sourced from `hostprobe._TOOL_SPECS`), then
     this skill waits and re-probes with `hostprobe.probe_tools`.
 - git present
-  - Prevents: the git identity `render` writes never being exercised by a real
-    clone
+  - Prevents: a build that cannot clone general-dev into the profile's volume
   - Failure message: git is not on PATH
   - Remedy: Install git with the command this result's `ProbeResult.remedy`
     names (`hostprobe.probe_tools`, sourced from `hostprobe._TOOL_SPECS`), then
     this skill waits and re-probes with `hostprobe.probe_tools`.
 - jq present
-  - Prevents: `make build`'s prerequisite check
+  - Prevents: the build's prerequisite check
   - Failure message: jq is not on PATH
   - Remedy: Install jq with the command this result's `ProbeResult.remedy` names
     (`hostprobe.probe_tools`, sourced from `hostprobe._TOOL_SPECS`), then this
     skill waits and re-probes with `hostprobe.probe_tools`.
 - devcontainer CLI present
-  - Prevents: `make build`, which shells out to it
+  - Prevents: the build, which shells out to it
   - Failure message: devcontainer CLI is not on PATH
   - Remedy: Install the devcontainer CLI with the command this result's
     `ProbeResult.remedy` names (`hostprobe.probe_tools`, sourced from
@@ -121,7 +130,7 @@ or at `make build` time, rather than during this interview.
     run that exact command manually, investigate why it failed, then this skill
     waits and re-probes with `hostprobe.probe_docker`.
 - local_docker_context exists
-  - Prevents: `make build` selecting a context that was never created
+  - Prevents: a build selecting a context that was never created
   - Failure message: the answered local_docker_context is not among the
     configured docker contexts
   - Remedy: Create it (`docker context create`), or re-answer
@@ -130,7 +139,7 @@ or at `make build` time, rather than during this interview.
     `hostprobe.probe_docker(runner, requested_context=<answer>)` and re-asks the
     field rather than accepting an unconfirmed context.
 - docker engine answers
-  - Prevents: `make build`, and every command that needs the daemon reachable
+  - Prevents: the build, and every command that needs the daemon reachable
   - Failure message: the docker daemon behind the active context did not answer
     `docker version` in time
   - Remedy: Start the engine behind the active context: open OrbStack or Docker
@@ -161,10 +170,10 @@ or at `make build` time, rather than during this interview.
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
     existing-file item in `## Failure semantics`.
-- identity variables agree across files
+- shared variables agree across files
   - Prevents: the container's actual environment disagreeing with the file every
     shell sources
-  - Failure message: an identity variable disagrees between shell.env and
+  - Failure message: a variable both files set disagrees between shell.env and
     devcontainer-environment-variables.json
   - Remedy: Move the two private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
@@ -211,11 +220,12 @@ or at `make build` time, rather than during this interview.
     and report whether the engine behind the now-active context answers
     `docker version` within `DOCKER_HANDSHAKE_TIMEOUT`. Step 2's handshake
     ran against whichever context was active before this switch, so this is
-    the first confirmation for the context `make build` will actually use.
+    the first confirmation for the context a local build will actually use.
     If the engine does not answer, apply the `docker engine answers` remedy
     from `## Checks`: name the exact action, wait, then re-probe again
     before continuing.
-11. End by naming `make build`. This skill does not run it.
+11. End by naming `gd-profile-create`, for a container that has no profile yet,
+    and `make build PROFILE=<name>`, for one that has. This skill runs neither.
 
 ## Failure semantics
 

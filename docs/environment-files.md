@@ -308,9 +308,10 @@ optional per provider:
   `{env:ZAI_API_KEY}`.
 - `OPENROUTER_API_KEY` from the keychain: the `openrouter` provider block reads
   it through `{env:OPENROUTER_API_KEY}`.
-- Each is a secret of the profile, needed only while its provider is enabled
-  through the `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles; an enabled provider
-  whose variable is absent leaves opencode in the container authenticating with
+- Each is a secret of the profile, needed only while the profile's
+  `opencode.providers` enables its provider, which the container sees as the
+  `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles; an enabled provider whose
+  variable is absent leaves opencode in the container authenticating with
   nothing, and the full story is in [opencode.md](opencode.md).
 
 #### AWS session expiry

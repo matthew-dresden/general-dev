@@ -280,7 +280,12 @@ def test_the_selection_reaches_container_sh_as_exported_keys(tmp_path: Path) -> 
     assert seen["CLAUDE_VOLUME"] == f"general-dev-{PROFILE}-claude"
 
 
-def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("target", "subcommand"), [("build-no-cache", "build"), ("rebuild-no-cache", "rebuild")]
+)
+def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(
+    tmp_path: Path, target: str, subcommand: str
+) -> None:
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
     dump = _dumping_script(tmp_path)
@@ -288,7 +293,7 @@ def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(tmp_path:
     done = _make(
         kit,
         tmp_path,
-        "rebuild-no-cache",
+        target,
         f"PROFILE={PROFILE}",
         f"CONTAINER_SH={dump}",
         GD_PROFILES_DIR=str(root),
@@ -296,7 +301,7 @@ def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(tmp_path:
 
     assert done.returncode == 0, done.stderr
     (seen,) = _runs_of(done.stdout)
-    assert (seen["ARGS"], seen["NO_CACHE"], seen["PROFILE"]) == ("rebuild", "1", PROFILE)
+    assert (seen["ARGS"], seen["NO_CACHE"], seen["PROFILE"]) == (subcommand, "1", PROFILE)
 
 
 def test_an_instance_profile_sets_the_engine_to_its_instance(tmp_path: Path) -> None:
@@ -455,6 +460,39 @@ def test_container_selection_filters_on_project_and_profile_labels(
     )
 
 
+@pytest.mark.parametrize("target", ["start", "stop", "restart"])
+def test_a_profile_with_no_container_fails_with_the_command_that_builds_one(
+    tmp_path: Path, target: str
+) -> None:
+    """The refusal ends the run non-zero, naming the profile and the build that would fix it."""
+    kit = StubKit(tmp_path)
+    root = _profiles(tmp_path, PROFILE)
+
+    done = _make(kit, tmp_path, target, f"PROFILE={PROFILE}", GD_PROFILES_DIR=str(root))
+
+    assert done.returncode != 0, f"make {target} printed a refusal and still exited 0"
+    assert f"No container for profile '{PROFILE}'" in done.stderr, done.stderr
+    assert f"make build PROFILE={PROFILE}" in _plain(done.stderr)
+    assert not [call for call in kit.docker.calls() if target in call.argv]
+
+
+def test_more_than_one_container_of_a_profile_is_refused_before_any_is_acted_on(
+    tmp_path: Path,
+) -> None:
+    """A profile owns one container on an engine; a second one is not guessed between."""
+    kit = StubKit(tmp_path)
+    root = _profiles(tmp_path, PROFILE)
+    kit.docker.answer("ps", "-aq", stdout="id-1\nid-2\n")
+
+    done = _make(kit, tmp_path, "stop", f"PROFILE={PROFILE}", GD_PROFILES_DIR=str(root))
+
+    assert done.returncode != 0
+    assert f"2 containers of profile '{PROFILE}' exist" in done.stderr, done.stderr
+    assert not [call for call in kit.docker.calls() if "stop" in call.argv], (
+        "nothing was stopped, since there was no way to say which container was meant"
+    )
+
+
 def test_a_target_that_only_acts_on_a_container_does_not_mind_an_unsaved_profile(
     tmp_path: Path,
 ) -> None:
@@ -592,6 +630,26 @@ def test_all_is_refused_together_with_a_profile(tmp_path: Path, target: str) -> 
     assert "ALL=1" in done.stderr
     assert _runs_of(done.stdout) == []
     assert _never_called(kit) == []
+
+
+def test_container_sh_refuses_a_profile_together_with_the_fleet_form(tmp_path: Path) -> None:
+    """The script keeps the rule the Makefile states, for a caller that runs it directly."""
+    kit = StubKit(tmp_path)
+
+    done = run(
+        ["bash", str(_CONTAINER_SH), "stop"],
+        kit.environment(
+            RDC_ALL="1",
+            PROFILE=PROFILE,
+            LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
+            REPO_SHELL_ENV=str(tmp_path / "no-shell.env"),
+        ),
+        cwd=_ROOT,
+    )
+
+    assert done.returncode != 0
+    assert "pass PROFILE=<name> or ALL=1, not both" in done.stderr, done.stderr
+    assert not [call for call in kit.docker.calls() if "stop" in call.argv]
 
 
 def test_clean_all_still_needs_confirm_destroy(tmp_path: Path) -> None:

@@ -778,9 +778,9 @@ disconnect:
 # to whatever runs next, so $(CONTAINER_SH) is told the profile, the pinned
 # project name, the names of its container and volumes and its opencode
 # toggles, and every docker call it makes is aimed at the engine the profile
-# names. The one key not exported is INSTANCE: container.sh derives the instance
-# from ENGINE, and refuses a caller's INSTANCE that names another engine as it
-# always has, which the profile's own value would overwrite and hide. $(1) is
+# names. container.sh derives the instance from ENGINE, and refuses a caller's
+# INSTANCE that names another engine as it always has, because the recipe hands
+# it INSTANCE as the caller gave it, whatever the selection exported. $(1) is
 # UNSAVED_PROFILE_OK for a target that acts on a container that exists and
 # builds or pushes nothing from the profile file, and empty for one that does,
 # which refuses a profile with uncommitted changes or commits that are not
@@ -792,7 +792,6 @@ define PROFILE_SELECTION
 selection="$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-resolve $(1))" || exit 1; \
 while IFS= read -r line; do \
 	case "$$line" in \
-		INSTANCE=*) ;; \
 		[A-Z_]*=*) export "$$line" ;; \
 	esac; \
 done <<< "$$selection"

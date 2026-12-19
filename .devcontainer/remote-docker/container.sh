@@ -297,6 +297,16 @@ rdc_selected_ids() {
   printf '%s\n' "$ids"
 }
 
+# Runs the command given, once, with each container the run selected as its last argument.
+# The selection is read into a variable first: a refusal inside the list of a `for` loop
+# ends only the command substitution that holds it, and the run would carry on, act on
+# nothing and exit 0 after printing its refusal.
+rdc_for_each_selected() {
+  local ids id
+  ids="$(rdc_selected_ids)" || exit $?
+  for id in $ids; do "$@" "$id"; done
+}
+
 rdc_start_one() {
   local id state
   id="$1"
@@ -311,8 +321,7 @@ rdc_start_one() {
 }
 
 rdc_start() {
-  local id
-  for id in $(rdc_selected_ids); do rdc_start_one "$id"; done
+  rdc_for_each_selected rdc_start_one
 }
 
 rdc_stop_one() {
@@ -329,17 +338,18 @@ rdc_stop_one() {
 }
 
 rdc_stop() {
-  local id
-  for id in $(rdc_selected_ids); do rdc_stop_one "$id"; done
+  rdc_for_each_selected rdc_stop_one
+}
+
+rdc_restart_one() {
+  local id="$1"
+  rd_log "restarting $(rdc_container_name "$id")..."
+  rd_docker restart "$id" > /dev/null
+  rd_ok "$(rdc_container_name "$id") restarted, reconnect with Dev Containers: Attach to Running Container..."
 }
 
 rdc_restart() {
-  local id
-  for id in $(rdc_selected_ids); do
-    rd_log "restarting $(rdc_container_name "$id")..."
-    rd_docker restart "$id" > /dev/null
-    rd_ok "$(rdc_container_name "$id") restarted, reconnect with Dev Containers: Attach to Running Container..."
-  done
+  rdc_for_each_selected rdc_restart_one
 }
 
 rdc_check_one() {
@@ -377,8 +387,7 @@ rdc_check() {
     rd_ok "local backend, the container shares this working tree, nothing to check"
     return 0
   fi
-  local id
-  for id in $(rdc_selected_ids); do rdc_check_one "$id"; done
+  rdc_for_each_selected rdc_check_one
 }
 
 rdc_branch() {
@@ -1404,7 +1413,7 @@ rdc_clean_one() {
 }
 
 rdc_clean() {
-  local existing orphan id
+  local existing orphan
   existing="$(rdc_container_ids)"
   if [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
     rd_log "no container for profile '${PROFILE:-<none>}'"
@@ -1416,7 +1425,7 @@ rdc_clean() {
     rd_ok "nothing left to remove"
     return 0
   fi
-  for id in $(rdc_selected_ids); do rdc_clean_one "$id"; done
+  rdc_for_each_selected rdc_clean_one
 }
 
 rdc_rebuild() {

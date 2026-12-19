@@ -63,10 +63,17 @@ def test_fleet_selection_takes_every_project_container(container_text: str) -> N
 def test_every_acting_target_selects_through_the_fleet_aware_helper(
     container_text: str,
 ) -> None:
-    """start, stop, restart, check and clean all loop ids from rdc_selected_ids."""
+    """start, stop, restart, check and clean all act on the ids rdc_selected_ids names."""
     for name in ("rdc_start", "rdc_stop", "rdc_restart", "rdc_check", "rdc_clean"):
         body = _function_body(name, container_text)
-        assert "rdc_selected_ids" in body, f"{name} must select through rdc_selected_ids"
+        assert "rdc_for_each_selected" in body, f"{name} must select through the shared helper"
+    helper = _function_body("rdc_for_each_selected", container_text)
+    assert 'ids="$(rdc_selected_ids)" || exit $?' in helper, (
+        "the selection is read into a variable, so a refusal in it ends the run non-zero"
+    )
+    assert "$(rdc_selected_ids)" not in container_text.replace(helper, ""), (
+        "no other loop reads the selection in a for list, where a refusal is swallowed"
+    )
 
 
 def test_teardown_keeps_an_image_a_sibling_still_uses(container_text: str) -> None:

@@ -274,6 +274,13 @@ def test_the_spelling_check_reads_the_same_files_as_the_markdown_check() -> None
 # long forms mean the same wherever they appear, the short forms belong to one tool each.
 _NARROWING_FLAGS = (
     "--severity",
+    "--severity-level",
+    "--level",
+    "--confidence",
+    "--confidence-level",
+    "--select",
+    "--extend-select",
+    "--disable-error-code",
     "--exclude",
     "--extend-exclude",
     "--exclude-file",

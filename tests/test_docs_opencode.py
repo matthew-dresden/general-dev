@@ -26,7 +26,7 @@ import re
 from pathlib import Path
 
 from gitignore_check import repo_root
-from markdown_blocks import records, strip_code
+from markdown_blocks import collapse, records, strip_code
 
 _DOC_RELATIVE_PATH = "docs/opencode.md"
 _SHIPPED_CONFIG_RELATIVE_PATH = ".devcontainer/opencode.json"
@@ -56,7 +56,7 @@ def _doc_text() -> str:
 
 
 def _doc_text_normalized() -> str:
-    return " ".join(_doc_text().split())
+    return collapse(_doc_text())
 
 
 def _section_text(heading: str) -> str:
@@ -164,7 +164,7 @@ def test_both_provider_key_variables_are_documented_in_interpolation_form() -> N
 
 def test_the_sso_or_static_statement_is_present() -> None:
     """The MCP section states that SSO and static keys are both supported."""
-    section = " ".join(_section_text(_MCP_SECTION_HEADING).split())
+    section = collapse(_section_text(_MCP_SECTION_HEADING))
     assert _SSO_OR_STATIC_NEEDLE in section, (
         f"{_DOC_RELATIVE_PATH}'s MCP section is missing the SSO-or-static statement "
         f"({_SSO_OR_STATIC_NEEDLE!r}): the SSM-backed wrappers accept whatever the host "

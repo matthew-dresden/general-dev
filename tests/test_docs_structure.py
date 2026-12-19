@@ -27,6 +27,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -69,9 +70,12 @@ _LIST_CALLED_A_TABLE = re.compile(
     r"`##[^`\n]*`(?:'s)?\s+tables?\b" + r"|\broster\s+tables?\b", re.IGNORECASE
 )
 
-# The sentences that describe a table a command prints, not a Markdown table. Each is
-# matched with any whitespace, line breaks included, between its words.
-_PRINTED_TABLES: dict[str, tuple[tuple[str, str], ...]] = {
+# The exact phrases that may use row, column or cell in prose, each with the reason, per file:
+# a table a command prints, or a table the document itself still holds. Each is matched
+# with any whitespace, line breaks included, between its words, in its own file only, and
+# `missing_phrases` fails when one no longer occurs, so an exemption cannot outlive its text.
+_AllowedPhrases = dict[str, tuple[tuple[str, str], ...]]
+_ALLOWED_PHRASES: _AllowedPhrases = {
     "README.md": (("one row per container", "make list-containers prints one per container"),),
 }
 
@@ -104,9 +108,14 @@ def _line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
-def stale_references(name: str, text: str) -> list[str]:
-    """Every sentence of `text` that calls a list a table, or names a row, column or cell."""
-    for words, _why in _PRINTED_TABLES.get(name, ()):
+def stale_references(
+    name: str, text: str, allowed: _AllowedPhrases = _ALLOWED_PHRASES
+) -> list[str]:
+    """Every sentence of `text` that calls a list a table, or names a row, column or cell.
+
+    The phrases `allowed` maps to `name` are left out, and no other file's are.
+    """
+    for words, _why in allowed.get(name, ()):
         text = _blank_out(text, _phrase(words))
     findings = [
         f"{name}:{_line_of(text, match.start())}: {collapse(match.group(0))!r}"
@@ -122,6 +131,16 @@ def stale_references(name: str, text: str) -> list[str]:
 
 def _words(findings: list[str]) -> list[str]:
     return [finding.split(": ", 1)[1] for finding in findings]
+
+
+def missing_phrases(allowed: _AllowedPhrases, read: Callable[[str], str] = _read) -> list[str]:
+    """Each `file: phrase` of `allowed` that `read(file)` no longer contains."""
+    return [
+        f"{name}: {words}"
+        for name, phrases in sorted(allowed.items())
+        for words, _why in phrases
+        if not _phrase(words).search(read(name))
+    ]
 
 
 def test_the_scanner_flags_a_row_a_column_and_a_cell_in_prose() -> None:
@@ -173,13 +192,40 @@ def test_a_printed_table_sentence_is_skipped_only_in_its_own_file() -> None:
     assert stale_references("docs/other.md", sentence) == ["docs/other.md:1: 'row'"]
 
 
-@pytest.mark.parametrize(("name", "sentences"), sorted(_PRINTED_TABLES.items()))
-def test_every_printed_table_sentence_still_occurs_in_its_file(
-    name: str, sentences: tuple[tuple[str, str], ...]
-) -> None:
-    text = _read(name)
-    for words, why in sentences:
-        assert _phrase(words).search(text), f"{name} no longer says {words!r} ({why})"
+_FLOWS_SENTENCE = "Add a row to the Flows table above."
+_FLOWS_PHRASES: _AllowedPhrases = {
+    "docs/skills.md": ((_FLOWS_SENTENCE, "the Flows table is a table this document keeps"),)
+}
+_DOCUMENT_WITH_A_REAL_TABLE = "| Flow | Drives |\n|---|---|\n| a | b |\n\n" + _FLOWS_SENTENCE + "\n"
+
+
+def test_prose_about_a_real_table_is_accepted_only_where_its_phrase_is_mapped() -> None:
+    text = _DOCUMENT_WITH_A_REAL_TABLE
+    assert stale_references("docs/skills.md", text, _FLOWS_PHRASES) == []
+    assert stale_references("docs/other.md", text, _FLOWS_PHRASES) == ["docs/other.md:5: 'row'"]
+    assert stale_references("docs/skills.md", text, {}) == ["docs/skills.md:5: 'row'"]
+    reworded = text.replace("Add a row", "Insert a row")
+    assert stale_references("docs/skills.md", reworded, _FLOWS_PHRASES) == [
+        "docs/skills.md:5: 'row'"
+    ]
+
+
+def test_the_table_lines_of_a_document_are_never_prose() -> None:
+    assert stale_references("docs/other.md", _DOCUMENT_WITH_A_REAL_TABLE.split("\n\n")[0]) == []
+
+
+def test_a_mapped_phrase_that_the_file_no_longer_says_is_reported() -> None:
+    present = {"docs/skills.md": "Intro.\n" + _FLOWS_SENTENCE + "\n"}
+    assert missing_phrases(_FLOWS_PHRASES, present.__getitem__) == []
+    gone = {"docs/skills.md": "Intro.\nAdd a line to the Flows table above.\n"}
+    assert missing_phrases(_FLOWS_PHRASES, gone.__getitem__) == [
+        f"docs/skills.md: {_FLOWS_SENTENCE}"
+    ]
+
+
+def test_every_mapped_phrase_still_occurs_in_its_file() -> None:
+    assert _ALLOWED_PHRASES, "no phrase is mapped, so this check would pass on nothing"
+    assert missing_phrases(_ALLOWED_PHRASES) == []
 
 
 @pytest.mark.parametrize("name", _tracked_markdown())
@@ -192,20 +238,44 @@ def test_no_document_calls_a_list_a_table_or_names_a_row_column_or_cell(name: st
 # The make targets a document names exist
 # ---------------------------------------------------------------------------
 
-_TARGET_IN_CODE = re.compile(r"`make ([a-z][a-z0-9-]*)(?![a-z0-9*-])")
-_TARGET_IN_FENCE = re.compile(r"(?:^|[$;&|]\s*)make ([a-z][a-z0-9-]*)(?![a-z0-9*-])")
+# `make <word>` anywhere: in prose, in an inline code span, in a fence, after an environment
+# prefix or a shell prompt. A glob (`make proxy-*`) names no one target, and a word that is
+# English after the verb ("make sure") is not a target.
+_MAKE_WORD = re.compile(r"\bmake\s+([a-z][a-z0-9-]*)(?![a-z0-9*-])")
+_ENGLISH_AFTER_MAKE = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "this",
+        "that",
+        "it",
+        "them",
+        "sure",
+        "changes",
+        "clones",
+        "target",
+        "targets",
+        "route",
+        "with",
+        "for",
+        "directly",
+        "material",
+        "impossible",
+        "expands",
+        "exits",
+        "speculative",
+    }
+)
 
 
 def _named_targets(text: str) -> list[tuple[int, str]]:
-    found: list[tuple[int, str]] = []
-    fenced = False
-    for number, line in enumerate(text.split("\n"), start=1):
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-            continue
-        pattern = _TARGET_IN_FENCE if fenced else _TARGET_IN_CODE
-        found.extend((number, target) for target in pattern.findall(line.lstrip()))
-    return found
+    """Each `(line, target)` that follows `make` in `text`, the line of the word `make`."""
+    return [
+        (_line_of(text, match.start()), match.group(1))
+        for match in _MAKE_WORD.finditer(text)
+        if match.group(1) not in _ENGLISH_AFTER_MAKE
+    ]
 
 
 def _defined_targets() -> set[str]:
@@ -234,6 +304,14 @@ def test_the_target_scanner_finds_a_misspelled_target_in_every_form(text: str) -
 def test_the_target_scanner_leaves_the_english_verb_alone() -> None:
     text = "To make sure it works, make the change, make it so and make a plan.\n"
     assert _named_targets(text) == []
+
+
+def test_the_english_words_hide_no_make_target() -> None:
+    assert _ENGLISH_AFTER_MAKE.isdisjoint(_defined_targets())
+
+
+def test_the_target_scanner_reads_a_target_that_wraps_onto_the_next_line() -> None:
+    assert _named_targets("Run `make\nconnectt` now.\n") == [(1, "connectt")]
 
 
 @pytest.mark.parametrize("name", _tracked_markdown())

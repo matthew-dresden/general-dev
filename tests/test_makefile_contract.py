@@ -98,14 +98,14 @@ def test_the_hermetic_claim_names_its_one_exception() -> None:
     """
     makefile = _makefile_text()
     comment = makefile[: makefile.index("\ntest:\n")].rsplit("\n\n", 1)[-1]
-    flat = " ".join(comment.replace("#", " ").split())
+    flat = collapse(re.sub(r"^#", "", comment, flags=re.MULTILINE))
     for needle in ("first run", "download", "tests/test_lint_rules_intact.py"):
         assert needle in flat, f"the comment above `test:` does not say {needle!r}"
     row = re.search(r'row "make test"\s+"host"\s+"([^"]*)"', makefile)
     assert row is not None and "first run" in row.group(1), "the help row says no network"
     assert "first run" in (__doc__ or ""), "this module describes AC-10.14 without it"
     skill = find_root(Path(__file__).resolve().parent) / ".agents/skills/gd-quality/SKILL.md"
-    entry = " ".join(skill.read_text(encoding="utf-8").split())
+    entry = collapse(skill.read_text(encoding="utf-8"))
     assert "first run" in entry[entry.index("- `test`") :][:800]
 
 

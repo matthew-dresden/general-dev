@@ -373,10 +373,10 @@ clones under clones visible: the Definition section of
   the AWS SSO session, all named by the profile, plus the fragments
   `make push-creds` writes inside the container.
   - Parameter Store (`/devcontainer/<project>/…`) holds the credential-free
-    `shell.env` and profile map for an EC2 engine; an azure engine's copies
-    publish to the instance's own Key Vault instead, one vault per instance; a
-    gcp engine's publish into its project's Secret Manager under the instance's
-    own secrets prefix, five per-instance secrets.
+    `shell.env` for an EC2 engine; an azure engine's copy publishes to the
+    instance's own Key Vault instead, one vault per instance; a gcp engine's
+    publishes into its project's Secret Manager under the instance's own
+    secrets prefix, five per-instance secrets.
   - None of it is ever in git.
 
 ## Layout

@@ -1,0 +1,504 @@
+"""Select the profile a make target acts on, and say what a build needs to know about it.
+
+A container is built from one profile (`docs/profiles.md`), kept at
+`$GD_PROFILES_DIR/profiles/<name>/profile.json` in a private git repository. `resolve` turns the
+three inputs a make target is given, `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`, into a `Selection`:
+the profile's file and git ref, the engine and instance it runs on, the names of its container and
+volumes, and the opencode toggles. `render` prints a selection as the `KEY=VALUE` lines bash reads,
+the way `resolve-instance` prints its address block, so the decisions are made here, in Python with
+an injected `Runner`, and the shell only reads the answer.
+
+`resolve` refuses, with a failure that names the variable and says how to fix it, everything a
+build must not start without, in this order:
+
+- `PROFILE` or `GD_PROFILES_DIR` is not set, or is not a usable value. A profile name must follow
+  the grammar of `gd_kit.semver` and not be reserved, and it is checked first, so no path is built
+  from a name that could leave the profiles folder. Every problem with the inputs is reported
+  together, so one run says all of what is missing.
+- `GD_PROFILES_DIR` is not a directory inside a git repository, since the profile's ref and the
+  guard below come from git.
+- The profile does not exist (the failure lists the ones that do), or is not valid (the failure
+  lists every problem, as `make profile-check` does).
+- `ENGINE` names a different engine from the profile's, since one run addresses one engine.
+- The profile's own folder has uncommitted changes, or commits that are not pushed, unless `FORCE`
+  is `1`. Only `profiles/<name>/` is looked at, so a change to another profile does not count. The
+  container records the profile's ref, and a ref that does not describe the file the build read
+  would be a false record.
+
+The ref is the `profiles/<name>/vX.Y.Z` tag at HEAD, the highest when several are there, and the
+commit otherwise.
+
+`known_profiles` and `profile_rows` serve the listing. The rows merge the profiles the repository
+holds with the containers the engines report, so a profile with no container is `absent` and a
+container whose profile file is gone is an `unknown profile`.
+
+Nothing here prints a value. A profile holds names only, and a name that looks like a credential is
+quoted as `<redacted>` wherever a message repeats it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from gd_kit.profile import load_profile, render_opencode_toggles
+from gd_kit.profile.model import ENGINE_LOCAL
+from gd_kit.profile.redaction import quoted
+from gd_kit.profile.validate import name_problems
+from gd_kit.runner import CommandError, Runner, run, subprocess_runner
+from gd_kit.semver import Release, parse_version
+
+from devcontainer_config import containers, repo
+
+# The environment variables a make target is selected by, named once for every reader.
+PROFILES_DIR_ENV = "GD_PROFILES_DIR"
+PROFILE_ENV = "PROFILE"
+ENGINE_ENV = "ENGINE"
+FORCE_ENV = "FORCE"
+
+# The value of `FORCE` that means it: the shell tests `[ "${FORCE:-0}" != "1" ]`, so this does too.
+FORCE_ON = "1"
+
+# Where a profile lives under the profiles repository, and the folder its tags are named for.
+PROFILES_FOLDER = "profiles"
+PROFILE_FILENAME = "profile.json"
+_TAG_VERSION_MARKER = "v"
+
+# What a row says in place of a container's state.
+ABSENT = "absent"
+UNKNOWN_PROFILE = "unknown profile"
+UNREACHABLE = "unreachable"
+
+# The names a commit is printed as: SHA-1 or SHA-256, in lower-case hexadecimal.
+_COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+class ProfileSelectError(RuntimeError):
+    """The selection cannot be used. The message says what is wrong and how to fix it."""
+
+
+@dataclass(frozen=True)
+class Selection:
+    """What a build needs to know about the profile it was asked to build.
+
+    The container and volume names are derived from the pinned project name and the profile, in
+    the properties below, so they cannot disagree with each other.
+    """
+
+    profile: str
+    profile_file: Path
+    profile_ref: str
+    engine: str
+    instance: str
+    opencode_toggles: Mapping[str, str]
+
+    @property
+    def project_name(self) -> str:
+        return repo.PROJECT_NAME
+
+    @property
+    def container_name(self) -> str:
+        return f"{self.project_name}-{self.profile}"
+
+    @property
+    def workspace_volume(self) -> str:
+        return f"{self.project_name}-{self.profile}"
+
+    @property
+    def claude_volume(self) -> str:
+        return f"{self.project_name}-{self.profile}-claude"
+
+    def keys(self) -> tuple[tuple[str, str], ...]:
+        """Every key and its value, in the order they are printed.
+
+        `INSTANCE` is empty for a profile on the local engine, so a caller that reads the lines
+        replaces whatever instance its environment held with the profile's own answer.
+        """
+        return (
+            ("PROJECT_NAME", self.project_name),
+            ("PROFILE", self.profile),
+            ("PROFILE_FILE", str(self.profile_file)),
+            ("PROFILE_REF", self.profile_ref),
+            ("ENGINE", self.engine),
+            ("INSTANCE", self.instance),
+            ("CONTAINER_NAME", self.container_name),
+            ("WORKSPACE_VOLUME", self.workspace_volume),
+            ("CLAUDE_VOLUME", self.claude_volume),
+            *self.opencode_toggles.items(),
+        )
+
+
+def render(selection: Selection) -> str:
+    """The `KEY=VALUE` lines of `selection`, one per line, each ended by a newline."""
+    return "".join(f"{key}={value}\n" for key, value in selection.keys())
+
+
+# ---------------------------------------------------------------------------
+# the inputs
+# ---------------------------------------------------------------------------
+
+
+def _profiles_dir_problems(profiles_dir: str | None) -> list[str]:
+    """What is wrong with the value of `GD_PROFILES_DIR` itself, before any path is read.
+
+    A variable that is set to nothing is as good as one that is not set: make passes `PROFILE=`
+    through as an empty value.
+    """
+    if not profiles_dir:
+        return [
+            f"ERROR: {PROFILES_DIR_ENV} is not set\n"
+            "It is the root of the git repository that holds your profiles, where a profile is\n"
+            f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Set it in the environment, for "
+            f"example:\n  export {PROFILES_DIR_ENV}=<path to your profiles repository>"
+        ]
+    if not profiles_dir.isprintable():
+        return [
+            f"ERROR: {PROFILES_DIR_ENV} holds a control character\n"
+            "It is printed back as part of a KEY=VALUE line, so a newline or another character "
+            "that does not print cannot be in it."
+        ]
+    return []
+
+
+def _profile_problems(profile: str | None) -> list[str]:
+    """What is wrong with the value of `PROFILE` itself, before any path is built from it."""
+    if not profile:
+        return [
+            f"ERROR: {PROFILE_ENV} is not set\nName the profile to act on: {PROFILE_ENV}=<name>"
+        ]
+    return [
+        f"ERROR: {PROFILE_ENV} is not usable: {problem}\n"
+        "A profile name is the name of its folder in the profiles repository."
+        for problem in name_problems(profile)
+    ]
+
+
+def _root_of(profiles_dir: str) -> Path:
+    """The absolute path of `GD_PROFILES_DIR`, so what is printed does not depend on the cwd."""
+    return Path(os.path.abspath(profiles_dir))
+
+
+def _checked_inputs(profiles_dir: str | None, profile: str | None) -> tuple[Path, str]:
+    """The absolute `GD_PROFILES_DIR` and the `PROFILE` name, once both are usable values.
+
+    Every problem with either is in the one failure, so a run says all of what is missing.
+
+    Raises:
+        ProfileSelectError: either value is not set or not usable.
+    """
+    profile_problems = _profile_problems(profile)
+    directory_problems = _profiles_dir_problems(profiles_dir)
+    if not profile and profiles_dir and not directory_problems:
+        profile_problems.append(_available(_root_of(profiles_dir)))
+    problems = [*profile_problems, *directory_problems]
+    # A value that is None or empty is a problem, so the two tests below only tell the type
+    # checker what `problems` already guarantees.
+    if problems or not profile or not profiles_dir:
+        raise ProfileSelectError("\n".join(problems))
+    return _root_of(profiles_dir), profile
+
+
+def _require_directory(root: Path) -> None:
+    if not root.is_dir():
+        raise ProfileSelectError(
+            f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not a directory"
+        )
+
+
+def _names_in(folder: Path) -> tuple[str, ...]:
+    """The profiles in `folder`, sorted: folders that follow the name grammar and hold a file."""
+    return tuple(
+        sorted(
+            entry.name
+            for entry in folder.iterdir()
+            if not name_problems(entry.name) and (entry / PROFILE_FILENAME).is_file()
+        )
+    )
+
+
+def _known(root: Path) -> tuple[str, ...]:
+    """The names of the profiles under `root`, which must hold a `profiles` folder."""
+    folder = root / PROFILES_FOLDER
+    if not folder.is_dir():
+        raise ProfileSelectError(
+            f"ERROR: {folder} does not exist\n"
+            f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
+            f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}."
+        )
+    return _names_in(folder)
+
+
+def _available(root: Path) -> str:
+    """A line that says which profiles `root` holds, for a failure that names one that is not."""
+    folder = root / PROFILES_FOLDER
+    names = _names_in(folder) if folder.is_dir() else ()
+    if names:
+        return f"Available profiles: {', '.join(names)}"
+    return f"{folder} holds no {PROFILE_FILENAME} yet."
+
+
+def known_profiles(profiles_dir: str | None) -> tuple[str, ...]:
+    """The names of the profiles `GD_PROFILES_DIR` holds, sorted.
+
+    A folder is a profile when its name follows the profile grammar and it holds `profile.json`;
+    whether the file is valid is `resolve`'s question, so a profile that is not valid is still
+    listed.
+
+    Raises:
+        ProfileSelectError: the variable is not set or not a usable value, is not a directory, or
+            holds no `profiles` folder.
+    """
+    problems = _profiles_dir_problems(profiles_dir)
+    if problems or not profiles_dir:  # the second test is what `problems` already says
+        raise ProfileSelectError("\n".join(problems))
+    root = _root_of(profiles_dir)
+    _require_directory(root)
+    return _known(root)
+
+
+def known_profiles_from_environment() -> tuple[str, ...]:
+    """`known_profiles` for the `GD_PROFILES_DIR` the process environment holds."""
+    return known_profiles(os.environ.get(PROFILES_DIR_ENV))
+
+
+# ---------------------------------------------------------------------------
+# git
+# ---------------------------------------------------------------------------
+
+
+def _git(runner: Runner, root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`git -C <root> <args>`; a git that cannot start is a named failure, any exit is returned."""
+    try:
+        return run(runner, ["git", "-C", str(root), *args])
+    except CommandError as error:
+        raise ProfileSelectError(str(error)) from error
+
+
+def _first_line(text: str) -> str:
+    lines = text.strip().splitlines()
+    return lines[0] if lines else "no message"
+
+
+def _require_git_repository(runner: Runner, root: Path) -> None:
+    if _git(runner, root, "rev-parse", "--show-toplevel").returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not inside a git repository\n"
+            "A container records the git ref of its profile and a build refuses a profile that is "
+            "not committed and pushed, so the profiles repository must be a clone.\n"
+            f"Point {PROFILES_DIR_ENV} at the root of that clone."
+        )
+
+
+def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
+    """Refuse when `profiles/<name>/` has changes that are uncommitted or commits not pushed.
+
+    Raises:
+        ProfileSelectError: there are such changes, or git cannot say whether there are, which it
+            cannot for a branch with no upstream.
+    """
+    pathspec = f"{PROFILES_FOLDER}/{name}/"
+    way_out = f"Commit and push it, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+    status = _git(runner, root, "status", "--porcelain", "--", pathspec)
+    if status.returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: cannot read the git status of {pathspec}\n"
+            f"git said: {_first_line(status.stderr)}"
+        )
+    if status.stdout.strip():
+        changes = "\n".join(f"  {line}" for line in status.stdout.rstrip("\n").splitlines())
+        raise ProfileSelectError(
+            f"ERROR: {pathspec} has uncommitted changes\n{changes}\n"
+            "The container records the profile's git ref, which does not describe these changes.\n"
+            + way_out
+        )
+    ahead = _git(runner, root, "log", "--oneline", "@{upstream}..HEAD", "--", pathspec)
+    if ahead.returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: cannot tell whether the commits of {pathspec} are pushed\n"
+            f"git said: {_first_line(ahead.stderr)}\n"
+            "Give the branch an upstream (git -C <repository> push --set-upstream origin HEAD), "
+            f"or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+        )
+    if ahead.stdout.strip():
+        commits = "\n".join(f"  {line}" for line in ahead.stdout.strip().splitlines())
+        raise ProfileSelectError(
+            f"ERROR: {pathspec} has commits that are not pushed\n{commits}\n"
+            "The container records the profile's git ref, which others cannot fetch until it is "
+            f"pushed.\nPush them, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+        )
+
+
+def _profile_ref(runner: Runner, root: Path, name: str) -> str:
+    """The `profiles/<name>/vX.Y.Z` tag at HEAD, the highest of them, else the commit at HEAD."""
+    prefix = f"{PROFILES_FOLDER}/{name}/{_TAG_VERSION_MARKER}"
+    tags = _git(runner, root, "tag", "--points-at", "HEAD", "--list", f"{prefix}*")
+    if tags.returncode != 0:
+        raise ProfileSelectError(
+            "ERROR: cannot list the tags at HEAD of the profiles repository\n"
+            f"git said: {_first_line(tags.stderr)}"
+        )
+    versions = [
+        version
+        for tag in tags.stdout.split()
+        if tag.startswith(prefix) and (version := parse_version(tag.removeprefix(prefix)))
+    ]
+    if versions:
+        return Release(prefix, max(versions)).tag
+    head = _git(runner, root, "rev-parse", "HEAD")
+    commit = head.stdout.strip()
+    if head.returncode != 0 or _COMMIT.fullmatch(commit) is None:
+        raise ProfileSelectError(
+            "ERROR: cannot read the commit at HEAD of the profiles repository\n"
+            f"git said: {_first_line(head.stderr) if head.returncode != 0 else 'not a commit'}\n"
+            "The profiles repository needs at least one commit."
+        )
+    return commit
+
+
+# ---------------------------------------------------------------------------
+# resolve
+# ---------------------------------------------------------------------------
+
+
+def _unknown_profile(root: Path, name: str) -> ProfileSelectError:
+    return ProfileSelectError(
+        f"ERROR: no profile named {quoted(name)} under {root / PROFILES_FOLDER}\n{_available(root)}"
+    )
+
+
+def _engine_disagreement(name: str, profile_engine: str, instance: str | None, engine: str) -> str:
+    runs_on = (
+        f"the local engine ({quoted(profile_engine)})"
+        if instance is None
+        else f"the remote instance {quoted(profile_engine)}"
+    )
+    return (
+        f"ERROR: {ENGINE_ENV}={quoted(engine)} disagrees with the profile {quoted(name)}\n"
+        f'The profile runs on {runs_on}, its "engine" field, and {ENGINE_ENV} names '
+        f"{quoted(engine)}. One run addresses one engine.\n"
+        f"Unset {ENGINE_ENV}, or set it to {quoted(profile_engine)}."
+    )
+
+
+def resolve(
+    *,
+    profiles_dir: str | None,
+    profile: str | None,
+    engine: str | None,
+    force: bool,
+    runner: Runner = subprocess_runner,
+) -> Selection:
+    """The `Selection` for `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`, or the failure that says why.
+
+    `engine` is the caller's `ENGINE`, if it set one, and must agree with the profile; the
+    selection's engine is always the profile's. `force` skips the guard against an uncommitted or
+    unpushed profile, and nothing else.
+
+    Raises:
+        ProfileSelectError: an input is missing or unusable, the directory is not a git
+            repository, the profile does not exist, the engine disagrees, the guard refuses, or
+            git cannot answer.
+        ProfileError: the profile file is not valid; the error lists every problem.
+    """
+    root, name = _checked_inputs(profiles_dir, profile)
+    _require_directory(root)
+    _require_git_repository(runner, root)
+    path = root / PROFILES_FOLDER / name / PROFILE_FILENAME
+    if not path.is_file():
+        raise _unknown_profile(root, name)
+    loaded = load_profile(path)
+    if loaded.name != name:
+        raise ProfileSelectError(
+            f"ERROR: the folder {quoted(name)} holds a profile called {quoted(loaded.name)}\n"
+            f"A profile is named by the folder that holds {PROFILE_FILENAME}, not by a link to "
+            "another folder. Name the profile by its own folder."
+        )
+    instance = loaded.engine.instance
+    profile_engine = ENGINE_LOCAL if instance is None else instance
+    if engine and engine != profile_engine:
+        raise ProfileSelectError(_engine_disagreement(name, profile_engine, instance, engine))
+    if not force:
+        _refuse_unsaved_changes(runner, root, name)
+    return Selection(
+        profile=name,
+        profile_file=path,
+        profile_ref=_profile_ref(runner, root, name),
+        engine=profile_engine,
+        instance="" if instance is None else instance,
+        opencode_toggles=render_opencode_toggles(loaded),
+    )
+
+
+def resolve_from_environment(runner: Runner = subprocess_runner) -> Selection:
+    """`resolve` for the `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` the process holds.
+
+    These are the variables a make target is given. `FORCE` skips the guard only when it is
+    exactly `1`, as the shell's own test does.
+    """
+    environment = os.environ
+    return resolve(
+        profiles_dir=environment.get(PROFILES_DIR_ENV),
+        profile=environment.get(PROFILE_ENV),
+        engine=environment.get(ENGINE_ENV),
+        force=environment.get(FORCE_ENV) == FORCE_ON,
+        runner=runner,
+    )
+
+
+# ---------------------------------------------------------------------------
+# the rows
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProfileRow:
+    """A profile or a container as `profile-list` shows it. A field that does not apply is None.
+
+    `state` is the container's state, or `absent` for a profile with no container, `unknown
+    profile` for a container whose profile file is gone, or `unreachable` for an engine that could
+    not answer.
+    """
+
+    profile: str | None
+    state: str
+    engine: str | None
+    container: str | None
+    ref: str | None
+
+
+def profile_rows(
+    known: Collection[str], engines: Sequence[containers.EngineContainers]
+) -> list[ProfileRow]:
+    """One row per container and one per profile that has none, by profile name.
+
+    A container belongs to a known profile when its `devcontainer.profile` label names one, and is
+    an `unknown profile` when the label names none that exists or is missing, as on a container
+    built before profiles. A profile is `absent` when no answering engine holds a container for it:
+    an engine that could not answer is a row of its own, after the rest, because nothing can be said
+    about what it holds. Rows of one profile keep the order of the engines.
+    """
+    present: list[ProfileRow] = []
+    found: set[str] = set()
+    unreachable: list[ProfileRow] = []
+    for engine in engines:
+        if engine.containers is None:
+            unreachable.append(ProfileRow(None, UNREACHABLE, engine.engine, None, None))
+            continue
+        for container in engine.containers:
+            profile = container.profile or None
+            state = UNKNOWN_PROFILE
+            if profile is not None and profile in known:
+                found.add(profile)
+                state = container.state
+            present.append(
+                ProfileRow(profile, state, engine.engine, container.name, container.ref or None)
+            )
+    absent = [ProfileRow(name, ABSENT, None, None, None) for name in sorted(set(known) - found)]
+    by_profile = sorted(
+        [*present, *absent], key=lambda row: (row.profile is None, row.profile or "")
+    )
+    return [*by_profile, *unreachable]

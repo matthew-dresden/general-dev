@@ -279,3 +279,41 @@ def test_a_profiles_dir_below_the_repository_root_is_guarded_by_its_own_folder(
     assert keys_of(clean.stdout)["PROFILE_FILE"] == str(file)
     assert dirty.returncode == 1
     assert "profiles/demo" in dirty.stderr
+
+
+@pytest.mark.parametrize(
+    ("answers", "force", "needles"),
+    [
+        pytest.param(
+            {"status": completed("", GIT_FATAL, "fatal: bad status\n")},
+            False,
+            ("cannot read the git status", "git said: fatal: bad status"),
+            id="status",
+        ),
+        pytest.param(
+            {"tags": completed("", GIT_FATAL, "fatal: bad tag\n")},
+            True,
+            ("cannot list the tags", "git said: fatal: bad tag"),
+            id="tags",
+        ),
+        pytest.param(
+            {"ahead": completed("", GIT_FATAL, "")},
+            False,
+            ("cannot tell", "git said: no message"),
+            id="silent-failure",
+        ),
+    ],
+)
+def test_a_git_command_that_fails_is_a_named_failure_with_what_git_said(
+    tmp_path: Path,
+    answers: dict[str, subprocess.CompletedProcess[str]],
+    force: bool,
+    needles: tuple[str, ...],
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_with(root, FakeGit(**answers), force=force)
+
+    for needle in needles:
+        assert needle in str(raised.value), needle

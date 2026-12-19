@@ -17,6 +17,7 @@ sentinel where a value could leak and assert where it may not appear.
 
 from __future__ import annotations
 
+import importlib
 import json
 from pathlib import Path
 
@@ -99,7 +100,7 @@ def test_the_keys_are_a_function_of_the_selection(tmp_path: Path) -> None:
     assert first.stdout == second.stdout
 
 
-def test_a_relative_profiles_dir_gives_an_absoluteprofile_file(tmp_path: Path) -> None:
+def test_a_relative_profiles_dir_gives_an_absolute_profile_file(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE), folder="nested")
 
     done = resolve_in(root, GD_PROFILES_DIR="nested", PROFILE=PROFILE, FORCE="1")
@@ -413,3 +414,161 @@ def test_the_command_prints_the_one_pinned_definition(tmp_path: Path) -> None:
 
     assert done.returncode == 0, done.stderr
     assert keys_of(done.stdout)["PROJECT_NAME"] == repo.workspace_name(root) == PINNED_PROJECT_NAME
+
+
+# ---------------------------------------------------------------------------
+# the same decisions, called in this process
+#
+# The cases above run the command in a child process, which says what a make target sees. A child
+# is not measured by the coverage gate, and it cannot take a fake git, so the branches of the
+# decision are driven here through `resolve` itself, with the fake.
+# ---------------------------------------------------------------------------
+
+
+def _refusal(root: Path | str, **selection: object) -> str:
+    """The message `resolve` refuses with, given the selection; the fake git finds a clean repo."""
+    arguments: dict[str, object] = {"profile": PROFILE, "engine": None, "force": True}
+    arguments.update(selection)
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_module().resolve(profiles_dir=str(root), runner=FakeGit(), **arguments)
+    return str(raised.value)
+
+
+def test_a_selection_is_printed_as_one_line_per_key(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
+
+    selection = select_with(root, FakeGit(), force=True)
+    text = select_module().render(selection)
+
+    assert text.endswith("\n")
+    assert [line.partition("=")[0] for line in text.splitlines()] == list(RESOLVE_KEYS)
+    assert "INSTANCE=far\n" in text
+    assert f"PROFILE_FILE={profile_file(root)}\n" in text
+
+
+def test_nothing_set_is_reported_whole(tmp_path: Path) -> None:
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_module().resolve(
+            profiles_dir=None, profile=None, engine=None, force=False, runner=FakeGit()
+        )
+
+    message = str(raised.value)
+    assert f"{PROFILES_VARIABLE} is not set" in message
+    assert "PROFILE is not set" in message
+
+
+def test_a_profiles_dir_with_a_control_character_is_refused() -> None:
+    assert "control character" in _refusal("/profiles\nPROFILE=other")
+
+
+def test_a_profiles_dir_that_is_not_a_directory_is_refused_in_process(tmp_path: Path) -> None:
+    message = _refusal(tmp_path / "nowhere")
+
+    assert PROFILES_VARIABLE in message
+    assert "is not a directory" in message
+
+
+def test_an_unknown_profile_lists_the_ones_there_are_in_process(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents("alpha", "beta"))
+
+    message = _refusal(root, profile="gamma")
+
+    assert "no profile named 'gamma'" in message
+    assert "Available profiles: alpha, beta" in message
+
+
+def test_an_unknown_profile_in_a_repository_with_no_profiles_folder_says_so(
+    tmp_path: Path,
+) -> None:
+    root = profiles_repo(tmp_path, {})
+
+    message = _refusal(root, profile="gamma")
+
+    assert str(root / "profiles") in message
+    assert "holds no profile.json yet" in message
+
+
+def test_a_missing_profile_lists_the_ones_there_are_in_process(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents("alpha"))
+
+    message = _refusal(root, profile=None)
+
+    assert "PROFILE is not set" in message
+    assert "Available profiles: alpha" in message
+
+
+@pytest.mark.parametrize(
+    ("engine_field", "engine", "needles"),
+    [
+        pytest.param("local", "ci", ("the local engine", "'local'", "'ci'"), id="local"),
+        pytest.param(
+            {"instance": "a"},
+            "b",
+            ("the remote instance 'a'", "'b'", "Unset ENGINE"),
+            id="instance",
+        ),
+    ],
+)
+def test_an_engine_that_disagrees_names_both_in_process(
+    tmp_path: Path, engine_field: object, engine: str, needles: tuple[str, ...]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE, engine=engine_field))
+
+    message = _refusal(root, engine=engine)
+
+    for needle in needles:
+        assert needle in message, needle
+
+
+def test_the_engine_the_profile_names_is_accepted_and_selected(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE, engine={"instance": "far"}))
+
+    selection = select_with(root, FakeGit(), engine="far", force=True)
+
+    assert (selection.engine, selection.instance) == ("far", "far")
+
+
+def test_a_link_to_a_folder_of_another_name_is_refused_in_process(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents("target"))
+    (root / "profiles" / "linked").symlink_to(
+        root / "profiles" / "target", target_is_directory=True
+    )
+
+    message = _refusal(root, profile="linked")
+
+    assert "'linked'" in message
+    assert "'target'" in message
+
+
+def test_an_invalid_profile_raises_the_error_that_lists_every_problem(tmp_path: Path) -> None:
+    document = changed(fixture_document(), (("schema",), 2), (("claude", "provider"), "magic"))
+    root = profiles_repo(tmp_path, {PROFILE: document})
+    kit = importlib.import_module("gd_kit.profile")
+
+    with pytest.raises(kit.ProfileError) as raised:
+        select_with(root, FakeGit(), force=True)
+
+    assert len(raised.value.problems) >= 2
+
+
+def test_the_profiles_a_directory_holds_are_listed_by_name(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents("beta", "alpha"))
+    (root / "profiles" / "no-file").mkdir()
+    (root / "profiles" / "Not-A-Name").mkdir()
+    (root / "profiles" / "Not-A-Name" / "profile.json").write_text("{}", encoding="utf-8")
+    (root / "profiles" / "README.md").write_text("not a profile\n", encoding="utf-8")
+
+    assert select_module().known_profiles(str(root)) == ("alpha", "beta")
+
+
+@pytest.mark.parametrize("profiles_dir", [None, ""])
+def test_listing_profiles_needs_the_variable(profiles_dir: str | None) -> None:
+    with pytest.raises(select_module().ProfileSelectError, match=PROFILES_VARIABLE):
+        select_module().known_profiles(profiles_dir)
+
+
+def test_listing_profiles_needs_a_directory_with_a_profiles_folder(tmp_path: Path) -> None:
+    with pytest.raises(select_module().ProfileSelectError, match="is not a directory"):
+        select_module().known_profiles(str(tmp_path / "nowhere"))
+    with pytest.raises(select_module().ProfileSelectError, match="does not exist"):
+        select_module().known_profiles(str(generated_root(tmp_path)))

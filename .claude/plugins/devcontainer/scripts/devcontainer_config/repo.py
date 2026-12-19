@@ -17,6 +17,12 @@ from pathlib import Path
 
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 
+# The project name, pinned (decision D16): every container, volume and label is named for it, so a
+# container is the same on every machine whatever the folder its checkout sits in is called. This
+# is the one definition. `profile-resolve` prints it for the shell scripts, which read it from
+# there instead of deriving a name from the folder, and `workspace_name` returns it.
+PROJECT_NAME = "general-dev"
+
 SHELL_ENV = "shell.env"
 DEVCONTAINER_ENV_JSON = "devcontainer-environment-variables.json"
 AWS_PROFILE_MAP = ".devcontainer/aws-profile-map.json"
@@ -207,14 +213,15 @@ def repo_slug(root: Path) -> str:
 
 
 def workspace_name(root: Path) -> str:
-    """The basename devcontainer.json expects the checkout to be mounted under.
+    """The name the container's workspace folder and project label carry: `PROJECT_NAME`.
 
-    devcontainer.json sets workspaceFolder to
-    /workspaces/${localWorkspaceFolderBasename} (spec Section 1.10); BASH_ENV
-    inside shell.env has to agree with whatever that resolves to, or every
-    non-interactive shell in the container sources nothing.
+    The workspace folder is /workspaces/<this name>, and BASH_ENV inside shell.env has to agree
+    with it, or every non-interactive shell in the container sources nothing. The name does not
+    come from `root`: a checkout in a folder with another name builds the same container. `root`
+    stays a parameter so that every caller that names a path after the workspace reads the name
+    through this one function, as `container_workspace` and `containers.project_label` do.
     """
-    return root.name
+    return PROJECT_NAME
 
 
 def container_workspace(root: Path, workspaces_root: str = "/workspaces") -> str:

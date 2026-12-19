@@ -87,7 +87,18 @@ list-containers` also drives): one probe per engine -- the local engine,
 named by the `--local-context` value the Makefile reads from config.env,
 plus every configured instance's context -- and the same
 `--json`-one-object-per-row and per-row-degradation contracts the instance
-listing established.
+listing established. Each row carries the profile labels of its container.
+
+`profile-resolve` and `profile-list` are the profile selection, thin handlers
+over `devcontainer_config.profile_select`. `profile-resolve` reads `PROFILE`,
+`GD_PROFILES_DIR`, `ENGINE` and `FORCE` from the environment, as the make
+targets pass them, and prints the keys a build needs as one `KEY=VALUE` line
+each, the way `resolve-instance` prints its block; it prints nothing to stdout
+and exits 1 on any refusal, with the operator-facing text on stderr. A profile
+that is not valid exits 1 too, listing every problem. `profile-list` merges the
+profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
+carries the `--local-context`, `--json` and per-engine degradation contracts of
+`container-list`.
 
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
@@ -122,6 +133,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
+from gd_kit.profile import ProfileError
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -131,6 +143,7 @@ from devcontainer_config import (
     hostcreds,
     instance_ops,
     instances,
+    profile_select,
     repo,
     skills_install,
     transport,
@@ -151,6 +164,9 @@ _PROG = "devcontainer_config"
 # argparse uses, declared once so the handlers that return it name the
 # concept rather than the number.
 EXIT_USAGE_ERROR = 2
+
+# What a listing prints for a field that does not apply, so a column never goes blank.
+_NO_VALUE = "-"
 
 _LINT_SECRETS_DESCRIPTION = (
     "Scans the content staged for the next commit (the git index, never "
@@ -197,6 +213,29 @@ _RESOLVE_INSTANCE_LOCAL_BACKEND_HELP = (
     "Pass this when the local backend is active (spec Section 1.1): "
     "INSTANCE, if set, is unused on that backend and is reported as a "
     "warning on stderr rather than an error, and nothing is resolved."
+)
+
+_PROFILE_RESOLVE_DESCRIPTION = (
+    "Resolves the profile PROFILE names under GD_PROFILES_DIR (the root of the "
+    "profiles repository, where a profile is profiles/<name>/profile.json) and "
+    "prints what a build needs as one KEY=VALUE line per key on stdout: the "
+    "pinned project name, the profile, its file and git ref, the engine and "
+    "instance it runs on, the container and volume names and the opencode "
+    "toggles. Refuses, with the operator-facing text on stderr, a variable that "
+    "is not set, a name outside the grammar, a directory that is not in a git "
+    "repository, an unknown or invalid profile, an ENGINE that disagrees with "
+    "the profile, and a profile folder with uncommitted changes or commits that "
+    "are not pushed, unless FORCE=1. Prints nothing to stdout and exits 1 on any "
+    "refusal."
+)
+
+_PROFILE_LIST_DESCRIPTION = (
+    "One row per container and per profile that has none: every profile "
+    "GD_PROFILES_DIR holds with the state of its container (absent when it has "
+    "none), every container whose profile file is gone as an unknown profile, "
+    "and an engine that cannot answer as an unreachable row. Probes every "
+    "engine as container-list does, and the exit code is 1 when any engine "
+    "failed to answer or the selection is unusable."
 )
 
 _CREDS_INIT_DESCRIPTION = (
@@ -516,6 +555,27 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     container_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
     container_list_parser.set_defaults(handler=_run_container_list)
+
+    profile_resolve_parser = subparsers.add_parser(
+        "profile-resolve",
+        help="Resolve PROFILE, GD_PROFILES_DIR and ENGINE and print the keys a build needs.",
+        description=_PROFILE_RESOLVE_DESCRIPTION,
+    )
+    profile_resolve_parser.set_defaults(handler=_run_profile_resolve)
+
+    profile_list_parser = subparsers.add_parser(
+        "profile-list",
+        help="List every profile with the state of its container, on every engine.",
+        description=_PROFILE_LIST_DESCRIPTION,
+    )
+    profile_list_parser.add_argument(
+        "--local-context",
+        metavar="CONTEXT",
+        required=True,
+        help="LOCAL_DOCKER_CONTEXT, as container-list takes it",
+    )
+    profile_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    profile_list_parser.set_defaults(handler=_run_profile_list)
 
     instance_status_parser = subparsers.add_parser(
         "instance-status",
@@ -1087,15 +1147,36 @@ def _print_container_table(rows: Sequence[containers.EngineContainers]) -> None:
     `_print_instance_table` gives the instance fleet, so the two listings
     read as one surface.
     """
-    header = ("CONTAINER", "STATE", "IMAGE", "CREATED", "ENGINE")
-    values: list[tuple[str, str, str, str, str]] = []
+    header = ("CONTAINER", "PROFILE", "REF", "STATE", "IMAGE", "CREATED", "ENGINE")
+    values: list[tuple[str, ...]] = []
     for row in rows:
         if row.containers is None:
-            values.append(("-", "unreachable", "-", "-", row.engine))
+            values.append(_engine_only_values("unreachable", row.engine))
         elif not row.containers:
-            values.append(("-", "none", "-", "-", row.engine))
+            values.append(_engine_only_values("none", row.engine))
         else:
-            values.extend((c.name, c.state, c.image, c.created, row.engine) for c in row.containers)
+            values.extend(
+                (
+                    c.name,
+                    c.profile or _NO_VALUE,
+                    c.ref or _NO_VALUE,
+                    c.state,
+                    c.image,
+                    c.created,
+                    row.engine,
+                )
+                for c in row.containers
+            )
+    _print_aligned(header, values)
+
+
+def _engine_only_values(state: str, engine: str) -> tuple[str, ...]:
+    """The container table's line for an engine that holds no container or could not answer."""
+    return (*(_NO_VALUE,) * 3, state, _NO_VALUE, _NO_VALUE, engine)
+
+
+def _print_aligned(header: Sequence[str], values: Sequence[Sequence[str]]) -> None:
+    """`header` and `values` as rows, every column padded to the widest value it carries."""
     widths = [
         max(len(h), *(len(v[column]) for v in values)) if values else len(h)
         for column, h in enumerate(header)
@@ -1143,6 +1224,62 @@ def _run_container_list(args: argparse.Namespace) -> int:
         summary += f", {failed_count} with probe errors"
     print(summary)
     return _report_container_probe_failures(rows)
+
+
+def _run_profile_resolve(args: argparse.Namespace) -> int:
+    """Resolve the profile the environment selects and print the keys a build needs.
+
+    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process environment, as
+    the make targets pass them, and the decisions are `profile_select.resolve`'s. Nothing is
+    printed to stdout unless every check passed, so a caller that reads the lines never reads a
+    half answer.
+    """
+    selection = profile_select.resolve_from_environment()
+    print(profile_select.render(selection), end="")
+    return 0
+
+
+def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
+    """One row of the profile table: a field that does not apply is `-`."""
+    return (
+        row.profile or _NO_VALUE,
+        row.state,
+        row.engine or _NO_VALUE,
+        row.container or _NO_VALUE,
+        row.ref or _NO_VALUE,
+    )
+
+
+def _run_profile_list(args: argparse.Namespace) -> int:
+    """List every profile with the state of its container, or one JSON object per row.
+
+    The profiles are read first, so an unusable `GD_PROFILES_DIR` fails before any engine is
+    probed. The runner is `containers.subprocess_runner`, read from the module at call time so a
+    hermetic test substitutes a fake there. The exit code is 1 when any engine failed to answer.
+    """
+    known = profile_select.known_profiles_from_environment()
+    root = repo.find_root(Path.cwd())
+    engines = containers.list_containers(
+        root, args.local_context, runner=containers.subprocess_runner
+    )
+    rows = profile_select.profile_rows(known, engines)
+    if args.json:
+        for row in rows:
+            print(json.dumps(asdict(row)))
+        return _report_container_probe_failures(engines)
+    _print_aligned(
+        ("PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"),
+        [_profile_row_values(row) for row in rows],
+    )
+    failed_count = sum(1 for engine in engines if engine.lookup_error is not None)
+    total = sum(len(engine.containers) for engine in engines if engine.containers is not None)
+    summary = (
+        f"{len(known)} profile(s), {total} container(s) listed across {len(engines)} engine(s)"
+    )
+    if failed_count:
+        summary += f", {failed_count} with probe errors"
+    print(summary)
+    return _report_container_probe_failures(engines)
 
 
 def _run_instance_status(args: argparse.Namespace) -> int:
@@ -1831,7 +1968,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     the only `sys.exit` site on the `devcontainer_config` command path: every
     command handler raises `SecretScanError`, `repo.RepoError`,
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
-    `hostcreds.HostCredsError` or `skills_install.SkillsInstallError` on a
+    `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
+    `profile_select.ProfileSelectError` or `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
     becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
     a stack trace.
@@ -1848,6 +1986,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         instance_ops.InstanceOpsError,
         hostcreds.HostCredsError,
         skills_install.SkillsInstallError,
+        profile_select.ProfileSelectError,
+        ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,
     ) as exc:

@@ -1,19 +1,26 @@
 ---
 name: gd-cert-lifecycle
-description: Owns the certificate lifecycle for one remote instance (create the CA, issue the server and client certificates, rotate the client certificate with the instance left running, and report expiry), states that revocation does not exist rather than gesturing at it, and ends every material-changing operation by rewriting the docker context and completing a handshake before reporting success.
+description: >-
+  Owns the certificate lifecycle for one remote instance (create the CA, issue
+  the server and client certificates, rotate the client certificate with the
+  instance left running, and report expiry), states that revocation does not
+  exist rather than gesturing at it, and ends every material-changing operation
+  by rewriting the docker context and completing a handshake before reporting
+  success.
 ---
 
 # gd-cert-lifecycle
 
-Section 4.2's own roster row gives `certs` one question and four jobs, quoted
-here exactly: it "Asks" "Which instance"; it "Does" "Create CA, issue server
-and client certificates, rotate, report expiry"; and it "Ends by" "Updated
-docker context." Without this skill the certificate lifecycle exists only
-inside `gd-env-setup-remote` (its own Procedure steps 9 and 10), so a
-client certificate whose `CERT_CLIENT_DAYS` lifetime expires could be renewed
-only by rerunning setup; this skill is the standing place that lifecycle lives
-once an instance already exists, and `gd-env-setup-remote`'s own issuance steps stay the single
-place the material is first created, per Section 3's "DO NOT reinvent" rule.
+Section 4.2's own roster entry gives `certs` one question and four jobs, quoted
+here exactly: it "Asks" "Which instance"; it "Does" "Create CA, issue server and
+client certificates, rotate, report expiry"; and it "Ends by" "Updated docker
+context." Without this skill the certificate lifecycle exists only inside
+`gd-env-setup-remote` (its own Procedure steps 9 and 10), so a client
+certificate whose `CERT_CLIENT_DAYS` lifetime expires could be renewed only by
+rerunning setup; this skill is the standing place that lifecycle lives once an
+instance already exists, and `gd-env-setup-remote`'s own issuance steps stay the
+single place the material is first created, per Section 3's "DO NOT reinvent"
+rule.
 
 This skill obeys the one interaction contract every skill in Section 4.2
 obeys, stated here in words rather than left implicit: where it cannot act
@@ -75,7 +82,7 @@ Generation and inspection are both landed now: `certs.not_after`,
 `certs.days_remaining`, `certs.classify` and `certs.status_rows`
 (E6-F1-S1-T2) are the inspection/expiry-arithmetic half Section 4.5 also
 assigns `certs`, behind `make cert-status` today, not a contract documented
-ahead of its landing. `## Operations`'s "Report expiry" row and `## Expiry`
+ahead of its landing. `## Operations`'s "Report expiry" item and `## Expiry`
 below describe that command as it runs now.
 
 Instance selection reuses Section 4.1.1's own resolution order (`INSTANCE` on
@@ -97,32 +104,60 @@ the pair still trusts.
 
 ## Invocation map
 
-Each row names the operator-invocable make target for one operation of
-`## Operations`; that table alone owns the operation's inputs, resulting
+Each item names the operator-invocable make target for one operation of
+`## Operations`; that list alone owns the operation's inputs, resulting
 files, Parameter Store paths and verification, and they are not restated
 here.
 
-| Operation (`## Operations`) | Make target | Notes |
-|---|---|---|
-| Create CA | `make cert-ca` | Refuses when a CA already exists, naming the path. |
-| Issue client certificate / Rotate client certificate | `make cert-client` | Run again at renewal. |
-| Issue server certificate | `make cert-publish` | Issues the server material and publishes it to the engine's store: Parameter Store on EC2, the instance's Key Vault on azure, the project's Secret Manager (with the checksum secret beside the material) on gcp. |
-| Install on the instance | `make cert-install` | The instance fetches the published material and starts its daemon; run after `make cert-publish`. |
-| Report expiry | `make cert-status` | Output shape and exit codes are `## Expiry`'s. |
+- Create CA
+  - Make target: `make cert-ca`
+  - Notes: Refuses when a CA already exists, naming the path.
+- Issue client certificate / Rotate client certificate
+  - Make target: `make cert-client`
+  - Notes: Run again at renewal.
+- Issue server certificate
+  - Make target: `make cert-publish`
+  - Notes: Issues the server material and publishes it to the engine's store:
+    Parameter Store on EC2, the instance's Key Vault on azure, the project's
+    Secret Manager (with the checksum secret beside the material) on gcp.
+- Install on the instance
+  - Make target: `make cert-install`
+  - Notes: The instance fetches the published material and starts its daemon;
+    run after `make cert-publish`.
+- Report expiry
+  - Make target: `make cert-status`
+  - Notes: Output shape and exit codes are `## Expiry`'s.
 
 ## Material
 
-Section 5.5's own block, reproduced here as a table, one row per file. Every
+Section 5.5's own block, reproduced here as a list, one item per file. Every
 path below is rooted at `certs.DEFAULT_CERTS_ROOT`/`instances.certs_root()`
 (`$DOCKER_CONFIG/certs/<instance>/`, or `~/.docker/certs/<instance>/` when
-`DOCKER_CONFIG` is unset); `<certs-root>` stands for that root in the table:
+`DOCKER_CONFIG` is unset); `<certs-root>` stands for that root in the list:
 
-| File | Path | Mode | Leaves the laptop | Lifetime |
-|---|---|---|---|---|
-| CA private key | `<certs-root>/<instance>/ca/ca-key.pem` | `0600` | Never | `CERT_CA_DAYS` |
-| CA public certificate | `<certs-root>/<instance>/ca/ca.pem` | `0644` | Published as `String` to `/devcontainer/<instance>/tls/ca.pem` (Section 5.3) | `CERT_CA_DAYS` |
-| Client certificate | `<certs-root>/<instance>/cert.pem` | `0644` | Never, since Section 5.3 names no parameter path for it, so it is presented only over the TLS handshake itself, never persisted to the store | `CERT_CLIENT_DAYS` |
-| Client private key | `<certs-root>/<instance>/key.pem` | `0600` | Never | `CERT_CLIENT_DAYS` |
+- CA private key
+  - Path: `<certs-root>/<instance>/ca/ca-key.pem`
+  - Mode: `0600`
+  - Leaves the laptop: Never
+  - Lifetime: `CERT_CA_DAYS`
+- CA public certificate
+  - Path: `<certs-root>/<instance>/ca/ca.pem`
+  - Mode: `0644`
+  - Leaves the laptop: Published as `String` to
+    `/devcontainer/<instance>/tls/ca.pem` (Section 5.3)
+  - Lifetime: `CERT_CA_DAYS`
+- Client certificate
+  - Path: `<certs-root>/<instance>/cert.pem`
+  - Mode: `0644`
+  - Leaves the laptop: Never, since Section 5.3 names no parameter path for it,
+    so it is presented only over the TLS handshake itself, never persisted to
+    the store
+  - Lifetime: `CERT_CLIENT_DAYS`
+- Client private key
+  - Path: `<certs-root>/<instance>/key.pem`
+  - Mode: `0600`
+  - Leaves the laptop: Never
+  - Lifetime: `CERT_CLIENT_DAYS`
 
 All four paths are outside the repository entirely, which removes the class of
 mistake rather than relying on an ignore rule (Section 5.5). The CA private
@@ -131,33 +166,115 @@ key and the client certificate and key never leave the laptop
 rule for the same three items).
 
 The server key and server certificate are deliberately not a fifth and sixth
-row here: Section 5.5's own path list names only the four files above, and
+entry here: Section 5.5's own path list names only the four files above, and
 G2's own worked transcript (Section 2) shows the server certificate only as
-"Issued ... " and "Published ...", never a "Wrote ~/.docker/certs/..." line
-the way the CA key is shown. The server key and certificate are generated and
+"Issued ... " and "Published ...", never a "Wrote ~/.docker/certs/..." line the
+way the CA key is shown. The server key and certificate are generated and
 published in the same step, with no persistent path on the laptop at all;
-`## Operations`' "Issue server certificate" row is the one place that
+`## Operations`' "Issue server certificate" item is the one place that
 generation and its publication are described, not restated here.
 
 ## Operations
 
-Every row below states its inputs, the function it calls in `certs.py`, the
+Every item below states its inputs, the function it calls in `certs.py`, the
 files it leaves on the laptop, the Parameter Store paths it publishes (each
 one an entry `certs.publication_set(instance)` returned, never a
 hand-written path), and the verification performed before the operation is
-reported complete. Every row that changes material this instance's docker
+reported complete. Every item that changes material this instance's docker
 context depends on ends with `## Docker context`'s rewrite and handshake,
-stated once there and cross-referenced here rather than repeated per row.
-Every row's SAN or key-usage requirement is stated once in `## Requirements`
-and cross-referenced here rather than restated per row.
+stated once there and cross-referenced here rather than repeated per item.
+Every item's SAN or key-usage requirement is stated once in `## Requirements`
+and cross-referenced here rather than restated per item.
 
-| Operation | Inputs | Resulting files | Parameter Store paths | Verification |
-|---|---|---|---|---|
-| Create CA | The instance name, passed to `certs.create_ca`. Idempotent: if `<certs-root>/<instance>/ca/ca-key.pem` already exists, `certs.create_ca` raises naming the existing path rather than silently overwriting a private key that every issued certificate still depends on; this skill reports the existing CA's expiry (`## Expiry`) for that case instead of treating the raise as a failure. | `ca-key.pem` (`0600`) and `ca.pem` (`0644`), lifetime `CERT_CA_DAYS` (`## Material`). | The `ca.pem` entry `certs.publication_set(instance)` returns: `/devcontainer/<instance>/tls/ca.pem` as `String` (Section 5.3; not secret, so not `SecureString`). Never `ca-key.pem`: `publication_set` has no entry for it and raises if one is requested (this document's own introduction). | Parse the generated `ca.pem` to confirm its validity period matches a `CERT_CA_DAYS`-length lifetime, then read the published parameter back and compare its value against the local file's bytes, an independent re-read after the publish, never trusted from the publish call's own exit code (Section 4.2.2's "nothing is assumed to have worked," the same pattern `gd-creds-setup`'s own `## Invocation map` table applies to a keychain store). Ends with `## Docker context`. |
-| Issue server certificate | An existing CA (`## Failure semantics`'s precondition row states what happens when one is missing), passed to `certs.issue_server`. No operator-chosen SANs: the SANs are fixed (`## Requirements`). | None persisted (`## Material`'s own note): `certs.issue_server` generates the key and certificate inside a `tempfile.TemporaryDirectory` at mode `0600`/`0644` and removes that directory before returning, handing both back as text. Never persisted under `<certs-root>/<instance>/`; the private key does exist on disk, briefly, inside that removed temporary directory. | The `server-key.pem` and `server-cert.pem` entries `certs.publication_set(instance)` returns: `/devcontainer/<instance>/tls/server-key.pem` and `/devcontainer/<instance>/tls/server-cert.pem`, both `SecureString` (Section 5.3), lifetime `CERT_SERVER_DAYS`. | Parse the generated certificate before it is ever published, confirming it carries exactly the two required SANs and no other (`## Requirements`, AC-5.2), then read both published parameters back and compare against what was generated, the same independent-re-read rule Create CA's row states. Ends with `## Docker context`, whose completed handshake is this operation's own strongest confirmation that the instance-side daemon actually accepted the published material. |
-| Issue client certificate | An existing CA (`## Failure semantics`), passed to `certs.issue_client`. | `cert.pem` (`0644`) and `key.pem` (`0600`) (`## Material`), lifetime `CERT_CLIENT_DAYS`, carrying `clientAuth` (`## Requirements`). | None: `certs.publication_set` has no entry for the client certificate, matching Section 5.3's layout, which names no client-certificate parameter path (`## Material`). | Parse the generated certificate to confirm it carries `clientAuth` (`## Requirements`, AC-5.2). Ends with `## Docker context`. |
-| Rotate client certificate | An existing CA and an existing client certificate to replace, passed to `certs.rotate_client` (E6-F1-S2-T1), which calls `certs.issue_client` and nothing else. **This operation touches nothing on the instance**: the daemon holds only `ca.pem` and accepts any client certificate that chains to it, so the replacement is accepted the moment it is presented; no parameter is written, the daemon is never restarted, no `terragrunt apply` runs, and no docker context update is structurally required (the rewrite below runs anyway, as a verification, never as a repair). `certs.rotate_client` refuses, naming the instance and the `gd-cert-lifecycle INSTANCE=<name>` invocation that creates one, if no CA exists yet for this instance, rather than creating one implicitly: a fresh CA would silently invalidate every certificate the previous one already signed, including the server certificate this same daemon is already serving (AC-10.9). | `cert.pem` and `key.pem`, overwritten in place as a single atomic unit (`certs._commit_pair`): a rotation that fails during the commit (a read-only material root or a cross-device destination, both raising `OSError`) leaves the previous, still-valid pair, never a half-written key or a mismatched pair; a killed process between the backup and the install is outside that guarantee and leaves an outage for the operator to detect and repair by hand. The CA key, the CA certificate and the server material are byte-identical/unchanged throughout. | None, for the identical reason Issue client certificate names. | The identical parse-for-`clientAuth` check Issue client certificate performs, plus a verification that the new certificate still chains to the unchanged CA (`openssl verify -CAfile`). Ends with `## Docker context`. |
-| Report expiry | None: `certs status` takes no instance selector and reports every instance under the certificate material root (`--root`, defaulting to `DEFAULT_CERTS_ROOT`). | None: this operation reads, never writes. | None: this operation reads, never writes. | `## Expiry` is this operation's own output shape and exit-code rule; there is nothing further to verify about a read. |
+- Create CA
+  - Inputs: The instance name, passed to `certs.create_ca`. Idempotent: if
+    `<certs-root>/<instance>/ca/ca-key.pem` already exists, `certs.create_ca`
+    raises naming the existing path rather than silently overwriting a private
+    key that every issued certificate still depends on; this skill reports the
+    existing CA's expiry (`## Expiry`) for that case instead of treating the
+    raise as a failure.
+  - Resulting files: `ca-key.pem` (`0600`) and `ca.pem` (`0644`), lifetime
+    `CERT_CA_DAYS` (`## Material`).
+  - Parameter Store paths: The `ca.pem` entry `certs.publication_set(instance)`
+    returns: `/devcontainer/<instance>/tls/ca.pem` as `String` (Section 5.3; not
+    secret, so not `SecureString`). Never `ca-key.pem`: `publication_set` has no
+    entry for it and raises if one is requested (this document's own
+    introduction).
+  - Verification: Parse the generated `ca.pem` to confirm its validity period
+    matches a `CERT_CA_DAYS`-length lifetime, then read the published parameter
+    back and compare its value against the local file's bytes, an independent
+    re-read after the publish, never trusted from the publish call's own exit
+    code (Section 4.2.2's "nothing is assumed to have worked," the same pattern
+    `gd-creds-setup`'s own `## Invocation map` list applies to a keychain
+    store). Ends with `## Docker context`.
+- Issue server certificate
+  - Inputs: An existing CA (`## Failure semantics`'s precondition item states
+    what happens when one is missing), passed to `certs.issue_server`. No
+    operator-chosen SANs: the SANs are fixed (`## Requirements`).
+  - Resulting files: None persisted (`## Material`'s own note):
+    `certs.issue_server` generates the key and certificate inside a
+    `tempfile.TemporaryDirectory` at mode `0600`/`0644` and removes that
+    directory before returning, handing both back as text. Never persisted under
+    `<certs-root>/<instance>/`; the private key does exist on disk, briefly,
+    inside that removed temporary directory.
+  - Parameter Store paths: The `server-key.pem` and `server-cert.pem` entries
+    `certs.publication_set(instance)` returns:
+    `/devcontainer/<instance>/tls/server-key.pem` and
+    `/devcontainer/<instance>/tls/server-cert.pem`, both `SecureString` (Section
+    5.3), lifetime `CERT_SERVER_DAYS`.
+  - Verification: Parse the generated certificate before it is ever published,
+    confirming it carries exactly the two required SANs and no other
+    (`## Requirements`, AC-5.2), then read both published parameters back and
+    compare against what was generated, the same independent-re-read rule Create
+    CA's item states. Ends with `## Docker context`, whose completed handshake
+    is this operation's own strongest confirmation that the instance-side daemon
+    actually accepted the published material.
+- Issue client certificate
+  - Inputs: An existing CA (`## Failure semantics`), passed to
+    `certs.issue_client`.
+  - Resulting files: `cert.pem` (`0644`) and `key.pem` (`0600`) (`## Material`),
+    lifetime `CERT_CLIENT_DAYS`, carrying `clientAuth` (`## Requirements`).
+  - Parameter Store paths: None: `certs.publication_set` has no entry for the
+    client certificate, matching Section 5.3's layout, which names no
+    client-certificate parameter path (`## Material`).
+  - Verification: Parse the generated certificate to confirm it carries
+    `clientAuth` (`## Requirements`, AC-5.2). Ends with `## Docker context`.
+- Rotate client certificate
+  - Inputs: An existing CA and an existing client certificate to replace, passed
+    to `certs.rotate_client` (E6-F1-S2-T1), which calls `certs.issue_client` and
+    nothing else. **This operation touches nothing on the instance**: the daemon
+    holds only `ca.pem` and accepts any client certificate that chains to it, so
+    the replacement is accepted the moment it is presented; no parameter is
+    written, the daemon is never restarted, no `terragrunt apply` runs, and no
+    docker context update is structurally required (the rewrite below runs
+    anyway, as a verification, never as a repair). `certs.rotate_client`
+    refuses, naming the instance and the `gd-cert-lifecycle INSTANCE=<name>`
+    invocation that creates one, if no CA exists yet for this instance, rather
+    than creating one implicitly: a fresh CA would silently invalidate every
+    certificate the previous one already signed, including the server
+    certificate this same daemon is already serving (AC-10.9).
+  - Resulting files: `cert.pem` and `key.pem`, overwritten in place as a single
+    atomic unit (`certs._commit_pair`): a rotation that fails during the commit
+    (a read-only material root or a cross-device destination, both raising
+    `OSError`) leaves the previous, still-valid pair, never a half-written key
+    or a mismatched pair; a killed process between the backup and the install is
+    outside that guarantee and leaves an outage for the operator to detect and
+    repair by hand. The CA key, the CA certificate and the server material are
+    byte-identical/unchanged throughout.
+  - Parameter Store paths: None, for the identical reason Issue client
+    certificate names.
+  - Verification: The identical parse-for-`clientAuth` check Issue client
+    certificate performs, plus a verification that the new certificate still
+    chains to the unchanged CA (`openssl verify -CAfile`). Ends with
+    `## Docker context`.
+- Report expiry
+  - Inputs: None: `certs status` takes no instance selector and reports every
+    instance under the certificate material root (`--root`, defaulting to
+    `DEFAULT_CERTS_ROOT`).
+  - Resulting files: None: this operation reads, never writes.
+  - Parameter Store paths: None: this operation reads, never writes.
+  - Verification: `## Expiry` is this operation's own output shape and exit-code
+    rule; there is nothing further to verify about a read.
 
 ## Requirements
 
@@ -198,7 +315,7 @@ context does not reference is inert, and the failure it produces later is a
 handshake error that names neither the reissue nor the context (this
 document's own introduction); ending here rather than at the certificate
 files closes exactly that gap. On a handshake that still fails after this
-rewrite, `## Failure semantics`'s "an action did not verify" row applies:
+rewrite, `## Failure semantics`'s "an action did not verify" item applies:
 this skill reports the material as generated (and, for a publish, published)
 but not confirmed reachable, and never reports the operation complete.
 
@@ -209,34 +326,31 @@ letting an operator infer it.** Docker supports neither CRL nor OCSP, so
 certificate revocation does not exist (Section 3.6.3); this skill states that
 plainly rather than performing a gesture that revokes nothing. "Rotate client
 certificate" (`## Operations`) replaces `cert.pem`/`key.pem` with a fresh pair
-signed by the same CA; the superseded certificate is never added to a
-revocation list, because there is no such list to add it to, and it stays
-cryptographically valid until its own `notAfter` passes (`## Material`'s own
-`CERT_CLIENT_DAYS` lifetime), exactly the same as any certificate this
-authority ever signed. Removing the transport's own authorization is the
-revocation mechanism instead: it is immediate, and it renders any
-certificate that principal holds inert, because a certificate is useless
-without the transport it authenticates inside. The certificate authenticates;
-the cloud authorizes (Section 3.6.2's own boundary table states the same division
-for who may command the daemon versus who may open the tunnel). Concretely,
-per kind: on EC2, removing the principal's `ssm:StartSession` permission;
-on azure, removing the principal's Azure Relay Sender role on the namespace,
-or deleting the relay hybrid connection itself — either one renders the
-laptop's sender half uncouplable, and the certificate it presented inert;
-on gcp, removing the principal's IAP authorization (its Owner grant or its
-`roles/iap.tunnelResourceAccessor` role) renders the laptop uncouplable the
-same way, and that kind's boot-applied material model adds a second lever,
-because the VM applies material only at boot: deleting the instance's six
-Secret Manager secrets, or publishing material whose checksum the VM has
-not yet applied, is what makes the old server material inert at the next
+signed by the same CA; the superseded certificate is never added to a revocation
+list, because there is no such list to add it to, and it stays cryptographically
+valid until its own `notAfter` passes (`## Material`'s own `CERT_CLIENT_DAYS`
+lifetime), exactly the same as any certificate this authority ever signed.
+Removing the transport's own authorization is the revocation mechanism instead:
+it is immediate, and it renders any certificate that principal holds inert,
+because a certificate is useless without the transport it authenticates inside.
+The certificate authenticates; the cloud authorizes (Section 3.6.2's own
+boundary table states the same division for who may command the daemon versus
+who may open the tunnel). Concretely, per kind: on EC2, removing the principal's
+`ssm:StartSession` permission; on azure, removing the principal's Azure Relay
+Sender role on the namespace, or deleting the relay hybrid connection itself:
+either one renders the laptop's sender half uncouplable, and the certificate it
+presented inert; on gcp, removing the principal's IAP authorization (its Owner
+grant or its `roles/iap.tunnelResourceAccessor` role) renders the laptop
+uncouplable the same way, and that kind's boot-applied material model adds a
+second lever, because the VM applies material only at boot: deleting the
+instance's six Secret Manager secrets, or publishing material whose checksum the
+VM has not yet applied, is what makes the old server material inert at the next
 boot, when the startup script's drift comparison finds nothing or something
-different to serve.
-A request to
-revoke a certificate is answered with this explanation and the per-kind
-remedy, never with a report that a certificate was
+different to serve. A request to revoke a certificate is answered with this
+explanation and the per-kind remedy, never with a report that a certificate was
 revoked, because nothing would have been revoked, and never by rotating the
-certificate, which answers a different question ("issue a fresh one") than
-the one being asked ("make the old one stop working").
+certificate, which answers a different question ("issue a fresh one") than the
+one being asked ("make the old one stop working").
 
 ## Expiry
 
@@ -251,15 +365,14 @@ nothing under `instances.certs_root()`'s `<instance>/` directory
 `DOCKER_CONFIG` is unset) for this operation to inspect for it;
 `certs.status_rows`'s own docstring states the identical rule.
 
-Rows are grouped by instance, instances in the alphabetical order
-`certs._discover_instances` returns, and both inspectable roles (`client`,
-then `ca`) are always present together for a fully-provisioned instance,
-`certs._instance_rows` raises rather than printing a row for a client
+Lines are grouped by instance, instances in the alphabetical order
+`certs._discover_instances` returns, and both inspectable roles (`client`, then
+`ca`) are always present together for a fully-provisioned instance,
+`certs._instance_rows` raises rather than printing a line for a client
 certificate with no matching CA (`## Failure semantics`'s partial-material
-row). The block below is the literal output of `make cert-status` run
-against two fully-provisioned instances, `personal` (whose client
-certificate is inside the warning window) and `sandbox` (whose material is
-newly issued):
+item). The block below is the literal output of `make cert-status` run against
+two fully-provisioned instances, `personal` (whose client certificate is inside
+the warning window) and `sandbox` (whose material is newly issued):
 
 ```console
 $ make cert-status
@@ -271,7 +384,7 @@ sandbox    ca       2036-08-29    3649  ok
 ```
 
 Exit code `0` when every certificate is outside the warning window,
-`1` when any has expired, and `0` with a `RENEW` row when one is inside the
+`1` when any has expired, and `0` with a `RENEW` line when one is inside the
 window. The window is `CERT_WARN_DAYS` (Section 7.3). No
 certificates at all is not an error: it prints a header and a line directing
 the operator to `gd-env-setup-remote`, since there is nothing yet for
@@ -280,28 +393,95 @@ path rather than being reported as expired: a read failure and an expired
 certificate are different conditions with different remedies, and collapsing
 them would send the operator to reissue a certificate that may simply be
 unreadable for a permissions reason nothing here should silently reinterpret.
-The `RENEW` row's own remedy names the exact `gd-cert-lifecycle
+The `RENEW` line's own remedy names the exact `gd-cert-lifecycle
 INSTANCE=<name>` invocation that resolves it, per Section 4.1.2's own worked
 example, so an operator reading `make cert-status` output never has to guess
-which operation in `## Operations` clears a given row.
+which operation in `## Operations` clears a given line.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| `openssl` is missing or too old | `certs.py`'s `_require_openssl` runs before any `mkdir` or `os.open` in every operation above, so a missing binary leaves no half-created instance directory or file behind; the reported error names the tool and its install command (`brew install openssl` on macOS, `apt-get install openssl` on Linux/WSL). `_require_openssl` checks only that a binary named `openssl` is on `PATH`, not that it supports the flags `certs.py` uses, so a *present but too old* `openssl` fails opaquely instead: `_issue_certificate`'s signing step passes `x509 -req -copy_extensions copy`, an OpenSSL 3.0+-only flag, and a pre-3.0 `openssl` (including the LibreSSL binary macOS ships at `/usr/bin/openssl`, still on `PATH` on an unconfigured host) rejects it with `unknown option -copy_extensions`, surfaced as an `openssl x509 failed` `CertsError` naming that raw stderr rather than the tool-version cause. `docs/environment-files.md`'s certificate section documents the OpenSSL 3.0+ requirement and the `brew`-before-`/usr/bin` `PATH` ordering it depends on, and `gd-env-setup-local` checks it; verifying the binary's actual capability rather than merely its presence on `PATH` is left to a later work unit rather than folded into this one. |
-| A precondition check fails | A client or server certificate requested for an instance whose CA private key is missing: stop naming the path, and state that creating a new CA invalidates every certificate it signed and requires reissuing and republishing the server certificate. Never create a second CA silently, because the resulting handshake failure later would name neither cause. A certificate found present but expired during Issue or Rotate: fail naming its role, its path and its expiry date, and name the `## Operations` row that reissues it. Never proceed with an expired certificate, and never report one as a warning; only `## Expiry`'s own `RENEW` row, for a certificate still inside the warning window, is a warning. An instance name that resolves to no directory under `remote-instances/` (Section 4.1.1's own edge case): fail listing every configured instance, the same message every remote make target already gives for the same condition, rather than this skill inventing a second one. |
-| An action the skill took did not verify | Every row in `## Operations` parses what it generated before trusting it, and every row that publishes re-reads the parameter afterward rather than trusting the publish call's own exit code; every row that changes context-relevant material additionally requires `## Docker context`'s handshake to succeed. When a parse disagrees (a missing required SAN, a missing `clientAuth`), when a re-read disagrees with what was generated, or when the handshake still fails after `## Docker context`'s rewrite: this skill reports the material generated (and, for a publish, published), the verification that failed, and that the operation is not complete. It never retries the same generation or publish silently a second time; a second attempt is a fresh invocation the operator asks for, the same rule `gd-container-lifecycle`'s own "never retry silently" states for its own actions. |
-| A step needs the operator (SSO, `sudo`, a key, an `az` or `gcloud` login) | Publishing needs a valid cloud credential for the engine's kind: an AWS session on the answered profile for an EC2 instance, an `az` login authorized for the vault on azure, a `gcloud` login authorized for the project on gcp. On an unresolved credential, this skill states the exact login (`aws sso login --profile <profile>` with the profile substituted, `az login`, or `gcloud auth login`), waits for the operator to complete the browser login, then re-probes (`hostprobe.probe_aws_identity(runner, profile=<profile>)`, the re-run `az account show`, or the re-run `gcloud auth list`) before continuing, the identical remedy and re-probe `gd-env-setup-remote`, `gd-env-setup-azure` and `gd-env-setup-gcp` state for the same condition, reused rather than a second implementation. Never assumes the login succeeded, and never falls back to any other credential source (Section 5.4: one backend). |
-| A gate is reached (Section 4.4) | This skill reaches no Section 4.4 gate: every operation in `## Operations` generates or reads certificate material and publishes a Parameter Store entry, never a `terragrunt apply` or `terragrunt destroy`, and creates or destroys no AWS resource of the kind `GATE-APPLY`, `GATE-CUTOVER` or `GATE-DESTROY` governs. |
-| An answer fails validation | The one answer this skill's own roster row asks for, which instance, is covered by the precondition row above when it names no configured directory. A request this skill has no operation for (naming `revoke` being the one Section 3.6.3 anticipates) is answered by `## Revocation` stating why the request cannot be honored, rather than this skill guessing which of `## Operations`'s five real operations was meant. |
-| The operator aborts | Nothing in `## Operations` writes a file or publishes a parameter until generation has completed and the value to write is already in hand; an abort before that point leaves every existing file and every existing parameter exactly as they were. An abort between a publish and `## Docker context`'s own handshake leaves the new material published but the context not yet confirmed against it, reported exactly as the "did not verify" row above states, never as success, and resolved by re-invoking this skill rather than this skill retrying on its own. |
+- `openssl` is missing or too old: `certs.py`'s `_require_openssl` runs before
+  any `mkdir` or `os.open` in every operation above, so a missing binary leaves
+  no half-created instance directory or file behind; the reported error names
+  the tool and its install command (`brew install openssl` on macOS,
+  `apt-get install openssl` on Linux/WSL). `_require_openssl` checks only that a
+  binary named `openssl` is on `PATH`, not that it supports the flags `certs.py`
+  uses, so a *present but too old* `openssl` fails opaquely instead:
+  `_issue_certificate`'s signing step passes `x509 -req -copy_extensions copy`,
+  an OpenSSL 3.0+-only flag, and a pre-3.0 `openssl` (including the LibreSSL
+  binary macOS ships at `/usr/bin/openssl`, still on `PATH` on an unconfigured
+  host) rejects it with `unknown option -copy_extensions`, surfaced as an
+  `openssl x509 failed` `CertsError` naming that raw stderr rather than the
+  tool-version cause. `docs/environment-files.md`'s certificate section
+  documents the OpenSSL 3.0+ requirement and the `brew`-before-`/usr/bin` `PATH`
+  ordering it depends on, and `gd-env-setup-local` checks it; verifying the
+  binary's actual capability rather than merely its presence on `PATH` is left
+  to a later work unit rather than folded into this one.
+- A precondition check fails: A client or server certificate requested for an
+  instance whose CA private key is missing: stop naming the path, and state that
+  creating a new CA invalidates every certificate it signed and requires
+  reissuing and republishing the server certificate. Never create a second CA
+  silently, because the resulting handshake failure later would name neither
+  cause. A certificate found present but expired during Issue or Rotate: fail
+  naming its role, its path and its expiry date, and name the `## Operations`
+  item that reissues it. Never proceed with an expired certificate, and never
+  report one as a warning; only `## Expiry`'s own `RENEW` line, for a
+  certificate still inside the warning window, is a warning. An instance name
+  that resolves to no directory under `remote-instances/` (Section 4.1.1's own
+  edge case): fail listing every configured instance, the same message every
+  remote make target already gives for the same condition, rather than this
+  skill inventing a second one.
+- An action the skill took did not verify: Every item in `## Operations` parses
+  what it generated before trusting it, and every item that publishes re-reads
+  the parameter afterward rather than trusting the publish call's own exit code;
+  every item that changes context-relevant material additionally requires
+  `## Docker context`'s handshake to succeed. When a parse disagrees (a missing
+  required SAN, a missing `clientAuth`), when a re-read disagrees with what was
+  generated, or when the handshake still fails after `## Docker context`'s
+  rewrite: this skill reports the material generated (and, for a publish,
+  published), the verification that failed, and that the operation is not
+  complete. It never retries the same generation or publish silently a second
+  time; a second attempt is a fresh invocation the operator asks for, the same
+  rule `gd-container-lifecycle`'s own "never retry silently" states for its own
+  actions.
+- A step needs the operator (SSO, `sudo`, a key, an `az` or `gcloud` login):
+  Publishing needs a valid cloud credential for the engine's kind: an AWS
+  session on the answered profile for an EC2 instance, an `az` login authorized
+  for the vault on azure, a `gcloud` login authorized for the project on gcp. On
+  an unresolved credential, this skill states the exact login
+  (`aws sso login --profile <profile>` with the profile substituted, `az login`,
+  or `gcloud auth login`), waits for the operator to complete the browser login,
+  then re-probes (`hostprobe.probe_aws_identity(runner, profile=<profile>)`, the
+  re-run `az account show`, or the re-run `gcloud auth list`) before continuing,
+  the identical remedy and re-probe `gd-env-setup-remote`, `gd-env-setup-azure`
+  and `gd-env-setup-gcp` state for the same condition, reused rather than a
+  second implementation. Never assumes the login succeeded, and never falls back
+  to any other credential source (Section 5.4: one backend).
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: every
+  operation in `## Operations` generates or reads certificate material and
+  publishes a Parameter Store entry, never a `terragrunt apply` or
+  `terragrunt destroy`, and creates or destroys no AWS resource of the kind
+  `GATE-APPLY`, `GATE-CUTOVER` or `GATE-DESTROY` governs.
+- An answer fails validation: The one answer this skill's own roster entry asks
+  for, which instance, is covered by the precondition item above when it names
+  no configured directory. A request this skill has no operation for (naming
+  `revoke` being the one Section 3.6.3 anticipates) is answered by
+  `## Revocation` stating why the request cannot be honored, rather than this
+  skill guessing which of `## Operations`'s five real operations was meant.
+- The operator aborts: Nothing in `## Operations` writes a file or publishes a
+  parameter until generation has completed and the value to write is already in
+  hand; an abort before that point leaves every existing file and every existing
+  parameter exactly as they were. An abort between a publish and
+  `## Docker context`'s own handshake leaves the new material published but the
+  context not yet confirmed against it, reported exactly as the "did not verify"
+  item above states, never as success, and resolved by re-invoking this skill
+  rather than this skill retrying on its own.
 
 ## Related specifications
 
 - Section 2, G2, `spec/devcontainer-platform.md`: the worked transcript
   showing the CA, server and client issuance steps this skill's own
-  `## Operations` table separates into standing, individually invocable
+  `## Operations` list separates into standing, individually invocable
   operations.
 - Section 3.6.2 and 3.6.3: the boundary mTLS defends, and the IAM-based
   revocation mechanism `## Revocation` states.
@@ -309,7 +489,7 @@ which operation in `## Operations` clears a given row.
   instance selection reuses rather than reimplementing.
 - Section 4.1.2: `make cert-status`'s output shape, warning window and exit
   codes, reproduced verbatim in `## Expiry`.
-- Section 4.2 and 4.2.2: `certs`'s own roster row, quoted in this document's
+- Section 4.2 and 4.2.2: `certs`'s own roster entry, quoted in this document's
   introduction, and the failure-semantics table `## Failure semantics`
   instantiates.
 - Section 4.5: `certs` (and `instances`, for the addressing this skill's own
@@ -328,4 +508,4 @@ which operation in `## Operations` clears a given row.
 - AC-5.2 (Section 5.5): both required server SANs and `clientAuth` on the
   client certificate, verified by parsing, per `## Requirements`'s own rule.
 - AC-10.9 (Section 10.3): a client certificate is rotated with the instance
-  left running, per `## Operations`'s "Rotate client certificate" row.
+  left running, per `## Operations`'s "Rotate client certificate" item.

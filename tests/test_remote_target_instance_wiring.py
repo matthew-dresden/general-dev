@@ -352,7 +352,10 @@ def test_the_resolved_parameter_prefix_reaches_the_container() -> None:
         "the override generator must be given the resolved prefix, guarded "
         "because the prelude leaves it unset for an ssh engine"
     )
-    assert "DEVCONTAINER_SSM_PREFIX: $ssmprefix" in text, (
+    # The patch is a double-quoted assignment, so the jq variable carries an escaped dollar in
+    # the source (a single-quoted `$` is what shellcheck refuses); the jq text is the source
+    # with the escape undone.
+    assert "DEVCONTAINER_SSM_PREFIX: $ssmprefix" in text.replace("\\$", "$"), (
         "the override must set containerEnv.DEVCONTAINER_SSM_PREFIX, or the container "
         "falls back to deriving a prefix from its workspace folder name"
     )
@@ -361,7 +364,9 @@ def test_the_resolved_parameter_prefix_reaches_the_container() -> None:
 def test_the_override_preserves_any_container_env_the_configuration_declares() -> None:
     """Adding the prefix must not drop what devcontainer.json already set."""
     text = _CONTAINER_SH.read_text(encoding="utf-8")
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in text, (
+    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in text.replace(
+        "\\$", "$"
+    ), (
         "containerEnv must be merged, not replaced; a bare assignment would discard "
         "every variable the checked-in configuration declares"
     )

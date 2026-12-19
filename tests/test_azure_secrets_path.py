@@ -410,12 +410,16 @@ def test_container_build_override_branches_the_container_env_patch() -> None:
     """The ec2 patch text survives byte-identically; azure injects its own pair."""
     text = _container_text()
     build_arm = text[text.index("rdc_build_remote() {") :]
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in build_arm, (
+    # `env_patch` is a double-quoted assignment, so each jq variable is written with an
+    # escaped dollar (a single-quoted `$` is what shellcheck refuses). The jq text the
+    # build runs is the source with the escapes undone, and that is what is pinned.
+    patch_text = build_arm.replace("\\$", "$")
+    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in patch_text, (
         "the ec2 injection must keep its exact form; the merge, not a replace, is pinned"
     )
     assert (
         ".containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, "
-        "DEVCONTAINER_VAULT_NAME: $vaultname})" in build_arm
+        "DEVCONTAINER_VAULT_NAME: $vaultname})" in patch_text
     ), "the azure arm injects the kind and the vault, which the postCreate reads"
     assert "'\"${env_patch}\"'".replace("\\", "") in build_arm, (
         "one patch expression is selected by the resolved kind and interpolated into "

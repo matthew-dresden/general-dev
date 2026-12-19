@@ -35,9 +35,11 @@ import socket
 import subprocess
 import threading
 import time
+import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from conftest import _repo_root
@@ -307,8 +309,8 @@ def _kill_once_handler_installed(
     installed = threading.Event()
     real_signal = signal.signal
 
-    def intercept(signum: int, handler: object) -> object:
-        result = real_signal(signum, handler)  # type: ignore[arg-type]
+    def intercept(signum: int, handler: Any) -> object:
+        result = real_signal(signum, handler)
         if signum == signal.SIGTERM:
             installed.set()
         return result
@@ -420,7 +422,7 @@ def test_gcp_values_refuses_a_malformed_zone_and_project() -> None:
         {"instance_name": _NAME, "zone": _ZONE, "project_id": "ab"},
     ):
         with pytest.raises(transport_gcp.GCPConfigError) as exc_info:
-            transport_gcp.gcp_values(record, instance=_NAME)  # type: ignore[arg-type]
+            transport_gcp.gcp_values(record, instance=_NAME)
 
         message = str(exc_info.value)
         assert "malformed" in message
@@ -460,6 +462,23 @@ def test_main_connect_missing_record_names_the_deploy(
 # ---------------------------------------------------------------------------
 # Readiness: a real loopback listener, child death, and the deadline.
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("header", ["Authorization: Bearer", "authorization:   bearer"])
+def test_the_stderr_tail_scrubs_a_bearer_token_from_the_echo_and_the_snapshot(
+    header: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A line that carries a bearer token is echoed and kept with the token replaced."""
+    transport_gcp = _import_transport_gcp()
+    token = "-".join(["seeded", "bearer", uuid.uuid4().hex])
+    stream = io.BytesIO(f"{header} {token}\nthe next line\n".encode())
+    tail = transport_gcp._StderrTail(stream)
+    snapshot = tail.snapshot()
+    echoed = capsys.readouterr().err
+    assert token not in snapshot
+    assert token not in echoed
+    assert f"{header.split()[0]}" in snapshot and "***" in snapshot
+    assert "the next line" in snapshot and "the next line" in echoed
 
 
 def test_wait_tunnel_ready_answers_a_real_loopback_listener() -> None:

@@ -15,7 +15,7 @@ Discovery is the container label devcontainer.json writes (`runArgs`:
 any engine regardless of what renamed it afterward.
 
 Every docker call is issued through a `CommandRunner`, the same seam the
-probe modules use, so the hermetic suite substitutes a fake and nothing
+probe modules use, so the unit suite substitutes a fake and nothing
 here touches docker, AWS or the network under test. A failing probe
 degrades per engine -- the row reports the failure and the listing keeps
 going -- because one engine being down (a remote forward that is not open)

@@ -1,6 +1,11 @@
 ---
 name: gd-skills-scope
-description: Decides and records which scope an agent surface receives (the global symlink, the checkout read natively, or the printed one-shot runtime incantation) by writing agent-surface configuration, never by moving or deleting canonical files, and verifies the scoped set resolves; drives the make skills-list target.
+description: >-
+  Decides and records which scope an agent surface receives (the global symlink,
+  the checkout read natively, or the printed one-shot runtime incantation) by
+  writing agent-surface configuration, never by moving or deleting canonical
+  files, and verifies the scoped set resolves; drives the make skills-list
+  target.
 ---
 
 # gd-skills-scope
@@ -32,28 +37,46 @@ native Mac (no devcontainer, docker or AWS involvement):
 
 ## Invocation map
 
-| Step | What this skill runs | Notes |
-|---|---|---|
-| Collect the scope | None | Ask which agent (`AGENT=opencode|claude|both`) and which scope (`SCOPE=global|project|runtime`) the surface should receive; an unclear answer is re-asked, never defaulted. |
-| Apply | `make skills-install AGENT=<agent> SCOPE=<scope>` | The wiring step for the chosen scope; `SCOPE=runtime` prints the incantation for the operator to run, and nothing else happens. |
-| Verify | `make skills-list AGENT=<agent> SCOPE=<scope>` | Every scoped-in route reports installed/native; anything else names the drift. The canonical home still holds every roster name. |
+- Collect the scope
+  - What this skill runs: None
+  - Notes: Ask which agent (`AGENT=opencode|claude|both`) and which scope
+    (`SCOPE=global|project|runtime`) the surface should receive; an unclear
+    answer is re-asked, never defaulted.
+- Apply
+  - What this skill runs: `make skills-install AGENT=<agent> SCOPE=<scope>`
+  - Notes: The wiring step for the chosen scope; `SCOPE=runtime` prints the
+    incantation for the operator to run, and nothing else happens.
+- Verify
+  - What this skill runs: `make skills-list AGENT=<agent> SCOPE=<scope>`
+  - Notes: Every scoped-in route reports installed/native; anything else names
+    the drift. The canonical home still holds every roster name.
 
 ## Checks
 
-| Check | Prevents | Failure message | Remedy |
-|---|---|---|---|
-| the scoped set matches the stated scope exactly | an agent silently gaining skills it was never meant to see | the surface resolves a route outside the stated scope | Re-apply the scoping with `make skills-install` for the stated AGENT/SCOPE and re-verify with `make skills-list`; report the extra routes rather than proceeding. |
-| the canonical home is untouched | scoping one agent by deleting from the shared roster | `.agents/skills` no longer holds every roster name | `git restore .agents/skills` and stop; scoping never removes canonical files. |
+- the scoped set matches the stated scope exactly
+  - Prevents: an agent silently gaining skills it was never meant to see
+  - Failure message: the surface resolves a route outside the stated scope
+  - Remedy: Re-apply the scoping with `make skills-install` for the stated
+    AGENT/SCOPE and re-verify with `make skills-list`; report the extra routes
+    rather than proceeding.
+- the canonical home is untouched
+  - Prevents: scoping one agent by deleting from the shared roster
+  - Failure message: `.agents/skills` no longer holds every roster name
+  - Remedy: `git restore .agents/skills` and stop; scoping never removes
+    canonical files.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| The scope statement is ambiguous | Re-ask with the AGENT/SCOPE values spelled out; never interpret "everything" into a scope the operator did not name. |
-| An existing entry is not ours | The install target refuses and names the path; move or delete it by hand only if it is genuinely yours. |
-| An action the skill took did not verify | Re-run `make skills-list` over the full roster and report each disagreement; never a silent retry. |
-| A gate is reached (Section 4.4) | This skill reaches no Section 4.4 gate: it writes agent-surface configuration only. |
-| The operator aborts | The canonical home is untouched by construction; any applied surface configuration is reported as left in place. |
+- The scope statement is ambiguous: Re-ask with the AGENT/SCOPE values spelled
+  out; never interpret "everything" into a scope the operator did not name.
+- An existing entry is not ours: The install target refuses and names the path;
+  move or delete it by hand only if it is genuinely yours.
+- An action the skill took did not verify: Re-run `make skills-list` over the
+  full roster and report each disagreement; never a silent retry.
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
+  writes agent-surface configuration only.
+- The operator aborts: The canonical home is untouched by construction; any
+  applied surface configuration is reported as left in place.
 
 ## Related skills
 

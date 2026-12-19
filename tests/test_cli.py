@@ -57,6 +57,7 @@ from gitfixtures import (
     rev_parse,
     run_cli,
 )
+from markdown_blocks import collapse
 
 
 def _run_cli_with_stdin(
@@ -137,7 +138,7 @@ def test_range_help_states_every_commit_scanned_and_why_tip_insufficient(
         cli.main(["lint-secrets", "--help"])
 
     out = capsys.readouterr().out
-    normalized = " ".join(out.lower().split())
+    normalized = collapse(out.lower())
     assert exc_info.value.code == 0
     assert "every commit" in normalized
     # A bare "tip" substring would still pass if the causal clause explaining

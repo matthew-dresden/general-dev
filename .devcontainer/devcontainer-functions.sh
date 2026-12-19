@@ -182,14 +182,14 @@ validate_host_proxy() {
 
 configure_git_shared() {
   local container_user="$1"
-  local git_user="${2:?GIT_USER must be set}"
-  local git_user_email="${3:?GIT_USER_EMAIL must be set}"
+  local identity_name="${2:?GIT_USER must be set}"
+  local identity_email="${3:?GIT_USER_EMAIL must be set}"
   local gitconfig="/home/${container_user}/.gitconfig"
 
   cat <<EOF >> "${gitconfig}"
 [user]
-    name = ${git_user}
-    email = ${git_user_email}
+    name = ${identity_name}
+    email = ${identity_email}
 [core]
     editor = vim
 [push]
@@ -209,7 +209,7 @@ EOF
 
 configure_git_credential_helper() {
   local container_user="$1"
-  local git_provider_url="${2:?GIT_PROVIDER_URL must be set}"
+  local provider_url="${2:?GIT_PROVIDER_URL must be set}"
   local gitconfig="/home/${container_user}/.gitconfig"
 
   log_info "Configuring git credential helper..."
@@ -220,8 +220,8 @@ configure_git_credential_helper() {
 EOF
 
   cat <<EOF >> "${gitconfig}"
-[url "https://${git_provider_url}/"]
-    insteadOf = git@${git_provider_url}:
+[url "https://${provider_url}/"]
+    insteadOf = git@${provider_url}:
 EOF
 
   log_success "Git credential helper configured, run 'make push-creds' to supply credentials"

@@ -59,9 +59,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from conftest import _makefile_text, _normalize_whitespace
+from conftest import _makefile_text
 from devcontainer_config import hostcreds
 from gitignore_check import repo_root
+from markdown_blocks import collapse
 
 _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
@@ -198,7 +199,7 @@ def _runbook_text() -> str:
 
 
 def _runbook_text_normalized() -> str:
-    return _normalize_whitespace(_runbook_text())
+    return collapse(_runbook_text())
 
 
 def _cli_text() -> str:
@@ -223,7 +224,7 @@ def _section_text(heading: str) -> str:
 
 
 def _section_text_normalized(heading: str) -> str:
-    return _normalize_whitespace(_section_text(heading))
+    return collapse(_section_text(heading))
 
 
 def _make_question_variable(makefile_text: str, name: str) -> str:

@@ -5,7 +5,7 @@ set -euo pipefail
 CONTAINER_USER="${1:?usage: $(basename "$0") <container-user>}"
 WORK_DIR="$(pwd)"
 
-# shellcheck source=devcontainer-functions.sh
+# shellcheck source=.devcontainer/devcontainer-functions.sh
 source "${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 
 : "${CICD:=false}"
@@ -72,7 +72,7 @@ configure_shell_env() {
   [ -f "${SHELL_ENV}" ] || exit_with_error "shell.env not found at ${SHELL_ENV}"
   log_section "Shell environment" "sourcing shell.env from bash and zsh"
 
-  local path_prepend='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+  local path_prepend="case \":\$PATH:\" in *\":\$HOME/.local/bin:\"*) ;; *) export PATH=\"\$HOME/.local/bin:\$PATH\" ;; esac"
 
   {
     echo "source \"${SHELL_ENV}\""
@@ -408,7 +408,9 @@ configure_opencode() {
   # provider.<provider>.models; the both-off branch (no model keys) passes.
   # A dangling reference aborts naming the key and the id, instead of
   # installing a config whose default model no enabled provider can serve.
-  local matrix_assert='def resolves($cfg; $ref):
+  local matrix_assert
+  matrix_assert="$(cat <<'JQ'
+def resolves($cfg; $ref):
   ($ref | test("^[^/]+/.+$"))
   and (($ref | capture("^(?<p>[^/]+)/(?<m>.+)$")) as $parts
       | (($cfg.enabled_providers // []) | index($parts.p)) != null
@@ -421,7 +423,9 @@ configure_opencode() {
 | if ($dangling | length) == 0
   then true
   else ($dangling | join("; ")), false
-  end'
+  end
+JQ
+)"
   local matrix_result
   matrix_result="$(jq -e "${matrix_assert}" "${resolved_dir}/opencode.json")" \
     || exit_with_error "$(printf '%s\n' \

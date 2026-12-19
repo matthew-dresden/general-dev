@@ -1,35 +1,46 @@
 # Environment setup runbook
 
-This runbook is the ordered sequence a fresh machine follows from nothing to a verified devcontainer, with a verification step after each stage. It is written so that neither a new developer nor an AI agent needs tribal knowledge:
+This runbook is the ordered sequence a fresh machine follows from nothing to a
+verified devcontainer, with a verification step after each stage. It is written
+so that neither a new developer nor an AI agent needs tribal knowledge:
 
 - Every command is stated.
 - Every check says what success looks like.
 - Every failure names its own remedy.
 - Nothing here asks you to improvise.
 
-This runbook expands the README's local quick start into full detail. The reference material it points at rather than repeats:
+This runbook expands the README's local quick start into full detail. The
+reference material it points at rather than repeats:
 
-- [environment-files.md](environment-files.md): what each private file and every value in it is.
-- [devcontainer.md](devcontainer.md): how the container is defined, provisioned and supplied with credentials.
-- The [remote-docker README](../.devcontainer/remote-docker/README.md): the EC2 engine itself.
+- [environment-files.md](environment-files.md): what each private file and every
+  value in it is.
+- [devcontainer.md](devcontainer.md): how the container is defined, provisioned
+  and supplied with credentials.
+- The [remote-docker README](../.devcontainer/remote-docker/README.md): the EC2
+  engine itself.
 
-One principle runs through the whole sequence: everything below runs on the host, the Mac.
+One principle runs through the whole sequence: everything below runs on the
+host, the Mac.
 
-- The container never resolves a credential, never reads the keychain, never runs an AWS login of its own.
-- Each value moves once, from the place only this machine holds it into the container.
+- The container never resolves a credential, never reads the keychain, never
+  runs an AWS login of its own.
+- Each value moves once, from the place only this machine holds it into the
+  container.
 - The container's shell startup does the rest.
 
 ## The whole sequence at a glance
 
 ```mermaid
 flowchart TD
-  clone["1. clone the repository"] --> init["2. make init\n(four private files\nfrom examples)"]
+  clone["1. clone the repository"]
+  clone --> init["2. make init\n(four private files\nfrom examples)"]
   init --> fill["3. fill the three\nconfiguration files"]
   fill --> creds["4. author the hostcreds\nmanifest + 5. make creds-init"]
   creds --> keys["6. make keybindings\n(once per machine)"]
   keys --> engine{"local or remote?"}
   engine -- "local" --> localp["7. make local"]
-  engine -- "remote" --> remotep["point at the instance\n(make remote INSTANCE=...)"]
+  engine -- "remote" --> remotep["`point at the instance
+      (make remote INSTANCE=...)`"]
   localp --> build["8. make build"]
   remotep --> build
   build --> open["9. open VS Code"]
@@ -47,40 +58,79 @@ Which branch to take:
 
 ## Prerequisites
 
-The tooling is macOS-first: the keychain credential source, the OrbStack context name and `make keybindings` all assume it.
+The tooling is macOS-first: the keychain credential source, the OrbStack context
+name and `make keybindings` all assume it.
 
 - Install and verify each tool before moving on.
-- A missing tool fails later with the same install command, but earlier is cheaper.
+- A missing tool fails later with the same install command, but earlier is
+  cheaper.
 
-| Tool | Install | Verify |
-|---|---|---|
-| macOS | (the machine you are setting up) | `uname -s` prints `Darwin` |
-| Docker engine + CLI (OrbStack) | `brew install orbstack` | `docker info` reports a running engine |
-| VS Code + `code` command | `brew install --cask visual-studio-code`, then Command Palette → "Shell Command: Install 'code' command in PATH" | `code --version` prints three lines |
-| git | `xcode-select --install` | `git --version` |
-| uv | `brew install uv` | `uv --version` |
-| zsh | ships with macOS | `zsh --version` |
-| aws CLI v2 | `brew install awscli` | `aws --version` prints `aws-cli/2…` |
-| azure CLI | `brew install azure-cli` | `az version` prints a version and a set of module versions |
-| gcloud CLI | `brew install google-cloud-sdk` | `gcloud version` prints a version |
-| gh | `brew install gh`, then `gh auth login` | `gh auth status` reports a login |
-| devcontainer CLI | `npm install -g @devcontainers/cli` | `devcontainer --version` |
-| jq | `brew install jq` | `jq --version` |
+- macOS
+  - Install: (the machine you are setting up)
+  - Verify: `uname -s` prints `Darwin`
+- Docker engine + CLI (OrbStack)
+  - Install: `brew install orbstack`
+  - Verify: `docker info` reports a running engine
+- VS Code + `code` command
+  - Install: `brew install --cask visual-studio-code`, then Command Palette →
+    "Shell Command: Install 'code' command in PATH"
+  - Verify: `code --version` prints three lines
+- git
+  - Install: `xcode-select --install`
+  - Verify: `git --version`
+- uv
+  - Install: `brew install uv`
+  - Verify: `uv --version`
+- zsh
+  - Install: ships with macOS
+  - Verify: `zsh --version`
+- aws CLI v2
+  - Install: `brew install awscli`
+  - Verify: `aws --version` prints `aws-cli/2…`
+- azure CLI
+  - Install: `brew install azure-cli`
+  - Verify: `az version` prints a version and a set of module versions
+- gcloud CLI
+  - Install: `brew install google-cloud-sdk`
+  - Verify: `gcloud version` prints a version
+- gh
+  - Install: `brew install gh`, then `gh auth login`
+  - Verify: `gh auth status` reports a login
+- devcontainer CLI
+  - Install: `npm install -g @devcontainers/cli`
+  - Verify: `devcontainer --version`
+- jq
+  - Install: `brew install jq`
+  - Verify: `jq --version`
 
 Two of those need one more step beyond installation:
 
-- The aws CLI needs a profile you can log into, because the `aws-export` credential source resolves through the host's own session: `aws sso login --profile <profile>` must succeed for every profile an `aws-export` manifest entry will name.
-- gh needs its login because the `git` credential source resolves through git's credential helper on this machine, and `gh auth login` is one way to feed that helper for github.com. Git Credential Manager and the macOS keychain helper work the same way. Every account the helper holds for the host, and that your `credential.<url>.username` rules route to, reaches the container; the Git credentials section of [devcontainer.md](devcontainer.md) explains how.
+- The aws CLI needs a profile you can log into, because the `aws-export`
+  credential source resolves through the host's own session:
+  `aws sso login --profile <profile>` must succeed for every profile an
+  `aws-export` manifest entry will name.
+- gh needs its login because the `git` credential source resolves through git's
+  credential helper on this machine, and `gh auth login` is one way to feed that
+  helper for github.com. Git Credential Manager and the macOS keychain helper
+  work the same way. Every account the helper holds for the host, and that your
+  `credential.<url>.username` rules route to, reaches the container; the Git
+  credentials section of [devcontainer.md](devcontainer.md) explains how.
 
-The azure CLI row is needed only when azure engines are in play; a machine that never targets one never runs it.
+The azure CLI entry is needed only when azure engines are in play; a machine
+that never targets one never runs it.
 
-- `az login` must succeed before an azure engine is provisioned or connected to, because the relay token the forward presents and the state store's subscription lookup both resolve through that login.
+- `az login` must succeed before an azure engine is provisioned or connected to,
+  because the relay token the forward presents and the state store's
+  subscription lookup both resolve through that login.
 
-The gcloud CLI row is the same shape for gcp engines: needed only when one is in play.
+The gcloud CLI entry is the same shape for gcp engines: needed only when one is
+in play.
 
-- `gcloud auth login` must succeed before a gcp engine is connected to, because the IAP tunnel is the gcloud CLI's own process and authenticates with the operator's ambient session.
+- `gcloud auth login` must succeed before a gcp engine is connected to, because
+  the IAP tunnel is the gcloud CLI's own process and authenticates with the
+  operator's ambient session.
 
-Verify: every row's command above answers without an error.
+Verify: every entry's command above answers without an error.
 
 ## 1. Clone the repository
 
@@ -93,21 +143,26 @@ Verify: `git status` names the branch and reports a clean tree.
 
 ## 2. Create the private files
 
-`make init` copies four gitignored files from their committed examples, never overwriting a file that already exists:
+`make init` copies four gitignored files from their committed examples, never
+overwriting a file that already exists:
 
 - `shell.env`
 - `devcontainer-environment-variables.json`
 - `.devcontainer/aws-profile-map.json`
 - `.devcontainer/hostcreds.map.json`
 
-The first three hold identity and configuration; the fourth is the hostcreds manifest, the one list of credentials this machine pushes.
+The first three hold identity and configuration; the fourth is the hostcreds
+manifest, the one list of credentials this machine pushes.
 
 - All four are private on purpose, since they name you and your accounts.
-- That is why `make init` copies them from examples instead of the repository shipping them directly.
+- That is why `make init` copies them from examples instead of the repository
+  shipping them directly.
 
-Verify: `make init` prints `created` for each of the four, then lists the placeholders still to replace.
+Verify: `make init` prints `created` for each of the four, then lists the
+placeholders still to replace.
 
-Verify: a second run prints `already exists, left untouched` for every file, which is the idempotence check.
+Verify: a second run prints `already exists, left untouched` for every file,
+which is the idempotence check.
 
 ## 3. Fill the three configuration files
 
@@ -117,13 +172,18 @@ Replace every `<PLACEHOLDER>` in the three configuration files:
 - `devcontainer-environment-variables.json`: the template input.
 - `.devcontainer/aws-profile-map.json`: your SSO profiles.
 
-What each value does, ready-made prompts for delegating the filling to Claude, and the macOS / Linux / WSL differences are all in [environment-files.md](environment-files.md).
+What each value does, ready-made prompts for delegating the filling to Claude,
+and the macOS / Linux / WSL differences are all in
+[environment-files.md](environment-files.md).
 
-Verify: run `make init` again. It scans all four files and ends with `[DONE] no placeholders left`, or it lists exactly which placeholders remain, per file, until then.
+Verify: run `make init` again. It scans all four files and ends with
+`[DONE] no placeholders left`, or it lists exactly which placeholders remain,
+per file, until then.
 
 ## 4. Author the hostcreds manifest
 
-`.devcontainer/hostcreds.map.json` (created in step 2 from its example) is a JSON object mapping a credential name to its source.
+`.devcontainer/hostcreds.map.json` (created in step 2 from its example) is a
+JSON object mapping a credential name to its source.
 
 - No value is ever written into the manifest.
 - The manifest names where each value lives, and the push resolves it.
@@ -149,29 +209,53 @@ The committed example shows one entry per source:
 What each source does:
 
 - `keychain`: a value stored in the macOS keychain.
-  - By default the item is addressed as service `devcontainer/<project>/<NAME>`, where `<project>` is the checkout directory's name, so one project's items cannot collide with another's.
-  - Optional `service` and `account` labels override that default for a credential that already lives somewhere else.
+  - By default the item is addressed as service `devcontainer/<project>/<NAME>`,
+    where `<project>` is the checkout directory's name, so one project's items
+    cannot collide with another's.
+  - Optional `service` and `account` labels override that default for a
+    credential that already lives somewhere else.
   - In the container the credential is exported under its manifest name.
   - Store the item with `make creds-init` in the next step.
-- `git`: the credential git's own helper holds for the bare hostname in its required `host` label, for the host's default account and for every account your `credential.<url>.username` rules name for that host.
-  - Inside the container it seeds `~/.git-credentials` and `~/.config/git/config` and exports no variable.
-  - Git reads it through its own helper; copying it into the environment would only widen its exposure.
-- `aws-export`: the session credentials `aws configure export-credentials` prints on this machine, for the optional `profile` label's profile (`default` when unset).
-  - In the container it becomes the three standard AWS variables, so every SDK and the aws CLI pick the session up.
-  - It expires with the session; a fragment past expiry exports nothing and says so (see Troubleshooting).
+- `git`: the credential git's own helper holds for the bare hostname in its
+  required `host` label, for the host's default account and for every account
+  your `credential.<url>.username` rules name for that host.
+  - Inside the container it seeds `~/.git-credentials` and
+    `~/.config/git/config` and exports no variable.
+  - Git reads it through its own helper; copying it into the environment would
+    only widen its exposure.
+- `aws-export`: the session credentials `aws configure export-credentials`
+  prints on this machine, for the optional `profile` label's profile (`default`
+  when unset).
+  - In the container it becomes the three standard AWS variables, so every SDK
+    and the aws CLI pick the session up.
+  - It expires with the session; a fragment past expiry exports nothing and says
+    so (see Troubleshooting).
 
 Credential naming:
 
-- A credential name must match `[A-Z][A-Z0-9_]*`, an uppercase letter followed by uppercase letters, digits or underscores, because the name becomes both a shell variable and a `<NAME>.env` fragment filename.
-- Reserved names are refused outright: `PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN`, each of which would silently shadow a real variable at shell startup.
+- A credential name must match `[A-Z][A-Z0-9_]*`, an uppercase letter followed
+  by uppercase letters, digits or underscores, because the name becomes both a
+  shell variable and a `<NAME>.env` fragment filename.
+- Reserved names are refused outright: `PATH`, `LD_PRELOAD`,
+  `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+  `AWS_SESSION_TOKEN`, each of which would silently shadow a real variable at
+  shell startup.
 
-The provider keys the committed configuration interpolates, both optional per provider: add a keychain entry for each provider you leave enabled through the `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles.
+The provider keys the committed configuration interpolates, both optional per
+provider: add a keychain entry for each provider you leave enabled through the
+`ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles.
 
-- `ZAI_API_KEY`: the `zai-max` provider block reads it through `{env:ZAI_API_KEY}`.
-- `OPENROUTER_API_KEY`: the `openrouter` provider block reads it through `{env:OPENROUTER_API_KEY}`.
-- An enabled provider whose key entry is absent leaves opencode in the container authenticating with nothing; both keys and the toggle story are in [opencode.md](opencode.md).
+- `ZAI_API_KEY`: the `zai-max` provider block reads it through
+  `{env:ZAI_API_KEY}`.
+- `OPENROUTER_API_KEY`: the `openrouter` provider block reads it through
+  `{env:OPENROUTER_API_KEY}`.
+- An enabled provider whose key entry is absent leaves opencode in the container
+  authenticating with nothing; both keys and the toggle story are in
+  [opencode.md](opencode.md).
 
-The full schema, defaults and the scanner integration are in [environment-files.md](environment-files.md)'s "Host credentials (hostcreds)" section.
+The full schema, defaults and the scanner integration are in
+[environment-files.md](environment-files.md)'s "Host credentials (hostcreds)"
+section.
 
 Verify (validates the whole manifest fail-fast, no container needed):
 
@@ -182,7 +266,8 @@ PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src \
 
 Success prints the git-source hostnames, one per line, and nothing else.
 
-Verify: a malformed manifest exits non-zero listing every problem in the file at once, each naming its entry.
+Verify: a malformed manifest exits non-zero listing every problem in the file at
+once, each naming its entry.
 
 ## 5. Store the keychain items
 
@@ -190,19 +275,26 @@ Verify: a malformed manifest exits non-zero listing every problem in the file at
 make creds-init
 ```
 
-- Prompts once per keychain credential the manifest names whose item does not exist yet, then stores it; the prompt shows the keychain service it will store under, and typed input is not echoed.
+- Prompts once per keychain credential the manifest names whose item does not
+  exist yet, then stores it; the prompt shows the keychain service it will store
+  under, and typed input is not echoed.
 - Items that already exist are reported as `already present` and not re-asked.
-- The value rides stdin into `security -i`, never a command-line argument, because an argument reaches the process table where any other user of this machine can read it.
+- The value rides stdin into `security -i`, never a command-line argument,
+  because an argument reaches the process table where any other user of this
+  machine can read it.
 
-The automation path feeds exactly one named credential from stdin, with the value never appearing in the command line:
+The automation path feeds exactly one named credential from stdin, with the
+value never appearing in the command line:
 
 ```sh
 printf '%s' "$ZAI_API_KEY" | make creds-init CREDS_INIT_ARGS='--stdin ZAI_API_KEY'
 ```
 
-One trailing newline is stripped; an empty value, or one containing a line break, is an error rather than a stored credential.
+One trailing newline is stripped; an empty value, or one containing a line
+break, is an error rather than a stored credential.
 
-Verify: the command prints `stored: <names>` and/or `already present: <names>` and exits 0.
+Verify: the command prints `stored: <names>` and/or `already present: <names>`
+and exits 0.
 
 ## 6. Bind Shift+Enter (once per machine)
 
@@ -210,11 +302,15 @@ Verify: the command prints `stored: <names>` and/or `already present: <names>` a
 make keybindings
 ```
 
-- Makes Shift+Enter insert a newline in every VS Code terminal, which Claude Code and opencode prompts need.
-- It must run on the host because the VS Code window resolves keybindings where it runs, not inside the container; reload the window afterwards.
-- Running `/terminal-setup` from a container terminal writes the binding where no VS Code process reads it, which is why it appears to do nothing.
+- Makes Shift+Enter insert a newline in every VS Code terminal, which Claude
+  Code and opencode prompts need.
+- It must run on the host because the VS Code window resolves keybindings where
+  it runs, not inside the container; reload the window afterwards.
+- Running `/terminal-setup` from a container terminal writes the binding where
+  no VS Code process reads it, which is why it appears to do nothing.
 
-Verify: in a VS Code terminal, Shift+Enter inserts a newline instead of submitting the current prompt.
+Verify: in a VS Code terminal, Shift+Enter inserts a newline instead of
+submitting the current prompt.
 
 ## 7. Point at the local engine
 
@@ -222,7 +318,8 @@ Verify: in a VS Code terminal, Shift+Enter inserts a newline instead of submitti
 make local
 ```
 
-Switches the active docker context to the local engine (`LOCAL_DOCKER_CONTEXT` from `.devcontainer/remote-docker/config.env`, `orbstack` by default).
+Switches the active docker context to the local engine (`LOCAL_DOCKER_CONTEXT`
+from `.devcontainer/remote-docker/config.env`, `orbstack` by default).
 
 Nothing remote is stopped.
 
@@ -234,16 +331,26 @@ Verify: `docker context show` prints the local context name.
 make build
 ```
 
-- Builds the image, runs postCreate, and, as its last step, pushes every credential the manifest names.
-- The push resolves each entry on this machine, writes one `<NAME>.env` fragment per credential into `~/.hostcreds/` inside the container (directory mode 700, fragments mode 600), seeds every git account for git-source entries, and proves them with `git ls-remote origin` and a detached check of every stored account before reporting success.
-- The build refuses to start if a container for this project already exists on the engine (`make rebuild` replaces one deliberately), and blocks, exit code and all, until the container is actually up.
+- Builds the image, runs postCreate, and, as its last step, pushes every
+  credential the manifest names.
+- The push resolves each entry on this machine, writes one `<NAME>.env` fragment
+  per credential into `~/.hostcreds/` inside the container (directory mode 700,
+  fragments mode 600), seeds every git account for git-source entries, and
+  proves them with `git ls-remote origin` and a detached check of every stored
+  account before reporting success.
+- The build refuses to start if a container for this project already exists on
+  the engine (`make rebuild` replaces one deliberately), and blocks, exit code
+  and all, until the container is actually up.
 
-A rebuild wipes the credentials by design: `~/.hostcreds` lives in the container's own filesystem, not a volume, so a rebuilt container starts with none.
+A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
+container's own filesystem, not a volume, so a rebuilt container starts with
+none.
 
 - The build that created it has already pushed a fresh set.
 - There is nothing to restore by hand, ever.
 
-Verify: the command exits 0 after printing `pushed <N> credential fragment(s) into ~/.hostcreds` and `container is up`.
+Verify: the command exits 0 after printing
+`pushed <N> credential fragment(s) into ~/.hostcreds` and `container is up`.
 
 Verify: `make status` shows one container, running, for this project.
 
@@ -253,9 +360,12 @@ Verify: `make status` shows one container, running, for this project.
 make reopen
 ```
 
-Seeds the VS Code server the window will need (so the first attach does not transfer ~200 MiB over the connection) and opens the workspace attached to the container.
+Seeds the VS Code server the window will need (so the first attach does not
+transfer ~200 MiB over the connection) and opens the workspace attached to the
+container.
 
-Verify: the window opens on `/workspaces/<project>` and a terminal lands in the shared tmux session.
+Verify: the window opens on `/workspaces/<project>` and a terminal lands in the
+shared tmux session.
 
 Verify: `echo $DEVCONTAINER` prints `true`.
 
@@ -265,9 +375,14 @@ Verify: `echo $DEVCONTAINER` prints `true`.
 make verify-container
 ```
 
-Re-checks the pushed credentials inside the container, printing one PASS line per check.
+Re-checks the pushed credentials inside the container, printing one PASS line
+per check.
 
-- The checks: the store directory at mode 700; every fragment at mode 600; the hostcreds startup block present in both `~/.bashrc` and `~/.zshenv`; a shell startup that prints no hostcreds error; `git ls-remote` when the manifest names a git-source entry; `aws sts get-caller-identity` when it names an aws-export one.
+- The checks: the store directory at mode 700; every fragment at mode 600; the
+  hostcreds startup block present in both `~/.bashrc` and `~/.zshenv`; a shell
+  startup that prints no hostcreds error; `git ls-remote` when the manifest
+  names a git-source entry; `aws sts get-caller-identity` when it names an
+  aws-export one.
 - Any FAIL names its check and the exit code is non-zero.
 - There is no check whose failure is silent.
 
@@ -277,223 +392,454 @@ At this point the environment is complete.
 
 Day to day:
 
-| Goal | Do this |
-|---|---|
-| A shell inside the container | `make exec` |
-| What state is anything in | `make status` (read-only, the active engine), `make list-containers` (every engine at once) |
-| Pause / resume the container | `make stop`, `make start` (the checkout survives either) |
-| Refresh pushed credentials after a rotation or an SSO re-login | `make push-creds` (`make up` does it too, plus its own engine checks) |
-| Rebuild from scratch | `make rebuild` (credentials re-push automatically, see step 8) |
+- A shell inside the container: `make exec`
+- What state is anything in: `make status` (read-only, the active engine),
+  `make list-containers` (every engine at once)
+- Pause / resume the container: `make stop`, `make start` (the checkout survives
+  either)
+- Refresh pushed credentials after a rotation or an SSO re-login:
+  `make push-creds` (`make up` does it too, plus its own engine checks)
+- Rebuild from scratch: `make rebuild` (credentials re-push automatically, see
+  step 8)
 
 ## Pointing at the remote engine instead
 
-Steps 1 through 6 are unchanged: the manifest, the keychain items and the keybinding are properties of this machine, not of either engine.
+Steps 1 through 6 are unchanged: the manifest, the keychain items and the
+keybinding are properties of this machine, not of either engine.
 
 From step 7 on, the remote route has a lifecycle of its own, described below.
 
-- The certificate material's reference half is [devcontainer.md](devcontainer.md)'s "Certificate lifecycle" section.
-- The per-instance deployment file's contract is [remote-instances/README.md](../remote-instances/README.md).
-- The credential push needs no remote variant at all: it rides whichever docker context the run addresses, so the very same `make push-creds` and `make build` steps deliver the same fragments to a remote engine's container, whichever kind it is.
+- The certificate material's reference half is
+  [devcontainer.md](devcontainer.md)'s "Certificate lifecycle" section.
+- The per-instance deployment file's contract is
+  [remote-instances/README.md](../remote-instances/README.md).
+- The credential push needs no remote variant at all: it rides whichever docker
+  context the run addresses, so the very same `make push-creds` and `make build`
+  steps deliver the same fragments to a remote engine's container, whichever
+  kind it is.
 
 ### The lifecycle at a glance
 
-One remote engine per project under `remote-instances/`; the instance name is the project name (e.g. `acme`).
+One remote engine per project under `remote-instances/`; the instance name is
+the project name (e.g. `acme`).
 
 The `make help` INSTANCES group drives every stage:
 
-| Stage | Command | What it does |
-|---|---|---|
-| Scaffold (no EC2 exists yet) | `make instance-init INSTANCE=<project>` | Writes `remote-instances/<project>/terragrunt.hcl`; never deploys |
-| Edit the deployment | edit the file `instance-init` wrote | Instance type, volume sizes, availability zone, tags, AMI |
-| Provision and converge | `make instance-deploy INSTANCE=<project>` | Terragrunt apply, id link, trust chain where missing, secret push |
-| Open the forward | `make remote INSTANCE=<project>` | Opens the SSM forward as a background daemon, points docker at the engine; returns once docker answers through it |
-| Build and open | `make build INSTANCE=<project>`, then `make reopen INSTANCE=<project>` | Clone into a volume on the engine, build, run postCreate, attach VS Code |
-| Day to day | `make status`, `stop`, `start`, `exec` with `INSTANCE=<project>`; `make list-containers` for the every-engine view | Container lifecycle; the checkout survives all of it |
-| Pause to save cost | `make instance-stop INSTANCE=<project>`, later `make instance-start INSTANCE=<project>` | Stops and starts the instance's VM (the EC2 one here); containers, volumes and checkouts survive |
-| Retire | `make instance-destroy INSTANCE=<project>` | Terragrunt destroy plus cleanup of parameters (EC2), certificates, context and id |
+- Scaffold (no EC2 exists yet)
+  - Command: `make instance-init INSTANCE=<project>`
+  - What it does: Writes `remote-instances/<project>/terragrunt.hcl`; never
+    deploys
+- Edit the deployment
+  - Command: edit the file `instance-init` wrote
+  - What it does: Instance type, volume sizes, availability zone, tags, AMI
+- Provision and converge
+  - Command: `make instance-deploy INSTANCE=<project>`
+  - What it does: Terragrunt apply, id link, trust chain where missing, secret
+    push
+- Open the forward
+  - Command: `make remote INSTANCE=<project>`
+  - What it does: Opens the SSM forward as a background daemon, points docker at
+    the engine; returns once docker answers through it
+- Build and open
+  - Command: `make build INSTANCE=<project>`, then
+    `make reopen INSTANCE=<project>`
+  - What it does: Clone into a volume on the engine, build, run postCreate,
+    attach VS Code
+- Day to day
+  - Command: `make status`, `stop`, `start`, `exec` with `INSTANCE=<project>`;
+    `make list-containers` for the every-engine view
+  - What it does: Container lifecycle; the checkout survives all of it
+- Pause to save cost
+  - Command: `make instance-stop INSTANCE=<project>`, later
+    `make instance-start INSTANCE=<project>`
+  - What it does: Stops and starts the instance's VM (the EC2 one here);
+    containers, volumes and checkouts survive
+- Retire
+  - Command: `make instance-destroy INSTANCE=<project>`
+  - What it does: Terragrunt destroy plus cleanup of parameters (EC2),
+    certificates, context and id
 
-- `make list-instances` reports every configured instance's live state at any point: EC2 state, recorded id, Parameter Store and certificate material, forwarded port, docker context.
+- `make list-instances` reports every configured instance's live state at any
+  point: EC2 state, recorded id, Parameter Store and certificate material,
+  forwarded port, docker context.
 - The probes are kind-aware.
-- An ssh engine (one declared by a `remote-instances/<name>/engine.json` manifest; see the ssh transport in devcontainer.md) runs no EC2 probe at all and answers one reachability probe instead, rendered in the same STATE column as `ok` or `unreachable`.
-- An azure engine answers with its VM power state and its Key Vault TLS material, the record's VM name standing in for the EC2 id, with the probes its kind does not have dashed.
-- A gcp engine answers the same way from its own platform: its VM status and its six Secret Manager secrets, the record's VM name standing in for the EC2 id, with the probes its kind does not have dashed.
+- An ssh engine (one declared by a `remote-instances/<name>/engine.json`
+  manifest; see the ssh transport in devcontainer.md) runs no EC2 probe at all
+  and answers one reachability probe instead, reported as `ok` or `unreachable`
+  in the same STATE field.
+- An azure engine answers with its VM power state and its Key Vault TLS
+  material, the record's VM name standing in for the EC2 id, with the probes its
+  kind does not have dashed.
+- A gcp engine answers the same way from its own platform: its VM status and its
+  six Secret Manager secrets, the record's VM name standing in for the EC2 id,
+  with the probes its kind does not have dashed.
 - `make instance-status INSTANCE=<name>` narrows the report to one instance.
-- The targets that accept `INSTANCE=<name>` also take `ALL=1` for every configured instance at once.
+- The targets that accept `INSTANCE=<name>` also take `ALL=1` for every
+  configured instance at once.
 
 The container side mirrors both shapes.
 
-- `make list-containers` sweeps every engine (the local one plus every configured instance's) and reports one row per container this project's label owns, with per-engine reachability.
-- An engine that cannot answer names itself and the sweep keeps going; the exit code says whether every engine answered.
-- The lifecycle targets take `ALL=1` for the fleet form, one engine after the other, fail-fast on the first that cannot answer; `make clean ALL=1` additionally requires `CONFIRM=destroy`.
-- `make build NAME=x` (or `make up NAME=x`) names the container at creation instead of leaving the `<repo>-<devcontainerId>` default for a later `make rename`.
+- `make list-containers` sweeps every engine (the local one plus every
+  configured instance's) and reports one line per container this project's label
+  owns, with per-engine reachability.
+- An engine that cannot answer names itself and the sweep keeps going; the exit
+  code says whether every engine answered.
+- The lifecycle targets take `ALL=1` for the fleet form, one engine after the
+  other, fail-fast on the first that cannot answer; `make clean ALL=1`
+  additionally requires `CONFIRM=destroy`.
+- `make build NAME=x` (or `make up NAME=x`) names the container at creation
+  instead of leaving the `<repo>-<devcontainerId>` default for a later
+  `make rename`.
 
 ### The ssh engine path
 
 - An EC2 instance is one kind of remote engine.
-- Another kind is any machine reachable over SSH that runs Docker: a Linux daemon through its socket or a TCP endpoint, or Windows through Docker Desktop's exposed TCP endpoint.
+- Another kind is any machine reachable over SSH that runs Docker: a Linux
+  daemon through its socket or a TCP endpoint, or Windows through Docker
+  Desktop's exposed TCP endpoint.
 - The whole engine is one `remote-instances/<name>/engine.json` manifest.
-- No AWS value exists behind it anywhere: no Terragrunt deployment, no state bucket, no Parameter Store prefix, no certificates, no instance role.
-- The ssh transport in [devcontainer.md](devcontainer.md)'s "Transport" section carries the docker API to it over a managed ssh local forward instead of an SSM session.
+- No AWS value exists behind it anywhere: no Terragrunt deployment, no state
+  bucket, no Parameter Store prefix, no certificates, no instance role.
+- The ssh transport in [devcontainer.md](devcontainer.md)'s "Transport" section
+  carries the docker API to it over a managed ssh local forward instead of an
+  SSM session.
 
 The lifecycle is five targets:
 
-| Stage | Command |
-|---|---|
-| Scaffold the manifest | `make engine-init INSTANCE=<name> HOST=<host> USER=<user>` (`PORT=` and `DOCKER_ADDR=` optional; a Windows engine needs Docker Desktop exposed and `DOCKER_ADDR=tcp://localhost:2375`) |
-| Prove reachability | `make engine-verify INSTANCE=<name>`: opens the forward, handshakes docker through its context, closes the forward, prints the versions |
-| Open the forward | `make remote INSTANCE=<name>` (or `make connect-start INSTANCE=<name>`, which leaves the machine-wide context alone); the engine's own kind selects the transport, so an ssh engine needs no variable. An explicit `DEVCONTAINER_TRANSPORT` that contradicts the kind is refused naming the conflict |
-| Build | `make build INSTANCE=<name>` |
-| Retire | `make engine-remove INSTANCE=<name> CONFIRM=remove`, refused while a project container still exists on the engine |
+- Scaffold the manifest:
+  `make engine-init INSTANCE=<name> HOST=<host> USER=<user>` (`PORT=` and
+  `DOCKER_ADDR=` optional; a Windows engine needs Docker Desktop exposed and
+  `DOCKER_ADDR=tcp://localhost:2375`)
+- Prove reachability: `make engine-verify INSTANCE=<name>`: opens the forward,
+  handshakes docker through its context, closes the forward, prints the versions
+- Open the forward: `make remote INSTANCE=<name>` (or
+  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
+  alone); the engine's own kind selects the transport, so an ssh engine needs no
+  variable. An explicit `DEVCONTAINER_TRANSPORT` that contradicts the kind is
+  refused naming the conflict
+- Build: `make build INSTANCE=<name>`
+- Retire: `make engine-remove INSTANCE=<name> CONFIRM=remove`, refused while a
+  project container still exists on the engine
 
-- Configuration reaches such an engine's container through the volume, not Parameter Store: the build seeds the same transformed payload the EC2 path publishes straight into the freshly cloned workspace (fresh on every rebuild).
-- `make push-secrets` refreshes the two files in the running container over stdin, so a config change needs no rebuild.
-- Both channels and their guarantees are in [devcontainer.md](devcontainer.md)'s "Secrets model" section.
+- Configuration reaches such an engine's container through the volume, not
+  Parameter Store: the build seeds the same transformed payload the EC2 path
+  publishes straight into the freshly cloned workspace (fresh on every rebuild).
+- `make push-secrets` refreshes the two files in the running container over
+  stdin, so a config change needs no rebuild.
+- Both channels and their guarantees are in [devcontainer.md](devcontainer.md)'s
+  "Secrets model" section.
 - `gd-engine-ssh` drives this whole path for an agent.
 
 ### The Azure engine path
 
 - An EC2 instance is one provisioned kind of remote engine.
 - Another provisioned kind is an Azure virtual machine.
-- Like the EC2 kind, this repository provisions it through Terragrunt, but against a different cloud and a different transport.
-- The deployment creates the resource group, the virtual network and subnet, the platform unit (a zero-inbound network security group, a user-assigned managed identity, the instance's Key Vault, and the relay namespace and hybrid connection), and the VM itself with its root and data disks.
-- The instance carries no public IP and no SSH surface anywhere: the docker API travels over the relay hybrid connection, whose listener end is a unit on the VM dialing *outward* to the relay service, and whose sender half is the laptop's forward, authorized by Entra and carrying the same mTLS docker API.
-- State storage is one Azure storage account per instance behind the azurerm backend, ensured on the first Terragrunt run: the azure counterpart of the per-instance S3 bucket.
+- Like the EC2 kind, this repository provisions it through Terragrunt, but
+  against a different cloud and a different transport.
+- The deployment creates the resource group, the virtual network and subnet, the
+  platform unit (a zero-inbound network security group, a user-assigned managed
+  identity, the instance's Key Vault, and the relay namespace and hybrid
+  connection), and the VM itself with its root and data disks.
+- The instance carries no public IP and no SSH surface anywhere: the docker API
+  travels over the relay hybrid connection, whose listener end is a unit on the
+  VM dialing *outward* to the relay service, and whose sender half is the
+  laptop's forward, authorized by Entra and carrying the same mTLS docker API.
+- State storage is one Azure storage account per instance behind the azurerm
+  backend, ensured on the first Terragrunt run: the azure counterpart of the
+  per-instance S3 bucket.
 
-The lifecycle is the same targets the EC2 kind uses, selected by `CLOUD=azure` at scaffold time:
+The lifecycle is the same targets the EC2 kind uses, selected by `CLOUD=azure`
+at scaffold time:
 
-| Stage | Command |
-|---|---|
-| Scaffold the deployment | `make instance-init INSTANCE=<name> CLOUD=azure LOCATION=<location>` (`VM_SIZE=` optional; `REGION=` and `AMI=` are EC2-only inputs and refused on azure) |
-| Edit the deployment | edit the file `instance-init` wrote: VM size, volume sizes, CIDR blocks, tags; also add your Entra object id to `relay_sender_object_ids` and `keyvault_officer_object_ids` |
-| Provision and converge | `make instance-deploy INSTANCE=<name>`: Terragrunt apply; provisions the platform unit and VM, carries your two object-id grants in as role assignments on the namespace and the vault, records the relay address record, pushes secrets |
-| Open the forward | `make remote INSTANCE=<name>` (or `make connect-start INSTANCE=<name>`, which leaves the machine-wide context alone); the engine's own kind selects the relay transport, so an azure engine needs no variable |
-| Build and open | `make build INSTANCE=<name>`, then `make reopen INSTANCE=<name>` |
-| Pause to save cost | `make instance-stop INSTANCE=<name>`, later `make instance-start INSTANCE=<name>` (deallocate and restart the VM; containers, volumes and checkouts survive) |
-| Retire | `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus cleanup of the local record, context and certificates; the state store survives, like the EC2 bucket |
+- Scaffold the deployment:
+  `make instance-init INSTANCE=<name> CLOUD=azure LOCATION=<location>`
+  (`VM_SIZE=` optional; `REGION=` and `AMI=` are EC2-only inputs and refused on
+  azure)
+- Edit the deployment: edit the file `instance-init` wrote: VM size, volume
+  sizes, CIDR blocks, tags; also add your Entra object id to
+  `relay_sender_object_ids` and `keyvault_officer_object_ids`
+- Provision and converge: `make instance-deploy INSTANCE=<name>`: Terragrunt
+  apply; provisions the platform unit and VM, carries your two object-id grants
+  in as role assignments on the namespace and the vault, records the relay
+  address record, pushes secrets
+- Open the forward: `make remote INSTANCE=<name>` (or
+  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
+  alone); the engine's own kind selects the relay transport, so an azure engine
+  needs no variable
+- Build and open: `make build INSTANCE=<name>`, then
+  `make reopen INSTANCE=<name>`
+- Pause to save cost: `make instance-stop INSTANCE=<name>`, later
+  `make instance-start INSTANCE=<name>` (deallocate and restart the VM;
+  containers, volumes and checkouts survive)
+- Retire: `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus
+  cleanup of the local record, context and certificates; the state store
+  survives, like the EC2 bucket
 
-The object-id edit is the one input an azure scaffold cannot fill in for you, because it names you:
+The object-id edit is the one input an azure scaffold cannot fill in for you,
+because it names you:
 
-- `relay_sender_object_ids` grants your Entra identity the Relay Sender role on the namespace: the right to open the sender half of the hybrid connection the forward rides.
-- `keyvault_officer_object_ids` grants Key Vault Secrets Officer on the vault: the right to publish the instance's TLS material and secrets into it.
-- An empty list provisions fine and simply leaves the connect and the push with no grant to stand on.
+- `relay_sender_object_ids` grants your Entra identity the Relay Sender role on
+  the namespace: the right to open the sender half of the hybrid connection the
+  forward rides.
+- `keyvault_officer_object_ids` grants Key Vault Secrets Officer on the vault:
+  the right to publish the instance's TLS material and secrets into it.
+- An empty list provisions fine and simply leaves the connect and the push with
+  no grant to stand on.
 - Find your id with `az ad signed-in-user show --query id`.
 
 The connect flow differs from the SSM one in two ways worth knowing:
 
-- The VM-side listener stops itself when idle (Azure bills listener-hours while a hybrid connection has a connected listener), so opening the forward first starts it again with one `az vm run-command invoke`.
-- On a freshly started VM that cold start can take tens of seconds; the connect flow waits behind it deliberately rather than letting the first docker call die.
-- The sender's credential is an Entra token rather than an AWS SSO session, and it lives roughly an hour.
-- A 401 partway through a workday is remedied the same way the SSO expiry is: `az login`, then `make connect-refresh INSTANCE=<name>` re-opens the forward from its recorded command.
+- The VM-side listener stops itself when idle (Azure bills listener-hours while
+  a hybrid connection has a connected listener), so opening the forward first
+  starts it again with one `az vm run-command invoke`.
+- On a freshly started VM that cold start can take tens of seconds; the connect
+  flow waits behind it deliberately rather than letting the first docker call
+  die.
+- The sender's credential is an Entra token rather than an AWS SSO session, and
+  it lives roughly an hour.
+- A 401 partway through a workday is remedied the same way the SSO expiry is:
+  `az login`, then `make connect-refresh INSTANCE=<name>` re-opens the forward
+  from its recorded command.
 - `gd-env-setup-azure` drives this whole path for an agent.
 
 ### The Google Cloud engine path
 
-- An EC2 instance and an Azure virtual machine are the first two provisioned kinds of remote engine.
+- An EC2 instance and an Azure virtual machine are the first two provisioned
+  kinds of remote engine.
 - The third provisioned kind is a Google Cloud virtual machine.
-- Like the azure kind, this repository provisions it through Terragrunt, but against a different cloud and a different transport.
-- The deployment creates the custom-mode virtual network and subnetwork, the single ingress firewall rule (tcp on the daemon port from `35.235.240.0/20`, Google's documented IAP range), the Cloud Router and Cloud NAT that give the internal-only instance its egress path, the platform unit (a service account and the six per-instance Secret Manager secrets with their per-secret reader bindings), and the VM itself with its root and data disks.
-- The instance carries no external IP and no SSH surface anywhere: the docker API travels over an IAP TCP tunnel the gcloud CLI opens, whose remote end is the VM's internal address and whose local end is one loopback port gcloud multiplexes for every docker call.
-- The daemon binds every interface as rootless mTLS, because the tunnel terminates on nic0; the security boundary is the VPC's one ingress rule, not a bind address.
-- State storage is one GCS bucket per instance behind the gcs backend, ensured before the first Terragrunt run: the gcp counterpart of the per-instance S3 bucket and the azure storage account.
+- Like the azure kind, this repository provisions it through Terragrunt, but
+  against a different cloud and a different transport.
+- The deployment creates the custom-mode virtual network and subnetwork, the
+  single ingress firewall rule (tcp on the daemon port from `35.235.240.0/20`,
+  Google's documented IAP range), the Cloud Router and Cloud NAT that give the
+  internal-only instance its egress path, the platform unit (a service account
+  and the six per-instance Secret Manager secrets with their per-secret reader
+  bindings), and the VM itself with its root and data disks.
+- The instance carries no external IP and no SSH surface anywhere: the docker
+  API travels over an IAP TCP tunnel the gcloud CLI opens, whose remote end is
+  the VM's internal address and whose local end is one loopback port gcloud
+  multiplexes for every docker call.
+- The daemon binds every interface as rootless mTLS, because the tunnel
+  terminates on nic0; the security boundary is the VPC's one ingress rule, not a
+  bind address.
+- State storage is one GCS bucket per instance behind the gcs backend, ensured
+  before the first Terragrunt run: the gcp counterpart of the per-instance S3
+  bucket and the azure storage account.
 
-The lifecycle is the same targets the other provisioned kinds use, selected by `CLOUD=gcp` at scaffold time:
+The lifecycle is the same targets the other provisioned kinds use, selected by
+`CLOUD=gcp` at scaffold time:
 
-| Stage | Command |
-|---|---|
-| Scaffold the deployment | `make instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> ZONE=<zone>` (`VM_SIZE=` optional, default `e2-standard-2`; the region derives from the zone; `REGION=` and `AMI=` are EC2-only and refused here) |
-| Edit the deployment | edit the file `instance-init` wrote: machine type, volume sizes, CIDR blocks, tags |
-| Provision and converge | `make instance-deploy INSTANCE=<name>`: Terragrunt apply; ensures the state bucket, provisions the network with its one rule and the NAT, the platform unit and the VM, writes the engine address record, pushes secrets |
-| Open the tunnel | `make remote INSTANCE=<name>` (or `make connect-start INSTANCE=<name>`, which leaves the machine-wide context alone); the engine's own kind selects the IAP transport, so a gcp engine needs no variable |
-| Build and open | `make build INSTANCE=<name>`, then `make reopen INSTANCE=<name>` |
-| Pause to save cost | `make instance-stop INSTANCE=<name>`, later `make instance-start INSTANCE=<name>` (stop and start the VM; containers, volumes and checkouts survive) |
-| Retire | `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus cleanup of the local record, context, certificates and the six Secret Manager secrets; the state bucket survives, like the EC2 bucket |
+- Scaffold the deployment: `make instance-init INSTANCE=<name> CLOUD=gcp
+  PROJECT=<project-id> ZONE=<zone>` (`VM_SIZE=` optional, default
+  `e2-standard-2`; the region derives from the zone; `REGION=` and `AMI=` are
+  EC2-only and refused here)
+- Edit the deployment: edit the file `instance-init` wrote: machine type, volume
+  sizes, CIDR blocks, tags
+- Provision and converge: `make instance-deploy INSTANCE=<name>`: Terragrunt
+  apply; ensures the state bucket, provisions the network with its one rule and
+  the NAT, the platform unit and the VM, writes the engine address record,
+  pushes secrets
+- Open the tunnel: `make remote INSTANCE=<name>` (or
+  `make connect-start INSTANCE=<name>`, which leaves the machine-wide context
+  alone); the engine's own kind selects the IAP transport, so a gcp engine needs
+  no variable
+- Build and open: `make build INSTANCE=<name>`, then
+  `make reopen INSTANCE=<name>`
+- Pause to save cost: `make instance-stop INSTANCE=<name>`, later
+  `make instance-start INSTANCE=<name>` (stop and start the VM; containers,
+  volumes and checkouts survive)
+- Retire: `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus
+  cleanup of the local record, context, certificates and the six Secret Manager
+  secrets; the state bucket survives, like the EC2 bucket
 
 The connect flow is the gcloud one:
 
-- The tunnel is gcloud's own process (`gcloud compute start-iap-tunnel`), authenticated with the operator's ambient `gcloud auth login` session: gcloud identity, then IAP, then the VM's nic0, then mTLS at the daemon.
-- gcloud owns the token and the listener: there is no token cache of ours to refresh, and IAP ends idle sessions at roughly an hour while gcloud reestablishes the local listener on its own.
-- An expired gcloud session kills the tunnel child; the remedy is `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`.
-- The boot-applied material model differs from the install-on-demand one the other kinds use: the VM's startup script fetches the TLS material at every boot, applies it only when its checksum has drifted from the published one, and restarts the daemon only then. A rotation reboots the daemon only on drift, and `make cert-install INSTANCE=<name>` waits on the guest attributes (`general-dev/tls-checksum`, `general-dev/provisioned`) that report the result.
+- The tunnel is gcloud's own process (`gcloud compute start-iap-tunnel`),
+  authenticated with the operator's ambient `gcloud auth login` session: gcloud
+  identity, then IAP, then the VM's nic0, then mTLS at the daemon.
+- gcloud owns the token and the listener: there is no token cache of ours to
+  refresh, and IAP ends idle sessions at roughly an hour while gcloud
+  reestablishes the local listener on its own.
+- An expired gcloud session kills the tunnel child; the remedy is
+  `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`.
+- The boot-applied material model differs from the install-on-demand one the
+  other kinds use: the VM's startup script fetches the TLS material at every
+  boot, applies it only when its checksum has drifted from the published one,
+  and restarts the daemon only then. A rotation reboots the daemon only on
+  drift, and `make cert-install INSTANCE=<name>` waits on the guest attributes
+  (`general-dev/tls-checksum`, `general-dev/provisioned`) that report the
+  result.
 
 Troubleshooting entries specific to this kind:
 
 - **The tunnel child dies with an expired session.**
-  - Symptom: `make connect-status INSTANCE=<name>` reports the daemon gone, and its log names an authorization failure.
-  - Cause: the ambient gcloud session expired; the tunnel authenticates with it on every dial.
-  - Fix: `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`, which re-opens the forward from its recorded command with a fresh session.
+  - Symptom: `make connect-status INSTANCE=<name>` reports the daemon gone, and
+    its log names an authorization failure.
+  - Cause: the ambient gcloud session expired; the tunnel authenticates with it
+    on every dial.
+  - Fix: `gcloud auth login`, then `make connect-refresh INSTANCE=<name>`, which
+    re-opens the forward from its recorded command with a fresh session.
 - **The VM is TERMINATED.**
   - Symptom: every gcp probe dashes, or a connect names the VM not running.
-  - Cause: the instance was stopped, deliberately with `make instance-stop` or by a project idle policy.
-  - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits for the startup script's `general-dev/provisioned` marker, then `make remote INSTANCE=<name>` re-opens the tunnel.
+  - Cause: the instance was stopped, deliberately with `make instance-stop` or
+    by a project idle policy.
+  - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits for the
+    startup script's `general-dev/provisioned` marker, then
+    `make remote INSTANCE=<name>` re-opens the tunnel.
 - **An attribute wait times out naming `general-dev/error` content.**
-  - Symptom: `make cert-install INSTANCE=<name>` or `make instance-start INSTANCE=<name>` fails after its bounded wait, carrying the VM's own diagnostic from the `general-dev/error` guest attribute.
-  - Cause: the VM's startup script failed at the step the diagnostic names, typically a missing secret, a denied binding or a metadata read.
-  - Fix: resolve the named cause in the project (publish the material, repair the binding), then re-run the same command; the serial console carries the same log (`gcloud compute instances get-serial-port-output <vm> --zone <zone>`).
+  - Symptom: `make cert-install INSTANCE=<name>` or
+    `make instance-start INSTANCE=<name>` fails after its bounded wait, carrying
+    the VM's own diagnostic from the `general-dev/error` guest attribute.
+  - Cause: the VM's startup script failed at the step the diagnostic names,
+    typically a missing secret, a denied binding or a metadata read.
+  - Fix: resolve the named cause in the project (publish the material, repair
+    the binding), then re-run the same command; the serial console carries the
+    same log
+    (`gcloud compute instances get-serial-port-output <vm> --zone <zone>`).
 - **An idle tunnel drop mid-session.**
-  - Symptom: a docker call hangs once and then answers, or `make connect-status` shows a fresh listener.
-  - Cause: IAP ends idle sessions at roughly an hour, and gcloud reestablishes the local listener on its own.
-  - Fix: none; keep working. A call that dies exactly at a drop boundary is retried by re-running it.
+  - Symptom: a docker call hangs once and then answers, or
+    `make connect-status INSTANCE=<name>` shows a fresh listener.
+  - Cause: IAP ends idle sessions at roughly an hour, and gcloud reestablishes
+    the local listener on its own.
+  - Fix: none; keep working. A call that dies exactly at a drop boundary is
+    retried by re-running it.
 
 - `gd-env-setup-gcp` drives this whole path for an agent.
 
 ### What scaffold and deploy do
 
-- `make instance-init INSTANCE=<name>` writes the one file a new instance requires, `remote-instances/<name>/terragrunt.hcl`, from a template carrying the default sizing and a freshly allocated CIDR block, then prints the commonly edited inputs.
+- `make instance-init INSTANCE=<name>` writes the one file a new instance
+  requires, `remote-instances/<name>/terragrunt.hcl`, from a template carrying
+  the default sizing and a freshly allocated CIDR block, then prints the
+  commonly edited inputs.
 - It never runs Terragrunt.
-- The scaffold stays local to this checkout: `instance-init` also appends `remote-instances/<name>/` to the repository `.gitignore`, so the directory never appears in `git status`.
-- To track a deployment deliberately, delete that appended line and commit the directory.
-- On the EC2 kind, `instance-init`'s `REGION=` option selects only where the default AMI and availability zone are looked up; the deployment region is `REMOTE_AWS_REGION`, which every Terragrunt-running target requires with no default.
-- On the azure kind, `REGION=` is refused and the deployment's placement is the `LOCATION=` the scaffold carries as an input; no `REMOTE_AWS_REGION` is demanded of azure commands.
-- On the gcp kind, `REGION=` and `AMI=` are refused the same way: the placement is the `PROJECT=` and `ZONE=` the scaffold carries as inputs, the region derives from the zone, and no `REMOTE_AWS_REGION` is demanded of gcp commands.
+- The scaffold stays local to this checkout: `instance-init` also appends
+  `remote-instances/<name>/` to the repository `.gitignore`, so the directory
+  never appears in `git status`.
+- To track a deployment deliberately, delete that appended line and commit the
+  directory.
+- On the EC2 kind, `instance-init`'s `REGION=` option selects only where the
+  default AMI and availability zone are looked up; the deployment region is
+  `REMOTE_AWS_REGION`, which every Terragrunt-running target requires with no
+  default.
+- On the azure kind, `REGION=` is refused and the deployment's placement is the
+  `LOCATION=` the scaffold carries as an input; no `REMOTE_AWS_REGION` is
+  demanded of azure commands.
+- On the gcp kind, `REGION=` and `AMI=` are refused the same way: the placement
+  is the `PROJECT=` and `ZONE=` the scaffold carries as inputs, the region
+  derives from the zone, and no `REMOTE_AWS_REGION` is demanded of gcp commands.
 
-- `make instance-deploy INSTANCE=<name>` converges the instance: terragrunt init (bootstrapping the EC2 instance's state bucket on the very first run, or ensuring the azure instance's state storage account, or ensuring the gcp instance's state bucket), validate, a plan guarded against accidental replacement, apply of exactly the guarded plan, then follow-ups.
-- The follow-ups run only when a status probe reports the corresponding piece missing: recording the applied address (the EC2 id, or the engine-address record written from the terragrunt outputs on the azure and gcp kinds), issuing and publishing the certificate material, and pushing secrets.
-- When the material is already present, the steps are skipped entirely, so a deploy never restarts a live daemon; renewals are manual, via `make cert-status`.
-- The replacement guard is the safety net worth knowing: a plan that would replace or destroy resources is refused unless `CONFIRM=replace` is set, naming the offending plan lines (see Troubleshooting).
+- `make instance-deploy INSTANCE=<name>` converges the instance: terragrunt init
+  (bootstrapping the EC2 instance's state bucket on the very first run, or
+  ensuring the azure instance's state storage account, or ensuring the gcp
+  instance's state bucket), validate, a plan guarded against accidental
+  replacement, apply of exactly the guarded plan, then follow-ups.
+- The follow-ups run only when a status probe reports the corresponding piece
+  missing: recording the applied address (the EC2 id, or the engine-address
+  record written from the terragrunt outputs on the azure and gcp kinds),
+  issuing and publishing the certificate material, and pushing secrets.
+- When the material is already present, the steps are skipped entirely, so a
+  deploy never restarts a live daemon; renewals are manual, via
+  `make cert-status`.
+- The replacement guard is the safety net worth knowing: a plan that would
+  replace or destroy resources is refused unless `CONFIRM=replace` is set,
+  naming the offending plan lines (see Troubleshooting).
 
 ### Why mutual TLS, and what the certificates are for
 
-- Two independent factors stack up between this machine and the docker daemon, each answering a different question.
-- On the EC2 kind, IAM authorizes the SSM session: the `ssm:StartSession` grant decides who may open the port forward at all, and removing it is the only revocation mechanism the platform has.
-- On the azure kind, Entra authorizes the sender half the same way: the Azure Relay Sender role decides who may couple to the hybrid connection at all, and removing it, or deleting the hybrid connection itself, is that kind's revocation mechanism.
-- On the gcp kind, IAM authorizes the tunnel the same way: the operator's Owner grant, or the narrow `roles/iap.tunnelResourceAccessor` role, decides who may open the IAP tunnel at all, and removing it is that kind's revocation mechanism.
-- The certificates then authenticate the docker API itself, in both directions, on top of that forward: the daemon presents a server certificate the client verifies, and the client presents a certificate the daemon verifies against the CA it holds.
+- Two independent factors stack up between this machine and the docker daemon,
+  each answering a different question.
+- On the EC2 kind, IAM authorizes the SSM session: the `ssm:StartSession` grant
+  decides who may open the port forward at all, and removing it is the only
+  revocation mechanism the platform has.
+- On the azure kind, Entra authorizes the sender half the same way: the Azure
+  Relay Sender role decides who may couple to the hybrid connection at all, and
+  removing it, or deleting the hybrid connection itself, is that kind's
+  revocation mechanism.
+- On the gcp kind, IAM authorizes the tunnel the same way: the operator's Owner
+  grant, or the narrow `roles/iap.tunnelResourceAccessor` role, decides who may
+  open the IAP tunnel at all, and removing it is that kind's revocation
+  mechanism.
+- The certificates then authenticate the docker API itself, in both directions,
+  on top of that forward: the daemon presents a server certificate the client
+  verifies, and the client presents a certificate the daemon verifies against
+  the CA it holds.
 - Neither factor substitutes for the other.
-- A valid SSO or Entra identity alone commands nothing, and a copied client certificate is inert without a forward the cloud authorizes.
+- A valid SSO or Entra identity alone commands nothing, and a copied client
+  certificate is inert without a forward the cloud authorizes.
 
-- Certificate material lives per instance under `~/.docker/certs/<name>/` (or `$DOCKER_CONFIG/certs/<name>/`).
-- The same directory holds the instance's recorded EC2 id: an `instance-id` file written by `make instance-link` and, automatically, by `make instance-deploy`, read by every remote target's resolver, so no id variable is ever set by hand, and an id dies with its instance.
-- `make cert-status` reports client and CA expiry per instance, for the remote engines only: EC2 and azure both carry TLS material locally, and an ssh engine has none, so only an ssh engine is refused.
-- A renewal is a deliberate, manual step and touches nothing on the running instance, because the daemon accepts any client certificate that chains to its CA.
+- Certificate material lives per instance under `~/.docker/certs/<name>/` (or
+  `$DOCKER_CONFIG/certs/<name>/`).
+- The same directory holds the instance's recorded EC2 id: an `instance-id` file
+  written by `make instance-link` and, automatically, by `make instance-deploy`,
+  read by every remote target's resolver, so no id variable is ever set by hand,
+  and an id dies with its instance.
+- `make cert-status` reports client and CA expiry per instance, for the remote
+  engines only: EC2 and azure both carry TLS material locally, and an ssh engine
+  has none, so only an ssh engine is refused.
+- A renewal is a deliberate, manual step and touches nothing on the running
+  instance, because the daemon accepts any client certificate that chains to its
+  CA.
 
 ### Stop, start and destroy
 
-- `make instance-stop INSTANCE=<name>` stops the instance's VM and waits until its platform reports it down (EC2 `stopped`, azure `PowerState/deallocated`, gcp `TERMINATED`).
-- `make instance-start INSTANCE=<name>` starts it again and waits for its engine agent to report ready (the EC2 SSM agent's `Online`, the azure VM agent's `Ready`, or the gcp startup script's `general-dev/provisioned` marker).
-- Everything on the instance survives the cycle: containers, images, volumes, the cloned checkouts.
-- The port forward does not survive it; open the forward again after a start with `make remote INSTANCE=<name>`.
-- If connecting then still fails, reinstall the daemon's TLS material with `make cert-install INSTANCE=<name>`.
+- `make instance-stop INSTANCE=<name>` stops the instance's VM and waits until
+  its platform reports it down (EC2 `stopped`, azure `PowerState/deallocated`,
+  gcp `TERMINATED`).
+- `make instance-start INSTANCE=<name>` starts it again and waits for its engine
+  agent to report ready (the EC2 SSM agent's `Online`, the azure VM agent's
+  `Ready`, or the gcp startup script's `general-dev/provisioned` marker).
+- Everything on the instance survives the cycle: containers, images, volumes,
+  the cloned checkouts.
+- The port forward does not survive it; open the forward again after a start
+  with `make remote INSTANCE=<name>`.
+- If connecting then still fails, reinstall the daemon's TLS material with
+  `make cert-install INSTANCE=<name>`.
 
-- `make instance-destroy INSTANCE=<name>` runs terragrunt destroy for that instance, then cleans up everything Terragrunt does not know about: for an EC2 instance its Parameter Store parameters, for a gcp instance its six Secret Manager secrets, and for every kind its docker context and its certificate directory (the recorded id file included; on the azure and gcp kinds the same directory carries the engine-address record).
-- `ALL=1` destroys every configured instance, and only that form requires `CONFIRM=destroy`, because a typo'd ALL should never be all it takes to end the fleet.
+- `make instance-destroy INSTANCE=<name>` runs terragrunt destroy for that
+  instance, then cleans up everything Terragrunt does not know about: for an EC2
+  instance its Parameter Store parameters, for a gcp instance its six Secret
+  Manager secrets, and for every kind its docker context and its certificate
+  directory (the recorded id file included; on the azure and gcp kinds the same
+  directory carries the engine-address record).
+- `ALL=1` destroys every configured instance, and only that form requires
+  `CONFIRM=destroy`, because a typo'd ALL should never be all it takes to end
+  the fleet.
 
-- Each instance owns its remote-state store, and it stands outside that instance's lifecycle: one store per instance, named from `remote-instances/root.hcl`'s own template and a committed suffix.
-- The EC2 kind's S3 bucket is `tg-state-<instance-name>-<region>-<account-id>-<suffix>`.
-- The azure kind's storage account composes its lowercase-alphanumeric form from the same per-instance naming idea, holding a `tfstate` blob container in a dedicated `rg-<instance>-state` resource group.
-- The gcp kind's bucket composes its `gdstate-<sanitized-instance>-<digest>` form from the same idea, in the project the deployment targets.
+- Each instance owns its remote-state store, and it stands outside that
+  instance's lifecycle: one store per instance, named from
+  `remote-instances/root.hcl`'s own template and a committed suffix.
+- The EC2 kind's S3 bucket is
+  `tg-state-<instance-name>-<region>-<account-id>-<suffix>`.
+- The azure kind's storage account composes its lowercase-alphanumeric form from
+  the same per-instance naming idea, holding a `tfstate` blob container in a
+  dedicated `rg-<instance>-state` resource group.
+- The gcp kind's bucket composes its `gdstate-<sanitized-instance>-<digest>`
+  form from the same idea, in the project the deployment targets.
 - No destroy target deletes it; two targets manage the stores instead, per kind.
-- `make bucket-list` shows every store the fleet's template matches and marks the ones a configured instance owns.
-- `make bucket-delete INSTANCE=<name>` purges and deletes one; `ALL=1` deletes every store in the fleet and additionally requires `CONFIRM=delete`, because it takes every instance's state history with it.
-- The surfaces are per kind: an all-EC2 fleet answers to the aws CLI and needs `REMOTE_AWS_REGION`; an all-azure fleet answers to the az CLI; an all-gcp fleet answers to the gcloud CLI.
-- A fleet mixing the kinds is refused naming them, so the per-kind forms run on a fleet configured for one kind at a time.
+- `make bucket-list` shows every store the fleet's template matches and marks
+  the ones a configured instance owns.
+- `make bucket-delete INSTANCE=<name>` purges and deletes one; `ALL=1` deletes
+  every store in the fleet and additionally requires `CONFIRM=delete`, because
+  it takes every instance's state history with it.
+- The surfaces are per kind: an all-EC2 fleet answers to the aws CLI and needs
+  `REMOTE_AWS_REGION`; an all-azure fleet answers to the az CLI; an all-gcp
+  fleet answers to the gcloud CLI.
+- A fleet mixing the kinds is refused naming them, so the per-kind forms run on
+  a fleet configured for one kind at a time.
 
 ### Working with several engines at once
 
-- Every instance's port forward is its own: each instance's docker context records an allocated local port, so forwards for several instances coexist alongside the laptop's own engine without colliding.
+- Every instance's port forward is its own: each instance's docker context
+  records an allocated local port, so forwards for several instances coexist
+  alongside the laptop's own engine without colliding.
 - That is what makes the `ENGINE` variable work.
-- `ENGINE` addresses one engine explicitly instead of following the machine-wide active docker context, so parallel terminals can drive different engines concurrently without any of them switching the context the others share.
+- `ENGINE` addresses one engine explicitly instead of following the machine-wide
+  active docker context, so parallel terminals can drive different engines
+  concurrently without any of them switching the context the others share.
 
-`ENGINE=local` names this machine's engine; any other value names an instance under `remote-instances/`.
+`ENGINE=local` names this machine's engine; any other value names an instance
+under `remote-instances/`.
 
 Both spellings below are the same command:
 
@@ -503,119 +849,222 @@ ENGINE=acme make status
 ```
 
 - Unset, every target behaves as before and follows the active context.
-- Set, every docker call the target makes is aimed at the engine it names: one terminal can run `make build ENGINE=local` while another runs `make build ENGINE=acme`, and a third drives a second instance.
-- Each remote engine needs its forward open first: `make remote INSTANCE=<name>` opens it as a background daemon and returns once docker answers through it (the engine's own kind picks the transport, per the ssh engine path above, so an ssh engine needs no variable).
-- Later, `make connect-start ENGINE=<name>` re-opens a single forward without touching what other terminals see.
-- The forward daemon's lifecycle has its own targets: `make connect-status INSTANCE=<name>` (or `ALL=1`) reports pid, port and whether the tunnel answers; `make connect-stop` closes one or every forward; `make connect-refresh` stops and reopens from the recorded command when an SSO session expires or a tunnel drops; `make connect-list` shows the roster.
+- Set, every docker call the target makes is aimed at the engine it names: one
+  terminal can run `make build ENGINE=local` while another runs
+  `make build ENGINE=acme`, and a third drives a second instance.
+- Each remote engine needs its forward open first: `make remote INSTANCE=<name>`
+  opens it as a background daemon and returns once docker answers through it
+  (the engine's own kind picks the transport, per the ssh engine path above, so
+  an ssh engine needs no variable).
+- Later, `make connect-start ENGINE=<name>` re-opens a single forward without
+  touching what other terminals see.
+- The forward daemon's lifecycle has its own targets:
+  `make connect-status INSTANCE=<name>` (or `ALL=1`) reports pid, port and
+  whether the tunnel answers; `make connect-stop` closes one or every forward;
+  `make connect-refresh` stops and reopens from the recorded command when an SSO
+  session expires or a tunnel drops; `make connect-list` shows the roster.
 - `make list-instances` shows the forward port each instance's context records.
 
-- VS Code is per engine by attachment, not by switching: a window attaches to the container it was opened against, wherever that container lives.
-- Run one window per engine and attach each to the container on that engine; `ENGINE` changes what `make` addresses, never what an open window talks to.
+- VS Code is per engine by attachment, not by switching: a window attaches to
+  the container it was opened against, wherever that container lives.
+- Run one window per engine and attach each to the container on that engine;
+  `ENGINE` changes what `make` addresses, never what an open window talks to.
 
-- Three targets refuse under `ENGINE` with exit code 2: `make local`, `make disconnect` and `make remote`.
-- They switch the machine-wide docker context, which is exactly what `ENGINE` exists to avoid: under it, every call is already aimed at the named engine and nothing needs switching.
-- For the same reason, a run that names two different engines (`INSTANCE=a ENGINE=b`) is refused before any work happens.
+- Three targets refuse under `ENGINE` with exit code 2: `make local`,
+  `make disconnect` and `make remote`.
+- They switch the machine-wide docker context, which is exactly what `ENGINE`
+  exists to avoid: under it, every call is already aimed at the named engine and
+  nothing needs switching.
+- For the same reason, a run that names two different engines
+  (`INSTANCE=a ENGINE=b`) is refused before any work happens.
 
 ## Agent skills
 
-- The steps above reach a human through make; the same surface reaches an AI agent through the `gd-` skill roster shipped in this checkout.
-- Every skill lives in one canonical place, `.agents/skills/<name>/SKILL.md`, prefixed `gd-` so the names are agent-agnostic.
-- Every skill drives the same targets this runbook states, asking for what it needs, verifying each step, and refusing to guess.
-- The roster, its families and its coverage guarantee are [skills.md](skills.md).
+- The steps above reach a human through make; the same surface reaches an AI
+  agent through the `gd-` skill roster shipped in this checkout.
+- Every skill lives in one canonical place, `.agents/skills/<name>/SKILL.md`,
+  prefixed `gd-` so the names are agent-agnostic.
+- Every skill drives the same targets this runbook states, asking for what it
+  needs, verifying each step, and refusing to guess.
+- The roster, its families and its coverage guarantee are
+  [skills.md](skills.md).
 
-Inside this checkout opencode already sees the roster, with nothing to install, because it reads `.agents/skills` natively. Claude Code gets the roster from the released plugin, described in [skills.md](skills.md)'s "Releasing the plugin" section, and can load this checkout for one session with `claude --plugin-dir`.
+Inside this checkout opencode already sees the roster, with nothing to install,
+because it reads `.agents/skills` natively. Claude Code gets the roster from the
+released plugin, described in [skills.md](skills.md)'s "Releasing the plugin"
+section, and can load this checkout for one session with `claude --plugin-dir`.
 
-To reach the roster from an opencode launched outside this checkout, wire it once on this Mac:
+To reach the roster from an opencode launched outside this checkout, wire it
+once on this Mac:
 
 ```sh
-make skills-install                            # opencode global scope; Claude Code reports the released plugin
-make skills-install AGENT=opencode             # opencode only
-make skills-install AGENT=claude SCOPE=runtime # print the Claude Code one-session load
+# opencode global scope; Claude Code reports the released plugin
+make skills-install
+# opencode only
+make skills-install AGENT=opencode
+# print the Claude Code one-session load
+make skills-install AGENT=claude SCOPE=runtime
 ```
 
-- `SCOPE=global` (the default) creates one symlink named `general-dev-skills` in opencode's user-level skill directory, pointing at this checkout.
-- `make skills-remove` deletes only a link resolving inside this repository, so your personal skills are never touched.
+- `SCOPE=global` (the default) creates one symlink named `general-dev-skills` in
+  opencode's user-level skill directory, pointing at this checkout.
+- `make skills-remove` deletes only a link resolving inside this repository, so
+  your personal skills are never touched.
 - `make skills-list` reports the state per agent and scope.
-- The project and runtime scopes are described with the full AGENT x SCOPE matrix in [skills.md](skills.md)'s "Installing for agents" section.
+- The project and runtime scopes are described with the full AGENT x SCOPE
+  matrix in [skills.md](skills.md)'s "Installing for agents" section.
 
 ## Troubleshooting
 
 - **Ruff or Python logs `spawn .venv/bin/python ENOENT`.**
-  - Symptom: the container's Ruff log shows the error and falls back to its bundled binary.
-  - Cause: a host-OS virtual environment created inside the workspace. The directory is bind-mounted into the Linux container as-is, and the extensions resolve `.venv/bin/python`, whose symlinks point at the macOS Python.
-  - The repository's Makefile already redirects uv's project environment outside the workspace (`UV_PROJECT_ENVIRONMENT` in the Makefile), so this only happens after a bare `uv run` in the repository root.
-  - Fix: delete the `.venv` directory and run the work through the Makefile (for example `make test`) instead of a bare `uv run`.
+  - Symptom: the container's Ruff log shows the error and falls back to its
+    bundled binary.
+  - Cause: a host-OS virtual environment created inside the workspace. The
+    directory is bind-mounted into the Linux container as-is, and the extensions
+    resolve `.venv/bin/python`, whose symlinks point at the macOS Python.
+  - The repository's Makefile already redirects uv's project environment outside
+    the workspace (`UV_PROJECT_ENVIRONMENT` in the Makefile), so this only
+    happens after a bare `uv run` in the repository root.
+  - Fix: delete the `.venv` directory and run the work through the Makefile (for
+    example `make test`) instead of a bare `uv run`.
 
 - **An AWS credential expired.**
-  - Symptom: opening a shell prints `notice: <NAME> expired; refresh with: make push-creds` on stderr, and the AWS variables are absent from that shell.
-  - The fragment's guard exports nothing past expiry rather than exporting stale values.
-  - Fix: re-login the host's session if it lapsed (`aws sso login --profile <profile>`), then run `make push-creds`, or `make up`, which pushes as part of its normal work, and open a new shell.
+  - Symptom: opening a shell prints
+    `notice: <NAME> expired; refresh with: make push-creds` on stderr, and the
+    AWS variables are absent from that shell.
+  - The fragment's guard exports nothing past expiry rather than exporting stale
+    values.
+  - Fix: re-login the host's session if it lapsed
+    (`aws sso login --profile <profile>`), then run `make push-creds`, or
+    `make up`, which pushes as part of its normal work, and open a new shell.
 
 - **A keychain item is missing.**
-  - Symptom: `make build` or `make push-creds` aborts with `cannot resolve <NAME> from the keychain source`, naming the keychain service and the command that failed.
-  - Because the push is the build's last step, the container is otherwise complete and no rebuild is needed.
-  - Fix: `make creds-init` stores the item (the error message says so), then re-run `make push-creds`.
-  - An item that exists with an empty password counts as missing; creds-init stores over it.
+  - Symptom: `make build` or `make push-creds` aborts with
+    `cannot resolve <NAME> from the keychain source`, naming the keychain
+    service and the command that failed.
+  - Because the push is the build's last step, the container is otherwise
+    complete and no rebuild is needed.
+  - Fix: `make creds-init` stores the item (the error message says so), then
+    re-run `make push-creds`.
+  - An item that exists with an empty password counts as missing; creds-init
+    stores over it.
 
 - **The scanner blocked a commit.**
-  - Symptom: pre-commit (or `make lint-secrets`) fails with a finding naming a hostcreds credential.
-  - `make lint-secrets` compares every scanned line against the real values resolved from this machine's manifest, so a pasted fragment or an accidentally committed value is caught even when it matches no generic pattern.
+  - Symptom: pre-commit (or `make lint-secrets`) fails with a finding naming a
+    hostcreds credential.
+  - `make lint-secrets` compares every scanned line against the real values
+    resolved from this machine's manifest, so a pasted fragment or an
+    accidentally committed value is caught even when it matches no generic
+    pattern.
   - The finding never prints the value.
-  - Fix: remove the value from what is being committed; it already lives in the keychain and travels by push, so nothing needs it in git.
-  - There is no ignore list and no suppression annotation: a finding is either real, and fixed, or a suspected false positive requiring human review.
+  - Fix: remove the value from what is being committed; it already lives in the
+    keychain and travels by push, so nothing needs it in git.
+  - There is no ignore list and no suppression annotation: a finding is either
+    real, and fixed, or a suspected false positive requiring human review.
 
 - **A deploy refuses with "this plan replaces or destroys resources".**
-  - Symptom: `make instance-deploy INSTANCE=<name>` stops before applying and prints the offending plan lines (`must be replaced`, or a `Plan:` line counting resources to destroy).
-  - Cause: an edit to the per-instance file forces Terraform to replace a resource that exists.
-  - What dies if you proceed: the current EC2 instance and its volumes, and with them every container on that engine and the cloned checkout in its volume; unpushed work goes with it.
-  - Deploy converges the fresh instance it creates, but it cannot bring data back.
-  - Fix: push anything worth keeping from the container first (`make exec`), then re-run deliberately with `make instance-deploy INSTANCE=<name> CONFIRM=replace`.
+  - Symptom: `make instance-deploy INSTANCE=<name>` stops before applying and
+    prints the offending plan lines (`must be replaced`, or a `Plan:` line
+    counting resources to destroy).
+  - Cause: an edit to the per-instance file forces Terraform to replace a
+    resource that exists.
+  - What dies if you proceed: the current EC2 instance and its volumes, and with
+    them every container on that engine and the cloned checkout in its volume;
+    unpushed work goes with it.
+  - Deploy converges the fresh instance it creates, but it cannot bring data
+    back.
+  - Fix: push anything worth keeping from the container first (`make exec`),
+    then re-run deliberately with
+    `make instance-deploy INSTANCE=<name> CONFIRM=replace`.
   - A plan that only changes resources in place never reaches this guard.
 
 - **`make instance-destroy ALL=1` refuses.**
   - Symptom: exit 1 with "ALL=1 destroys every configured instance; confirm it".
-  - Cause: the fleet-wide form destroys every instance under `remote-instances/` and demands an explicit confirmation for exactly that reason.
-  - Fix: if a fleet teardown is meant, `make instance-destroy ALL=1 CONFIRM=destroy`; to end one instance, `make instance-destroy INSTANCE=<name>`, which needs no confirmation.
+  - Cause: the fleet-wide form destroys every instance under `remote-instances/`
+    and demands an explicit confirmation for exactly that reason.
+  - Fix: if a fleet teardown is meant,
+    `make instance-destroy ALL=1 CONFIRM=destroy`; to end one instance,
+    `make instance-destroy INSTANCE=<name>`, which needs no confirmation.
 
 - **A remote target reports the engine unreachable, or no recorded id.**
-  - Symptom: `make connect-start` or any docker call against the remote context fails with a connection diagnosis, or names a missing recorded id.
-  - Cause: the SSM port forward is not open. It lives in the terminal that ran `make remote INSTANCE=<name>` and dies when that terminal is interrupted, when the laptop sleeps, or when the SSO session lapses.
-  - Fix: open or refresh the forward for that instance (`make remote INSTANCE=<name>`, after `aws sso login --profile <profile>` if the session expired), then retry.
-  - If the failure instead names a missing recorded id, record it with `make instance-link INSTANCE=<name> INSTANCE_ID=<id>`, or re-run `make instance-deploy INSTANCE=<name>`, which records the id automatically.
-  - `make list-instances` shows the forward port each instance's context records.
+  - Symptom: `make connect-start` or any docker call against the remote context
+    fails with a connection diagnosis, or names a missing recorded id.
+  - Cause: the SSM port forward is not open. It lives in the terminal that ran
+    `make remote INSTANCE=<name>` and dies when that terminal is interrupted,
+    when the laptop sleeps, or when the SSO session lapses.
+  - Fix: open or refresh the forward for that instance
+    (`make remote INSTANCE=<name>`, after `aws sso login --profile <profile>` if
+    the session expired), then retry.
+  - If the failure instead names a missing recorded id, record it with
+    `make instance-link INSTANCE=<name> INSTANCE_ID=<id>`, or re-run
+    `make instance-deploy INSTANCE=<name>`, which records the id automatically.
+  - `make list-instances` shows the forward port each instance's context
+    records.
 
 - **An azure connect fails with 401.**
-  - Symptom: `make connect-start INSTANCE=<name>` against an azure engine prints an authorization refusal naming the relay and a 401.
-  - Cause: the Entra token the sender presents has expired; it lives roughly an hour.
-  - Fix: `az login`, then `make connect-refresh INSTANCE=<name>`, which re-opens the forward from its recorded command with a fresh token.
+  - Symptom: `make connect-start INSTANCE=<name>` against an azure engine prints
+    an authorization refusal naming the relay and a 401.
+  - Cause: the Entra token the sender presents has expired; it lives roughly an
+    hour.
+  - Fix: `az login`, then `make connect-refresh INSTANCE=<name>`, which re-opens
+    the forward from its recorded command with a fresh token.
 
 - **The azure relay answers 404, no listener.**
-  - Symptom: a connect or a docker call against an azure engine fails naming the hybrid connection and 404.
-  - Cause: the VM-side listener is not running. It stops itself after an idle stretch, because azure bills listener-hours while a connected listener exists.
-  - Fix: `make connect-start INSTANCE=<name>` starts the listener first (through one `az vm run-command invoke`), so run that rather than retrying whatever call surfaced the 404.
-  - `make connect-refresh` alone re-runs a recorded command and does not start the unit.
+  - Symptom: a connect or a docker call against an azure engine fails naming the
+    hybrid connection and 404.
+  - Cause: the VM-side listener is not running. It stops itself after an idle
+    stretch, because azure bills listener-hours while a connected listener
+    exists.
+  - Fix: `make connect-start INSTANCE=<name>` starts the listener first (through
+    one `az vm run-command invoke`), so run that rather than retrying whatever
+    call surfaced the 404.
+  - `make connect-refresh INSTANCE=<name>` alone re-runs a recorded command and
+    does not start the unit.
 
 - **The azure listener refuses to start.**
-  - Symptom: the run-command that `make connect-start` issues returns and the unit still reports inactive.
-  - Cause: something on the VM side (a stale unit, a package, an identity role) is keeping it down.
-  - Fix: read why the unit is not active with the same channel the start used: `az vm run-command invoke -g <resource-group> --vm-name <vm-name> --command-id RunShellScript --scripts "journalctl -u gd-relay -n 50 --no-pager"`, then take the action its output names.
+  - Symptom: the run-command that `make connect-start` issues returns and the
+    unit still reports inactive.
+  - Cause: something on the VM side (a stale unit, a package, an identity role)
+    is keeping it down.
+  - Fix: read why the unit is not active with the same channel the start used:
+    `az vm run-command invoke -g <resource-group> --vm-name <vm-name>
+    --command-id RunShellScript --scripts "journalctl -u gd-relay -n 50
+    --no-pager"`, then take the action its output names.
   - The resource group and VM name are in the instance's address record.
 
 - **The azure VM is deallocated.**
   - Symptom: every azure probe dashes, or a connect names the VM stopped.
-  - Cause: the instance was deallocated, deliberately with `make instance-stop` or by an idle policy on the subscription.
-  - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits until its agent reports ready, then `make remote INSTANCE=<name>` re-opens the forward.
+  - Cause: the instance was deallocated, deliberately with `make instance-stop`
+    or by an idle policy on the subscription.
+  - Fix: `make instance-start INSTANCE=<name>` starts the VM and waits until its
+    agent reports ready, then `make remote INSTANCE=<name>` re-opens the
+    forward.
 
 - **The deploy dies in `SubscriptionNotFound` on a storage create.**
-  - Symptom: `instance-deploy` fails while bootstrapping the state store, and the raw output is `(SubscriptionNotFound) Subscription <id> was not found.`
-  - Cause: a fresh subscription has the resource providers unregistered, and azure's error for it surfaces here first.
-  - Fix: register them, then re-run the deploy; the command block is in [azure-requirements.md](azure-requirements.md), section 2's once-per-subscription note.
+  - Symptom: `instance-deploy` fails while bootstrapping the state store, and
+    the raw output is `(SubscriptionNotFound) Subscription <id> was not found.`
+  - Cause: a fresh subscription has the resource providers unregistered, and
+    azure's error for it surfaces here first.
+  - Fix: register them, then re-run the deploy; the command block is in
+    [azure-requirements.md](azure-requirements.md), section 2's
+    once-per-subscription note.
 
 - **The apply dies in a VM quota or SKU error.**
-  - Symptom: `terragrunt apply` fails with `exceeding approved <family> Cores quota` (the subscription has a zero-core limit for that VM family) or `SkuNotAvailable` (the family has quota but the region has no capacity).
-  - Cause: azure rations VM families per region, and a fresh subscription starts at zero for most of them.
-  - Fix: pick a size whose family shows nonzero quota and no restriction (the check commands are in [azure-requirements.md](azure-requirements.md), section 2), then set `vm_size` (and `os_image_urn` for an x64 size) in the scaffolded `terragrunt.hcl` and re-run `make instance-deploy INSTANCE=<name>`.
+  - Symptom: `terragrunt apply` fails with
+    `exceeding approved <family> Cores quota` (the subscription has a zero-core
+    limit for that VM family) or `SkuNotAvailable` (the family has quota but the
+    region has no capacity).
+  - Cause: azure rations VM families per region, and a fresh subscription starts
+    at zero for most of them.
+  - Fix: pick a size whose family shows nonzero quota and no restriction (the
+    check commands are in [azure-requirements.md](azure-requirements.md),
+    section 2), then set `vm_size` (and `os_image_urn` for an x64 size) in the
+    scaffolded `terragrunt.hcl` and re-run
+    `make instance-deploy INSTANCE=<name>`.
 
 - **A deploy fails with `Error acquiring the state lock`.**
-  - Cause: a previous deploy was killed mid-plan and its Terragrunt state lock survived.
-  - Fix: the failed plan's printed output names the lock id; run `cd remote-instances/<name> && terragrunt force-unlock <lock-id>` with it, then re-run the deploy.
+  - Cause: a previous deploy was killed mid-plan and its Terragrunt state lock
+    survived.
+  - Fix: the failed plan's printed output names the lock id; run
+    `cd remote-instances/<name> && terragrunt force-unlock <lock-id>` with it,
+    then re-run the deploy.

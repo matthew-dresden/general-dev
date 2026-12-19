@@ -6,6 +6,9 @@ parses them. A strict json.load would reject a valid config, so full-line
 comments are stripped before parsing. Comments after a value on the same line
 are left alone deliberately, stripping those would need a real JSONC parser,
 and would risk mangling "https://..." inside a string.
+
+Handed no file at all it exits 1 with `ERROR: no files given`: an empty list means the
+caller lost its files, and that must not read as a pass.
 """
 
 from __future__ import annotations
@@ -33,6 +36,9 @@ def parse(path: str) -> str | None:
 
 
 def main(paths: list[str]) -> int:
+    if not paths:
+        print("ERROR: no files given", file=sys.stderr)
+        return 1
     failures = 0
     for path in paths:
         error = parse(path)

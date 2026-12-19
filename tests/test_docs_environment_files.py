@@ -23,13 +23,14 @@ E6-F2-S1-T4) have landed, so `_transport_module_env_var_names` (which
 derives its set from that namespace) sees all four. That derivation only
 proves a name belongs in the table; it cannot produce the richer facts
 `DEVCONTAINER_TRANSPORT`'s own row states -- its default, its two readers,
-its accepted values -- so `test_transport_table_documents_devcontainer_transport`
+its accepted values -- so `test_transport_list_documents_devcontainer_transport`
 still pins those directly, the same way `_SECRETS_FACTS` pins Secrets-section
 facts the code does not make derivable.
 
-`_markdown_table_first_column_names` is the row-walking and
-backtick-stripping logic `_transport_table_variable_names` needs once a
-header regex has isolated a table's row text.
+The variables of each section are a list in the document, one item per variable
+with its `Default` and `Defined in` cells nested under it, because a table row
+that long would not fit the 80-column line the markdown lint enforces.
+`_section_variable_records` reads that list through `markdown_blocks.records`.
 
 E6-F2-S1-T6 narrows `_assert_transport_landed_caveat_state` from a single
 `hasattr(transport, "resolve_transport")` branch to two independent
@@ -110,9 +111,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import _makefile_text, _normalize_whitespace, _removed_identifiers
+from conftest import _makefile_text, _removed_identifiers
 from devcontainer_config import repo, transport
 from gitignore_check import repo_root
+from markdown_blocks import Record, collapse, records, strip_code
 
 _DOC_RELATIVE_PATH = "docs/environment-files.md"
 
@@ -150,27 +152,7 @@ def _secrets_section_text() -> str:
 
 
 def _secrets_section_text_normalized() -> str:
-    return _normalize_whitespace(_secrets_section_text())
-
-
-def _markdown_table_first_column_names(table_body: str) -> tuple[str, ...]:
-    """The first-column cell of every data row in a rendered Markdown table body.
-
-    `table_body` is the row text a table-header regex's own capture group
-    already isolated (everything after the `|---|---|...|` separator line);
-    this function only walks those rows. Used by
-    `_transport_table_variable_names` (the `### Transport`
-    table) so the row-walking and backtick-stripping logic exists exactly
-    once, rather than as a copy that could silently diverge on the
-    next Markdown-table quirk the section's table grows.
-    """
-    names = []
-    for line in table_body.splitlines():
-        if not line.strip().startswith("|"):
-            continue
-        first_cell = line.split("|")[1].strip()
-        names.append(first_cell.strip("`"))
-    return tuple(names)
+    return collapse(_secrets_section_text())
 
 
 def test_retired_shell_env_caveat_is_absent() -> None:
@@ -355,9 +337,9 @@ def test_git_credential_still_documented_as_not_from_shell_env() -> None:
 
 _TRANSPORT_HEADING = "### Transport"
 
-_TRANSPORT_TABLE_PATTERN = re.compile(
-    r"\| *Variable *\| *Default *\| *Defined in *\|\n\|[-| ]+\|\n((?:\|.*\|\n?)+)"
-)
+# The nested cells a variable item carries, in the section's list form of the
+# `Variable | Default | Defined in` table.
+_VARIABLE_FIELDS = frozenset({"Default", "Defined in"})
 
 # "All three variables are optional" today, "All four variables ... are
 # optional" once this row lands: the word varies, the extraction must not
@@ -420,56 +402,37 @@ def _section_text(heading: str) -> str:
     return match.group(0)
 
 
-def _section_table_variable_names(heading: str) -> tuple[str, ...]:
-    """The first-column variable names of the rendered `Variable | Default |
-    Defined in` table under `heading`.
+def _section_variable_records(heading: str) -> list[Record]:
+    """The variable items of the `Variable | Default | Defined in` list under `heading`.
 
-    E8-F1-S1-T4 (round 2, code_review REVIEW_FAIL DRY): extracted from what
-    were previously two byte-identical copies, `_transport_table_variable_names`
-    and `_repo_table_variable_names`. Parses the actual Markdown table rather
-    than any list this module declares, so a table row added, removed, or
-    renamed in `docs/environment-files.md` changes what this function returns
-    on the very next test run.
+    Parses the document's own list rather than any list this module declares,
+    so a variable added, removed or renamed in `docs/environment-files.md`
+    changes what the readers below return on the very next test run. Only the
+    items whose nested cells are exactly `_VARIABLE_FIELDS` count, so a prose
+    bullet in the same section is never mistaken for a variable.
     """
     section = _section_text(heading)
-    table_match = _TRANSPORT_TABLE_PATTERN.search(section)
-    if table_match is None:
-        return ()
-    return _markdown_table_first_column_names(table_match.group(1))
+    return [record for record in records(section) if set(record.fields) == _VARIABLE_FIELDS]
 
 
-def _section_table_variable_defaults(heading: str) -> dict[str, str]:
-    """Maps each row's first-column variable name to its own second-column
-    (`Default`) cell, backtick-stripped, for the `Variable | Default |
-    Defined in` table under `heading`.
+def _section_variable_names(heading: str) -> tuple[str, ...]:
+    """The variable names, in document order, of the list under `heading`."""
+    return tuple(strip_code(record.first) for record in _section_variable_records(heading))
 
-    test_review WARN (round 2, echoed as an observation by code_review):
-    `test_repo_section_documents_repo_slug_git_timeout_seconds` previously
-    paired `_section_table_variable_names` (which only proves the ROW
-    exists) with a section-wide `expected_default_text in section` scan,
-    so a table cell mutated from `` `10` `` to `` `30` `` while the
-    surrounding prose still said `10` left that test green -- the default
-    was pinned to the SECTION, not to the ROW that is supposed to state
-    it. This function parses the identical table
-    `_section_table_variable_names` parses, keeping each row's second
-    column attached to its first, so a caller can assert on the row's own
-    cell instead of the section as a whole.
+
+def _section_variable_defaults(heading: str) -> dict[str, str]:
+    """Maps each variable name under `heading` to its own backtick-stripped `Default` cell.
+
+    `test_repo_section_documents_repo_slug_git_timeout_seconds` pairs
+    `_section_variable_names` (which only proves the item exists) with this
+    reader so the default is pinned to the item that states it, not to the
+    section as a whole: a cell changed from `` `10` `` to `` `30` `` while the
+    surrounding prose still said `10` must fail.
     """
-    section = _section_text(heading)
-    table_match = _TRANSPORT_TABLE_PATTERN.search(section)
-    if table_match is None:
-        return {}
-    defaults: dict[str, str] = {}
-    for line in table_match.group(1).splitlines():
-        if not line.strip().startswith("|"):
-            continue
-        cells = line.split("|")
-        if len(cells) < 3:
-            continue
-        name = cells[1].strip().strip("`")
-        default = cells[2].strip().strip("`")
-        defaults[name] = default
-    return defaults
+    return {
+        strip_code(record.first): strip_code(record.fields["Default"])
+        for record in _section_variable_records(heading)
+    }
 
 
 def _module_env_var_names(module: object) -> frozenset[str]:
@@ -499,12 +462,12 @@ def _transport_section_text() -> str:
 
 
 def _transport_section_text_normalized() -> str:
-    return _normalize_whitespace(_transport_section_text())
+    return collapse(_transport_section_text())
 
 
-def _transport_table_variable_names() -> tuple[str, ...]:
-    """The first-column variable names of the rendered `### Transport` table."""
-    return _section_table_variable_names(_TRANSPORT_HEADING)
+def _transport_variable_names() -> tuple[str, ...]:
+    """The variable names of the rendered `### Transport` list."""
+    return _section_variable_names(_TRANSPORT_HEADING)
 
 
 def _transport_module_env_var_names() -> frozenset[str]:
@@ -537,7 +500,7 @@ def test_transport_section_documents_every_transport_environment_variable() -> N
     literal exception is needed for it any more. The table's row still
     carries facts (the default, both readers, the accepted values) this
     name-only derivation cannot produce, which
-    `test_transport_table_documents_devcontainer_transport` below pins
+    `test_transport_list_documents_devcontainer_transport` below pins
     directly. What this test guards is that no variable the module reads
     today can silently drop out of the table without failing here by
     name.
@@ -547,7 +510,7 @@ def test_transport_section_documents_every_transport_environment_variable() -> N
         "no *_ENV_VAR constant found on devcontainer_config.transport's own namespace; "
         "the extraction may be stale."
     )
-    documented = set(_transport_table_variable_names())
+    documented = set(_transport_variable_names())
     undocumented = declared - documented
     assert not undocumented, (
         f"devcontainer_config.transport reads environment variable(s) that "
@@ -556,7 +519,7 @@ def test_transport_section_documents_every_transport_environment_variable() -> N
     )
 
 
-def test_transport_section_enumeration_matches_the_table() -> None:
+def test_transport_section_enumeration_matches_the_list() -> None:
     """AC-TEST-002: the closing sentence's stated count matches the table's row count.
 
     Extracts the stated word from the sentence and the actual row count
@@ -576,14 +539,14 @@ def test_transport_section_enumeration_matches_the_table() -> None:
         f"unrecognized enumeration word {word!r} in {_DOC_RELATIVE_PATH}'s "
         f"'{_TRANSPORT_HEADING}' section; extend _ENUMERATION_WORD_TO_COUNT."
     )
-    names = _transport_table_variable_names()
+    names = _transport_variable_names()
     assert stated_count == len(names), (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section states {word!r} variables "
         f"are optional but the table has {len(names)} row(s): {names!r}."
     )
 
 
-def test_transport_table_documents_devcontainer_transport() -> None:
+def test_transport_list_documents_devcontainer_transport() -> None:
     """AC-DOC-001: the `DEVCONTAINER_TRANSPORT` row states its default, accepted
     values and at least one of its two readers.
 
@@ -597,7 +560,7 @@ def test_transport_table_documents_devcontainer_transport() -> None:
     '## Secrets' section's `_SECRETS_FACTS` parametrized cases use for
     facts the code does not make derivable.
     """
-    names = _transport_table_variable_names()
+    names = _transport_variable_names()
     assert "DEVCONTAINER_TRANSPORT" in names, (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' table has no `DEVCONTAINER_TRANSPORT` "
         f"row: {names!r}."
@@ -630,7 +593,7 @@ def _connect_recipe_body() -> str:
     `_cert_status_recipe_body`); this is a fifth, file-local copy for
     `connect-start:`. A shared `_recipe_body(makefile_text, target)` helper in
     `tests/conftest.py`, which this module already imports `_makefile_text`
-    and `_normalize_whitespace` from, would let all five call sites share
+    and `collapse` from, would let all five call sites share
     one implementation. `tests/test_makefile_contract.py` and
     `tests/conftest.py` are outside this unit's Changes Manifest
     (`docs/environment-files.md` and this file only), so that extraction is
@@ -1479,34 +1442,32 @@ def _repo_section_text() -> str:
 
 
 def _repo_section_text_normalized() -> str:
-    return _normalize_whitespace(_repo_section_text())
+    return collapse(_repo_section_text())
 
 
-def _repo_table_variable_names() -> tuple[str, ...]:
-    """The first-column variable names of the rendered `### Repository slug
-    derivation` table.
+def _repo_variable_names() -> tuple[str, ...]:
+    """The variable names of the rendered `### Repository slug derivation` list.
 
-    Reuses `_TRANSPORT_TABLE_PATTERN` (via `_section_table_variable_names`):
-    the `### Transport` and `### Repository slug derivation` tables share the
-    identical `Variable | Default | Defined in` header shape, so one regex
-    serves both sections rather than a second, byte-for-byte copy of it.
+    Reuses `_section_variable_names`: the `### Transport` and `### Repository
+    slug derivation` lists share the identical `Default` and `Defined in`
+    cells, so one reader serves both sections rather than a second,
+    line-for-line copy of it.
     """
-    return _section_table_variable_names(_REPO_HEADING)
+    return _section_variable_names(_REPO_HEADING)
 
 
-def _repo_table_variable_defaults() -> dict[str, str]:
-    """Maps each `### Repository slug derivation` table row's variable name
-    to its own `Default` cell.
+def _repo_variable_defaults() -> dict[str, str]:
+    """Maps each `### Repository slug derivation` variable name to its own `Default` cell.
 
-    Delegates to `_section_table_variable_defaults`, the same technique
-    `_repo_table_variable_names` uses for `_section_table_variable_names`,
+    Delegates to `_section_variable_defaults`, the same technique
+    `_repo_variable_names` uses for `_section_variable_names`,
     so `test_repo_section_documents_repo_slug_git_timeout_seconds` can
     assert the documented default against `REPO_SLUG_GIT_TIMEOUT_SECONDS`'s
     OWN row rather than a section-wide text scan (test_review WARN round 2:
     a section-wide scan let the table cell drift from the prose while
     staying green).
     """
-    return _section_table_variable_defaults(_REPO_HEADING)
+    return _section_variable_defaults(_REPO_HEADING)
 
 
 def _repo_module_env_var_names() -> frozenset[str]:
@@ -1540,7 +1501,7 @@ def test_repo_section_documents_every_repo_environment_variable() -> None:
     below is this test's own positive control, proving the gate can fail.
     """
     declared = _repo_module_env_var_names()
-    documented = set(_repo_table_variable_names())
+    documented = set(_repo_variable_names())
     undocumented = declared - documented
     assert not undocumented, (
         f"devcontainer_config.repo reads environment variable(s) that "
@@ -1578,7 +1539,7 @@ def test_repo_section_completeness_gate_fires_on_synthetic_undocumented_variable
         "monkeypatched directly onto devcontainer_config.repo's own namespace; the "
         "extraction may be stale."
     )
-    documented = set(_repo_table_variable_names())
+    documented = set(_repo_variable_names())
     undocumented = declared - documented
     assert "FAKE_TIMEOUT_SECONDS" in undocumented, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' completeness gate did not flag the "
@@ -1603,7 +1564,7 @@ def _run_repo_slug_section_assertions() -> None:
     Parses the rendered table and section prose rather than restating the
     row's content as a literal expectation this test module would
     otherwise have to keep in sync with `docs/environment-files.md` by
-    hand -- the same discipline `test_transport_table_documents_devcontainer_transport`
+    hand -- the same discipline `test_transport_list_documents_devcontainer_transport`
     applies to `DEVCONTAINER_TRANSPORT`'s row. The expected default is
     derived from `devcontainer_config.repo`'s own declared
     `GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS` constant rather than
@@ -1620,13 +1581,13 @@ def _run_repo_slug_section_assertions() -> None:
         f"`{int(default_seconds)}`" if default_seconds.is_integer() else f"`{default_seconds}`"
     )
 
-    names = _repo_table_variable_names()
+    names = _repo_variable_names()
     assert git_remote_timeout_env_var in names, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' table does not document "
         f"{git_remote_timeout_env_var}: {names!r}."
     )
     section = _repo_section_text_normalized()
-    defaults = _repo_table_variable_defaults()
+    defaults = _repo_variable_defaults()
     row_default = defaults.get(git_remote_timeout_env_var)
     assert row_default == expected_default_text.strip("`"), (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' table row for "

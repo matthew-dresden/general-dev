@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+# shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The one remote transform of the configuration payload, shared with
 # container.sh's SSH-engine volume seed: sourcing it here is what keeps a
 # second copy of the rules from growing beside the first.
+# shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
 rd_load_config

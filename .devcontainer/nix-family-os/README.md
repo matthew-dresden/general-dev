@@ -1,14 +1,23 @@
 # tinyproxy Daemon for macOS / Linux Host
 
-> **Important:** This script runs on your **host operating system** (macOS or Linux), **not** inside the devcontainer. The devcontainer connects to this proxy via `host.docker.internal`.
+> **Important:** This script runs on your **host operating system** (macOS or
+> Linux), **not** inside the devcontainer. The devcontainer connects to this
+> proxy via `host.docker.internal`.
 >
-> For Windows/WSL hosts, see the [wsl-family-os](../wsl-family-os/README.md) directory instead.
+> For Windows/WSL hosts, see the [wsl-family-os](../wsl-family-os/README.md)
+> directory instead.
 
-This directory holds the host-side proxy helpers for macOS and Linux: scripts for managing tinyproxy as a background daemon on your host, required for devcontainer proxy support with an upstream corporate proxy. The `make proxy-*` targets drive them.
+This directory holds the host-side proxy helpers for macOS and Linux: scripts
+for managing tinyproxy as a background daemon on your host, required for
+devcontainer proxy support with an upstream corporate proxy. The `make proxy-*`
+targets drive them.
 
 ## Overview
 
-The devcontainer needs to access external resources through an upstream proxy. Since the upstream proxy uses IP-based authentication, the proxy must run on your **host machine** (with the authenticated IP) and the devcontainer connects to it via `host.docker.internal`.
+The devcontainer needs to access external resources through an upstream proxy.
+Since the upstream proxy uses IP-based authentication, the proxy must run on
+your **host machine** (with the authenticated IP) and the devcontainer connects
+to it via `host.docker.internal`.
 
 ## Prerequisites
 
@@ -30,7 +39,8 @@ tinyproxy -h
 
 ## Environment Variables
 
-All environment variables are **required**. The script will exit with an error if any are missing, and will recommend adding them to your shell rc file.
+All environment variables are **required**. The script will exit with an error
+if any are missing, and will recommend adding them to your shell rc file.
 
 | Variable | Description | Example |
 |----------|-------------|---------|
@@ -40,7 +50,8 @@ All environment variables are **required**. The script will exit with an error i
 | `TINYPROXY_READINESS_TIMEOUT` | Startup readiness timeout (seconds) | `10` |
 | `TINYPROXY_STOP_TIMEOUT` | Graceful stop timeout (seconds) | `10` |
 
-Set these in your shell profile (`~/.zshrc`, `~/.bashrc`) or export them before running the script:
+Set these in your shell profile (`~/.zshrc`, `~/.bashrc`) or export them before
+running the script:
 
 ```bash
 export TINYPROXY_UPSTREAM_HOST=edge.surepath.ai
@@ -103,22 +114,29 @@ chmod +x .devcontainer/nix-family-os/tinyproxy-daemon.sh
 
 The daemon script uses a **template-based config generation** approach:
 
-1. `tinyproxy.conf.template`, checked into the repo with placeholders (`__USER__`, `__UPSTREAM_HOST__`, etc.)
-2. On `start`, the script resolves all placeholders using environment variables and OS-detected values (user, group)
+1. `tinyproxy.conf.template`, checked into the repo with placeholders
+   (`__USER__`, `__UPSTREAM_HOST__`, etc.)
+2. On `start`, the script resolves all placeholders using environment variables
+   and OS-detected values (user, group)
 3. A runtime config is written to `~/.devcontainer-proxy/tinyproxy.conf`
 4. tinyproxy runs against the generated runtime config
 
-This ensures no hardcoded values in the repo and the config works for any user or upstream proxy.
+This ensures no hardcoded values in the repo and the config works for any user
+or upstream proxy.
 
 ## Log Files
 
 All logs are stored in `~/.devcontainer-proxy/`:
 
-| File | Purpose | Location |
-|------|---------|----------|
-| **Output Log** | Standard tinyproxy output | `~/.devcontainer-proxy/tinyproxy.log` |
-| **PID File** | Process ID of running daemon | `~/.devcontainer-proxy/tinyproxy.pid` |
-| **Runtime Config** | Generated config from template | `~/.devcontainer-proxy/tinyproxy.conf` |
+- Output Log
+  - Purpose: Standard tinyproxy output
+  - Location: `~/.devcontainer-proxy/tinyproxy.log`
+- PID File
+  - Purpose: Process ID of running daemon
+  - Location: `~/.devcontainer-proxy/tinyproxy.pid`
+- Runtime Config
+  - Purpose: Generated config from template
+  - Location: `~/.devcontainer-proxy/tinyproxy.conf`
 
 ### View logs in real-time
 
@@ -148,12 +166,18 @@ rm ~/.devcontainer-proxy/tinyproxy.log
 
 The proxy is configured via environment variables:
 
-| Setting | Source | Description |
-|---------|--------|-------------|
-| **Upstream Proxy** | `TINYPROXY_UPSTREAM_HOST:TINYPROXY_UPSTREAM_PORT` | Upstream proxy server |
-| **Listen Address** | `0.0.0.0` (template) | Binds to all interfaces (accessible from Docker) |
-| **Port** | `TINYPROXY_PORT` | Listen port |
-| **Container Access** | `host.docker.internal:<TINYPROXY_PORT>` | How devcontainer reaches the proxy |
+- Upstream Proxy
+  - Source: `TINYPROXY_UPSTREAM_HOST:TINYPROXY_UPSTREAM_PORT`
+  - Description: Upstream proxy server
+- Listen Address
+  - Source: `0.0.0.0` (template)
+  - Description: Binds to all interfaces (accessible from Docker)
+- Port
+  - Source: `TINYPROXY_PORT`
+  - Description: Listen port
+- Container Access
+  - Source: `host.docker.internal:<TINYPROXY_PORT>`
+  - Description: How devcontainer reaches the proxy
 
 ## Troubleshooting
 
@@ -178,7 +202,8 @@ echo $TINYPROXY_READINESS_TIMEOUT
 echo $TINYPROXY_STOP_TIMEOUT
 ```
 
-If any are not set, export them (see [Environment Variables](#environment-variables)).
+If any are not set, export them (see [Environment
+Variables](#environment-variables)).
 
 **Check if another process is using the listen port:**
 
@@ -186,7 +211,8 @@ If any are not set, export them (see [Environment Variables](#environment-variab
 lsof -i :3128
 ```
 
-If port is in use, stop the other process or set `TINYPROXY_PORT` to a different value.
+If port is in use, stop the other process or set `TINYPROXY_PORT` to a different
+value.
 
 **Check error logs:**
 
@@ -300,7 +326,8 @@ Create file: `~/Library/LaunchAgents/com.devcontainer.tinyproxy.plist`
 </plist>
 ```
 
-**Important:** Replace `/full/path/to/your/project`, `YOUR_USERNAME`, and the environment variable values with your actual values.
+**Important:** Replace `/full/path/to/your/project`, `YOUR_USERNAME`, and the
+environment variable values with your actual values.
 
 ### Load the LaunchAgent
 
@@ -331,17 +358,18 @@ The script follows strict error handling:
 
 - **No silent failures**, all errors are reported
 - **Non-zero exit codes**, proper exit codes on failure
-- **No fallbacks**, fails fast if requirements aren't met (missing env vars, missing tinyproxy)
-- **Readiness polling**, verifies port is listening after start instead of blind delays
+- **No fallbacks**, fails fast if requirements aren't met (missing env vars,
+  missing tinyproxy)
+- **Readiness polling**, verifies port is listening after start instead of blind
+  delays
 - **Detailed error messages**, explains what went wrong
 - **Log file references**, directs you to logs for debugging
 
 ### Exit Codes
 
-| Code | Meaning |
-|------|---------|
-| `0` | Success |
-| `1` | General error (missing env var, missing command, invalid arguments, operation failed) |
+- `0`: Success
+- `1`: General error (missing env var, missing command, invalid arguments,
+  operation failed)
 
 ## Support
 
@@ -357,30 +385,38 @@ The script follows strict error handling:
 
 ### Common Issues
 
-1. **"TINYPROXY_UPSTREAM_HOST is not set"**
-   - Export the variable: `export TINYPROXY_UPSTREAM_HOST=edge.surepath.ai`
-   - Add to `~/.zshrc` or `~/.bashrc` for persistence
+#### 1. "TINYPROXY_UPSTREAM_HOST is not set"
 
-2. **"tinyproxy is not installed"**
-   - Install tinyproxy: `brew install tinyproxy`
+- Export the variable: `export TINYPROXY_UPSTREAM_HOST=edge.surepath.ai`
+- Add to `~/.zshrc` or `~/.bashrc` for persistence
 
-3. **"tinyproxy is already running"**
-   - Stop first: `./tinyproxy-daemon.sh stop`
-   - Or restart: `./tinyproxy-daemon.sh restart`
+#### 2. "tinyproxy is not installed"
 
-4. **"Failed to start proxy"**
-   - Check logs: `cat ~/.devcontainer-proxy/tinyproxy.log`
-   - Verify upstream proxy is accessible: `nc -zv $TINYPROXY_UPSTREAM_HOST $TINYPROXY_UPSTREAM_PORT`
+- Install tinyproxy: `brew install tinyproxy`
 
-5. **"Port is NOT LISTENING"**
-   - Check logs for port conflicts
-   - Verify no firewall is blocking the port
-   - Ensure no other process is using the port: `lsof -i :3128`
+#### 3. "tinyproxy is already running"
+
+- Stop first: `./tinyproxy-daemon.sh stop`
+- Or restart: `./tinyproxy-daemon.sh restart`
+
+#### 4. "Failed to start proxy"
+
+- Check logs: `cat ~/.devcontainer-proxy/tinyproxy.log`
+- Verify upstream proxy is accessible:
+  `nc -zv $TINYPROXY_UPSTREAM_HOST $TINYPROXY_UPSTREAM_PORT`
+
+#### 5. "Port is NOT LISTENING"
+
+- Check logs for port conflicts
+- Verify no firewall is blocking the port
+- Ensure no other process is using the port: `lsof -i :3128`
 
 ## Security Notes
 
-- The proxy binds to `0.0.0.0` (all interfaces) to be accessible from Docker containers
+- The proxy binds to `0.0.0.0` (all interfaces) to be accessible from Docker
+  containers
 - Only accessible from your local machine and Docker containers
 - Upstream proxy traffic may be monitored by the upstream provider
 - Logs may contain proxy traffic, protect log directory
-- The generated runtime config is stored in `~/.devcontainer-proxy/` (not in the repo)
+- The generated runtime config is stored in `~/.devcontainer-proxy/` (not in the
+  repo)

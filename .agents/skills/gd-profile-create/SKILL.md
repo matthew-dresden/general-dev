@@ -15,7 +15,7 @@ profile file that is valid, that this machine can serve, and that waits for a
 pull request in the profiles repository. A profile holds names only: the names
 of keychain items, of AWS profiles and of git and `gh` accounts. The skill never
 asks for, accepts or prints a value, and the one place a value is ever entered
-is `make creds-init`, which the operator runs.
+is `make creds-init PROFILE=<name>`, which the operator runs.
 
 The skill starts from a copy because a profile is long and most of it repeats
 from one context to the next. `make profile-init` writes the copy and nothing

@@ -1,11 +1,11 @@
 ---
 name: gd-profile-apply
 description: >-
-  Applies a profile to its container by checking this machine with make
-  profile-validate, previewing the change with make profile-diff, pushing with
-  make push-creds, and verifying with make verify-container, rebuilding with
-  make rebuild only when a runtime change needs it; PROFILE on every acting
-  target, and never a secret value on a command line or in the conversation.
+  Applies a profile to its container by checking this machine with
+  profile-validate, previewing the change with profile-diff, pushing with
+  push-creds, and verifying with verify-container, rebuilding only when a
+  runtime change needs it; PROFILE on every acting target, and never a secret
+  value on a command line or in the conversation.
 ---
 
 # gd-profile-apply
@@ -69,8 +69,8 @@ section; the skill does not restate it.
     yes. The skill never pushes on a silent preview.
 - the container holds what the profile declares after the push
   - Prevents: reporting an applied profile while an item did not arrive
-  - Failure message: `make verify-container` names each item that is not in the
-    container, never its value
+  - Failure message: `make verify-container PROFILE=<name>` names each item that
+    is not in the container, never its value
   - Remedy: Re-run `make push-creds PROFILE=<name>` once; if the same item
     fails again, hand the finding to `gd-creds-doctor` and stop.
 - a change that only a rebuild applies is not reported as applied
@@ -90,8 +90,9 @@ section; the skill does not restate it.
 - A value is needed: State `make creds-init PROFILE=<name>` and wait. The value
   is entered by the operator at the prompt, never into this conversation and
   never on a command line.
-- An action the skill took did not verify: Run `make verify-container` and
-  report the item and the failing line, never a silent retry.
+- An action the skill took did not verify: Run
+  `make verify-container PROFILE=<name>` and report the item and the failing
+  line, never a silent retry.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   writes no AWS resource and runs no Terragrunt command. The rebuild's own
   confirmation belongs to `gd-container-lifecycle`.
@@ -104,5 +105,5 @@ section; the skill does not restate it.
   not behave.
 - `gd-profile-create`: how a profile comes to exist.
 - `gd-creds-setup` and `gd-creds-rotate`: store or replace a keychain value.
-- `gd-container-lifecycle`: owns `make rebuild`, with its confirmation.
+- `gd-container-lifecycle`: owns the rebuild, with its confirmation.
 - `gd-help`: the roster index when the right skill is unclear.

@@ -1,11 +1,10 @@
 ---
 name: gd-profile-doctor
 description: >-
-  Read-only diagnosis of one profile, running make profile-validate for this
-  machine, make verify-container and make profile-diff for the container, and
-  make status for its state, then reporting each finding with the exact target
-  or skill that fixes it; performs no repair of its own and never prints a
-  secret value.
+  Read-only diagnosis of one profile, running profile-validate for this
+  machine, verify-container and profile-diff for the container, and status for
+  its state, then reporting each finding with the exact target or skill that
+  fixes it; performs no repair of its own and never prints a secret value.
 ---
 
 # gd-profile-doctor
@@ -19,9 +18,9 @@ that fixes it. It runs only read targets, passes `PROFILE=<name>` to each one
 that acts on a profile, and never reads a value: the targets report names, and
 the skill repeats names only.
 
-The checks themselves belong to the targets. `make profile-validate` owns the
-list of what a machine must have, and `make verify-container` owns what a
-container must hold; the skill runs them and does not keep a second list that
+The checks themselves belong to the targets. The profile-validate target owns
+the list of what a machine must have, and the verify-container target owns what
+a container must hold; the skill runs them and does not keep a second list that
 could drift. How each reads is `docs/profiles.md`'s Checking this machine and
 Pushing a profile sections.
 
@@ -64,7 +63,8 @@ Pushing a profile sections.
 - the container holds what the profile declares
   - Prevents: a container that looks healthy while an account or a secret never
     arrived
-  - Failure message: `make verify-container` names each item that is missing
+  - Failure message: `make verify-container PROFILE=<name>` names each item that
+    is missing
   - Remedy: Name `gd-profile-apply`, which pushes and verifies; for a single
     credential that expired, name `gd-creds-doctor`.
 - the finding is not about a container that is absent

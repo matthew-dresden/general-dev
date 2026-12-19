@@ -141,7 +141,7 @@ def _secrets_section_text() -> str:
     by the same words appearing somewhere else in the document for an
     unrelated reason. `## Secrets`'s subsections (`### Host credentials
     (hostcreds)`, `### Certificate lifetimes`, `### Transport`,
-    `### Instances`, `### What did not change`) use `###`,
+    `### Instances`, `### How shell.env and the git credential travel`) use `###`,
     not `##`, so they stay inside this slice; only the next `##`-level
     heading (or end of file) ends it.
     """

@@ -91,8 +91,8 @@ flowchart TD
   ctr["container"]
 
   ex -- "fill or interview + render" --> se
-  hc -- "make creds-init stores\nwhat it names" --> kc
-  kc -- "make push-creds resolves\nand delivers over docker stdin" --> ctr
+  hc -- "make creds-init PROFILE=<name>\nstores what it names" --> kc
+  kc -- "make push-creds PROFILE=<name>\nresolves and delivers\nover stdin" --> ctr
   se -- "make push-secrets publishes\n(credential-free)" --> ps
   ps -- "postCreate fetches via\ninstance role (remote builds)" --> ctr
 ```
@@ -111,8 +111,9 @@ provisioning if wrong:
 - `HOST_PROXY`: `true` requires a reachable `HOST_PROXY_URL` or the build fails
 
 - `BASH_ENV` points at the **in-container** path
-  (`/workspaces/<repo>/shell.env`), not a host path; the same file is at a
-  different location depending on which side reads it.
+  (`/workspaces/general-dev/shell.env`, the same path in every container), not
+  a host path; the same file is at a different location depending on which side
+  reads it.
 
 ## Host differences
 
@@ -206,7 +207,7 @@ does not.
   [environment-setup.md](environment-setup.md)'s "Working with several engines
   at once".
 
-### Prerequisites for `make build`
+### Prerequisites for a build
 
 - aws CLI v2
   - macOS: `brew install awscli`
@@ -252,13 +253,13 @@ keychain until a push sends it.
   reaches the process table, where any other user on this machine can read it.
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.
 
-- `make push-creds PROFILE=<name>` (run by `make build` as its last step, by
-  `make up` for a container that exists, and by hand) resolves every value the
-  profile declares on the host and pushes it into the container. Each secret
-  arrives as one `<NAME>.env` fragment under `~/.hostcreds/`, where shell
-  startup sources it, so each credential is an environment variable and a value
-  never reaches the process table. What else a push writes, and the order it
-  works in, is [Pushing a profile](profiles.md#pushing-a-profile).
+- `make push-creds PROFILE=<name>` (run by a build as its last step, by
+  `make up PROFILE=<name>` for a container that exists, and by hand) resolves
+  every value the profile declares on the host and pushes it into the container.
+  Each secret arrives as one `<NAME>.env` fragment under `~/.hostcreds/`, where
+  shell startup sources it, so each credential is an environment variable and a
+  value never reaches the process table. What else a push writes, and the order
+  it works in, is [Pushing a profile](profiles.md#pushing-a-profile).
 - A value the host cannot resolve fails the push, naming the item: there is no
   fallback to a local copy, and nothing is written to the container before every
   value is resolved, so a container is never shipped a subset of the profile.
@@ -319,8 +320,8 @@ wrapped in a guard comparing that expiry against the wall clock.
 
 - While the session is live the variables export normally, and past it nothing
   exports and one notice line goes to stderr when a shell opens,
-  `notice: <NAME> expired; refresh with: make push-creds`, naming the refresh
-  command.
+  `notice: <NAME> expired; refresh with:` and the push command, which needs the
+  `PROFILE=<name>` the notice leaves out.
 
 #### The secrets scanner
 
@@ -347,7 +348,8 @@ wrapped in a guard comparing that expiry against the wall clock.
 - A finding in a commit range means the value is in history, and a later commit
   that deletes it leaves it in every commit before. Rotate the value first, at
   its issuer, so what was exposed stops being valid, and store and deliver the
-  replacement with `make creds-init` and `make push-creds`.
+  replacement with `make creds-init PROFILE=<name>` and
+  `make push-creds PROFILE=<name>`.
 - Then remove the value from the commits: `git rebase -i <before>` for commits
   that have not been shared, `git rebase -i --root` when the range is the whole
   history and there is no commit to rebase onto, or `git filter-repo` to rewrite
@@ -967,12 +969,15 @@ the project id, the region, the secrets prefix and the state bucket.
   out, so a malformed record fails at the read naming the key, the file and the
   deploy that rewrites it, rather than surfacing as a bad gcloud argument later.
 
-### What did not change
+### How shell.env and the git credential travel
 
-- `shell.env` is still published to Parameter Store by `make push-secrets` so
-  remote containers can bootstrap themselves.
-- `build` and `rebuild` publish `shell.env` themselves when it is newer than the
-  stored copy, so editing it is enough, no separate step to remember.
+- `shell.env` is published to Parameter Store by `make push-secrets` so remote
+  containers can bootstrap themselves. The local engine writes the file into the
+  container's workspace volume instead
+  ([Creating the container](devcontainer.md#creating-the-container)).
+- `build` and `rebuild` on a remote engine publish `shell.env` themselves when it
+  is newer than the stored copy, so editing it is enough, no separate step to
+  remember.
 - The container's **git credential** does not come from `shell.env`. It is
   copied from the credential helper already working on your machine by
   `make push-creds PROFILE=<name>`, which a build runs as its last step: one

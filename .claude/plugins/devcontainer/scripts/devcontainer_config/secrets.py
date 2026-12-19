@@ -26,13 +26,17 @@ the developer's gitignored `shell.env` from disk. `profile_secret_values` reads 
 `GD_PROFILES_DIR` and resolves the keychain secrets each declares live from this machine, on the
 machine the scan runs on, each item once however many profiles declare it. When the variable is not
 set no profile is read, nothing is asked of the keychain, and the report says `0 profiles`. A
-profile that is not valid, a declared secret the keychain cannot give or gives blank, and a
-profiles folder that cannot be read fail the scan, naming the profile and the secret's name: a scan
-that could not read what it is looking for must not say it found nothing. Every profile is read
-before any value is, so a scan that fails on a profile asks the keychain for nothing. Resolved
-values live in memory only: they reach the detector, never a report, a log line or an exception
-message. None of these raise on a caller's behalf silently: an unreadable or undecodable source is
-a `SecretScanError`, never an empty result standing in for one.
+profile that is not valid, a profile whose secrets cannot be read as credentials, and a profiles
+folder that cannot be read fail the scan, naming the profile or the variable: those are structure,
+as a malformed manifest was. A declared secret the keychain cannot give, or gives blank, does not
+fail it. It is skipped and recorded by its label `<profile>/<NAME>` only, because a scan's
+availability must not depend on live credentials (an item not stored yet, on a second machine or
+before `make creds-init`, must not block every commit), and the report line names every label it
+could not check so the gap is visible and not silent. Every profile is read before any value is, so
+a scan that fails on a profile asks the keychain for nothing. Resolved values live in memory only:
+they reach the detector, never a report, a log line or an exception message. None of these raise
+on a caller's behalf silently: an unreadable or undecodable source of structure is a
+`SecretScanError`, never an empty result standing in for one.
 
 `run_staged_scan` and `scan_range` compose the loaders with the kit's scans into a `LintReport` and
 a `RangeReport`, which extend the kit's results with how many of each source were compared, and
@@ -439,16 +443,19 @@ def shell_env_lines(root: Path) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class ProfileSecrets:
-    """What one read of the profiles' secrets found: the values, and how many profiles held them.
+    """What one read of the profiles' secrets found: the values, the profile count and the gaps.
 
     `values` holds `(label, value)` pairs whose second element is the secret itself: it exists in
     memory only, feeds the `hostcreds_values` argument of `source_detectors`, and never reaches a
     report, an exception message or a log line. The label is `<profile>/<NAME>`. `profile_count`
-    is everything about the load a report may print.
+    and `unavailable_names` (the labels of the declared secrets whose value could not be read or
+    was blank, so they were skipped) are everything about the load a report may print, because a
+    label is not a secret.
     """
 
     values: tuple[tuple[str, str], ...]
     profile_count: int
+    unavailable_names: tuple[str, ...]
 
 
 def _profiles_under(profiles_dir: str) -> list[Profile]:
@@ -492,16 +499,23 @@ def profile_secret_values(profiles_dir: str | None, runner: hostcreds.Runner) ->
     read: an exported AWS session is not a secret a profile declares, and reading it would make an
     SSO login part of a commit.
 
+    A secret the keychain cannot give, or gives blank, is skipped, and its label is recorded in
+    `unavailable_names` once for every profile that declares the item: a scan's availability must
+    not depend on live credentials, so an item not stored yet must not block every commit, and the
+    report names what it could not check so the gap is visible. The label is never a value.
+
     Raises:
-        SecretScanError: `profiles_dir` cannot be read, a profile is not valid, or a declared
-            secret cannot be read or is blank. The message names the profile and the secret and
-            the command that fixes it, and never a value.
+        SecretScanError: `profiles_dir` cannot be read, a profile is not valid, a profile's
+            secrets cannot be read as credentials, or a resolution fails for a reason that is not
+            a failed source command. The message names the variable, the profile or the secret,
+            and never a value.
     """
     if not profiles_dir:
-        return ProfileSecrets(values=(), profile_count=0)
+        return ProfileSecrets(values=(), profile_count=0, unavailable_names=())
     profiles = _profiles_under(profiles_dir)
     values: list[tuple[str, str]] = []
-    read: set[tuple[str, ...]] = set()
+    unavailable: list[str] = []
+    read: dict[tuple[str, ...], str | None] = {}
     for profile in profiles:
         try:
             specs = hostcreds.specs_from_profile(profile, repo.PROJECT_NAME)
@@ -514,38 +528,46 @@ def profile_secret_values(profiles_dir: str | None, runner: hostcreds.Runner) ->
             if spec.source != hostcreds.SOURCE_KEYCHAIN:
                 continue
             item = hostcreds.keychain_find_argv(spec)
-            if item in read:
-                continue
-            read.add(item)
-            values.append((f"{profile.name}/{spec.name}", _secret_value(profile, spec, runner)))
-    return ProfileSecrets(values=tuple(values), profile_count=len(profiles))
+            label = f"{profile.name}/{spec.name}"
+            first_read = item not in read
+            if first_read:
+                read[item] = _secret_value(profile, spec, runner)
+            value = read[item]
+            if value is None:
+                unavailable.append(label)
+            elif first_read:
+                values.append((label, value))
+    return ProfileSecrets(
+        values=tuple(values), profile_count=len(profiles), unavailable_names=tuple(unavailable)
+    )
 
 
 def _secret_value(
     profile: Profile, spec: hostcreds.CredentialSpec, runner: hostcreds.Runner
-) -> str:
-    """The value of one declared secret, or a `SecretScanError` naming the profile and secret."""
+) -> str | None:
+    """The value of one declared secret, or `None` when it cannot be checked for.
+
+    A source command that failed (the item is not in the keychain, `security` is not installed)
+    and a blank value are both `None`: the secret is skipped and named, not a failure. A blank
+    value is skipped here because `source_detectors` rejects one outright, and its remedy names a
+    place this loader's callers cannot reach.
+
+    Raises:
+        SecretScanError: the resolution failed for a reason that is not a failed source command,
+            which a spec built from a valid profile cannot produce. It names the profile and the
+            secret, and nothing the keychain answered with.
+    """
     try:
         value = hostcreds.resolve(spec, runner).value
+    except hostcreds.ResolutionError:
+        return None
     except hostcreds.HostCredsError as exc:
-        raise SecretScanError(_unreadable_secret(profile, spec, "cannot be read")) from exc
-    if not value.strip():
-        raise SecretScanError(_unreadable_secret(profile, spec, "is blank"))
-    return value
-
-
-def _unreadable_secret(profile: Profile, spec: hostcreds.CredentialSpec, problem: str) -> str:
-    """The failure of a scan for a secret that `problem`, with the command that stores it.
-
-    It names the profile and the secret, and nothing the keychain answered with.
-    """
-    return (
-        f"ERROR: the secret {spec.name} of the profile {profile.name} {problem} in the keychain, "
-        "so the scan cannot check for its value\n"
-        "A scan that cannot read a secret it was asked to look for must not report that it "
-        "found nothing. Store it, then retry:\n"
-        f"  make creds-init PROFILE={profile.name}"
-    )
+        raise SecretScanError(
+            f"ERROR: the secret {spec.name} of the profile {profile.name} cannot be resolved\n"
+            f"{exc}\nThis is a structural failure, not a failed source command. Fix the profile, "
+            "then retry."
+        ) from exc
+    return value if value.strip() else None
 
 
 @dataclass(frozen=True)
@@ -560,15 +582,18 @@ class LintReport(StagedScan):
     genuinely empty `shell.env` apart from one whose entire comparison set the template exclusion
     suppressed, rather than the label alone standing in for a number the report never showed.
 
-    `hostcreds_value_count` and `hostcreds_profile_count` carry the profiles' load the same way: how
-    many values were actually compared against and how many profiles held them, so a rendered
-    `hostcreds values: 0 (0 profiles)` is distinguishable from a profile that declares no secret.
+    `hostcreds_value_count`, `hostcreds_profile_count` and `hostcreds_unavailable_names` carry the
+    profiles' load the same way: how many values were actually compared against, how many profiles
+    held them and which declared secrets were skipped, so a rendered
+    `hostcreds values: 0 (0 profiles)` is distinguishable from a profile that declares no secret
+    and from one whose secrets the keychain could not give.
     """
 
     shell_env_line_count: int
     shell_env_excluded_line_count: int
     hostcreds_value_count: int
     hostcreds_profile_count: int
+    hostcreds_unavailable_names: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -576,11 +601,13 @@ class RangeReport(RangeScan):
     """The kit's range result, plus the profiles' load, as `LintReport` carries it.
 
     The range report prints the same hostcreds line staged mode does, so how many values and
-    profiles a `--range` or pre-push scan compared against is visible, not assumed.
+    profiles a `--range` or pre-push scan compared against, and which secrets it could not check,
+    is visible, not assumed.
     """
 
     hostcreds_value_count: int
     hostcreds_profile_count: int
+    hostcreds_unavailable_names: tuple[str, ...]
 
 
 def _scan_detectors(shell_env: tuple[str, ...], creds: ProfileSecrets) -> tuple[Detector, ...]:
@@ -614,8 +641,9 @@ def run_staged_scan(root: Path) -> LintReport:
     reads each path from the index, so a file edited after being staged is still scanned as it
     will actually be committed. The extra detectors come from the developer's `shell.env` lines
     (template intersection already applied) and the secrets of the profiles resolved live from
-    the host, whose count and the number of profiles that held them the report carries so an
-    operator can tell "nothing declared" apart from "no profile read".
+    the host, whose count, the number of profiles that held them and the labels of the secrets it
+    could not read the report carries so an operator can tell "nothing declared" apart from "no
+    profile read" and from "could not read".
 
     The work tree is checked before any source is read, so a root that is not a git work tree is
     the first error, not a `shell.env` or profile problem found on the way. The kit lists the
@@ -632,19 +660,30 @@ def run_staged_scan(root: Path) -> LintReport:
         shell_env_excluded_line_count=shell_env_excluded_count,
         hostcreds_value_count=len(creds.values),
         hostcreds_profile_count=creds.profile_count,
+        hostcreds_unavailable_names=creds.unavailable_names,
     )
 
 
-def _render_hostcreds_report_line(value_count: int, profile_count: int) -> str:
+def _render_hostcreds_report_line(
+    value_count: int, profile_count: int, unavailable_names: tuple[str, ...]
+) -> str:
     """The `hostcreds values:` context line, written once for both report modes.
 
     `render_lint_report` (staged mode) and `render_range_report` (range mode) call this with their
     report's fields, so the two reports cannot grow different spellings of the same fact. The line
     prints how many values were compared and how many profiles they came from, which is `0
-    profiles` when `GD_PROFILES_DIR` is not set. Values are never printed.
+    profiles` when `GD_PROFILES_DIR` is not set, and, only when there are any, how many declared
+    secrets could not be checked and their labels: "compared none because there is none to compare"
+    and "compared none because the keychain could not give them" are states an operator must tell
+    apart, which one bare number could not. Labels are names and are printed; values never are.
     """
     noun = "profile" if profile_count == 1 else "profiles"
-    return f"  hostcreds values: {value_count} ({profile_count} {noun})"
+    if not unavailable_names:
+        return f"  hostcreds values: {value_count} ({profile_count} {noun})"
+    return (
+        f"  hostcreds values: {value_count} ({profile_count} {noun}, "
+        f"{len(unavailable_names)} unavailable: {', '.join(unavailable_names)})"
+    )
 
 
 def render_lint_report(report: LintReport) -> str:
@@ -663,7 +702,9 @@ def render_lint_report(report: LintReport) -> str:
             f"  shell.env lines: {report.shell_env_line_count} "
             f"({report.shell_env_excluded_line_count} template lines excluded)",
             _render_hostcreds_report_line(
-                report.hostcreds_value_count, report.hostcreds_profile_count
+                report.hostcreds_value_count,
+                report.hostcreds_profile_count,
+                report.hostcreds_unavailable_names,
             ),
         ),
     )
@@ -698,20 +739,23 @@ def scan_range(root: Path, revision_range: str) -> RangeReport:
         full_history=scan.full_history,
         hostcreds_value_count=len(creds.values),
         hostcreds_profile_count=creds.profile_count,
+        hostcreds_unavailable_names=creds.unavailable_names,
     )
 
 
 def render_range_report(report: RangeReport) -> str:
     """The `[LINT]` range report text for `report`: the kit's range report with the hostcreds line.
 
-    How many values and profiles a range scan compared against is on the line
-    `_render_hostcreds_report_line` writes for staged mode.
+    How many values and profiles a range scan compared against, and which secrets it could not
+    check, is on the line `_render_hostcreds_report_line` writes for staged mode.
     """
     return render_kit_range_report(
         report,
         context_lines=(
             _render_hostcreds_report_line(
-                report.hostcreds_value_count, report.hostcreds_profile_count
+                report.hostcreds_value_count,
+                report.hostcreds_profile_count,
+                report.hostcreds_unavailable_names,
             ),
         ),
         remedy=_RANGE_REMEDY,

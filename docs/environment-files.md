@@ -367,10 +367,15 @@ wrapped in a guard comparing that expiry against the wall clock.
 - The report line `hostcreds values: <N> (<M> profiles)` says how many values
   and profiles were compared. When `GD_PROFILES_DIR` is not set, or is empty, no
   profile is read, the keychain is not asked and the line says `0 profiles`.
-- A profile that is not valid, a declared secret whose keychain item cannot be
-  read or is blank, and a profiles folder that cannot be read fail the scan,
-  naming the profile and the secret and never the value; `make creds-init
-  PROFILE=<name>` stores an item that is missing.
+- A profile that is not valid, a profile whose secrets cannot be read as
+  credentials, and a profiles folder that cannot be read fail the scan, naming
+  the profile or the variable and never a value.
+- A declared secret whose keychain item cannot be read or is blank does not fail
+  the scan, because a scan's availability must not depend on live credentials.
+  It is skipped, and the report line names it:
+  `hostcreds values: <N> (<M> profiles, <K> unavailable: <profile>/<NAME>)`.
+  `make creds-init PROFILE=<name>` stores an item that is missing, so the next
+  scan compares against it.
 - A resolved value never reaches stdout, stderr or the report: the finding names
   the credential, never the value.
 - There is no ignore list and no suppression annotation.

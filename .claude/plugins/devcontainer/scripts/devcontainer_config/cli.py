@@ -19,9 +19,9 @@ which still reaches the remote in history. Both modes also compare every
 scanned line against the keychain secrets of every profile under
 `GD_PROFILES_DIR`, read live from this machine (see
 `devcontainer_config.secrets.profile_secret_values`): a profile that is not
-valid, or a declared secret that cannot be read, fails the scan naming the
-profile and the secret, and a value never reaches stdout, stderr or the
-report.
+valid fails the scan naming the profile, a declared secret that cannot be read
+is skipped and named on the report line, and a value never reaches stdout,
+stderr or the report.
 Either mode prints its report and
 calls `sys.exit(1)` if it found anything, `sys.exit(0)` otherwise. There is
 no flag, environment variable or marker comment on this command that

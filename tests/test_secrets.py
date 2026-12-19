@@ -649,6 +649,7 @@ def test_profile_secret_values_with_no_folder_resolves_nothing() -> None:
 
         assert found.values == ()
         assert found.profile_count == 0
+        assert found.unavailable_names == ()
     assert mac.calls == []
 
 
@@ -666,6 +667,7 @@ def test_profile_secret_values_reads_each_keychain_secret_a_profile_declares(
         "demo/EXAMPLE_API_TOKEN": values["keychain-token"],
         "demo/ZAI_API_KEY": values["keychain-zai"],
     }
+    assert found.unavailable_names == (), "nothing was skipped"
     assert len(mac.calls) == 2
 
 
@@ -840,6 +842,7 @@ def _lint_report(**fields: object) -> object:
         "shell_env_excluded_line_count": 1,
         "hostcreds_value_count": 1,
         "hostcreds_profile_count": 1,
+        "hostcreds_unavailable_names": (),
     }
     arguments.update(fields)
     return secrets.LintReport(**arguments)
@@ -908,6 +911,7 @@ def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> Non
         full_history=False,
         hostcreds_value_count=0,
         hostcreds_profile_count=0,
+        hostcreds_unavailable_names=(),
     )
 
     assert secrets.render_range_report(report).splitlines() == [

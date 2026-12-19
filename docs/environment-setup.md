@@ -965,14 +965,18 @@ make skills-install AGENT=claude SCOPE=runtime
   - There is no ignore list and no suppression annotation: a finding is either
     real, and fixed, or a suspected false positive requiring human review.
 
-- **The scanner stops on a secret it cannot read.**
-  - Symptom: pre-commit, the push hook or `make lint-secrets` fails naming a
-    profile and a secret whose keychain item cannot be read or is blank.
+- **The scanner could not check for a secret.**
+  - Symptom: the report line of pre-commit, the push hook or
+    `make lint-secrets` names `<profile>/<NAME>` after `unavailable:`. The scan
+    still ran and did not fail.
   - Cause: `GD_PROFILES_DIR` is set, so the scanner compares every line against
-    the value of each keychain secret of each profile under it, and a scan that
-    could not read what it looks for does not say it found nothing.
-  - Fix: `make creds-init PROFILE=<name>` stores the missing item, then commit
-    again.
+    the value of each keychain secret of each profile under it, and the keychain
+    item of that secret cannot be read or is blank, as on a second machine or
+    before `make creds-init`. A scan's availability does not depend on live
+    credentials, so the secret is skipped and named, and a line that holds its
+    value would not be caught.
+  - Fix: `make creds-init PROFILE=<name>` stores the missing item, so the next
+    scan compares against it.
 
 - **A deploy refuses with "this plan replaces or destroys resources".**
   - Symptom: `make instance-deploy INSTANCE=<name>` stops before applying and

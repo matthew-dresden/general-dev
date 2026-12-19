@@ -1,11 +1,12 @@
 # Profiles
 
-A profile is one JSON file, `<name>/profile.json`, that says what one container
-is built with: where it runs, the GitHub accounts it commits as, the names of
-its secrets, the AWS profiles it can use and the provider Claude Code and
-opencode call. A profile holds names only, never a value: it names a secret and
-says where its value is kept. [ADR 0003](adr/0003-profiles.md) records why
-profiles exist and what they decide.
+A profile is one JSON file, `profiles/<name>/profile.json` in the profiles
+repository, that says what one container is built with: where it runs, the
+GitHub accounts it commits as, the names of its secrets, the AWS profiles it can
+use and the provider Claude Code and opencode call. A profile holds names only,
+never a value: it names a secret and says where its value is kept.
+[ADR 0003](adr/0003-profiles.md) records why profiles exist and what they
+decide.
 
 The `gd_kit.profile` package reads a profile into a typed, frozen `Profile`,
 refuses a file that breaks the schema with one error that lists every problem,
@@ -148,9 +149,10 @@ author names, and one entry, as in `github.accounts.<user>.name`. The limit is
 `gd_kit.nesting.MAX_NESTING_DEPTH`, the same on every Python, and not whatever
 depth the interpreter's JSON parser happens to read.
 
-The profile's name is the name of the folder that holds `profile.json`. It
-follows the name grammar of `gd_kit.semver`, `[a-z0-9]+(-[a-z0-9]+)*`, and
-`repo` is reserved for changes that belong to no profile.
+The profile's name is the name of the folder that holds `profile.json`, the
+`<name>` in `profiles/<name>/profile.json`. It follows the name grammar of
+`gd_kit.semver`, `[a-z0-9]+(-[a-z0-9]+)*`, and `repo` is reserved for changes
+that belong to no profile.
 
 - `schema`: The integer `1`, the version this tool reads.
 - `engine`: `"local"`, or an object with `instance`, the name of a remote
@@ -435,3 +437,71 @@ A repository that holds profiles runs the command over each one in CI. Another
 caller imports `gd_kit.profile` and calls `load_profile`, which raises
 `ProfileError`, or `UnreadableProfileError` for a file that cannot be read. The
 `problems` of the error hold the same lines without the `ERROR: <file>:` prefix.
+
+## Selecting a profile
+
+A target acts on one profile, named by `PROFILE`. The profiles repository is a
+git repository, and `GD_PROFILES_DIR` is the root of a clone of it, so the file
+of the profile `demo` is `$GD_PROFILES_DIR/profiles/demo/profile.json`. Neither
+variable has a default. The directory may sit inside a larger repository, as
+`tests/data` does in this one, because git is only asked about the folder of the
+profile.
+
+`python3 -m devcontainer_config.cli profile-resolve` is the one place that
+decides what a selection means. It reads `PROFILE`, `GD_PROFILES_DIR`, `ENGINE`
+and `FORCE` from the environment, and prints one `KEY=VALUE` line for each of
+these keys, in this order, for the shell to read.
+
+- `PROJECT_NAME`: `general-dev`. It is pinned, not taken from the name of the
+  folder a checkout sits in, so every container, volume and label is named the
+  same on every machine. `repo.PROJECT_NAME` is its one definition, and
+  `repo.workspace_name` returns it.
+- `PROFILE`: The profile's name.
+- `PROFILE_FILE`: The absolute path of `profile.json`.
+- `PROFILE_REF`: The `profiles/<name>/vX.Y.Z` tag at `HEAD` of the profiles
+  repository, the highest when several are there, and the commit when none is.
+  A container records it.
+- `ENGINE`: `local`, or the instance the profile's `engine` field names.
+- `INSTANCE`: The instance the profile's `engine` field names, and empty for a
+  profile on the local engine.
+- `CONTAINER_NAME` and `WORKSPACE_VOLUME`: `general-dev-<name>`.
+- `CLAUDE_VOLUME`: `general-dev-<name>-claude`.
+- `ZAI_ENABLED` and `OPENROUTER_ENABLED`: The opencode toggles that
+  `render_opencode_toggles` returns.
+
+The command prints nothing to standard output and exits 1 when it refuses, and
+the message on standard error names the variable and says how to fix it. It
+refuses, in this order:
+
+- A `PROFILE` or `GD_PROFILES_DIR` that is not set, or that is empty. Both are
+  reported together when both are missing, and a missing `PROFILE` lists the
+  profiles the directory holds.
+- A `PROFILE` that is not a name: one outside the name grammar above, or `repo`.
+  It is checked before any path is built, so `../x` and `a/b` never reach the
+  file system.
+- A `GD_PROFILES_DIR` that is not a directory, that holds a control character,
+  or that is not inside a git repository, since the ref and the guard below come
+  from git history.
+- A profile that does not exist, which lists the ones that do, and a profile
+  that is not valid, which lists every problem as `make profile-check` does.
+- An `ENGINE` that disagrees with the profile. A profile on the local engine
+  accepts `ENGINE=local` and no other, a profile on a remote instance accepts
+  that instance and no other, and unset is always accepted. The selected engine
+  is the profile's.
+- A profile folder that has uncommitted changes or commits that are not pushed,
+  unless `FORCE=1`. Only `profiles/<name>/` is looked at, so a change to another
+  profile does not count. A branch with no upstream, which includes a detached
+  `HEAD`, has nothing to compare with, so it needs `FORCE=1` as well. A
+  container records the ref of its profile, and a ref that does not describe
+  the file the build read would be a false record.
+
+`python3 -m devcontainer_config.cli profile-list --local-context <context>`
+shows every profile with the state of its container, one line each, found on
+every engine by the label `devcontainer.project=general-dev`. A container says
+which profile built it in the label `devcontainer.profile`, and its ref in
+`devcontainer.profile.ref`. The state is the container's own, `absent` for a
+profile that has no container, and `unknown profile` for a container whose
+profile file is gone, or that was built before profiles and carries no label. An
+engine that cannot answer is a line of its own, `unreachable`, and the exit code
+is 1, so one engine being down hides nothing the others reported. `--json`
+prints one object for each line.

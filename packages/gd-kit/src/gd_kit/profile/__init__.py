@@ -1,9 +1,10 @@
 """Container profiles: the schema, the validator and the pure renderers.
 
-A profile is one JSON file, `<name>/profile.json`, that names everything a container is built
-with and holds no value. This package reads one into a typed `Profile`, refuses a file that breaks
-the schema with one error that lists every problem, and turns a valid profile into the text of
-the files a push writes. Standard library only, and only `loader` and `cli` touch the file system:
+A profile is one JSON file, `profiles/<name>/profile.json` in a profiles repository, that names
+everything a container is built with and holds no value. This package reads one into a typed
+`Profile`, refuses a file that breaks the schema with one error that lists every problem, and
+turns a valid profile into the text of the files a push writes. Standard library only, and only
+`loader` and `cli` touch the file system:
 
 - `model`: the frozen `Profile` and the values its fields take;
 - `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a

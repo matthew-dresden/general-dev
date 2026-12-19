@@ -11,6 +11,7 @@ It reads files and renders in memory.
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 from pathlib import Path
@@ -261,6 +262,45 @@ def test_every_make_target_the_page_names_exists() -> None:
 
 def test_the_page_gives_the_command_the_profiles_repository_runs() -> None:
     assert "python3 -m gd_kit.profile validate" in _text(_PAGE)
+
+
+def test_the_page_says_where_a_profile_lives_and_the_code_says_the_same() -> None:
+    layout = "profiles/<name>/profile.json"
+    page = collapse(_text(_PAGE))
+
+    assert layout in page
+    assert "`GD_PROFILES_DIR`" in page
+    for module in (profile_module("loader"), profile_module()):
+        assert layout in collapse(module.__doc__ or ""), module.__name__
+
+
+def test_the_page_names_every_key_profile_resolve_prints() -> None:
+    page = _text(_PAGE)
+    select = importlib.import_module("devcontainer_config.profile_select")
+    selection = select.Selection(
+        profile="demo",
+        profile_file=Path("profile.json"),
+        profile_ref="ref",
+        engine="local",
+        instance="",
+        opencode_toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
+    )
+
+    printed = [key for key, _ in selection.keys()]
+
+    assert len(printed) == len(set(printed)) == 11
+    assert [key for key in printed if f"`{key}`" not in page] == []
+
+
+def test_every_command_the_page_runs_through_the_cli_exists() -> None:
+    cli = importlib.import_module("devcontainer_config.cli")
+    named = set(re.findall(r"devcontainer_config\.cli ([a-z][a-z-]*)", _text(_PAGE)))
+
+    assert {"profile-resolve", "profile-list"} <= named
+    for command in sorted(named):
+        with pytest.raises(SystemExit) as raised:
+            cli.main([command, "--help"])
+        assert raised.value.code == 0, command
 
 
 def test_the_page_says_no_value_belongs_in_a_profile() -> None:

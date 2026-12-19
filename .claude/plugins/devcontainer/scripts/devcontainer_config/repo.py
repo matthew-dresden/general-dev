@@ -29,16 +29,15 @@ CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
 
 SHELL_ENV = "shell.env"
 DEVCONTAINER_ENV_JSON = "devcontainer-environment-variables.json"
-AWS_PROFILE_MAP = ".devcontainer/aws-profile-map.json"
 
-# The three gitignored files a fresh clone does not have (spec Section 1.7),
-# ordered as a developer meets them: the shell environment, the devcontainer
-# feature environment, and the AWS profile map. Makefile:31 holds an
-# independent copy of this same list in its PRIVATE_FILES variable (spec
-# Section 3.3); that copy must be edited alongside this tuple whenever the
-# private-file set changes. E1-F4-S1-T2 lands the assertion that keeps the
-# two copies from drifting apart.
-PRIVATE_FILES: tuple[str, ...] = (SHELL_ENV, DEVCONTAINER_ENV_JSON, AWS_PROFILE_MAP)
+# The two gitignored files a fresh clone does not have (spec Section 1.7),
+# ordered as a developer meets them: the shell environment and the devcontainer
+# feature environment. The Makefile holds an independent copy of this same
+# list in its PRIVATE_FILES variable (spec Section 3.3); that copy must be
+# edited alongside this tuple whenever the private-file set changes.
+# E1-F4-S1-T2 lands the assertion that keeps the two copies from drifting
+# apart.
+PRIVATE_FILES: tuple[str, ...] = (SHELL_ENV, DEVCONTAINER_ENV_JSON)
 
 EXAMPLE_SUFFIX = ".example"
 
@@ -268,7 +267,7 @@ def private_paths(root: Path) -> dict[str, Path]:
 def missing_examples(root: Path) -> list[str]:
     """Example paths, under root, that are absent for a private file.
 
-    `render` must refuse before writing any of the three private files if
+    `render` must refuse before writing either private file if
     even one committed example is missing, rather than leaving a partially
     rendered configuration behind; this is what lets it check that up front.
     """

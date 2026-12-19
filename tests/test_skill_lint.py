@@ -36,8 +36,8 @@ the spec section it enforces:
    cannot drift from what is installed).
 3. A skill declaring `Interview backend: <backend>` has a `## Questions`
    list of `field: prompt` items whose field names, as a set, equal
-   `answers.required_fields({"backend": backend, "aws_config_enabled":
-   True, "host_proxy": True})` (Section 5.1's bidirectional correspondence),
+   `answers.required_fields({"backend": backend, "host_proxy": True})`
+   (Section 5.1's bidirectional correspondence),
    and `<backend>` is one of `answers.BACKENDS`.
 4. A `## Checks` list has one item per check, each carrying exactly the
    `Prevents`, `Failure message` and `Remedy` labels nested under it, with
@@ -398,11 +398,7 @@ def _check_questions(skill_md_path: Path, text: str, answers_module: Any) -> lis
         declared.add(field_name)
         if not record.second:
             findings.append(f"{skill_md_path}: '## Questions' item '{field_name}' has no prompt")
-    expected = set(
-        answers_module.required_fields(
-            {"backend": backend, "aws_config_enabled": True, "host_proxy": True}
-        )
-    )
+    expected = set(answers_module.required_fields({"backend": backend, "host_proxy": True}))
 
     for field_name in sorted(expected - declared):
         findings.append(
@@ -588,9 +584,7 @@ def _default_skill(name: str, backend: str | None) -> dict[str, Any]:
         skill["interview_backend"] = None
         skill["questions"] = []
     else:
-        fields = answers.required_fields(
-            {"backend": backend, "aws_config_enabled": True, "host_proxy": True}
-        )
+        fields = answers.required_fields({"backend": backend, "host_proxy": True})
         skill["interview_backend"] = backend
         skill["questions"] = [(field_name, f"Prompt for {field_name}") for field_name in fields]
     return skill

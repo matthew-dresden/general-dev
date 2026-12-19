@@ -68,7 +68,6 @@
 # ---------------------------------------------------------------------------
 /shell.env
 /devcontainer-environment-variables.json
-.devcontainer/aws-profile-map.json
 .devcontainer/devcontainer-lock.json
 # The per-user project-setup seam: authored from its committed
 # project-setup.local.sh.example and sourced by the container's project-setup

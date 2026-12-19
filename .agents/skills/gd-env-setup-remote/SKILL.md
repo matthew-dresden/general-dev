@@ -101,22 +101,15 @@ Interview backend: remote
 
 - backend: Not asked. Always set to `remote` for this skill.
 - developer_name: What name should appear in prompts?
-- git_user: What is your git username?
-- git_user_email: What is your git email address?
 - git_provider_url: What is your git provider's host?
 - default_git_branch: What is your default git branch?
 - template_name: What should this devcontainer template be named?
-- aws_config_enabled: Do you want AWS profile configuration written into this
-  checkout?
 - local_docker_context: Which docker context should `make build` use? Collected
   and validated for schema symmetry with `gd-env-setup-local`, but this skill
   does not select or probe it: `render` does not write it into any file, and
   this run selects the docker context it creates instead. A later switch back to
   the local backend is a different skill's concern.
 - host_proxy: Are you behind a host-side network proxy?
-- aws_profiles: Asked only when the answered `aws_config_enabled` is `true`
-  (`answers.Requiredness.WHEN_AWS`); not asked otherwise. For each AWS profile,
-  the sub-fields `answers.AWS_PROFILE_SUB_FIELDS` declares.
 - host_proxy_url: Asked only when the answered `host_proxy` is `true`
   (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy
   URL?
@@ -134,9 +127,8 @@ without being asked, per the frontmatter's `Interview backend: remote`.
 Every check `gd-env-setup-local`'s own `## Checks` list owns
 applies here unchanged, on the same machine: the five tool-presence checks
 (docker CLI, git, jq, devcontainer CLI, uv), the docker context list being
-obtainable, and the three private files' completeness, placeholder-freedom,
-`BASH_ENV` correctness, cross-file identity agreement and
-`aws-profile-map.json` agreement with `AWS_CONFIG_ENABLED`. This skill does
+obtainable, and the two private files' completeness, placeholder-freedom,
+`BASH_ENV` correctness and cross-file identity agreement. This skill does
 not restate them; see `gd-env-setup-local`'s own list for each
 one's failure message and remedy. The list below lists only the checks
 this skill adds for the remote path, per Section 4.2.1's "Remote, in
@@ -192,14 +184,13 @@ continuing.
    before continuing.
 2. Report the probe results, as `gd-env-setup-local` step 2 does.
 3. Run the interview from the `## Questions` list above, setting `backend`
-   to `remote` without asking it. Ask `aws_profiles` only when the answered
-   `aws_config_enabled` is `true`, and `host_proxy_url` only when the
+   to `remote` without asking it. Ask `host_proxy_url` only when the
    answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`, exactly as
    `gd-env-setup-local` step 4 does. If any field fails, report every
    failing field and its rule in one message and re-ask only those fields;
    do not proceed until every answer validates.
-5. Render, commit and verify the three private files exactly as
+5. Render, commit and verify the two private files exactly as
    `gd-env-setup-local` steps 6 through 8 do:
    `render.render_all`, then `render.write_all(rendered, root,
    overwrite=False)` (refusing and naming every existing path rather than
@@ -328,7 +319,7 @@ continuing.
   finding, Procedure step 8's PRECHECK-APPLY has no recorded confirmation, or
   Procedure step 13's handshake still fails after the re-probe): Report the
   action taken, the verification that failed, and the resulting machine state:
-  the three files are on disk but not confirmed consistent, an apply is recorded
+  the two files are on disk but not confirmed consistent, an apply is recorded
   as needed but not yet confirmed, or the docker context and the forward exist
   but the daemon behind them is not confirmed reachable. Never retry silently
   and never report success having failed.

@@ -23,9 +23,8 @@ re-renders an existing file, and re-rendering is `gd-env-setup-local`'s and
 
 - Create the private files
   - What this skill runs: `make init`
-  - Notes: Creates `shell.env`, `devcontainer-environment-variables.json` and
-    `.devcontainer/aws-profile-map.json` from their examples. Never overwrites
-    an existing file.
+  - Notes: Creates `shell.env` and `devcontainer-environment-variables.json`
+    from their examples. Never overwrites an existing file.
 - Bind Shift+Enter
   - What this skill runs: `make keybindings`
   - Notes: Host-only; must run on this machine, not in a container. This step is

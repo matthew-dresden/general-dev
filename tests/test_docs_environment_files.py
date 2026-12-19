@@ -164,27 +164,26 @@ def test_retired_shell_env_caveat_is_absent() -> None:
     )
 
 
-# The pre-fix intro said all three gitignored files "carry per-developer
+# The pre-fix intro said the gitignored files "carry per-developer
 # identity and secrets" -- an intra-document contradiction with the Secrets
 # section's own claim that `shell.env` carries no credential, and wrong
-# about the other two files: `aws-profile-map.json.example` is SSO
-# profile/account configuration and `devcontainer-environment-variables.
-# json.example` is git identity plus feature toggles, neither a credential
-# (round-2 doc_review BLOCKING finding).
+# about the other file: `devcontainer-environment-variables.json.example` is
+# the template input plus feature toggles, not a credential (round-2
+# doc_review BLOCKING finding).
 _INTRO_RETIRED_SECRETS_CLAIM_NEEDLE = "carry per-developer identity and secrets"
 _INTRO_CORRECTED_CLAIM_NEEDLE = "identity and configuration that must not reach git"
 
 
-def test_intro_does_not_claim_all_three_files_carry_secrets() -> None:
+def test_intro_does_not_claim_the_files_carry_secrets() -> None:
     text = _doc_text()
     assert _INTRO_RETIRED_SECRETS_CLAIM_NEEDLE not in text, (
-        f"{_DOC_RELATIVE_PATH} intro still claims all three gitignored files carry "
+        f"{_DOC_RELATIVE_PATH} intro still claims the gitignored files carry "
         f"'secrets', contradicting the Secrets section's own no-credential claim about "
-        f"shell.env and overstating what the AWS profile map and devcontainer template "
-        f"input hold: {_INTRO_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
+        f"shell.env and overstating what the devcontainer template "
+        f"input holds: {_INTRO_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
     )
     assert _INTRO_CORRECTED_CLAIM_NEEDLE in text, (
-        f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the three "
+        f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the two "
         f"gitignored files carry per-developer identity and configuration that must not "
         f"reach git: expected {_INTRO_CORRECTED_CLAIM_NEEDLE!r}."
     )

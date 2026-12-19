@@ -308,7 +308,7 @@ The safety properties, each enforced rather than promised:
 A new operator's path, six commands:
 
 ```sh
-make init             # create the three gitignored config files from examples
+make init             # create the two gitignored config files from examples
                       # (replace the placeholders; add a ZAI_API_KEY and/or an
                       # OPENROUTER_API_KEY secret per enabled provider)
 make creds-init PROFILE=<name>   # store each keychain secret the profile names

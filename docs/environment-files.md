@@ -1,26 +1,24 @@
 # Environment files
 
-Three files configure this devcontainer. All three are gitignored and carry
-per-developer identity and configuration that must not reach git (SSO profile
-selection, git identity, proxy settings and feature toggles). Each has a
-committed `.example` alongside it. A credential is in none of them: a profile
-names it in `secrets`, and this machine pushes it into the container, as [Host
-credentials (hostcreds)](#host-credentials-hostcreds) describes.
+Two files configure this devcontainer. Both are gitignored and carry
+per-developer identity and configuration that must not reach git (developer
+name, git provider, proxy settings and feature toggles). Each has a committed
+`.example` alongside it. A credential is in neither: a profile names it in
+`secrets`, this machine pushes it into the container, and the git identity and
+the AWS configuration are the profile's too, as [Host credentials
+(hostcreds)](#host-credentials-hostcreds) and [profiles](profiles.md)
+describe.
 
 - `shell.env`
   - Example: `shell.env.example`
   - What it is: Environment sourced by every shell in the container
-- `.devcontainer/aws-profile-map.json`
-  - Example: `.devcontainer/aws-profile-map.json.example`
-  - What it is: AWS SSO profiles, rendered into `~/.aws/config`
 - `devcontainer-environment-variables.json`
   - Example: `devcontainer-environment-variables.json.example`
-  - What it is: Saved answers for the setup interview; `render` regenerates the
-    other two from them
+  - What it is: Saved answers for the setup interview; `render` regenerates
+    `shell.env` from them
 
 ```bash
 cp shell.env.example shell.env
-cp .devcontainer/aws-profile-map.json.example .devcontainer/aws-profile-map.json
 cp devcontainer-environment-variables.json.example devcontainer-environment-variables.json
 ```
 
@@ -36,31 +34,13 @@ These files are structured enough to delegate. From the repo root:
 
 ```text
 Read docs/environment-files.md and shell.env.example, then create shell.env
-for me. My git identity is <name> / <email>, my git provider is github.com,
-my default branch is main, and I am on <macOS|Linux|WSL>. I am not behind a
-corporate proxy.
+for me. My git provider is github.com, my default branch is main, and I am
+on <macOS|Linux|WSL>. I am not behind a corporate proxy.
 ```
 
-For the AWS map, give the SSO portal URL and the accounts:
-
-```text
-Read .devcontainer/aws-profile-map.json.example and create
-.devcontainer/aws-profile-map.json with profiles for these accounts:
-  <alias> <account-id> <PermissionSetName> in <region>
-My SSO portal is https://<portal>.awsapps.com/start in us-east-1.
-```
-
-If you already have working profiles on the host, they can be derived instead of
-retyped:
-
-```text
-Read ~/.aws/config and .devcontainer/aws-profile-map.json.example, then build
-.devcontainer/aws-profile-map.json from the SSO profiles you find there.
-```
-
-> Ask Claude to write these files, never to *invent configuration values*. An
-> account ID or SSO URL that looks plausible but is wrong fails at `aws sso
-> login`, not at provisioning, which is a slower and more confusing failure.
+> Ask Claude to write these files, never to *invent configuration values*. A
+> proxy address that looks plausible but is wrong fails at provisioning, which
+> is a slower and more confusing failure than a missing value.
 
 ### The interview route, with a worked example
 
@@ -69,9 +49,8 @@ set: the `FIELDS` schema in the plugin's `answers` module is its single source
 of truth, so every agent asks exactly these questions and nothing else.
 
 - Conditional questions appear only when the branch they belong to is taken:
-  `aws_profiles` when `aws_config_enabled` is true, `host_proxy_url` when
-  `host_proxy` is true, and the three `remote_*` fields when the backend is
-  remote.
+  `host_proxy_url` when `host_proxy` is true, and the three `remote_*` fields
+  when the backend is remote.
 
 A worked local interview:
 
@@ -82,30 +61,18 @@ you:  orbstack
 agent: Your developer name, as tooling should label work?
 you:  Matthew Dresden
 
-agent: Git user and email for the container's global git config?
-you:  personal-user / you@example.com
-
-agent: Configure AWS profiles in the container? (true/false)
-you:  true
-
-agent: For each profile: name, region, SSO start URL, SSO region,
-      account name, account id, and role name, one line per profile?
-you:  default us-east-1 https://<your-sso-portal>.awsapps.com/start
-      us-east-1 <account-name> <account-id> DeveloperAccess
-
 agent: Behind a corporate proxy? (true/false)
 you:  false
 ```
 
-- The placeholder-styled values above are illustrative; your real answers carry
-  the actual portal URL and twelve-digit account id, and validation refuses
-  anything still bracketed.
+- The values above are illustrative; validation refuses anything still
+  bracketed.
 
 - Nothing is written until every answer validates.
-- An unreplaced `<placeholder>`, an empty value, an account id that is not
-  twelve digits, or a git provider carrying `https://` is each refused by name,
-  and an abort after the first answer leaves the working tree exactly as it was.
-- When every answer validates, `render` writes all three files in one pass.
+- An unreplaced `<placeholder>`, an empty value, or a git provider carrying
+  `https://` is each refused by name, and an abort after the first answer leaves
+  the working tree exactly as it was.
+- When every answer validates, `render` writes both files in one pass.
 
 Remote adds three questions after the first (`i-` instance id, region, profile);
 the transcript is otherwise identical.
@@ -115,7 +82,7 @@ the transcript is otherwise identical.
 ```mermaid
 flowchart TD
   ex["committed examples\n(make init copies these)"]
-  se["`shell.env, aws-profile-map.json,
+  se["`shell.env,
       env-variables.json
       (gitignored, on the laptop)`"]
   hc["profile secrets\n(profiles repository, names credentials only)"]
@@ -131,7 +98,7 @@ flowchart TD
 ```
 
 Credentials never ride the Parameter Store path: it carries only the
-credential-free `shell.env` and profile map. See [Host credentials
+credential-free `shell.env`. See [Host credentials
 (hostcreds)](#host-credentials-hostcreds) below for the credential half.
 
 ## What each value does
@@ -140,9 +107,7 @@ credential-free `shell.env` and profile map. See [Host credentials
 provisioning if wrong:
 
 - `DEFAULT_GIT_BRANCH`: unset fails the build immediately
-- `GIT_USER`, `GIT_USER_EMAIL`: become the container's global git identity
 - `GIT_PROVIDER_URL`: host for the credential helper and SSH→HTTPS rewrite
-- `AWS_CONFIG_ENABLED`: `false` skips AWS profile generation entirely
 - `HOST_PROXY`: `true` requires a reachable `HOST_PROXY_URL` or the build fails
 
 - `BASH_ENV` points at the **in-container** path
@@ -264,8 +229,8 @@ whatever is missing.
 
 ## Secrets
 
-`shell.env` carries identity and configuration (git identity, AWS profile
-selection, proxy settings) and carries no credential.
+`shell.env` carries identity and configuration (developer name, git
+provider, proxy settings) and carries no credential.
 
 - It is published to Parameter Store by `make push-secrets` so a remote
   container can bootstrap itself.
@@ -481,8 +446,8 @@ stored in this repository: it lives outside the checkout entirely, under
 (`$DOCKER_CONFIG/certs/<instance>/`, or `~/.docker/certs/<instance>/` when
 `DOCKER_CONFIG` is unset; the rule 5.5), the same "outside the repository, not
 merely ignored" rule this document's other private files (`shell.env`,
-`.devcontainer/aws-profile-map.json`, `devcontainer-environment-variables.json`)
-follow for a different reason higher up in this file.
+`devcontainer-environment-variables.json`) follow for a different reason
+higher up in this file.
 
 - The server key and certificate are never persisted under that path:
   `certs.issue_server` generates both inside a `tempfile.TemporaryDirectory` at

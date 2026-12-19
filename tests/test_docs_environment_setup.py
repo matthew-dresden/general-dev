@@ -18,7 +18,7 @@ the producing source -- so a drift in either direction fails the assertion that
 names the claim.
 
 The same two-sided discipline pins the runbook's exact identifiers: every
-`make <target>` it names must exist as a target in the root Makefile; the three
+`make <target>` it names must exist as a target in the root Makefile; the two
 gitignored files its step 2 lists must be exactly the `PRIVATE_FILES` the
 `init` recipe iterates; the flag documentation (`--stdin`, `CREDS_INIT_ARGS`)
 must exist in both the runbook and the `cli.py`/Makefile declarations; the
@@ -75,7 +75,7 @@ _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
 # appearing elsewhere in the runbook cannot satisfy an assertion meant for
 # that section's quote.
 _PRIVATE_FILES_SECTION_HEADING = "## 2. Create the private files"
-_FILL_SECTION_HEADING = "## 3. Fill the three configuration files"
+_FILL_SECTION_HEADING = "## 3. Fill the two configuration files"
 _SECRETS_SECTION_HEADING = "## 4. Declare the secrets in the profile"
 _STORE_SECTION_HEADING = "## 5. Store the keychain items"
 _BUILD_SECTION_HEADING = "## 8. Build the container"
@@ -561,32 +561,32 @@ def test_named_sibling_doc_sections_exist(relative_path: str, heading: str) -> N
     )
 
 
-def test_init_creates_exactly_the_three_gitignored_files_the_runbook_lists() -> None:
+def test_init_creates_exactly_the_two_gitignored_files_the_runbook_lists() -> None:
     """Step 2's file list is exactly the `PRIVATE_FILES` the `init` recipe iterates.
 
-    The runbook promises `make init` copies three named files and nothing
+    The runbook promises `make init` copies two named files and nothing
     else. A file added to one side only makes the two sets differ here, and a
-    fourth file silently joining either side fails the count assertion before
+    third file silently joining either side fails the count assertion before
     the set comparison.
     """
     documented = _runbook_init_file_list()
     created = _makefile_private_files()
-    assert len(created) == 3, (
-        f"the Makefile's PRIVATE_FILES has {len(created)} entries, not the three the "
+    assert len(created) == 2, (
+        f"the Makefile's PRIVATE_FILES has {len(created)} entries, not the two the "
         f"runbook promises: {sorted(created)!r}."
     )
-    assert len(documented) == 3, (
+    assert len(documented) == 2, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_PRIVATE_FILES_SECTION_HEADING!r} section lists "
-        f"{len(documented)} files, not three: {sorted(documented)!r}."
+        f"{len(documented)} files, not two: {sorted(documented)!r}."
     )
     assert documented == created, (
         f"{_RUNBOOK_RELATIVE_PATH} step 2 lists {sorted(documented)!r} but the init recipe "
-        f"creates {sorted(created)!r}; the two must be the same three gitignored files."
+        f"creates {sorted(created)!r}; the two must be the same two gitignored files."
     )
     section = _section_text_normalized(_PRIVATE_FILES_SECTION_HEADING)
-    assert "three gitignored files" in section, (
+    assert "two gitignored files" in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_PRIVATE_FILES_SECTION_HEADING!r} section no longer "
-        "states the count of three its own list is pinned against."
+        "states the count of two its own list is pinned against."
     )
 
 

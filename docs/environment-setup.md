@@ -33,8 +33,8 @@ host, the Mac.
 ```mermaid
 flowchart TD
   clone["1. clone the repository"]
-  clone --> init["2. make init\n(three private files\nfrom examples)"]
-  init --> fill["3. fill the three\nconfiguration files"]
+  clone --> init["2. make init\n(two private files\nfrom examples)"]
+  init --> fill["3. fill the two\nconfiguration files"]
   fill --> creds["4. declare the secrets\nin the profile + 5. make creds-init"]
   creds --> keys["6. make keybindings\n(once per machine)"]
   keys --> engine{"local or remote?"}
@@ -143,39 +143,37 @@ Verify: `git status` names the branch and reports a clean tree.
 
 ## 2. Create the private files
 
-`make init` copies three gitignored files from their committed examples, never
+`make init` copies two gitignored files from their committed examples, never
 overwriting a file that already exists:
 
 - `shell.env`
 - `devcontainer-environment-variables.json`
-- `.devcontainer/aws-profile-map.json`
 
-They hold identity and configuration. A credential is in none of them: your
-profile names it, in step 4.
+They hold identity and configuration. A credential is in neither: your profile
+names it, in step 4.
 
-- All three are private on purpose, since they name you and your accounts.
+- Both are private on purpose, since they name you.
 - That is why `make init` copies them from examples instead of the repository
   shipping them directly.
 
-Verify: `make init` prints `created` for each of the three, then lists the
+Verify: `make init` prints `created` for each of the two, then lists the
 placeholders still to replace.
 
 Verify: a second run prints `already exists, left untouched` for every file,
 which is the idempotence check.
 
-## 3. Fill the three configuration files
+## 3. Fill the two configuration files
 
-Replace every `<PLACEHOLDER>` in the three configuration files:
+Replace every `<PLACEHOLDER>` in the two configuration files:
 
-- `shell.env`: git identity, default branch, proxy settings.
+- `shell.env`: developer name, git provider, default branch, proxy settings.
 - `devcontainer-environment-variables.json`: the template input.
-- `.devcontainer/aws-profile-map.json`: your SSO profiles.
 
 What each value does, ready-made prompts for delegating the filling to Claude,
 and the macOS / Linux / WSL differences are all in
 [environment-files.md](environment-files.md).
 
-Verify: run `make init` again. It scans all three files and ends with
+Verify: run `make init` again. It scans both files and ends with
 `[DONE] no placeholders left`, or it lists exactly which placeholders remain,
 per file, until then.
 

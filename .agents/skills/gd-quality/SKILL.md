@@ -119,9 +119,8 @@ sub-target's own author never gave it.
 - `lint-private`
   - Failure means: A file this repository requires to stay untracked reached the
     git index.
-  - Root cause: `git add` picked up `shell.env`,
-    `devcontainer-environment-variables.json` or
-    `.devcontainer/aws-profile-map.json` (the `PRIVATE_FILES` set) despite
+  - Root cause: `git add` picked up `shell.env` or
+    `devcontainer-environment-variables.json` (the `PRIVATE_FILES` set) despite
     `.gitignore`, typically after `git add -f` or a rename.
   - Fix: Untrack the named file: `lint-private`'s own failure line already
     states the exact `git rm --cached <path>` command; and confirm a fresh run

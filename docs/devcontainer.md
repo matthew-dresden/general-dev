@@ -1336,11 +1336,10 @@ directory under `.agents/skills/`, with the per-skill summaries.
   - Every skill that declares `Interview backend: <backend>` restricts
     `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` list of
     `field: prompt` items whose field names, as a set, equal
-    `answers.required_fields({"backend": <backend>, "aws_config_enabled": True,
-    "host_proxy": True})`; the comparison always runs with the AWS and
-    host-proxy branches enabled, regardless of what the skill's own backend or
-    interview flow would actually ask, so `aws_profiles` and `host_proxy_url`
-    are always expected fields in every skill's list.
+    `answers.required_fields({"backend": <backend>, "host_proxy": True})`;
+    the comparison always runs with the host-proxy branch enabled, regardless
+    of what the skill's own backend or interview flow would actually ask, so
+    `host_proxy_url` is always an expected field in every skill's list.
   - A required field the list omits and a declared field that is not a real
     `answers` field each produce their own finding; a declared field that is a
     real `answers` field but is not required for `<backend>` produces a third

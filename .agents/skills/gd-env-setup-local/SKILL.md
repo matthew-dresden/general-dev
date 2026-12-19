@@ -1,9 +1,9 @@
 ---
 name: gd-env-setup-local
 description: >-
-  Configures this machine for the local docker engine by writing shell.env,
-  devcontainer-environment-variables.json and aws-profile-map.json from an
-  interview, then verifying them.
+  Configures this machine for the local docker engine by writing shell.env and
+  devcontainer-environment-variables.json from an interview, then verifying
+  them.
 ---
 
 # gd-env-setup-local
@@ -55,18 +55,11 @@ Interview backend: local
 
 - backend: Not asked. Always set to `local` for this skill.
 - developer_name: What name should appear in prompts?
-- git_user: What is your git username?
-- git_user_email: What is your git email address?
 - git_provider_url: What is your git provider's host?
 - default_git_branch: What is your default git branch?
 - template_name: What should this devcontainer template be named?
-- aws_config_enabled: Do you want AWS profile configuration written into this
-  checkout?
 - local_docker_context: Which docker context should `make build` use?
 - host_proxy: Are you behind a host-side network proxy?
-- aws_profiles: Asked only when the answered `aws_config_enabled` is `true`
-  (`answers.Requiredness.WHEN_AWS`); not asked otherwise. For each AWS profile,
-  the sub-fields `answers.AWS_PROFILE_SUB_FIELDS` declares.
 - host_proxy_url: Asked only when the answered `host_proxy` is `true`
   (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy
   URL?
@@ -143,11 +136,11 @@ or at `make build` time, rather than during this interview.
   - Remedy: Start the engine behind the active context: open OrbStack or Docker
     Desktop, or start `dockerd`, whichever is installed. Then this skill waits
     and re-probes with `hostprobe.probe_docker`.
-- three private files complete
-  - Prevents: the container's postCreate step, which reads all three
-  - Failure message: one of shell.env, devcontainer-environment-variables.json
-    or aws-profile-map.json could not be read or parsed
-  - Remedy: Move the three private files aside (`render.write_all` is always
+- two private files complete
+  - Prevents: the container's postCreate step, which reads both
+  - Failure message: shell.env or devcontainer-environment-variables.json
+    could not be read or parsed
+  - Remedy: Move the two private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
     existing-file item in `## Failure semantics`.
@@ -156,7 +149,7 @@ or at `make build` time, rather than during this interview.
     as literal text
   - Failure message: an active configuration line still contains an unreplaced
     `<placeholder>`
-  - Remedy: Move the three private files aside (`render.write_all` is always
+  - Remedy: Move the two private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
     existing-file item in `## Failure semantics`.
@@ -164,7 +157,7 @@ or at `make build` time, rather than during this interview.
   - Prevents: every non-interactive shell in the container sourcing nothing
   - Failure message: shell.env's BASH_ENV does not match the in-container
     workspace path
-  - Remedy: Move the three private files aside (`render.write_all` is always
+  - Remedy: Move the two private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
     existing-file item in `## Failure semantics`.
@@ -173,16 +166,7 @@ or at `make build` time, rather than during this interview.
     shell sources
   - Failure message: an identity variable disagrees between shell.env and
     devcontainer-environment-variables.json
-  - Remedy: Move the three private files aside (`render.write_all` is always
-    called with `overwrite=False`, so it never replaces a file already on disk),
-    then re-run `gd-env-setup-local` against the clean tree; see the
-    existing-file item in `## Failure semantics`.
-- aws-profile-map.json agrees with AWS_CONFIG_ENABLED
-  - Prevents: the container's AWS profile setup rendering nothing, or silently
-    ignoring a populated map
-  - Failure message: aws-profile-map.json's populated-or-empty state disagrees
-    with AWS_CONFIG_ENABLED
-  - Remedy: Move the three private files aside (`render.write_all` is always
+  - Remedy: Move the two private files aside (`render.write_all` is always
     called with `overwrite=False`, so it never replaces a file already on disk),
     then re-run `gd-env-setup-local` against the clean tree; see the
     existing-file item in `## Failure semantics`.
@@ -199,8 +183,7 @@ or at `make build` time, rather than during this interview.
 2. Report the docker context list, the selected context, and whether its
    engine answers `docker version` within `DOCKER_HANDSHAKE_TIMEOUT`.
 3. Run the interview from the `## Questions` list above, setting `backend`
-   to `local` without asking it. Ask `aws_profiles` only when the answered
-   `aws_config_enabled` is `true`, and `host_proxy_url` only when the
+   to `local` without asking it. Ask `host_proxy_url` only when the
    answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`. If any field
    fails, report every failing field and its rule in one message and
@@ -210,13 +193,12 @@ or at `make build` time, rather than during this interview.
    not among the configured contexts, stop, name the answered value, list
    the contexts `hostprobe` reports, and re-ask only `local_docker_context`.
    Never create a context on the operator's behalf.
-6. Render `shell.env`, `devcontainer-environment-variables.json` and
-   `aws-profile-map.json` in memory with `render.render_all`. Nothing is
-   written to disk yet.
-7. Commit all three files together with
+6. Render `shell.env` and `devcontainer-environment-variables.json` in
+   memory with `render.render_all`. Nothing is written to disk yet.
+7. Commit both files together with
    `render.write_all(rendered, root, overwrite=False)`. Because `overwrite`
    is `False`, `write_all` refuses and names every existing path when any
-   of the three already exists on disk; stop there rather than merging into
+   of the two already exists on disk; stop there rather than merging into
    an existing file or passing `overwrite=True`.
 8. Run `verify.verify_all` against the written files and report every
    finding: completeness, no placeholders, and cross-file consistency
@@ -265,7 +247,7 @@ or at `make build` time, rather than during this interview.
 - An action the skill took did not verify (`verify.verify_all` reports a
   finding, or the Procedure step 10 re-probe finds the engine still not
   answering after the context switch): Report the action taken, the verification
-  that failed, and the resulting machine state: the three files are on disk but
+  that failed, and the resulting machine state: the two files are on disk but
   not confirmed consistent, or `local_docker_context` is now the active context
   but its engine is not confirmed reachable. Never retry silently and never
   report success having failed.
@@ -281,5 +263,5 @@ or at `make build` time, rather than during this interview.
 - Section 4.5: `answers`, `render`, `verify` and `hostprobe` are the only
   places a fact about the interview, a rendered file, or this machine is
   decided; this skill decides none of them itself.
-- Section 5.1 and 5.2: the interview schema and the three configuration
+- Section 5.1 and 5.2: the interview schema and the two configuration
   files this skill writes.

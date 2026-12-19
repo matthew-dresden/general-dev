@@ -31,8 +31,7 @@ The list below is the skill roster: one item per skill directory under
   - Every skill that declares `Interview backend: <backend>` restricts
     `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` list of
     `field: prompt` items whose field names, as a set, equal
-    `answers.required_fields({"backend": <backend>, "aws_config_enabled": True,
-    "host_proxy": True})`.
+    `answers.required_fields({"backend": <backend>, "host_proxy": True})`.
   - Every skill's `## Checks` list has one item per check, with `Prevents`,
     `Failure message` and `Remedy` items nested under it, and must have a unique
     check name, a unique `Failure message`, and a non-empty `Remedy` in every
@@ -44,7 +43,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
 `gd-help` maps in prose.
 
 - gd-env-setup-local: `gd-env-setup-local` (env-): asks the local backend's
-  required answers (Section 5.1), writes and verifies the three private files,
+  required answers (Section 5.1), writes and verifies the two private files,
   checks prerequisites, and ends by naming `make build`
 - gd-env-setup-remote: `gd-env-setup-remote` (env-): asks the local backend's
   required answers plus instance name, id, region and profile (Section 5.1),
@@ -52,14 +51,14 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   PRECHECK-APPLY, issues certificates, creates the docker context and port
   forward, and ends by naming `make build INSTANCE=<name>`
 - gd-env-setup-azure: `gd-env-setup-azure` (env-): the azure twin of
-  `gd-env-setup-remote`: verifies the `az` login and the three private files,
+  `gd-env-setup-remote`: verifies the `az` login and the two private files,
   asks the location, VM size and the operator's Entra object id, scaffolds with
   `make instance-init INSTANCE=<name> CLOUD=azure LOCATION=<location>`, gates
   the converge behind PRECHECK-APPLY, issues certificates and publishes them
   into the instance's Key Vault, opens the relay forward with
   `make connect-start`, and ends by naming `make build INSTANCE=<name>`
 - gd-env-setup-gcp: `gd-env-setup-gcp` (env-): the gcp twin of
-  `gd-env-setup-remote`: verifies the `gcloud` login and the three private
+  `gd-env-setup-remote`: verifies the `gcloud` login and the two private
   files, asks the project, zone and optional VM size, scaffolds with `make
   instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> ZONE=<zone>`,
   gates the converge behind PRECHECK-APPLY, issues certificates and publishes

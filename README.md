@@ -59,7 +59,7 @@ What that buys you, and why you would use it:
 **The make route, in the order they are run:**
 
 ```sh
-make init             # create the three gitignored config files from examples
+make init             # create the two gitignored config files from examples
 make creds-init PROFILE=<name>   # store each keychain secret the profile names
 make local            # point docker and VS Code at the local engine
 make build PROFILE=<name>        # build, run postCreate, push the profile

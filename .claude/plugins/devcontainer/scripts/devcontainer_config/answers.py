@@ -11,11 +11,10 @@ editing a skill's prose and this module's validation separately: the two
 would drift, and the correspondence test would then be the only thing
 holding them together.
 
-`FIELDS` declares sixteen fields: the fifteen rows of the spec Section 5.1
-table (AC-FUNC-001). `remote_ssh_key_path` was removed with SSH itself and
-omits but the section's own prose keeps -- spec Section 11.5 Phase 4 removes
-it together with SSH, but Phase 1 (this phase) keeps the remote path working
-unchanged, so it stays declared until Phase 4 lands (AC-FUNC-011).
+`FIELDS` declares eleven fields: the rows of the spec Section 5.1 table
+(AC-FUNC-001) that a profile does not replace. The git identity and the AWS
+configuration are a profile's (`docs/profiles.md`), so the interview asks for
+neither, and `remote_ssh_key_path` went with SSH itself.
 
 Two rules apply across every field and are implemented once, not repeated
 per field:
@@ -58,7 +57,6 @@ class Requiredness(Enum):
 
     ALWAYS = "always"
     WHEN_REMOTE = "the backend is 'remote'"
-    WHEN_AWS = "aws_config_enabled is true"
     WHEN_PROXY = "host_proxy is true"
 
 
@@ -66,8 +64,7 @@ FieldValidator: TypeAlias = Callable[[str, Any], list[str]]
 """A field's own validation rule: (field_or_path_name, value) -> problems.
 
 Returns an empty list when `value` is valid, otherwise one or more messages,
-each naming `field_or_path_name` so a caller can identify which answer (or,
-for an `aws_profiles` entry, which sub-field of which entry) failed.
+each naming `field_or_path_name` so a caller can identify which answer failed.
 """
 
 
@@ -153,8 +150,7 @@ def _pattern_validator(pattern: re.Pattern[str], description: str) -> FieldValid
     """Build a validator for a field whose rule is 'matches this regex'.
 
     Shared by every pattern-shaped field (bare host, instance id, region,
-    proxy URL, profile name, email, and the `aws_profiles` sub-fields that
-    reuse these same rules).
+    proxy URL and profile name).
     """
 
     def _check(name: str, value: str) -> list[str]:
@@ -213,10 +209,6 @@ _INSTANCE_ID_PATTERN: Final = re.compile(r"^i-[0-9a-f]{8}(?:[0-9a-f]{9})?$")
 _REGION_PATTERN: Final = re.compile(r"^[a-z]{2}(?:-gov)?-[a-z]+-[0-9]$")
 _PROXY_URL_PATTERN: Final = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://[^\s/:]+:[0-9]+$")
 _PROFILE_NAME_PATTERN: Final = re.compile(r"^[A-Za-z0-9_-]+$")
-_EMAIL_PATTERN: Final = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
-_SSO_URL_PATTERN: Final = re.compile(r"^https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[^\s]*)?$")
-_ACCOUNT_ID_PATTERN: Final = re.compile(r"^[0-9]{12}$")
-_ROLE_NAME_PATTERN: Final = re.compile(r"^[A-Za-z0-9+=,.@_-]{1,64}$")
 
 _bare_host_validator: Final[FieldValidator] = _pattern_validator(
     _BARE_HOST_PATTERN, "a bare hostname with no scheme and no path"
@@ -233,86 +225,13 @@ _proxy_url_validator: Final[FieldValidator] = _pattern_validator(
 _profile_name_validator: Final[FieldValidator] = _pattern_validator(
     _PROFILE_NAME_PATTERN, "a profile name of letters, digits, hyphens and underscores"
 )
-_email_validator: Final[FieldValidator] = _pattern_validator(
-    _EMAIL_PATTERN, "a valid email address"
-)
-_sso_url_validator: Final[FieldValidator] = _pattern_validator(
-    _SSO_URL_PATTERN, "an 'https://' SSO start URL"
-)
-_account_id_validator: Final[FieldValidator] = _pattern_validator(
-    _ACCOUNT_ID_PATTERN, "a 12-digit AWS account ID"
-)
-_role_name_validator: Final[FieldValidator] = _pattern_validator(
-    _ROLE_NAME_PATTERN, "a valid IAM role or permission set name"
-)
+
 BACKENDS: Final[frozenset[str]] = frozenset({"local", "remote"})
 """The only two valid `backend` values (spec Section 1.1); public so a
 consumer outside this module (e.g. a skill or `render`) can validate a
 `backend` answer without re-declaring the literal set."""
 
 _BACKEND_VALIDATOR: Final[FieldValidator] = _enum_validator(BACKENDS)
-
-# Order matters: this is the seven sub-fields spec Section 5.1 requires each
-# aws_profiles entry to carry, mirroring
-# .devcontainer/aws-profile-map.json.example. Derived from the dict below
-# (not restated as its own tuple literal) so the two can never drift apart.
-_AWS_PROFILE_SUB_FIELD_VALIDATORS: Final[dict[str, FieldValidator]] = {
-    "name": _profile_name_validator,
-    "region": _region_validator,
-    "sso_start_url": _sso_url_validator,
-    "sso_region": _region_validator,
-    "account_name": _text_validator,
-    "account_id": _account_id_validator,
-    "role_name": _role_name_validator,
-}
-AWS_PROFILE_SUB_FIELDS: Final[tuple[str, ...]] = tuple(_AWS_PROFILE_SUB_FIELD_VALIDATORS)
-
-
-def _aws_profiles_validator(name: str, value: Any) -> list[str]:
-    """`aws_profiles`: a non-empty list of entries, each with seven sub-fields.
-
-    Every problem is reported with the entry's index (and its profile name,
-    where duplicated) so an operator can find the offending entry in a list
-    without counting by hand.
-    """
-    if not isinstance(value, list):
-        return [f"'{name}' must be a non-empty list, got {type(value).__name__}"]
-    if not value:
-        return [f"'{name}' must not be empty"]
-
-    problems: list[str] = []
-    seen_at: dict[str, int] = {}
-    for index, entry in enumerate(value):
-        entry_label = f"{name}[{index}]"
-        if not isinstance(entry, Mapping):
-            problems.append(
-                f"'{entry_label}' must be an object with the seven required sub-fields "
-                f"{AWS_PROFILE_SUB_FIELDS}, got {type(entry).__name__}"
-            )
-            continue
-        for sub_field in AWS_PROFILE_SUB_FIELDS:
-            if sub_field not in entry:
-                problems.append(f"'{entry_label}' is missing required sub-field '{sub_field}'")
-                continue
-            sub_validator = _AWS_PROFILE_SUB_FIELD_VALIDATORS[sub_field]
-            problems.extend(sub_validator(f"{entry_label}.{sub_field}", entry[sub_field]))
-
-        profile_name = entry.get("name")
-        if (
-            isinstance(profile_name, str)
-            and profile_name
-            and not _PLACEHOLDER_PATTERN.search(profile_name)
-        ):
-            if profile_name in seen_at:
-                problems.append(
-                    f"'{entry_label}' (name={profile_name!r}) duplicates the profile name "
-                    f"used by '{name}[{seen_at[profile_name]}]'"
-                )
-            else:
-                seen_at[profile_name] = index
-
-    return problems
-
 
 FIELDS: Final[tuple[Field, ...]] = (
     Field(
@@ -321,15 +240,13 @@ FIELDS: Final[tuple[Field, ...]] = (
         validator=_BACKEND_VALIDATOR,
         notes=(
             "Drives which conditional interview questions are asked and "
-            "which values 'render' writes into the three config files "
+            "which values 'render' writes into the two config files "
             "(spec Section 5.1); the engine actually used at build time is "
             "determined solely by the active docker context, never by this "
             "answer (spec Section 1.1)."
         ),
     ),
     Field(name="developer_name", required=Requiredness.ALWAYS, validator=_text_validator),
-    Field(name="git_user", required=Requiredness.ALWAYS, validator=_text_validator),
-    Field(name="git_user_email", required=Requiredness.ALWAYS, validator=_email_validator),
     Field(
         name="git_provider_url",
         required=Requiredness.ALWAYS,
@@ -358,21 +275,8 @@ FIELDS: Final[tuple[Field, ...]] = (
         ),
     ),
     Field(name="template_name", required=Requiredness.ALWAYS, validator=_text_validator),
-    Field(name="aws_config_enabled", required=Requiredness.ALWAYS, validator=_bool_validator),
     Field(name="local_docker_context", required=Requiredness.ALWAYS, validator=_text_validator),
     Field(name="host_proxy", required=Requiredness.ALWAYS, validator=_bool_validator),
-    Field(
-        name="aws_profiles",
-        required=Requiredness.WHEN_AWS,
-        validator=_aws_profiles_validator,
-        notes=(
-            "A non-empty list of profile entries, each carrying the seven "
-            "sub-fields mirroring '.devcontainer/aws-profile-map.json.example' "
-            "(name, region, sso_start_url, sso_region, account_name, "
-            "account_id, role_name); 'render' folds this list into that "
-            "file's name-keyed object shape."
-        ),
-    ),
     Field(
         name="host_proxy_url",
         required=Requiredness.WHEN_PROXY,
@@ -405,7 +309,6 @@ FIELDS_BY_NAME: Final[dict[str, Field]] = {f.name: f for f in FIELDS}
 
 _BRANCH_TOGGLES: Final[dict[Requiredness, Callable[[Mapping[str, Any]], bool]]] = {
     Requiredness.WHEN_REMOTE: lambda a: a.get("backend") == "remote",
-    Requiredness.WHEN_AWS: lambda a: a.get("aws_config_enabled") is True,
     Requiredness.WHEN_PROXY: lambda a: a.get("host_proxy") is True,
 }
 
@@ -413,9 +316,9 @@ _BRANCH_TOGGLES: Final[dict[Requiredness, Callable[[Mapping[str, Any]], bool]]] 
 def required_fields(answers: Mapping[str, Any]) -> tuple[str, ...]:
     """Field names required for this answer set, in `FIELDS` declaration order.
 
-    The always-required fields are always included; the remote, AWS and
-    proxy fields are included only when `answers` turns on the branch that
-    needs them (spec Section 5.1).
+    The always-required fields are always included; the remote and proxy
+    fields are included only when `answers` turns on the branch that needs
+    them (spec Section 5.1).
     """
     names: list[str] = []
     for f in FIELDS:

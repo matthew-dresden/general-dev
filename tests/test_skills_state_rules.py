@@ -20,13 +20,14 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 from conftest import _makefile_text
+from markdown_blocks import Record, records
 from test_repo_tooling_targets import _root
 
 _DOCTOR = ".agents/skills/gd-env-doctor/SKILL.md"
 _QUALITY = ".agents/skills/gd-quality/SKILL.md"
 
 _DOCTOR_ROW = "`shell.env`'s active configuration holds no credential-shaped value"
-_QUALITY_ROWS = ("`test`", "A precondition check fails")
+_QUALITY_ENTRIES = ("`test`", "A precondition check fails")
 
 _RULE_PARTS = (
     "`gd_kit.secrets_scan.GENERIC_DETECTORS`",
@@ -36,12 +37,17 @@ _RULE_PARTS = (
 _DETECTOR_ID = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`")
 
 
-def _row(path: str, first_cell: str) -> list[str]:
-    """The cells of the table row of the skill at `path` whose first cell is `first_cell`."""
+def _entry(path: str, lead: str) -> Record:
+    """The one list entry of the skill at `path` whose first line is `lead`."""
     text = (_root() / path).read_text(encoding="utf-8")
-    rows = [line for line in text.splitlines() if line.startswith(f"| {first_cell} |")]
-    assert len(rows) == 1, f"{path} has {len(rows)} rows starting with {first_cell!r}"
-    return [cell.strip() for cell in rows[0].strip().strip("|").split(" | ")]
+    found = [entry for entry in records(text) if entry.first == lead]
+    assert len(found) == 1, f"{path} has {len(found)} entries that start with {lead!r}"
+    return found[0]
+
+
+def _entry_text(entry: Record) -> str:
+    """Everything the entry says: its second part, or each of its labeled parts in order."""
+    return entry.second or " ".join(entry.fields.values())
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +75,7 @@ def _source_detector_ids() -> frozenset[str]:
 def _detector_statement_problems(
     source: str, generic: Mapping[str, bool], added: frozenset[str]
 ) -> list[str]:
-    """What is wrong with `source`, the cell that says which detectors the doctor runs."""
+    """What is wrong with `source`, the text that says which detectors the doctor runs."""
     problems = [f"does not state {part}" for part in _RULE_PARTS if part not in source]
     named = set(_DETECTOR_ID.findall(source))
     problems += [
@@ -83,9 +89,9 @@ def _detector_statement_problems(
 
 
 def test_the_doctor_states_which_detectors_it_runs_as_a_rule_the_code_decides() -> None:
-    cells = _row(_DOCTOR, _DOCTOR_ROW)
-    assert len(cells) == 3, "the finding, its source and its remedy"
-    source = cells[1]
+    entry = _entry(_DOCTOR, _DOCTOR_ROW)
+    assert list(entry.fields) == ["Source", "Remedy"], "the finding, its source and its remedy"
+    source = entry.fields["Source"]
 
     problems = _detector_statement_problems(source, _generic_detectors(), _source_detector_ids())
 
@@ -166,22 +172,22 @@ def _prerequisite_tools() -> list[str]:
     return match.group(1).split()
 
 
-def _tool_statement_problems(row: str, tools: Sequence[str]) -> list[str]:
-    """What is wrong with `row`, a statement of which tools `make test` needs."""
+def _tool_statement_problems(statement: str, tools: Sequence[str]) -> list[str]:
+    """What is wrong with `statement`, which says which tools `make test` needs."""
     problems = (
-        [] if "`TEST_PREREQUISITE_TOOLS`" in row else ["does not name `TEST_PREREQUISITE_TOOLS`"]
+        []
+        if "`TEST_PREREQUISITE_TOOLS`" in statement
+        else ["does not name `TEST_PREREQUISITE_TOOLS`"]
     )
-    problems += [f"names {tool} by hand" for tool in tools if f"`{tool}`" in row]
+    problems += [f"names {tool} by hand" for tool in tools if f"`{tool}`" in statement]
     return problems
 
 
-@pytest.mark.parametrize("first_cell", _QUALITY_ROWS)
-def test_the_quality_skill_names_the_variable_that_lists_the_tools_and_no_tool(
-    first_cell: str,
-) -> None:
-    row = " | ".join(_row(_QUALITY, first_cell))
+@pytest.mark.parametrize("lead", _QUALITY_ENTRIES)
+def test_the_quality_skill_names_the_variable_that_lists_the_tools_and_no_tool(lead: str) -> None:
+    statement = _entry_text(_entry(_QUALITY, lead))
 
-    assert _tool_statement_problems(row, _prerequisite_tools()) == []
+    assert _tool_statement_problems(statement, _prerequisite_tools()) == []
 
 
 _OLD_QUALITY_ROW = (
@@ -199,6 +205,8 @@ def test_the_line_the_quality_skill_carried_before_fails_the_check() -> None:
 
 
 def test_a_statement_that_names_the_variable_and_no_tool_passes_the_check() -> None:
-    row = "or its own leading prerequisite loop found a tool of `TEST_PREREQUISITE_TOOLS` missing."
+    statement = (
+        "or its own leading prerequisite loop found a tool of `TEST_PREREQUISITE_TOOLS` missing."
+    )
 
-    assert _tool_statement_problems(row, _prerequisite_tools()) == []
+    assert _tool_statement_problems(statement, _prerequisite_tools()) == []

@@ -1568,7 +1568,7 @@ github-apply:
 # that holds shell syntax is one path and runs nothing, and the command, not a guard here, refuses
 # a path that is not set or is empty. Give it as an argument (`make profile-check PROFILE_FILE=<path>`)
 # or in the environment; make expands a `$` in an argument before the recipe runs and passes an
-# environment value as it is. Read-only, hermetic: it reads one file and changes nothing.
+# environment value as it is. Read-only: it reads one file and changes nothing.
 profile-check:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
 

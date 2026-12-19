@@ -6,7 +6,7 @@ every value a field accepts is named, each rendered file shown is what the rende
 example, every make target named exists, and no other document restates the schema. The record
 carries the sections a record needs and the decision it exists to keep.
 
-Hermetic: reads files, renders in memory, and needs no network.
+It reads files and renders in memory.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import pytest
 from conftest import _makefile_text
 from devcontainer_config.repo import find_root
 from gd_kit.semver import NAME_GRAMMAR
+from markdown_blocks import blocks, collapse
 from profile_support import (
     FIXTURE,
     SOURCE,
@@ -285,9 +286,9 @@ def test_the_readme_links_the_page_and_lists_it_in_the_layout() -> None:
 
 def test_the_kit_page_lists_the_profile_module_and_links_the_page_instead_of_the_schema() -> None:
     kit = _text(_KIT_PAGE)
-    (row,) = [line for line in kit.splitlines() if line.startswith("| `profile`")]
+    (entry,) = [item for item in blocks(kit) if item.startswith("- `profile`:")]
 
-    assert "profiles.md" in row
+    assert "profiles.md" in entry
     assert "sso_start_url" not in kit
     assert "anthropic-api-key" not in kit
 
@@ -382,7 +383,7 @@ def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_num
 
 
 def _squashed(relative: Path) -> str:
-    return " ".join(_text(relative).split())
+    return collapse(_text(relative))
 
 
 _ADR = Path("docs") / "adr" / "0003-profiles.md"

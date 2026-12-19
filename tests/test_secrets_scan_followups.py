@@ -31,6 +31,7 @@ from gitfixtures import (
     rev_parse,
     stage_text,
 )
+from markdown_blocks import collapse
 
 # ---------------------------------------------------------------------------
 # a staged typechange (item 17)
@@ -270,7 +271,7 @@ def test_this_repositorys_range_report_names_the_leaked_secret_procedure(
 
 def test_the_procedure_the_remedy_links_to_is_stated_once_where_the_scanner_is_documented() -> None:
     root = find_root(Path(__file__).resolve().parent)
-    page = " ".join((root / "docs" / "environment-files.md").read_text(encoding="utf-8").split())
+    page = collapse((root / "docs" / "environment-files.md").read_text(encoding="utf-8"))
     heading = "#### The secrets scanner"
 
     assert heading in (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
@@ -374,7 +375,7 @@ def test_reading_a_message_without_git_on_the_path_is_an_error(
 def test_the_quality_skill_lists_the_rotation_first_and_links_the_procedure() -> None:
     root = find_root(Path(__file__).resolve().parent)
     raw = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(encoding="utf-8")
-    section = " ".join(raw.split("\n## Secret findings\n")[1].split("\n## ")[0].split())
+    section = collapse(raw.split("\n## Secret findings\n")[1].split("\n## ")[0])
     rotate, rewrite = "**Rotate the exposed value**", "**Rewrite history**"
 
     assert rotate in section

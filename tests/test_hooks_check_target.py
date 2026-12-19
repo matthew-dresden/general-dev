@@ -14,6 +14,7 @@ import re
 import pytest
 from conftest import _makefile_text
 from gitfixtures import import_cli
+from markdown_blocks import collapse
 from test_makefile_contract import _phony_targets, _target_recipe_body
 from test_repo_tooling_targets import _dry_run_command, _root
 
@@ -23,7 +24,7 @@ _VARIABLE = "HOOKS_INSTALL_TARGET"
 
 
 def _text(relative: str) -> str:
-    return " ".join((_root() / relative).read_text(encoding="utf-8").split())
+    return collapse((_root() / relative).read_text(encoding="utf-8"))
 
 
 def test_the_check_target_is_phony_and_has_one_help_row_that_says_it_writes_nothing() -> None:
@@ -115,16 +116,16 @@ def test_the_hooks_page_gives_the_exit_code_to_the_module_command_and_links_the_
         "The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook has "
         "drifted or is not installed"
     )
-    paragraphs = [" ".join(paragraph.split()) for paragraph in raw.split("\n\n")]
+    paragraphs = [collapse(paragraph) for paragraph in raw.split("\n\n")]
     holders = [paragraph for paragraph in paragraphs if sentence in paragraph]
 
     assert len(holders) == 1
     assert "(gd-kit.md#commands)" in holders[0]
-    assert "It exits 1 when any hook has drifted" not in " ".join(raw.split())
+    assert "It exits 1 when any hook has drifted" not in collapse(raw)
 
 
 def test_the_doctor_skill_does_not_quote_a_message_the_command_no_longer_prints() -> None:
-    skill = " ".join(_text(".agents/skills/gd-env-doctor/SKILL.md").split())
+    skill = _text(".agents/skills/gd-env-doctor/SKILL.md")
 
     assert "is not inside a git repository" not in skill
-    assert "a make started at `/` finds no `hooks-check` target" in skill
+    assert "`make` started at `/` finds no `hooks-check` target" in skill

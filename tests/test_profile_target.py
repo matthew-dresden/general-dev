@@ -5,7 +5,7 @@ The recipe only names a module, `python3 -m gd_kit.profile validate`, so the dec
 are on `PYTHONPATH` through the one variable every target shares, the path reaches the command
 through the environment and never through shell text, so no character of a path can be read as
 shell syntax, the command itself refuses a missing or empty path, and `make help` advertises it as
-a host target. The recipe is hermetic, so the behavior cases run it for real over the fixture
+a host target. The recipe only reads one file, so the behavior cases run it over the fixture
 profile.
 """
 

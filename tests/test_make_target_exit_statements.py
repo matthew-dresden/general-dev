@@ -10,7 +10,7 @@ The scan reads three kinds of text and flags the same phrase in each:
 - a `make help` row, which is always about a make target;
 - a comment above a target in the Makefile, sentence by sentence, unless the sentence is about a
   module command;
-- a block of documentation or a skill (a paragraph, a table row, or a list item with its
+- a block of documentation or a skill (a paragraph or a list item with its
   sub-items) that names `make` and says "exit 1", unless it is about a module command.
 """
 
@@ -21,13 +21,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from markdown_blocks import blocks
 from test_repo_tooling_targets import _root
 
 _EXIT_ONE = re.compile(
     r"\bexits? (?:with )?(?:code |status )?1\b|\bexit (?:code |status )1\b", re.I
 )
 _MAKE = re.compile(r"\bmake\b")
-_LIST_ITEM = re.compile(r"^(?:[-*+]|\d+\.)\s")
 _MODULE = "module"
 
 
@@ -48,34 +48,6 @@ def _comment_sentences(makefile: str) -> Iterator[tuple[int, str]]:
             for sentence in re.split(r"(?<=[.;])\s+", text):
                 yield block[0][0], sentence
             block = []
-
-
-def _markdown_blocks(text: str) -> Iterator[str]:
-    """Paragraphs, table rows, and list items with their sub-items, outside code fences."""
-    current: list[str] = []
-    fenced = False
-    for line in text.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-            if current:
-                yield " ".join(current)
-                current = []
-            continue
-        if fenced:
-            continue
-        if not line.strip() or line.startswith(("|", "#")):
-            if current:
-                yield " ".join(current)
-                current = []
-            if line.startswith("|"):
-                yield line
-            continue
-        if _LIST_ITEM.match(line) and current:
-            yield " ".join(current)
-            current = []
-        current.append(line.strip())
-    if current:
-        yield " ".join(current)
 
 
 def _documents(root: Path) -> list[Path]:
@@ -120,7 +92,7 @@ def test_no_document_or_skill_says_a_make_target_exits_one_unless_it_is_about_a_
     found = [
         f"{path.relative_to(root)}: {block[:100]}"
         for path in _documents(root)
-        for block in _markdown_blocks(path.read_text(encoding="utf-8"))
+        for block in blocks(path.read_text(encoding="utf-8"))
         if _says_a_make_target_exits_one(block)
     ]
 
@@ -139,9 +111,9 @@ _MAKE_TARGET_EXITS_ONE = [
 
 @pytest.mark.parametrize("statement", _MAKE_TARGET_EXITS_ONE)
 def test_the_scan_flags_a_statement_that_a_make_target_exits_one(statement: str) -> None:
-    blocks = list(_markdown_blocks(statement))
+    found = blocks(statement)
 
-    assert any(_says_a_make_target_exits_one(block) for block in blocks), blocks
+    assert any(_says_a_make_target_exits_one(block) for block in found), found
 
 
 _NOT_ABOUT_A_MAKE_TARGET = [
@@ -153,4 +125,4 @@ _NOT_ABOUT_A_MAKE_TARGET = [
 
 @pytest.mark.parametrize("statement", _NOT_ABOUT_A_MAKE_TARGET)
 def test_the_scan_leaves_a_statement_about_a_module_or_about_make_itself(statement: str) -> None:
-    assert not any(_says_a_make_target_exits_one(block) for block in _markdown_blocks(statement))
+    assert not any(_says_a_make_target_exits_one(block) for block in blocks(statement))

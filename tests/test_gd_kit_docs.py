@@ -5,7 +5,7 @@ only make targets the Makefile defines and only modules the package carries, the
 page, every relative link in the new documents resolves, and each decision record carries the
 sections a record needs and the fact it exists to keep.
 
-Hermetic: reads files, runs nothing, and needs no network.
+It reads files and runs nothing.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from conftest import _makefile_text
 from devcontainer_config.repo import find_root
-from markdown_blocks import blocks
+from markdown_blocks import blocks, collapse
 
 _PAGE = Path("docs") / "gd-kit.md"
 _ADR_DIRECTORY = Path("docs") / "adr"
@@ -255,7 +255,7 @@ def test_the_package_docstring_lists_every_module_group_including_the_profile_pa
 
 
 def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_ruleset() -> None:
-    text = _text(_ADR_MERGE)
+    text = collapse(_text(_ADR_MERGE))
 
     assert "the backup of the live repository settings and ruleset" in text
     assert "the backup of the live ruleset" not in text
@@ -263,9 +263,7 @@ def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_
 
 def test_the_skills_page_links_the_merge_method_instead_of_restating_it() -> None:
     section = _text(Path("docs") / "skills.md").split("## Releasing the plugin", 1)[1]
-    (bullet,) = [
-        line for line in section.splitlines() if line.startswith("- A pull request merges")
-    ]
+    (bullet,) = [item for item in blocks(section) if item.startswith("- A pull request merges")]
 
     assert "gd-kit.md#github-settings" in bullet
     assert "empty body" not in bullet
@@ -275,7 +273,7 @@ def test_the_skills_page_links_the_merge_method_instead_of_restating_it() -> Non
 def test_the_conventional_module_says_semver_calculates_and_release_publishes() -> None:
     from gd_kit import conventional
 
-    doc = " ".join((conventional.__doc__ or "").split())
+    doc = collapse(conventional.__doc__ or "")
 
     assert (
         "`gd_kit.semver`, which reads the subjects merged since the last release and calculates"
@@ -287,7 +285,7 @@ def test_the_conventional_module_says_semver_calculates_and_release_publishes() 
 def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error_code() -> None:
     from gd_kit import gitcmd
 
-    doc = " ".join((gitcmd.run_git.__doc__ or "").split())
+    doc = collapse(gitcmd.run_git.__doc__ or "")
 
     assert "reserves" in doc
     assert "cat-file" in doc
@@ -308,7 +306,7 @@ def test_the_kit_page_lists_the_commands_a_repository_can_call_instead_of_writin
 
 
 def test_the_kit_page_says_the_hooks_name_no_make_target_of_their_own() -> None:
-    text = " ".join(_text(Path("docs") / "gd-kit.md").split())
+    text = collapse(_text(Path("docs") / "gd-kit.md"))
 
     assert "names no make target of its own" in text
 
@@ -316,7 +314,7 @@ def test_the_kit_page_says_the_hooks_name_no_make_target_of_their_own() -> None:
 def test_the_conventional_module_says_a_scope_is_looser_than_the_name_grammar() -> None:
     from gd_kit import conventional
 
-    doc = " ".join((conventional.__doc__ or "").split())
+    doc = collapse(conventional.__doc__ or "")
 
     assert "admits `.`, `_` and `/`" in doc
     assert "must validate it itself" in doc
@@ -325,7 +323,7 @@ def test_the_conventional_module_says_a_scope_is_looser_than_the_name_grammar() 
 def test_the_title_says_the_same_about_its_scope() -> None:
     from gd_kit import conventional
 
-    doc = " ".join((conventional.Title.__doc__ or "").split())
+    doc = collapse(conventional.Title.__doc__ or "")
 
     assert "not a name" in doc
     assert "validate" in doc
@@ -337,13 +335,13 @@ def test_the_title_says_the_same_about_its_scope() -> None:
 
 
 def _github_apply_bullet() -> str:
-    lines = [
-        line
-        for line in _text(_PAGE).splitlines()
-        if line.startswith("- `make github-apply RULESET_BACKUP=<path>`")
+    items = [
+        item
+        for item in blocks(_text(_PAGE))
+        if item.startswith("- `make github-apply RULESET_BACKUP=<path>`")
     ]
-    assert len(lines) == 1
-    return " ".join(lines[0].split())
+    assert len(items) == 1
+    return items[0]
 
 
 def test_the_apply_bullet_says_an_existing_backup_path_is_refused() -> None:
@@ -382,7 +380,7 @@ def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> Non
 
 
 def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> None:
-    text = " ".join(_text(_PAGE).split())
+    text = collapse(_text(_PAGE))
 
     assert (
         "`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not "
@@ -400,14 +398,12 @@ def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> No
 def test_the_readme_row_and_the_page_introduction_mention_the_commands_and_the_profile_module() -> (
     None
 ):
-    row = next(
-        line
-        for line in _text(Path("README.md")).splitlines()
-        if line.startswith("| `docs/gd-kit.md`")
+    entry = next(
+        item for item in blocks(_text(Path("README.md"))) if item.startswith("- `docs/gd-kit.md`:")
     )
     introduction = _text(_PAGE).split("## Modules")[0]
 
-    for text in (row, introduction):
+    for text in (entry, introduction):
         assert "commands" in text.lower(), text
         assert "profile" in text.lower(), text
     assert "[Commands](#commands)" in introduction
@@ -422,7 +418,7 @@ _RULE = "turns the failure of any recipe into its own exit status of 2"
 
 def _commands_section() -> str:
     text = _text(_PAGE).split("## Commands")[1].split("## How this repository consumes it")[0]
-    return " ".join(text.split())
+    return collapse(text)
 
 
 def test_the_commands_section_states_once_what_make_does_with_an_exit_status() -> None:
@@ -440,7 +436,7 @@ def test_no_other_document_or_skill_restates_the_rule() -> None:
         str(path.relative_to(root))
         for pattern in ("README.md", "docs/**/*.md", ".agents/skills/*/SKILL.md")
         for path in sorted(root.glob(pattern))
-        if _RULE in " ".join(path.read_text(encoding="utf-8").split())
+        if _RULE in collapse(path.read_text(encoding="utf-8"))
     ]
 
     assert holders == ["docs/gd-kit.md"]
@@ -455,7 +451,7 @@ def _comment_above(target: str) -> str:
         if not line.startswith("#"):
             break
         block.append(line)
-    return " ".join(" ".join(line.removeprefix("#") for line in reversed(block)).split())
+    return collapse(" ".join(line.removeprefix("#") for line in reversed(block)))
 
 
 @pytest.mark.parametrize("target", ["profile-check", "hooks-check"])
@@ -486,7 +482,7 @@ def test_the_profile_check_comment_gives_the_module_command_the_exit_codes() -> 
 
 
 def test_the_introduction_says_which_commands_the_commands_section_covers() -> None:
-    introduction = " ".join(_text(_PAGE).split("## Modules")[0].split())
+    introduction = collapse(_text(_PAGE).split("## Modules")[0])
 
     assert "covers the hook and scan commands a repository calls without glue" in introduction
     assert "two that run as commands" not in introduction
@@ -500,4 +496,4 @@ def test_the_page_counts_the_generic_detectors_the_kit_has() -> None:
 
     count = len(secrets_scan.GENERIC_DETECTORS)
 
-    assert f"| `secrets_scan` | {_NUMBER_WORDS[count]} generic detectors" in _text(_PAGE)
+    assert f"- `secrets_scan`: {_NUMBER_WORDS[count]} generic detectors" in collapse(_text(_PAGE))

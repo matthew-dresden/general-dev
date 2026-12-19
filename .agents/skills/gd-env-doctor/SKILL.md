@@ -299,7 +299,7 @@ by side:
     is required, not cosmetic: `rdc_exec` forwards everything after the
     container id straight through as the command
     (`rd_docker exec -u "$CONTAINER_USER" "$id" "$@"`, `container.sh:86-89`), so
-    there is no way to inject a bare `-w` after the container id, and a make
+    there is no way to inject a bare `-w` after the container id, and `make`
     started at `/` finds no `hooks-check` target instead of reporting hook
     drift. This is exactly the gap AC-4.7 (Section 4.6) exists to prevent:
     "Hooks are installed on the host by `make hooks-install` and inside the

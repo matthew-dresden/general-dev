@@ -3,10 +3,10 @@ name: gd-engine-ssh
 description: >-
   Owns the SSH engine kind's lifecycle end to end, scaffolding the engine.json
   manifest with make engine-init, proving reachability with the one-shot make
-  engine-verify, running the container through make remote and make build, and
-  tearing the engine whole down with make engine-remove behind its
-  CONFIRM=remove gate; also drives the forward lifecycle (connect-start,
-  connect-status, connect-stop, connect-refresh, connect-list) for ssh engines.
+  engine-verify, building a profile's container on it, and tearing the engine
+  whole down with make engine-remove behind its CONFIRM=remove gate; also drives
+  the forward lifecycle (connect-start, connect-status, connect-stop,
+  connect-refresh, connect-list) for ssh engines.
 ---
 
 # gd-engine-ssh
@@ -20,6 +20,10 @@ declaration), so every EC2-shaped question ("is the instance running",
 "where is its state bucket") is replaced by exactly one question: can this
 machine reach the engine's docker through an ssh forward? That question is
 what `make engine-verify` answers, one shot at a time.
+
+A container reaches an ssh engine through a profile whose `engine` field names
+the instance: `PROFILE=<name>` on a target is what aims it there, and the skill
+passes it on every target that acts on a container.
 
 The asymmetry this skill never blurs: EC2 instances are provisioned,
 powered and destroyed through the instance- targets (`gd-instance-create`,
@@ -54,7 +58,7 @@ first, deliberately.
     naming the conflict
   - Confirmation: None: the daemon holds the tunnel, not a terminal.
   - Verification: `make connect-status INSTANCE=<name>` reports pid, port and
-    listening; `make build` answers through the context.
+    listening; `make build PROFILE=<name>` answers through the context.
 - Manage the forward daemon
   - What this skill runs: `make connect-status` / `make connect-stop` /
     `make connect-refresh` / `make connect-list` (INSTANCE= or ALL=1 for the
@@ -64,9 +68,9 @@ first, deliberately.
   - Verification: Each target verifies its own effect: stop verifies the port
     actually closed before reporting.
 - Build and inspect
-  - What this skill runs: `make build`, `make list-containers`
-  - Confirmation: `make build` refuses if a container already exists; nothing
-    here destroys one.
+  - What this skill runs: `make build PROFILE=<name>`, `make list-containers`
+  - Confirmation: `make build PROFILE=<name>` refuses if that profile already has
+    a container; nothing here destroys one.
   - Verification: `make list-containers` reports per-engine reachability; the
     ssh engine appears with its own line.
 - Remove the engine

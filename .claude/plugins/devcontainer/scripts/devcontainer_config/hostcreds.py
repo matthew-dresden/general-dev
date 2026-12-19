@@ -297,28 +297,52 @@ def _require_label(spec: CredentialSpec, key: str) -> str:
     return value
 
 
+def _keychain_item_options(spec: CredentialSpec) -> list[str]:
+    """The options that say which keychain item `spec` is: its service and, if any, its account.
+
+    The one place an item is addressed, shared by the argv that reads the item and the argv that
+    only asks whether it is there, so the two can never address different items. Only labels
+    appear: the account is omitted entirely when the profile set none, not passed empty, because
+    an empty `-a` matches a different item than no account constraint at all.
+
+    Raises:
+        HostCredsError: `spec` carries no 'service' label (a hand-built spec;
+            `specs_from_profile` always applies the default).
+    """
+    options = ["-s", _require_label(spec, KEYCHAIN_SERVICE_LABEL)]
+    account = spec.labels.get(KEYCHAIN_ACCOUNT_LABEL)
+    if account is not None:
+        options += ["-a", account]
+    return options
+
+
 def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
     """The `security find-generic-password -w` argv for `spec`, built once.
 
     The single builder for the keychain read argv, used by
     `resolve_keychain` at push time and by creds-init's pre-store probe
     (cli), so the two can never drift into addressing different items.
-    Only labels appear on the argv: the service (and the account, only
-    when the profile set one -- the flag is omitted entirely otherwise,
-    not passed empty, because an empty `-a` matches a different item than
-    no account constraint at all). The password itself never does: it
+    Only labels appear on the argv. The password itself never does: it
     travels on stdout alone.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label (a hand-built
             spec; `specs_from_profile` always applies the default).
     """
-    service = _require_label(spec, KEYCHAIN_SERVICE_LABEL)
-    argv = [SECURITY_EXECUTABLE, "find-generic-password", "-w", "-s", service]
-    account = spec.labels.get(KEYCHAIN_ACCOUNT_LABEL)
-    if account is not None:
-        argv += ["-a", account]
-    return tuple(argv)
+    return (SECURITY_EXECUTABLE, "find-generic-password", "-w", *_keychain_item_options(spec))
+
+
+def keychain_exists_argv(spec: CredentialSpec) -> tuple[str, ...]:
+    """The `security find-generic-password` argv that asks whether `spec`'s item exists.
+
+    It addresses the item exactly as `keychain_find_argv` does and leaves out `-w`, so the command
+    prints the item's attributes and never its password: a caller that only needs to know the item
+    is there never has the value in hand.
+
+    Raises:
+        HostCredsError: `spec` carries no 'service' label.
+    """
+    return (SECURITY_EXECUTABLE, "find-generic-password", *_keychain_item_options(spec))
 
 
 def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential:

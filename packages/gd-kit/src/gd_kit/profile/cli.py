@@ -21,6 +21,7 @@ import sys
 from collections.abc import Mapping, Sequence
 
 from gd_kit.profile.loader import load_profile
+from gd_kit.profile.model import Profile
 from gd_kit.profile.validate import ProfileError, UnreadableProfileError
 
 PROG = "python3 -m gd_kit.profile"
@@ -51,6 +52,12 @@ def _parser() -> argparse.ArgumentParser:
         help="read the path of the profile.json from the environment variable NAME",
     )
     return parser
+
+
+def approval(profile: Profile) -> str:
+    """The line that says a profile is approved, which a caller that adds checks of its own prints
+    once they pass as well."""
+    return f"approved: {profile.name}"
 
 
 def _path_from(name: str, environment: Mapping[str, str]) -> str:
@@ -87,5 +94,5 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     except ProfileError as error:
         print(error, file=sys.stderr)
         return EXIT_INVALID
-    print(f"approved: {profile.name}")
+    print(approval(profile))
     return 0

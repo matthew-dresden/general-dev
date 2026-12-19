@@ -106,6 +106,18 @@ profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
 carries the `--local-context`, `--json` and per-engine degradation contracts of
 `container-list`.
 
+`profile-init` and `profile-validate` are the two profile commands that need no container. Both
+read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make targets pass them, and
+`profile-init` reads `FROM` too. `profile-init` is a thin handler over
+`devcontainer_config.profile_init`: it writes the new profile as a copy of `FROM`, prints the file
+it wrote and the next step, and exits 1 on any refusal. `profile-validate` is one over
+`devcontainer_config.profile_ready`: it reads the profile as the file stands, whatever git says of
+it, loads and validates it, asks this machine for everything it names, and prints `READY <item>` on
+stdout and `MISSING <item>: <problem>. Fix: <command>` on stderr for each one. It prints
+`approved: <name>` and exits 0 only when nothing is missing, and exits 1 otherwise. No line holds a
+value: the answers of the keychain, the credential helper, `gh` and `aws` are read in memory and
+dropped.
+
 `profile-override` is the configuration a build hands `devcontainer up`, a thin handler over
 `devcontainer_config.override_config`. It reads what `devcontainer read-configuration` printed on
 standard input, takes `KEY=VALUE` settings (the profile file and ref, the engine kind, the config
@@ -152,6 +164,7 @@ from pathlib import Path
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.profile import Profile, ProfileError, load_profile
+from gd_kit.profile.cli import approval
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -161,7 +174,9 @@ from devcontainer_config import (
     instance_ops,
     instances,
     override_config,
+    profile_init,
     profile_push,
+    profile_ready,
     profile_select,
     profile_state,
     profile_verify,
@@ -293,6 +308,25 @@ _PROFILE_LIST_DESCRIPTION = (
     "and an engine that cannot answer as an unreachable row. Probes every "
     "engine as container-list does, and the exit code is 1 when any engine "
     "failed to answer or the selection is unusable."
+)
+
+_PROFILE_INIT_DESCRIPTION = (
+    "Writes the profile PROFILE names as a copy of the profile FROM names, as "
+    "profiles/<PROFILE>/profile.json under GD_PROFILES_DIR, and prints the file and the next "
+    "step: edit it, check it with profile-validate, and open a pull request in the profiles "
+    "repository. Refuses a PROFILE that is outside the name grammar, is reserved, or already "
+    "exists, and a FROM that does not exist or is not a valid profile. Writes nothing else and "
+    "asks this machine for nothing. Prints nothing to stdout and exits 1 on any refusal."
+)
+
+_PROFILE_VALIDATE_DESCRIPTION = (
+    "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, whatever git "
+    "says of it: that it is valid, and that this machine has everything it names: a keychain "
+    "item for each secret, a git credential and a gh sign-in for each account, and an AWS "
+    "session for the profile it exports. Prints READY <item> on stdout for each item that is "
+    "there and MISSING <item>: <problem>. Fix: <command> on stderr for each that is not, then "
+    "approved: <name> and exit 0 when nothing is missing, or exit 1 when anything is. Reads each "
+    "answer in memory and prints no value."
 )
 
 _CREDS_INIT_DESCRIPTION = (
@@ -590,6 +624,20 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     profile_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
     profile_list_parser.set_defaults(handler=_run_profile_list)
+
+    profile_init_parser = subparsers.add_parser(
+        "profile-init",
+        help="Write a new profile as a copy of an existing one.",
+        description=_PROFILE_INIT_DESCRIPTION,
+    )
+    profile_init_parser.set_defaults(handler=_run_profile_init)
+
+    profile_validate_parser = subparsers.add_parser(
+        "profile-validate",
+        help="Check that a profile is valid and that this machine has what it names.",
+        description=_PROFILE_VALIDATE_DESCRIPTION,
+    )
+    profile_validate_parser.set_defaults(handler=_run_profile_validate)
 
     profile_override_parser = subparsers.add_parser(
         "profile-override",
@@ -1254,6 +1302,45 @@ def _run_profile_resolve(args: argparse.Namespace) -> int:
     """
     selection = profile_select.resolve_from_environment(allow_unsaved=args.allow_unsaved)
     print(profile_select.render(selection), end="")
+    return 0
+
+
+def _run_profile_init(args: argparse.Namespace) -> int:
+    """Write the new profile `PROFILE` names as a copy of `FROM`, and print the next step.
+
+    The variables are read from the process environment, as the make target passes them, and the
+    decisions are `profile_init.init_profile`'s. Nothing is printed unless the profile was written.
+    """
+    for line in profile_init.init_from_environment().lines():
+        print(line)
+    return 0
+
+
+def _run_profile_validate(args: argparse.Namespace) -> int:
+    """Check the profile `PROFILE` names, then check this machine holds what it names.
+
+    The profile is read as the file stands (`profile_select.locate_from_environment`), so a profile
+    that is edited and not yet committed is checked, and an invalid one fails with every problem as
+    `make profile-check` lists them. The runner is `hostcreds.subprocess_runner`, read at call time
+    so a hermetic test substitutes a fake there. The items that are there go to stdout and each
+    missing one to stderr with its fix, and `approved: <name>` is printed only when nothing is
+    missing, so a profile is never called approved while the machine lacks what it names.
+    """
+    profile = profile_select.locate_from_environment().profile
+    readiness = profile_ready.check(profile, hostcreds.subprocess_runner)
+    for line in readiness.ready_lines():
+        print(line)
+    for line in readiness.missing_lines():
+        print(line, file=sys.stderr)
+    if not readiness.ok:
+        count = len(readiness.missing)
+        print(
+            f"{count} {'item is' if count == 1 else 'items are'} missing, so this machine is not "
+            f"ready for the profile {profile.name}",
+            file=sys.stderr,
+        )
+        return 1
+    print(approval(profile))
     return 0
 
 
@@ -1986,6 +2073,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
     `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
+    `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
     `profile_push.PushError`, `profile_state.CollectError` or `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
     becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
@@ -2004,6 +2092,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         hostcreds.HostCredsError,
         skills_install.SkillsInstallError,
         profile_select.ProfileSelectError,
+        profile_init.ProfileInitError,
+        profile_ready.ReadinessError,
         override_config.OverrideConfigError,
         ProfileError,
         transport_azure.RelayTransportError,

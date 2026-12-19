@@ -1,0 +1,428 @@
+"""Readiness: whether what a profile names is there on this machine, for `make profile-validate`.
+
+`devcontainer_config.profile_ready.check` puts every question a push would put to this machine,
+the keychain for each secret, the git credential helper and `gh` for each account and `aws` for the
+exported session, and reports every item that is missing with the command that fixes it, so a
+machine is repaired in one pass. The cases run it over `FakeMac`, the Mac of the push suites, which
+answers each command with a sentinel generated for the run, so a case can say where a value may
+appear: nowhere. They run the command too, in-process through `cli.main`, for what it prints and
+its exit code.
+
+The suites that run the real make target over stand-in commands are in
+`tests/test_profile_make_targets.py`.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+import pytest
+from devcontainer_config import hostcreds, profile_ready
+from devcontainer_config.hostcreds import CredentialSpec
+from devcontainer_config.repo import PROJECT_NAME
+from gitfixtures import run_cli
+from profile_push_support import Edit, FakeMac, a_mac, profile_of
+from profile_select_support import PROFILES_VARIABLE, profile_file, profiles_repo, valid_documents
+from profile_support import changed, fixture_document
+
+PROFILE = "demo"
+
+# Every item the fixture profile asks this machine for, in the order a push resolves them.
+ALL_ITEMS = (
+    "secret EXAMPLE_API_TOKEN",
+    "secret ZAI_API_KEY",
+    "git credentials of personal-user",
+    "git credentials of work-user",
+    "gh sign-in personal-user",
+    "gh sign-in work-user",
+    "aws export example-dev",
+)
+
+TOKEN_SERVICE = f"devcontainer/{PROJECT_NAME}/EXAMPLE_API_TOKEN"
+
+
+def _mac() -> tuple[FakeMac, Mapping[str, str]]:
+    """The Mac of the push suites, with the keychain items named for the pinned project."""
+    return a_mac(keychain_project=PROJECT_NAME)
+
+
+def _check(mac: FakeMac, *edits: Edit) -> profile_ready.Readiness:
+    return profile_ready.check(profile_of(*edits), mac)
+
+
+def _missing(readiness: profile_ready.Readiness) -> dict[str, profile_ready.Missing]:
+    return {missing.item: missing for missing in readiness.missing}
+
+
+# ---------------------------------------------------------------------------
+# what is asked, and what is found
+# ---------------------------------------------------------------------------
+
+
+def test_a_machine_that_has_everything_the_profile_names_is_ready() -> None:
+    mac, _ = _mac()
+
+    readiness = _check(mac)
+
+    assert readiness.ok
+    assert readiness.ready == ALL_ITEMS
+    assert readiness.missing == ()
+    assert readiness.missing_lines() == ()
+    assert readiness.ready_lines() == tuple(f"READY {item}" for item in ALL_ITEMS)
+
+
+def test_every_missing_item_is_listed_in_the_order_a_push_resolves_them() -> None:
+    mac, _ = _mac()
+    mac.keychain.clear()
+    mac.git.pop("work-user")
+    mac.gh.clear()
+    mac.aws.clear()
+
+    readiness = _check(mac)
+
+    assert not readiness.ok
+    assert [missing.item for missing in readiness.missing] == [
+        "secret EXAMPLE_API_TOKEN",
+        "secret ZAI_API_KEY",
+        "git credentials of work-user",
+        "gh sign-in personal-user",
+        "gh sign-in work-user",
+        "aws export example-dev",
+    ]
+    assert readiness.ready == ("git credentials of personal-user",)
+
+
+def test_each_missing_item_names_its_problem_and_the_command_that_fixes_it() -> None:
+    mac, _ = _mac()
+    mac.keychain.clear()
+    mac.git.pop("work-user")
+    mac.gh.pop("work-user")
+    mac.aws.clear()
+
+    found = _missing(_check(mac))
+
+    assert found["secret EXAMPLE_API_TOKEN"].fix == f"make creds-init PROFILE={PROFILE}"
+    assert found["secret ZAI_API_KEY"].fix == f"make creds-init PROFILE={PROFILE}"
+    assert f'service "{TOKEN_SERVICE}"' in found["secret EXAMPLE_API_TOKEN"].problem
+    assert "account" not in found["secret EXAMPLE_API_TOKEN"].problem
+    assert 'service "example-service", account "personal-user"' in (
+        found["secret ZAI_API_KEY"].problem
+    )
+    for item in ("git credentials of work-user", "gh sign-in work-user"):
+        assert found[item].fix == "gh auth login --hostname github.com, signing in as work-user"
+    assert "github.com" in found["git credentials of work-user"].problem
+    assert found["aws export example-dev"].fix == "aws sso login --profile example-dev"
+    assert found["secret ZAI_API_KEY"].line == (
+        f"MISSING secret ZAI_API_KEY: {found['secret ZAI_API_KEY'].problem}. "
+        f"Fix: make creds-init PROFILE={PROFILE}"
+    )
+
+
+def test_a_profile_that_does_not_sign_gh_in_asks_nothing_of_gh() -> None:
+    mac, _ = _mac()
+    mac.gh.clear()
+
+    readiness = _check(mac, (("github", "gh"), False))
+
+    assert readiness.ok
+    assert not [item for item in readiness.ready if item.startswith("gh sign-in")]
+    assert not [call for call in mac.calls if call.argv[0] == "gh"]
+
+
+def test_a_profile_that_exports_no_session_asks_nothing_of_aws() -> None:
+    mac, _ = _mac()
+    mac.aws.clear()
+
+    readiness = _check(mac, (("aws", "export"), []))
+
+    assert readiness.ok
+    assert not [item for item in readiness.ready if item.startswith("aws export")]
+    assert not [call for call in mac.calls if call.argv[0] == "aws"]
+
+
+def test_a_profile_with_no_secret_asks_nothing_of_the_keychain() -> None:
+    mac, _ = _mac()
+
+    readiness = _check(mac, (("secrets",), {}), (("opencode", "providers"), []))
+
+    assert readiness.ok
+    assert not [call for call in mac.calls if call.argv[0] == "security"]
+
+
+def test_the_account_a_route_names_is_asked_for_once_after_the_default() -> None:
+    probes = profile_ready.probes(profile_of())
+
+    git_items = [probe.item for probe in probes if probe.item.startswith("git credentials of")]
+    assert git_items == ["git credentials of personal-user", "git credentials of work-user"]
+
+
+# ---------------------------------------------------------------------------
+# a value is never read out loud
+# ---------------------------------------------------------------------------
+
+
+def test_the_keychain_is_asked_whether_an_item_exists_and_never_for_its_value() -> None:
+    mac, _ = _mac()
+
+    _check(mac)
+
+    probes = [call.argv for call in mac.calls if call.argv[0] == "security"]
+    assert probes == [
+        ("security", "find-generic-password", "-s", TOKEN_SERVICE),
+        ("security", "find-generic-password", "-s", "example-service", "-a", "personal-user"),
+    ]
+
+
+def test_the_existence_argv_addresses_the_item_the_read_argv_does() -> None:
+    profile = profile_of()
+    specs = [
+        spec
+        for spec in hostcreds.specs_from_profile(profile, PROJECT_NAME)
+        if spec.source == hostcreds.SOURCE_KEYCHAIN
+    ]
+
+    assert len(specs) == 2, "one spec has an account and one has none"
+    for spec in specs:
+        reads = hostcreds.keychain_find_argv(spec)
+        exists = hostcreds.keychain_exists_argv(spec)
+        assert "-w" in reads
+        assert exists == tuple(word for word in reads if word != "-w")
+
+
+def test_the_existence_argv_needs_a_service() -> None:
+    spec = CredentialSpec(name="X", source=hostcreds.SOURCE_KEYCHAIN, labels={})
+
+    with pytest.raises(hostcreds.HostCredsError, match="'service'"):
+        hostcreds.keychain_exists_argv(spec)
+
+
+@pytest.mark.parametrize("complete", [True, False], ids=["ready", "not ready"])
+def test_no_value_reaches_a_result_a_line_or_a_command_line(complete: bool) -> None:
+    mac, values = _mac()
+    if not complete:
+        mac.keychain.pop(TOKEN_SERVICE)
+        mac.gh.pop("work-user")
+    sentinels = list(values.values())
+
+    readiness = _check(mac)
+
+    assert readiness.ok is complete
+    shown = "\n".join(
+        [repr(readiness), *readiness.ready_lines(), *readiness.missing_lines(), mac.argv_text()]
+    )
+    assert mac.calls, "the Mac was asked, so it had values to answer with"
+    for value in sentinels:
+        assert value not in shown
+
+
+def test_what_the_helpers_say_is_never_repeated() -> None:
+    """A helper's message may quote a command's output, so a line holds its own words only."""
+    mac, values = _mac()
+    leaking = _LeakyMac(mac, values["git-work-user"])
+
+    readiness = profile_ready.check(profile_of(), leaking)
+
+    assert "git credentials of work-user" in _missing(readiness)
+    shown = "\n".join([repr(readiness), *readiness.missing_lines()])
+    assert values["git-work-user"] not in shown
+    assert "leaked" not in shown
+
+
+class _LeakyMac:
+    """A Mac whose git helper fails with a message that quotes a secret, as a broken one might."""
+
+    def __init__(self, mac: FakeMac, secret: str) -> None:
+        self._mac = mac
+        self._secret = secret
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        if tuple(argv[:3]) == ("git", "credential", "fill") and "work-user" in (stdin or ""):
+            return subprocess.CompletedProcess(
+                argv, 128, "", f"leaked password={self._secret} in an error\n"
+            )
+        return self._mac(argv, stdin, env=env)
+
+
+# ---------------------------------------------------------------------------
+# a command that is not there
+# ---------------------------------------------------------------------------
+
+
+class _WithoutCommand:
+    """A Mac with one command not installed: asking for it raises, as `subprocess` does."""
+
+    def __init__(self, mac: FakeMac, command: str) -> None:
+        self._mac = mac
+        self._command = command
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] == self._command:
+            raise FileNotFoundError(self._command)
+        return self._mac(argv, stdin, env=env)
+
+
+@pytest.mark.parametrize("command", ["security", "git", "gh", "aws"])
+def test_a_command_that_is_not_installed_stops_the_check_naming_it(command: str) -> None:
+    mac, _ = _mac()
+
+    with pytest.raises(profile_ready.ReadinessError) as raised:
+        profile_ready.check(profile_of(), _WithoutCommand(mac, command))
+
+    assert f"'{command}' is not on PATH" in str(raised.value)
+    assert "Install it" in str(raised.value)
+
+
+# ---------------------------------------------------------------------------
+# profile-validate, in-process
+# ---------------------------------------------------------------------------
+
+
+def _validate(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    root: Path | None,
+    mac: object,
+    *,
+    profile: str | None = PROFILE,
+) -> tuple[int, str, str]:
+    """`cli profile-validate` over `root`, with the Mac faked: the exit code, stdout and stderr."""
+    monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", mac)
+    directory = None if root is None else str(root)
+    for variable, value in (("PROFILE", profile), (PROFILES_VARIABLE, directory)):
+        if value is None:
+            monkeypatch.delenv(variable, raising=False)
+        else:
+            monkeypatch.setenv(variable, value)
+    code = run_cli(monkeypatch, Path(__file__).resolve().parents[1], ["profile-validate"])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_the_command_approves_a_profile_only_when_nothing_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    mac, _ = _mac()
+
+    code, out, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert code == 0, err
+    assert out.splitlines() == [*(f"READY {item}" for item in ALL_ITEMS), f"approved: {PROFILE}"]
+    assert err == ""
+
+
+def test_the_command_lists_what_is_ready_and_what_is_missing_and_exits_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    mac, _ = _mac()
+    mac.keychain.clear()
+
+    code, out, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert code == 1
+    assert "approved" not in out
+    assert out.splitlines() == [f"READY {item}" for item in ALL_ITEMS[2:]]
+    lines = err.splitlines()
+    assert [line.split(":")[0] for line in lines[:2]] == [
+        "MISSING secret EXAMPLE_API_TOKEN",
+        "MISSING secret ZAI_API_KEY",
+    ]
+    assert lines[2:] == [
+        f"2 items are missing, so this machine is not ready for the profile {PROFILE}"
+    ]
+
+
+def test_one_missing_item_is_said_in_the_singular(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    mac, _ = _mac()
+    mac.aws.clear()
+
+    code, _, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert code == 1
+    assert err.splitlines()[-1] == (
+        f"1 item is missing, so this machine is not ready for the profile {PROFILE}"
+    )
+
+
+def test_a_profile_with_uncommitted_edits_is_checked_as_the_file_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    edited = changed(fixture_document(), (("github", "gh"), False))
+    profile_file(root, PROFILE).write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
+    mac, _ = _mac()
+    mac.gh.clear()
+
+    code, out, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert code == 0, err
+    assert out.splitlines()[-1] == f"approved: {PROFILE}"
+    assert not [line for line in out.splitlines() if "gh sign-in" in line]
+
+
+def test_a_profile_that_is_not_valid_fails_with_every_problem_and_asks_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    broken = changed(fixture_document(), (("schema",), 2), (("github", "default"), "nobody"))
+    root = profiles_repo(tmp_path, {PROFILE: broken})
+    mac, _ = _mac()
+
+    code, out, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert code == 1
+    assert out == ""
+    assert len([line for line in err.splitlines() if line.startswith("ERROR:")]) >= 2
+    assert "github.default" in err
+    assert mac.calls == [], "an invalid profile is refused before this machine is asked anything"
+
+
+@pytest.mark.parametrize(
+    ("with_root", "profile", "needle"),
+    [
+        (False, PROFILE, PROFILES_VARIABLE),
+        (True, None, "PROFILE is not set"),
+        (True, "nope", "nope"),
+    ],
+    ids=["no repository", "no profile", "unknown profile"],
+)
+def test_a_selection_that_cannot_be_used_fails_naming_it_and_asks_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    with_root: bool,
+    profile: str | None,
+    needle: str,
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE)) if with_root else None
+    mac, _ = _mac()
+
+    code, out, err = _validate(monkeypatch, capsys, root, mac, profile=profile)
+
+    assert code == 1
+    assert out == ""
+    assert needle in err
+    assert mac.calls == []
+
+
+def test_a_missing_command_fails_the_command_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    mac, _ = _mac()
+
+    code, out, err = _validate(monkeypatch, capsys, root, _WithoutCommand(mac, "security"))
+
+    assert code == 1
+    assert out == ""
+    assert "'security' is not on PATH" in err

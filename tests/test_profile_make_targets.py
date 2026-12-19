@@ -108,11 +108,8 @@ def _tree(root: Path) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def _init(
-    tmp_path: Path, root: Path, name: str, source: str, stubs: MacStubs | None = None
-) -> subprocess.CompletedProcess[str]:
+def _init(stubs: MacStubs, root: Path, name: str, source: str) -> subprocess.CompletedProcess[str]:
     """`make profile-init PROFILE=<name> FROM=<source>` against the profiles repository `root`."""
-    stubs = stubs or MacStubs(tmp_path)
     environment = stubs.environment(**{PROFILES_VARIABLE: str(root)})
     return _make(environment, "profile-init", f"PROFILE={name}", f"FROM={source}")
 
@@ -121,7 +118,7 @@ def test_profile_init_copies_from_and_names_the_new_folder(tmp_path: Path) -> No
     root = profiles_repo(tmp_path, valid_documents(SOURCE))
     original = profile_file(root, SOURCE).read_bytes()
 
-    done = _init(tmp_path, root, NEW, SOURCE)
+    done = _init(MacStubs(tmp_path), root, NEW, SOURCE)
 
     assert done.returncode == 0, done.stderr
     created = profile_file(root, NEW)
@@ -143,8 +140,9 @@ def test_profile_init_refuses_an_existing_name_and_a_bad_name(tmp_path: Path) ->
     root = profiles_repo(tmp_path, {**valid_documents(SOURCE), NEW: existing})
     before = profile_file(root, NEW).read_bytes()
     tree = _tree(root)
+    stubs = MacStubs(tmp_path)
 
-    taken = _init(tmp_path, root, NEW, SOURCE)
+    taken = _init(stubs, root, NEW, SOURCE)
 
     assert _command_status(taken) == 1
     assert f"'{NEW}'" in taken.stderr
@@ -153,7 +151,7 @@ def test_profile_init_refuses_an_existing_name_and_a_bad_name(tmp_path: Path) ->
     assert profile_file(root, NEW).read_bytes() == before, "an existing profile is never replaced"
     assert _tree(root) == tree
     for name in BAD_NAMES:
-        refused = _init(tmp_path, root, name, SOURCE)
+        refused = _init(stubs, root, name, SOURCE)
 
         assert _command_status(refused) == 1, f"{name!r} was not refused"
         assert "PROFILE" in refused.stderr, f"{name!r} was refused without naming the variable"
@@ -168,7 +166,7 @@ def test_profile_init_output_validates_and_holds_names_only(tmp_path: Path) -> N
     stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, value)
     root = profiles_repo(tmp_path, valid_documents(SOURCE))
 
-    done = _init(tmp_path, root, NEW, SOURCE, stubs)
+    done = _init(stubs, root, NEW, SOURCE)
 
     assert done.returncode == 0, done.stderr
     created = profile_file(root, NEW)

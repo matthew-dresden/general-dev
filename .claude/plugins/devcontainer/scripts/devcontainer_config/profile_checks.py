@@ -138,6 +138,16 @@ def aws_export_item(profile: str) -> str:
     return f"aws export {profile}"
 
 
+def git_store_item(username: str) -> str:
+    """The item name of the git credential of one account."""
+    return f"git credentials of {username}"
+
+
+def gh_sign_in_item(username: str) -> str:
+    """The item name of the `gh` sign-in of one account."""
+    return f"gh sign-in {username}"
+
+
 def fragment_path(filename: str) -> str:
     """The home-relative path of a fragment in the store directory."""
     return f"{hostcreds.DEFAULT_STORE_DIR_NAME}/{filename}"
@@ -316,13 +326,13 @@ def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:
     ]
     checks.append(GitconfigCheck())
     checks += [
-        GitStoreCheck(f"git credentials of {username}", GITHUB_HOST, username)
+        GitStoreCheck(git_store_item(username), GITHUB_HOST, username)
         for username in git_usernames(profile)
     ]
     if profile.github.gh:
         checks += [
             GhCheck(
-                f"gh sign-in {account.username}", f"gh-account {account.username}", "is missing"
+                gh_sign_in_item(account.username), f"gh-account {account.username}", "is missing"
             )
             for account in profile.github.accounts
         ]

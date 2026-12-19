@@ -44,6 +44,19 @@ def test_a_valid_profile_prints_approved_with_its_name_and_exits_zero(
     assert captured.err == ""
 
 
+def test_the_approval_line_is_one_function_a_caller_that_adds_checks_prints_too(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`profile-validate` checks this machine as well and prints the same line when all is well."""
+    profile = profile_module().load_profile(FIXTURE)
+    cli = profile_module("cli")
+
+    _run_main("validate", str(FIXTURE))
+
+    assert cli.approval(profile) == f"approved: {FIXTURE_NAME}"
+    assert capsys.readouterr().out == cli.approval(profile) + "\n"
+
+
 def test_an_invalid_profile_prints_every_problem_and_exits_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

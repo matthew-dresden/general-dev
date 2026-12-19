@@ -68,6 +68,7 @@ from devcontainer_config.profile_checks import (
     declared_checks,
     declared_files,
     fragment_path,
+    gh_sign_in_item,
     git_usernames,
     item_of_path,
     rendered_texts,
@@ -364,7 +365,7 @@ class GhLogin:
 
     @property
     def item(self) -> str:
-        return f"gh sign-in {self.username}"
+        return gh_sign_in_item(self.username)
 
     @property
     def removes(self) -> bool:

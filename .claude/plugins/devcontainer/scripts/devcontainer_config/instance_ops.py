@@ -70,9 +70,8 @@ does-not-apply meaning None already carries), and `engine_reachable` carries
 the reachability answer.
 
 Every aws/docker command is issued through an injected `Runner` (the same
-shape `devcontainer_config.hostcreds` defines), so the unit suite runs
-hermetically -- no AWS, no docker, no network -- and no test patches this
-module.
+shape `devcontainer_config.hostcreds` defines), so this module's unit tests
+run hermetically -- no AWS, no docker, no network -- and none patches it.
 """
 
 from __future__ import annotations

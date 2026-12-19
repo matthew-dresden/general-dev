@@ -2,8 +2,8 @@
 
 `.devcontainer/.devcontainer.postcreate.sh` is asserted on as text here, never
 executed: the script's very first non-comment lines require a real
-`CONTAINER_USER` resolvable through `getent passwd`, which the hermetic suite
-cannot guarantee, and Section 10.2 says outright that this suite cannot start
+`CONTAINER_USER` resolvable through `getent passwd`, which a test run on the
+host cannot guarantee, and Section 10.2 says outright that this suite cannot start
 docker. What AC-4.7 actually cares about -- that the container installs hooks
 through the identical `Makefile` entry point the host uses, so the two
 cannot render different content -- is a property of the script's text, not
@@ -34,7 +34,7 @@ from conftest import (
     _function_body,
     _postcreate_text,
     _provisioning_flow_required_steps_prose,
-    _provisioning_flow_table,
+    _provisioning_flow_steps,
 )
 from devcontainer_config.repo import find_root
 from gd_kit.githooks import HOOK_NAMES, hook_body
@@ -228,15 +228,15 @@ def test_host_and_container_share_one_hook_body_renderer() -> None:
     assert re.search(rf"\bmake\s+{re.escape(target)}\b", _git_hooks_step())
 
 
-def test_provisioning_flow_table_stays_in_sync_with_mains_step_order() -> None:
+def test_provisioning_flow_list_stays_in_sync_with_mains_step_order() -> None:
     """AC-DOC-001 regression: doc_review once caught this exact drift.
 
     `main()` calls `configure_git`, then `install_git_hooks`, then
     `configure_repo_detection`; `docs/devcontainer.md`'s provisioning-flow
-    table was written to document a hooks-install row between the
-    git-identity row and the `.gitmodules` row to match. Pinning both
+    list was written to document a hooks-install step between the
+    git-identity step and the `.gitmodules` step to match. Pinning both
     orderings here means a future step reordered or added in `main()` with
-    no matching table update fails this test instead of surfacing only at
+    no matching list update fails this test instead of surfacing only at
     doc_review time.
     """
     main_body = _main_body()
@@ -248,13 +248,17 @@ def test_provisioning_flow_table_stays_in_sync_with_mains_step_order() -> None:
         "configure_repo_detection"
     )
 
-    table = _provisioning_flow_table()
-    git_row_idx = table.index("git identity and credential helper")
-    hooks_row_idx = table.index("make hooks-install")
-    gitmodules_row_idx = table.index("`.gitmodules` per repository")
+    steps = [step.first for step in _provisioning_flow_steps()]
+
+    def position(fragment: str) -> int:
+        return next(index for index, step in enumerate(steps) if fragment in step)
+
+    git_row_idx = position("git identity and credential helper")
+    hooks_row_idx = position("make hooks-install")
+    gitmodules_row_idx = position("`.gitmodules` per repository")
     assert git_row_idx < hooks_row_idx < gitmodules_row_idx, (
-        "docs/devcontainer.md's provisioning-flow table no longer documents the "
-        "hooks-install step between the git-identity and .gitmodules rows"
+        "docs/devcontainer.md's provisioning-flow list no longer documents the "
+        "hooks-install step between the git-identity and .gitmodules steps"
     )
 
 
@@ -268,15 +272,16 @@ def test_provisioning_flow_intro_enumerates_every_required_step() -> None:
     `required` row count, so a step gaining or losing `required` without a
     matching prose update fails here instead of at doc_review time again.
     """
-    table = _provisioning_flow_table()
-    required_row_count = table.count(", required |")
-    assert required_row_count > 0, "no `required` rows found in the provisioning-flow table"
+    required_row_count = sum(
+        step.second.endswith(", required") for step in _provisioning_flow_steps()
+    )
+    assert required_row_count > 0, "no `required` steps found in the provisioning-flow list"
 
     intro = _provisioning_flow_required_steps_prose()
     enumerated_items = [item for item in intro.split("; ") if item.strip()]
     assert len(enumerated_items) == required_row_count, (
         f"provisioning-flow intro enumerates {len(enumerated_items)} step(s) but "
-        f"the table marks {required_row_count} row(s) required"
+        f"the list marks {required_row_count} step(s) required"
     )
 
 
@@ -804,13 +809,15 @@ def _configure_opencode_matrix_assertion() -> str:
     (jq, the same interpreter the postcreate uses) rather than through a
     Python reimplementation that could drift from the shipped one. The
     extraction is the only copy: the program lives in exactly one
-    single-quoted `local matrix_assert=` assignment in the script.
+    quoted-heredoc `matrix_assert=` assignment in the script (a heredoc, so the
+    jq variables sit in the source unescaped and shellcheck has no single-quoted
+    `$` to refuse).
     """
     body = _configure_opencode_body()
-    match = re.search(r"local matrix_assert='(.*?)'", body, re.DOTALL)
+    match = re.search(r"matrix_assert=\"\$\(cat <<'JQ'\n(.*?)\nJQ\n\)\"", body, re.DOTALL)
     assert match, (
         "configure_opencode no longer carries the matrix_assert jq program in one "
-        "single-quoted local assignment; update this extraction"
+        "quoted-heredoc assignment; update this extraction"
     )
     return match.group(1)
 

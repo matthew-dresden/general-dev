@@ -49,10 +49,10 @@ module needs, and a second copy of either could drift from its sibling.
 The negative cases run the checkers over synthesized skill-body and
 roster text built in memory, asserting the exact finding each defect
 produces; nothing under `.agents/skills`, `docs/` or `tests/data/` is
-ever written. Like the rest of the suite the module is hermetic: the one
+ever written. The module needs no docker, AWS or network: the one
 subprocess is `make help`, which prints and returns, bounded by the same
 environment-configurable timeout `tests/test_help_snapshot.py` already
-uses; no docker, no AWS, no network.
+uses.
 """
 
 from __future__ import annotations

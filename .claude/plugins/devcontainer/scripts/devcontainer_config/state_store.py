@@ -52,8 +52,8 @@ show`), the same no-profile discipline `state_bucket` applies to the AWS
 account: the subscription the name embeds and the subscription that creates
 and writes the account can never diverge because they are the same lookup.
 Every az call is issued through an injected `Runner` (the shape
-`devcontainer_config.instance_ops` defines), so the unit suite runs
-hermetically -- no azure, no network -- and no test patches this module.
+`devcontainer_config.instance_ops` defines), so this module's unit tests
+run hermetically -- no azure, no network -- and none patches it.
 """
 
 from __future__ import annotations

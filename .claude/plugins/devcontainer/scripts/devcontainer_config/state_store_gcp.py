@@ -48,8 +48,8 @@ create call names is the region the same record carries
 bucket Terragrunt's backend later writes state to can never disagree about
 placement because both come from the one record. Every gcloud call is
 issued through an injected `Runner` (the shape
-`devcontainer_config.instance_ops` defines), so the unit suite runs
-hermetically -- no gcloud, no network -- and no test patches this module.
+`devcontainer_config.instance_ops` defines), so this module's unit tests
+run hermetically -- no gcloud, no network -- and none patches it.
 """
 
 from __future__ import annotations

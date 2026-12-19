@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+# shellcheck source=.devcontainer/remote-docker/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # The one remote transform of the configuration payload, shared with
 # push-secrets.sh's Parameter Store publish: sourcing it here is what lets
 # the SSH engine's volume seed apply the exact rules the EC2 path publishes,
 # rather than a second copy of them.
+# shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
 rd_load_config
@@ -1003,7 +1005,7 @@ rdc_seed_vscode_server() {
   dir="${home}/${VSCODE_SERVER_DIRNAME}/${VSCODE_SERVER_CACHE_SUBDIR}"
 
   rdc_exec_probe "$id" awk -v target="$dir" \
-    '$2 == target { found = 1 } END { exit found ? 0 : 1 }' /proc/self/mounts \
+    "\$2 == target { found = 1 } END { exit found ? 0 : 1 }" /proc/self/mounts \
     || rd_fail "${dir} in the container is not a mount point, so a seeded server would not survive a rebuild" \
       "devcontainer.json is meant to mount a volume there. Without it, VS Code reinstalls the server" \
       "into the container's own filesystem every time one is built." \
@@ -1350,16 +1352,16 @@ rdc_build_remote() {
       "The dispatch prelude reads it from the engine address record the deploy wrote." \
       "" \
       "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    env_patch='| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, DEVCONTAINER_VAULT_NAME: $vaultname})'
+    env_patch="| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: \$enginetype, DEVCONTAINER_VAULT_NAME: \$vaultname})"
   elif [ "$(rd_engine_kind)" = "gcp" ]; then
     [ -n "${DEVCONTAINER_GCP_PROJECT:-}" ] && [ -n "${DEVCONTAINER_SECRETS_PREFIX:-}" ] || rd_fail \
       "The gcp project and secrets prefix for instance '${INSTANCE}' were not resolved" \
       "The dispatch prelude reads both from the engine address record the deploy wrote." \
       "" \
       "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
-    env_patch='| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, DEVCONTAINER_GCP_PROJECT: $gcpproject, DEVCONTAINER_SECRETS_PREFIX: $secretsprefix})'
+    env_patch="| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: \$enginetype, DEVCONTAINER_GCP_PROJECT: \$gcpproject, DEVCONTAINER_SECRETS_PREFIX: \$secretsprefix})"
   else
-    env_patch='| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})'
+    env_patch="| .containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: \$ssmprefix})"
   fi
   RDC_OVERRIDE_CONFIG="$(mktemp "${TMPDIR:-/tmp}/devcontainer-override.XXXXXX")"
   trap 'rm -f "$RDC_OVERRIDE_CONFIG"' EXIT

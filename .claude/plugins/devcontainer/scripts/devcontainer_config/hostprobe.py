@@ -21,12 +21,13 @@ data rather than each deriving its own.
 
 Every external command a probe needs is issued through a `CommandRunner`
 passed in as a parameter, never through a direct `subprocess` call in this
-module. Two things require that: the unit suite runs hermetically, with no
-docker, no AWS and no network (spec Section 10.2), so a test drives a probe
-with recorded command output instead of shelling out to whatever the test
-machine happens to have; and a probe's own logic -- which command to issue,
-how to read its output, what a failure means -- is then testable independent
-of any real binary ever being on PATH. `CommandResult.binary_missing` and
+module. Two things require that: the unit suite uses no docker, no AWS and no
+network (spec Section 10.2; only the lint policy tests download the linters,
+on their first run), so a test drives a probe with recorded command output
+instead of shelling out to whatever the test machine happens to have; and a
+probe's own logic -- which command to issue, how to read its output, what a
+failure means -- is then testable independent of any real binary ever being
+on PATH. `CommandResult.binary_missing` and
 `CommandResult.timed_out` are carried on the result rather than inferred
 from a bare exit code, because "the tool was never on PATH", "the daemon
 never answered in time" and "the tool ran and failed on its own terms" are

@@ -43,7 +43,7 @@ SHELL_ENV="${WORK_DIR}/shell.env"
 PROFILE_MAP="${WORK_DIR}/.devcontainer/aws-profile-map.json"
 POSTCREATE="${WORK_DIR}/.devcontainer/.devcontainer.postcreate.sh"
 
-# shellcheck source=devcontainer-functions.sh
+# shellcheck source=.devcontainer/devcontainer-functions.sh
 source "${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 
 fail_bootstrap() {
@@ -230,7 +230,7 @@ normalize_line_endings() {
 main() {
   bootstrap_secrets
 
-  # shellcheck source=/dev/null
+  # shellcheck source=shell.env.example
   source "${SHELL_ENV}"
   log_info "HOST_PROXY=${HOST_PROXY:-false} HTTP_PROXY=${HTTP_PROXY:-unset}"
   if [ "${HOST_PROXY:-false}" = "true" ] && [ -z "${HTTP_PROXY:-}" ]; then

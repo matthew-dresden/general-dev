@@ -14,7 +14,7 @@ looks a recorded `CommandResult` up by the exact command tuple it was
 called with, and records every call (command and timeout) it received, so a
 test can assert the *exact* sequence of commands a probe issued (AC-TEST-002)
 rather than merely that the probe "did something". A command not present in
-the fixture map is a test-authoring bug, not a hermetic-suite escape hatch,
+the fixture map is a test-authoring bug, not a way around hermeticity,
 so `FakeRunner` raises `AssertionError` naming the unexpected command rather
 than falling back to a default result.
 

@@ -1,6 +1,8 @@
 ---
 name: gd-env-setup-remote
-description: Configures this laptop to reach a remote EC2 docker engine over an SSM port forward secured with mTLS, with no SSH anywhere, then verifies the result.
+description: >-
+  Configures this laptop to reach a remote EC2 docker engine over an SSM port
+  forward secured with mTLS, with no SSH anywhere, then verifies the result.
 ---
 
 # gd-env-setup-remote
@@ -58,64 +60,129 @@ assumes the login succeeded.
 
 ## Invocation map
 
-| Step | What this skill runs | Notes |
-|---|---|---|
-| Probe and interview | `hostprobe`, the `## Questions` table, `answers.validate` | Exactly `gd-env-setup-local`'s opening steps plus the remote fields; nothing is written until every answer validates. |
-| Render and verify | `render.render_all`, `render.write_all(..., overwrite=False)`, `verify.verify_all` | `## Procedure` step 5; the remote identity fields are written because `backend` answers `remote`. |
-| SSO and agent | `hostprobe.probe_aws_identity`, then `transport.ensure_agent_online` | `aws sso login --profile <profile>` is the operator's action, never an assumed one. |
-| Terragrunt changes | PRECHECK-APPLY before any `terragrunt apply` | Only when `<name>`'s state must be created or changed (`## Procedure` step 8); never self-approved. |
-| Certificates | `certs.create_ca`, `certs.issue_server`, `certs.issue_client`, published through `certs.publication_set(<name>)` | First issuance only (`## Procedure` steps 9-10); renewal is `gd-cert-lifecycle`'s, and `make cert-status` reports expiry. |
-| Forward and context | `transport.allocate_local_port`, `transport.start_forward`, `transport.wait_ready`, then the `<repo-slug>-<name>` docker context | `make connect-start` and `make remote` are the standing operator-invocable forms after setup. |
-| Handshake and handoff | The docker version handshake, then name `make build INSTANCE=<name>` | This skill never runs the build. |
+- Probe and interview
+  - What this skill runs: `hostprobe`, the `## Questions` list,
+    `answers.validate`
+  - Notes: Exactly `gd-env-setup-local`'s opening steps plus the remote fields;
+    nothing is written until every answer validates.
+- Render and verify
+  - What this skill runs: `render.render_all`,
+    `render.write_all(..., overwrite=False)`, `verify.verify_all`
+  - Notes: `## Procedure` step 5; the remote identity fields are written because
+    `backend` answers `remote`.
+- SSO and agent
+  - What this skill runs: `hostprobe.probe_aws_identity`, then
+    `transport.ensure_agent_online`
+  - Notes: `aws sso login --profile <profile>` is the operator's action, never
+    an assumed one.
+- Terragrunt changes
+  - What this skill runs: PRECHECK-APPLY before any `terragrunt apply`
+  - Notes: Only when `<name>`'s state must be created or changed (`## Procedure`
+    step 8); never self-approved.
+- Certificates
+  - What this skill runs: `certs.create_ca`, `certs.issue_server`,
+    `certs.issue_client`, published through `certs.publication_set(<name>)`
+  - Notes: First issuance only (`## Procedure` steps 9-10); renewal is
+    `gd-cert-lifecycle`'s, and `make cert-status` reports expiry.
+- Forward and context
+  - What this skill runs: `transport.allocate_local_port`,
+    `transport.start_forward`, `transport.wait_ready`, then the
+    `<repo-slug>-<name>` docker context
+  - Notes: `make connect-start` and `make remote` are the standing
+    operator-invocable forms after setup.
+- Handshake and handoff
+  - What this skill runs: The docker version handshake, then name
+    `make build INSTANCE=<name>`
+  - Notes: This skill never runs the build.
 
 Interview backend: remote
 
 ## Questions
 
-| Field | Prompt |
-|---|---|
-| backend | Not asked. Always set to `remote` for this skill. |
-| developer_name | What name should appear in prompts? |
-| git_user | What is your git username? |
-| git_user_email | What is your git email address? |
-| git_provider_url | What is your git provider's host? |
-| default_git_branch | What is your default git branch? |
-| template_name | What should this devcontainer template be named? |
-| aws_config_enabled | Do you want AWS profile configuration written into this checkout? |
-| local_docker_context | Which docker context should `make build` use? Collected and validated for schema symmetry with `gd-env-setup-local`, but this skill does not select or probe it: `render` does not write it into any file, and this run selects the docker context it creates instead. A later switch back to the local backend is a different skill's concern. |
-| host_proxy | Are you behind a host-side network proxy? |
-| aws_profiles | Asked only when the answered `aws_config_enabled` is `true` (`answers.Requiredness.WHEN_AWS`); not asked otherwise. For each AWS profile, the sub-fields `answers.AWS_PROFILE_SUB_FIELDS` declares. |
-| host_proxy_url | Asked only when the answered `host_proxy` is `true` (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy URL? |
-| remote_instance_id | What is the id of the EC2 instance this backend addresses (`i-` plus 8 or 17 hexadecimal characters)? |
-| remote_aws_region | Which AWS region is that instance in? |
-| remote_aws_profile | Which AWS SSO profile authenticates to that region? |
+- backend: Not asked. Always set to `remote` for this skill.
+- developer_name: What name should appear in prompts?
+- git_user: What is your git username?
+- git_user_email: What is your git email address?
+- git_provider_url: What is your git provider's host?
+- default_git_branch: What is your default git branch?
+- template_name: What should this devcontainer template be named?
+- aws_config_enabled: Do you want AWS profile configuration written into this
+  checkout?
+- local_docker_context: Which docker context should `make build` use? Collected
+  and validated for schema symmetry with `gd-env-setup-local`, but this skill
+  does not select or probe it: `render` does not write it into any file, and
+  this run selects the docker context it creates instead. A later switch back to
+  the local backend is a different skill's concern.
+- host_proxy: Are you behind a host-side network proxy?
+- aws_profiles: Asked only when the answered `aws_config_enabled` is `true`
+  (`answers.Requiredness.WHEN_AWS`); not asked otherwise. For each AWS profile,
+  the sub-fields `answers.AWS_PROFILE_SUB_FIELDS` declares.
+- host_proxy_url: Asked only when the answered `host_proxy` is `true`
+  (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy
+  URL?
+- remote_instance_id: What is the id of the EC2 instance this backend addresses
+  (`i-` plus 8 or 17 hexadecimal characters)?
+- remote_aws_region: Which AWS region is that instance in?
+- remote_aws_profile: Which AWS SSO profile authenticates to that region?
 
-Every row whose Prompt names a condition is asked only under that
-condition; every other row is asked unconditionally. `backend` is set
+Every question whose Prompt names a condition is asked only under that
+condition; every other question is asked unconditionally. `backend` is set
 without being asked, per the frontmatter's `Interview backend: remote`.
 
 ## Checks
 
-Every check `gd-env-setup-local`'s own `## Checks` table owns
+Every check `gd-env-setup-local`'s own `## Checks` list owns
 applies here unchanged, on the same machine: the five tool-presence checks
 (docker CLI, git, jq, devcontainer CLI, uv), the docker context list being
 obtainable, and the three private files' completeness, placeholder-freedom,
 `BASH_ENV` correctness, cross-file identity agreement and
 `aws-profile-map.json` agreement with `AWS_CONFIG_ENABLED`. This skill does
-not restate them; see `gd-env-setup-local`'s own table for each
-one's failure message and remedy. The table below lists only the checks
+not restate them; see `gd-env-setup-local`'s own list for each
+one's failure message and remedy. The list below lists only the checks
 this skill adds for the remote path, per Section 4.2.1's "Remote, in
-addition" list. Every row below whose remedy names an operator action
+addition" list. Every check below whose remedy names an operator action
 follows the same interaction contract this document's introduction states:
 name the exact command, wait for the operator, then re-verify before
 continuing.
 
-| Check | Prevents | Failure message | Remedy |
-|---|---|---|---|
-| SSO session valid for the answered profile | everything remote depends on: the SSM tunnel, Parameter Store, and the build that publishes to it | aws is not on PATH, no credentials resolve for the profile, or the SSO session for the profile has expired | State `aws sso login --profile <profile>` with the answered `remote_aws_profile` substituted, wait for the operator to complete the browser login, then re-probe with `hostprobe.probe_aws_identity(runner, profile=<profile>)` before continuing. Never proceed on the assumption that the login succeeded, and never fall back to any other credential source. |
-| instance resolved and SSM agent online | the port forward and the docker version handshake, since neither can reach an instance whose SSM agent is not reporting online | the answered remote_instance_id does not resolve to a running instance, or the instance is running but its SSM agent is not online | Stop, name the instance id and the agent state, and state that the port forward cannot be established until the agent reports online. Do not attempt the forward: its failure would name the wrong cause. |
-| PRECHECK-APPLY recorded before any terragrunt apply | an autonomous run creating or destroying AWS resources without a recorded operator confirmation (spec Section 4.4, AC-4.4) | PRECHECK-APPLY reached with no recorded plan and verification | Present the Terragrunt plan output, wait for the operator's explicit confirmation, and record both before proceeding. This skill never proceeds past PRECHECK-APPLY on its own; doing so is a work-unit failure under AC-4.4. |
-| remote docker context answers over the port forward | `make build INSTANCE=<name>`, and every command that needs the daemon reachable through the tunnel | docker version did not answer within DOCKER_HANDSHAKE_TIMEOUT over the forwarded port | Confirm the port forward is still established (SSM_FORWARD_TIMEOUT governs how long this skill waits for it) and that the daemon behind it is running, then re-probe with `hostprobe.probe_docker(runner, requested_context=<the created context>)` before continuing. |
+- SSO session valid for the answered profile
+  - Prevents: everything remote depends on: the SSM tunnel, Parameter Store, and
+    the build that publishes to it
+  - Failure message: aws is not on PATH, no credentials resolve for the profile,
+    or the SSO session for the profile has expired
+  - Remedy: State `aws sso login --profile <profile>` with the answered
+    `remote_aws_profile` substituted, wait for the operator to complete the
+    browser login, then re-probe with
+    `hostprobe.probe_aws_identity(runner, profile=<profile>)` before continuing.
+    Never proceed on the assumption that the login succeeded, and never fall
+    back to any other credential source.
+- instance resolved and SSM agent online
+  - Prevents: the port forward and the docker version handshake, since neither
+    can reach an instance whose SSM agent is not reporting online
+  - Failure message: the answered remote_instance_id does not resolve to a
+    running instance, or the instance is running but its SSM agent is not online
+  - Remedy: Stop, name the instance id and the agent state, and state that the
+    port forward cannot be established until the agent reports online. Do not
+    attempt the forward: its failure would name the wrong cause.
+- PRECHECK-APPLY recorded before any terragrunt apply
+  - Prevents: an autonomous run creating or destroying AWS resources without a
+    recorded operator confirmation (spec Section 4.4, AC-4.4)
+  - Failure message: PRECHECK-APPLY reached with no recorded plan and
+    verification
+  - Remedy: Present the Terragrunt plan output, wait for the operator's explicit
+    confirmation, and record both before proceeding. This skill never proceeds
+    past PRECHECK-APPLY on its own; doing so is a work-unit failure under
+    AC-4.4.
+- remote docker context answers over the port forward
+  - Prevents: `make build INSTANCE=<name>`, and every command that needs the
+    daemon reachable through the tunnel
+  - Failure message: docker version did not answer within
+    DOCKER_HANDSHAKE_TIMEOUT over the forwarded port
+  - Remedy: Confirm the port forward is still established (SSM_FORWARD_TIMEOUT
+    governs how long this skill waits for it) and that the daemon behind it is
+    running, then re-probe with
+    `hostprobe.probe_docker(runner, requested_context=<the created context>)`
+    before continuing.
 
 ## Procedure
 
@@ -124,10 +191,10 @@ continuing.
    configured docker contexts. Follow the `## Checks` remedy for any failure
    before continuing.
 2. Report the probe results, as `gd-env-setup-local` step 2 does.
-3. Run the interview from the `## Questions` table above, setting `backend`
+3. Run the interview from the `## Questions` list above, setting `backend`
    to `remote` without asking it. Ask `aws_profiles` only when the answered
    `aws_config_enabled` is `true`, and `host_proxy_url` only when the
-   answered `host_proxy` is `true`; ask every other row unconditionally.
+   answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`, exactly as
    `gd-env-setup-local` step 4 does. If any field fails, report every
    failing field and its rule in one message and re-ask only those fields;
@@ -229,14 +296,42 @@ continuing.
 
 ## Failure semantics
 
-| Condition | Behavior |
-|---|---|
-| A precondition check fails (a tool absent, the docker context list unobtainable, the SSO session invalid, the instance not running or its SSM agent not online, the forward not answering, the engine not answering) | Stop at that check. Name what failed, what it prevents, and the exact remedy. Do not run later checks that depend on it. |
-| A step needs the operator (a browser SSO login, an AWS resource only an operator may create or destroy) | State the exact command or the exact plan output, wait for the operator to act, then re-verify (`hostprobe` for SSO, the recorded confirmation for a gate) before continuing. Never assume the action succeeded. |
-| A gate is reached (Section 4.4) | Present the evidence and stop; never self-approve. This skill reaches `GATE-APPLY`, named `PRECHECK-APPLY` in this document, whenever provisioning or changing `remote-instances/<name>`'s Terragrunt state is needed: it records the plan output and the verification result, then waits for the operator's explicit confirmation before any apply proceeds. Proceeding without that recorded confirmation is a work-unit failure under AC-4.4; this skill states so rather than offering a way past it. `GATE-CUTOVER` and `GATE-DESTROY` never apply to this skill: it performs no phase-4 cutover and no `terragrunt destroy`. |
-| One or more answers fail `answers.validate` | Report every failing field and its rule in one message, not the first. Re-ask only those fields. Never accept a partially valid answer set and never call `render.write_all`. |
-| The operator aborts the interview | Leave no partial configuration: nothing is written, no AWS resource is created or destroyed, no certificate is issued, and no docker context is created until every answer validates and the file-write step (Procedure step 5) runs, so an abort during the interview leaves the working tree, every docker context, and every AWS resource exactly as they were. |
-| An action the skill took did not verify (`verify.verify_all` reports a finding, Procedure step 8's PRECHECK-APPLY has no recorded confirmation, or Procedure step 13's handshake still fails after the re-probe) | Report the action taken, the verification that failed, and the resulting machine state: the three files are on disk but not confirmed consistent, an apply is recorded as needed but not yet confirmed, or the docker context and the forward exist but the daemon behind them is not confirmed reachable. Never retry silently and never report success having failed. |
+- A precondition check fails (a tool absent, the docker context list
+  unobtainable, the SSO session invalid, the instance not running or its SSM
+  agent not online, the forward not answering, the engine not answering): Stop
+  at that check. Name what failed, what it prevents, and the exact remedy. Do
+  not run later checks that depend on it.
+- A step needs the operator (a browser SSO login, an AWS resource only an
+  operator may create or destroy): State the exact command or the exact plan
+  output, wait for the operator to act, then re-verify (`hostprobe` for SSO, the
+  recorded confirmation for a gate) before continuing. Never assume the action
+  succeeded.
+- A gate is reached (Section 4.4): Present the evidence and stop; never
+  self-approve. This skill reaches `GATE-APPLY`, named `PRECHECK-APPLY` in this
+  document, whenever provisioning or changing `remote-instances/<name>`'s
+  Terragrunt state is needed: it records the plan output and the verification
+  result, then waits for the operator's explicit confirmation before any apply
+  proceeds. Proceeding without that recorded confirmation is a work-unit failure
+  under AC-4.4; this skill states so rather than offering a way past it.
+  `GATE-CUTOVER` and `GATE-DESTROY` never apply to this skill: it performs no
+  phase-4 cutover and no `terragrunt destroy`.
+- One or more answers fail `answers.validate`: Report every failing field and
+  its rule in one message, not the first. Re-ask only those fields. Never accept
+  a partially valid answer set and never call `render.write_all`.
+- The operator aborts the interview: Leave no partial configuration: nothing is
+  written, no AWS resource is created or destroyed, no certificate is issued,
+  and no docker context is created until every answer validates and the
+  file-write step (Procedure step 5) runs, so an abort during the interview
+  leaves the working tree, every docker context, and every AWS resource exactly
+  as they were.
+- An action the skill took did not verify (`verify.verify_all` reports a
+  finding, Procedure step 8's PRECHECK-APPLY has no recorded confirmation, or
+  Procedure step 13's handshake still fails after the re-probe): Report the
+  action taken, the verification that failed, and the resulting machine state:
+  the three files are on disk but not confirmed consistent, an apply is recorded
+  as needed but not yet confirmed, or the docker context and the forward exist
+  but the daemon behind them is not confirmed reachable. Never retry silently
+  and never report success having failed.
 
 ## Related specifications
 
@@ -244,9 +339,9 @@ continuing.
   transcript this skill reproduces.
 - Section 4.2 and 4.2.1: what this skill asks, does, ends by, and the
   interaction contract governing browser SSO login and every Terragrunt
-  apply; the remote check list this skill's own `## Checks` table adds to
+  apply; the remote check list this skill's own `## Checks` list adds to
   `gd-env-setup-local`'s.
-- Section 4.2.2: the failure-semantics table this skill's own table above
+- Section 4.2.2: the failure-semantics table this skill's own list above
   instantiates.
 - Section 4.4: `GATE-APPLY`, named `PRECHECK-APPLY` in this document, and
   that an agent reaching it records the plan and the confirmation rather

@@ -82,7 +82,7 @@ HOST PROXY                        only needed behind a corporate proxy; remote b
   make proxy-stop         local   Stop it. Settings come from .devcontainer/remote-docker/config.env; set HOST_PROXY=true in shell.env to make the container use it.
 
 QUALITY
-  make lint               host    Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, prose rules, staged secrets. Fails on any finding.
+  make lint               host    Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding.
   make lint-python        host    ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list.
   make lint-types         host    mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list.
   make lint-security      host    bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code.
@@ -94,7 +94,7 @@ QUALITY
   make hooks-install      host    Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write.
   make hooks-run          host    Exactly what pre-commit runs. Use it to reproduce a pre-commit failure.
   make hooks-run-push     host    Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs.
-  make test               host    Run the hermetic pytest suite in tests/. No docker, no AWS, no network.
+  make test               host    Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run.
   make coverage           host    The coverage gate CI runs: the same suite with the 90% floor over devcontainer_config and gd_kit enforced.
   make validate           host    The green-baseline contract automation depends on. Runs lint then test.
 

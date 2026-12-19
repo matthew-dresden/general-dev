@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 from conftest import _repo_root
 from devcontainer_config import certs, state_store_gcp
+from markdown_blocks import records, strip_code
 
 _GCP = _repo_root() / "provider" / "gcp"
 _GCP_REMOTE_ROOT = _repo_root() / "remote-instances" / "root-gcp.hcl"
@@ -203,12 +204,14 @@ def test_the_network_module_declares_no_tags_input() -> None:
     network_block = re.search(r'module "network" \{(.*?)\n\}', composition_text, re.DOTALL)
     assert network_block is not None
     assert "tags" not in network_block.group(1), "the root wires no tags into the network module"
-    # The README's labels row is scoped to the resources that do expose
+    # The README's labels entry is scoped to the resources that do expose
     # labels, naming the network module's exemption.
     readme = _read(_GCP / "README.md")
-    tags_row = next(line for line in readme.splitlines() if line.startswith("| `tags` |"))
-    assert "network" in tags_row and "expose none" in tags_row, (
-        "the README's tags row must scope the labels to instance/disk/secrets "
+    inputs_section = readme.split("## Inputs", 1)[1].split("## Outputs", 1)[0]
+    tags_entry = next(record for record in records(inputs_section) if record.first == "`tags`")
+    tags_text = " ".join(tags_entry.fields.values())
+    assert "network" in tags_text and "expose none" in tags_text, (
+        "the README's tags entry must scope the labels to instance/disk/secrets "
         "and state the network module's exemption"
     )
 
@@ -933,15 +936,19 @@ def test_the_root_declares_and_passes_the_marker_timeout() -> None:
 
 
 def test_the_readme_documents_every_root_input() -> None:
-    """Every root variable appears in the README's input table, and vice versa."""
+    """Every root variable appears in the README's input list, and vice versa."""
     variables_text = _read(_GCP / "variables.tf")
     readme = _read(_GCP / "README.md")
     declared = set(re.findall(r'^variable "([^"]+)"', variables_text, re.MULTILINE))
-    # Scoped to the Inputs section: the Outputs table's rows share the
-    # table syntax but name outputs, not inputs.
+    # Scoped to the Inputs section: the Outputs list's items share the list
+    # syntax but name outputs, not inputs.
     inputs_section = readme.split("## Inputs", 1)[1].split("## Outputs", 1)[0]
-    documented = set(re.findall(r"^\| `([a-z_]+)` \|", inputs_section, re.MULTILINE))
+    documented = {
+        strip_code(record.first)
+        for record in records(inputs_section)
+        if re.fullmatch(r"`[a-z_]+`", record.first)
+    }
     missing = sorted(declared - documented)
-    assert not missing, f"the README's input table is missing: {missing}"
+    assert not missing, f"the README's input list is missing: {missing}"
     stale = sorted(documented - declared)
-    assert not stale, f"the README's input table documents nonexistent inputs: {stale}"
+    assert not stale, f"the README's input list documents nonexistent inputs: {stale}"

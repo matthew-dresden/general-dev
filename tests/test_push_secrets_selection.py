@@ -71,12 +71,10 @@ def _push(tmp_path: Path, kit: StubKit, **env: str) -> tuple[subprocess.Complete
     """`push-secrets.sh` on the ssh engine; the process, and the `shell.env` marker it was given."""
     marker = f"marker-{uuid.uuid4().hex}"
     (tmp_path / "shell.env").write_text(f"export CASE_MARKER='{marker}'\n", encoding="utf-8")
-    (tmp_path / "aws-profile-map.json").write_text("{}\n", encoding="utf-8")
     path = os.pathsep.join([str(kit.bin_dir), str(_resolver_bin(tmp_path)), os.environ["PATH"]])
     environment = kit.environment(
         PATH=path,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
-        PROFILE_MAP_SOURCE=str(tmp_path / "aws-profile-map.json"),
         REPO_SHELL_ENV=str(tmp_path / "shell.env"),
         **env,
     )
@@ -103,9 +101,9 @@ def test_every_running_container_of_the_project_receives_the_payload(tmp_path: P
     assert "status=running" in query
     assert not any(token.startswith(PROFILE_LABEL_PREFIX) for token in query)
     executed = _exec_calls(kit)
-    assert len(executed) == 6, "two writes and one check for each of the two containers"
+    assert len(executed) == 4, "one write and one check for each of the two containers"
     for position, ident in enumerate(("id-alpha", "id-beta")):
-        writes = executed[position * 3 : position * 3 + 3]
+        writes = executed[position * 2 : position * 2 + 2]
         assert all(ident in argv for argv in writes), (ident, writes)
     delivered = [call.stdin for call in kit.docker.calls() if call.stdin is not None]
     shell_envs = [text for text in delivered if marker in text]
@@ -124,7 +122,7 @@ def test_a_profile_narrows_the_receiver_to_the_container_it_owns(tmp_path: Path)
     (query,) = _ps_calls(kit)
     assert f"{PROFILE_LABEL_PREFIX}alpha" in query
     assert PROJECT_LABEL in query
-    assert len(_exec_calls(kit)) == 3
+    assert len(_exec_calls(kit)) == 2
 
 
 def test_a_project_with_no_running_container_is_refused_before_anything_is_written(

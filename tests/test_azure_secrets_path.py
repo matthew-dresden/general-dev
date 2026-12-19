@@ -18,8 +18,8 @@ The invariants under test, per entry point:
   exits first) and the EC2 branch (whose `SSM_PREFIX` dereference must never
   see an azure run, because the resolver's azure block carries no
   `PARAMETER_PREFIX` line), publishes the shared transform's output as the
-  `shell-env` and `profile-map` secrets through `--file`, never argv, and
-  names `az login` on failure.
+  `shell-env` secret through `--file`, never argv, and names `az login` on
+  failure.
 - `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for azure where ssh clears
   it, exports the azure pair the build and the container read, and the build
   hands the override command the resolved kind and the vault (the patch
@@ -33,7 +33,7 @@ The invariants under test, per entry point:
 The behavioral run drives a stand-in resolver (answering both
 `resolve-instance` and `secrets-vault`) and an `az` stub that records every
 argv and captures each `--file` body: the transform that lands in the vault
-is compared against `write_config_payload`'s own render, so the published
+is compared against `write_shell_env_payload`'s own render, so the published
 bytes are pinned to the shared transform rather than to a copy of it.
 """
 
@@ -167,14 +167,13 @@ def test_push_secrets_azure_branch_sits_between_ssh_and_the_ec2_publish() -> Non
 def test_push_secrets_azure_publish_is_file_only_and_names_the_remedies() -> None:
     text = _push_secrets_text()
     azure_fn = _sh_function_body("rd_publish_config_payload_to_key_vault", text)
-    assert "write_config_payload" in azure_fn, (
+    assert "write_shell_env_payload" in azure_fn, (
         "the published payload must be the shared transform's output, not a second copy"
     )
     assert 'az keyvault secret set --vault-name "$vault" --name shell-env' in azure_fn
-    assert 'az keyvault secret set --vault-name "$vault" --name profile-map' in azure_fn
     joined = re.sub(r"\\\n\s*", " ", azure_fn)
     set_lines = [line.strip() for line in joined.splitlines() if "az keyvault secret set" in line]
-    assert len(set_lines) == 2, f"one secret set per payload file expected; got {set_lines}"
+    assert len(set_lines) == 1, f"one secret set for the one payload file expected; got {set_lines}"
     for line in set_lines:
         assert "--file" in line, f"each value travels in a --file, never an argument: {line}"
     assert "--value" not in azure_fn
@@ -260,10 +259,9 @@ _FIXTURE_ENV_TEXT = (
     "export LOCAL_DOCKER_CONTEXT='orbstack'\n"
     "export REMOTE_AWS_REGION='us-east-1'\n"
 )
-_FIXTURE_PROFILE_MAP = '{"profiles": [{"name": "dev", "region": "us-east-1"}]}\n'
 
 
-def _run_write_config_payload(tmp_path: Path) -> Path:
+def _run_write_shell_env_payload(tmp_path: Path) -> Path:
     """The shared transform's own render of the fixture sources, for comparison."""
     dest = tmp_path / "payload-reference"
     script = (
@@ -271,9 +269,8 @@ def _run_write_config_payload(tmp_path: Path) -> Path:
         f'source "{_RD_DIR}/lib.sh"\n'
         f'source "{_RD_DIR}/config-payload.sh"\n'
         f"SHELL_ENV_SOURCE={tmp_path / 'shell.env'}\n"
-        f"PROFILE_MAP_SOURCE={tmp_path / 'aws-profile-map.json'}\n"
         f"PROJECT_NAME={_DELIVERY_PROJECT}\n"
-        f"write_config_payload {dest}\n"
+        f"write_shell_env_payload {dest}\n"
     )
     assert _BASH_BIN is not None
     result = subprocess.run(
@@ -295,13 +292,12 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
 
     With the stand-in resolver exporting KIND=azure and answering
     secrets-vault, and the az stub recording every argv, the run must reach
-    its own success line, set both secrets on the resolved vault, carry each
+    its own success line, set the secret on the resolved vault, carry the
     value in a `--file` (the argv log proves no value rides an argument),
-    and store exactly the payload `write_config_payload` renders from the
-    same sources -- the config-payload identity, at the azure arm.
+    and store exactly the payload `write_shell_env_payload` renders from the
+    same source -- the config-payload identity, at the azure arm.
     """
     (tmp_path / "shell.env").write_text(_FIXTURE_ENV_TEXT, encoding="utf-8")
-    (tmp_path / "aws-profile-map.json").write_text(_FIXTURE_PROFILE_MAP, encoding="utf-8")
     az_log = tmp_path / "az-calls.log"
     az_capture = tmp_path / "az-captured"
     az_capture.mkdir()
@@ -313,7 +309,6 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
         PATH=f"{bin_dir}:{az_bin}:{env.get('PATH', '')}",
         PROJECT_NAME=_DELIVERY_PROJECT,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
-        PROFILE_MAP_SOURCE=str(tmp_path / "aws-profile-map.json"),
         REPO_SHELL_ENV=str(tmp_path / "shell.env"),
         FAKE_AZ_LOG=str(az_log),
         FAKE_AZ_CAPTURE=str(az_capture),
@@ -346,21 +341,17 @@ def test_push_secrets_azure_delivery_publishes_the_shared_transform(
     )
 
     calls = az_log.read_text(encoding="utf-8").splitlines()
-    assert len(calls) == 2, f"one keyvault secret set per payload file expected; got {calls}"
+    assert len(calls) == 1, f"one keyvault secret set expected for the one file; got {calls}"
     for call in calls:
         assert call.startswith("keyvault secret set"), f"unexpected az call: {call}"
         assert f"--vault-name {_RESOLVER_VAULT}" in call
     assert "--name shell-env" in calls[0]
-    assert "--name profile-map" in calls[1]
     for call in calls:
         assert "BEGIN" not in call and "export " not in call, f"no value may ride the argv: {call}"
 
-    reference = _run_write_config_payload(tmp_path)
+    reference = _run_write_shell_env_payload(tmp_path)
     stored = {path.read_text(encoding="utf-8") for path in sorted(az_capture.iterdir())}
-    expected = {
-        (reference / "shell.env").read_text(encoding="utf-8"),
-        (reference / ".devcontainer" / "aws-profile-map.json").read_text(encoding="utf-8"),
-    }
+    expected = {(reference / "shell.env").read_text(encoding="utf-8")}
     assert stored == expected, (
         "the vault must receive exactly the shared transform's output, "
         "not a private copy of the rules"
@@ -494,7 +485,6 @@ def test_postcreate_azure_bootstrap_pulls_through_the_managed_identity() -> None
 
     bootstrap_body = _sh_function_body("bootstrap_secrets_from_key_vault", _postcreate_text())
     assert 'fetch_key_vault_secret "${token}" "shell-env" "${SHELL_ENV}"' in bootstrap_body
-    assert 'fetch_key_vault_secret "${token}" "profile-map" "${PROFILE_MAP}"' in bootstrap_body
     assert 'umask "${DEVCONTAINER_SECRET_UMASK}"' in bootstrap_body
     assert "DEVCONTAINER_VAULT_NAME is not set" in bootstrap_body, (
         "a missing vault fails with the variable that must carry it"

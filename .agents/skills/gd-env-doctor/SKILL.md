@@ -246,32 +246,32 @@ by side:
     container creation, but neither compares the two. This finding names a
     future work unit as the owner of that comparison.
   - Remedy: Once the comparison itself is implemented: `make push-secrets`
-    (`push-secrets.sh`) already republishes the local `shell.env` and
-    `aws-profile-map.json` to Parameter Store, so a finding here is resolved the
+    (`push-secrets.sh`) already republishes the local `shell.env` to
+    Parameter Store, so a finding here is resolved the
     same way, then re-run `gd-env-doctor`.
 - The Key Vault copy of the configuration secrets agrees with the local files
   (azure engines)
-  - Source: `NOT RUN`. Nothing today reads `shell-env` and `profile-map` back
-    out of an azure engine's vault for comparison; the publish writes them and
-    the container-create bootstrap fetches them once through the VM's managed
-    identity, but neither compares the two against the local files. This finding
+  - Source: `NOT RUN`. Nothing today reads `shell-env` back
+    out of an azure engine's vault for comparison; the publish writes it and
+    the container-create bootstrap fetches it once through the VM's managed
+    identity, but neither compares the two against the local file. This finding
     names a future work unit as the owner of that comparison, the azure twin of
     the Parameter Store finding above.
   - Remedy: Once the comparison itself is implemented: the publish behind
-    `make push-secrets` (azure: the vault secrets) already rewrites both copies,
+    `make push-secrets` (azure: the vault secret) already rewrites the copy,
     so a finding here is resolved the same way, then re-run `gd-env-doctor`.
 - The Secret Manager copy of the configuration secrets agrees with the local
   files (gcp engines)
-  - Source: `NOT RUN`. Nothing today reads `shell-env` and `profile-map` back
-    out of a gcp engine's Secret Manager for comparison; the publish writes them
+  - Source: `NOT RUN`. Nothing today reads `shell-env` back
+    out of a gcp engine's Secret Manager for comparison; the publish writes it
     (beside the TLS material's three and their checksum) and the
-    container-create bootstrap fetches them once through the VM service
+    container-create bootstrap fetches it once through the VM service
     account's metadata token, but neither compares the two against the local
-    files. This finding names a future work unit as the owner of that
+    file. This finding names a future work unit as the owner of that
     comparison, the gcp twin of the Key Vault finding above.
   - Remedy: Once the comparison itself is implemented: the publish behind
-    `make push-secrets` (gcp: the Secret Manager secrets) already rewrites both
-    copies, so a finding here is resolved the same way, then re-run
+    `make push-secrets` (gcp: the Secret Manager secret) already rewrites the
+    copy, so a finding here is resolved the same way, then re-run
     `gd-env-doctor`.
 - The active docker context's certificate paths match the material on disk
   - Source: `NOT RUN`. Owned by the `certs` module (spec Section 4.5):

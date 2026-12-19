@@ -1284,7 +1284,7 @@ instance-deploy:
 # additionally requires CONFIRM=destroy, because a typo'd ALL should never
 # be all it takes to end the fleet. Per instance: a best-effort note of what
 # dies (the EC2 instance and its volumes, the azure VM and its disks, the
-# gcp VM and its disks -- the instance's six secrets die with cleanup, not
+# gcp VM and its disks -- the instance's five secrets die with cleanup, not
 # with Terragrunt; the containers on it only when its docker context
 # answers within DOCKER_CHECK_TIMEOUT_SECONDS, since a dead daemon is no
 # evidence either way), then terragrunt destroy, then the cli's
@@ -1324,7 +1324,7 @@ instance-destroy:
 			printf '\033[0;36m[DESTROY]\033[0m %s: the azure VM and its disks are deleted\n' "$$name"; \
 		elif [ "$$kind" = "gcp" ]; then \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the gcp VM and its disks are deleted\n' "$$name"; \
-			printf '  its six secrets are deleted by cleanup, not by Terragrunt\n'; \
+			printf '  its five secrets are deleted by cleanup, not by Terragrunt\n'; \
 		else \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the EC2 instance and its volumes are deleted\n' "$$name"; \
 		fi; \

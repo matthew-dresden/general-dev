@@ -859,7 +859,7 @@ _INSTANCE_LINK_DESCRIPTION = (
 
 _INSTANCE_CLEANUP_DESCRIPTION = """Tear down one instance's out-of-band state.
 
-Deletes every SSM parameter under an EC2 instance's prefix, or the six
+Deletes every SSM parameter under an EC2 instance's prefix, or the five
 Secret Manager secrets a gcp instance's publish and payload paths wrote;
 then removes its docker context, and deletes its certificate-material
 directory (the recorded instance-id file and the engine address record
@@ -1889,9 +1889,9 @@ def _run_gcp_project_id(args: argparse.Namespace) -> int:
 _GCP_SECRETS_PREFIX_DESCRIPTION = """Print the Secret Manager prefix one instance's record names.
 
 The one reader of the record's secrets prefix that the shell entry
-points consume: push-secrets.sh composes the `<prefix>-shell-env` and
-`<prefix>-profile-map` ids from it, the same prefix the certificate
-publication and the VM's startup script fetch under. The prefix is the
+points consume: push-secrets.sh composes the `<prefix>-shell-env` id
+from it, the same prefix the certificate publication and the VM's
+startup script fetch under. The prefix is the
 sanitized instance name the deploy minted, and the accessor refuses a
 value that does not round-trip through the sanitizer unchanged, naming
 the deploy that rewrites the record.

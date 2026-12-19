@@ -1417,9 +1417,9 @@ def _gcp_vm_state(runner: Runner, instance_name: str, zone: str, project_id: str
 
 
 def _gcp_secrets_present(runner: Runner, prefix: str, project_id: str) -> bool:
-    """Whether all six of the instance's Secret Manager secrets carry a version.
+    """Whether all five of the instance's Secret Manager secrets carry a version.
 
-    Six probes aggregated: the project is asked for each secret the
+    Five probes aggregated: the project is asked for each secret the
     publication and payload paths write (`certs.gcp_instance_secret_ids`,
     the same set the publish and push paths write), every probe must
     answer, and one not-found answer means the material is not there.
@@ -1434,7 +1434,7 @@ def _gcp_secrets_present(runner: Runner, prefix: str, project_id: str) -> bool:
     """
     for secret_id in certs.gcp_instance_secret_ids(prefix):
         # A version probe, not a resource probe: the platform unit creates
-        # all six secrets EMPTY, so `secrets describe` answers success on a
+        # all five secrets EMPTY, so `secrets describe` answers success on a
         # never-published instance and the trust chain would skip the
         # publish that carries the material. `versions describe latest`
         # succeeds only when at least one version exists.
@@ -1568,7 +1568,7 @@ def state(root: Path, name: str, *, runner: Runner) -> InstanceState:
     describe-parameters probe, the record's VM name stands in as the row's
     display id, and a missing record degrades the row with the deploy
     remedy instead of aborting the listing. A gcp engine answers the same
-    way from its own platform: the VM status and the six Secret Manager
+    way from its own platform: the VM status and the five Secret Manager
     secrets (under the prefix the record records, in the project the record
     names) replace them, and the record's VM name is the display id. An
     EC2 instance keeps exactly the probe set and order it always had.
@@ -2412,7 +2412,7 @@ def _delete_gcp_secret(
     the secrets the enumeration listed.
 
     Raises:
-        CleanupError: the six secret ids could not be composed because the
+        CleanupError: the five secret ids could not be composed because the
             engine address record is missing the prefix.
     """
     argv = [
@@ -2469,7 +2469,7 @@ def _cleanup_gcp_secrets(
     preserve-what-failed: with a usable record, the secrets under the
     record's prefix are enumerated with
     `gcloud secrets list --filter="name~^<prefix>-"` and each is deleted
-    (the enumeration, not a fixed six-id probe, so a secret an older leaf
+    (the enumeration, not a fixed five-id probe, so a secret an older leaf
     set wrote is cleaned too); any failed deletion, an enumeration that
     could not run, or a record that is unreadable leaves the docker
     context and the certificate directory UNTOUCHED -- the record inside
@@ -2477,7 +2477,7 @@ def _cleanup_gcp_secrets(
     failure entries name the manual `gcloud secrets delete` commands. A
     genuinely absent record deletes nothing at all (a composed prefix is
     a guess, and a guess that deletes in Secret Manager is not a cleanup)
-    but still names the six manual commands, composed from the same
+    but still names the five manual commands, composed from the same
     scaffold readers the state store composes from, with the
     `gcloud secrets list --filter` form beside them for anything an older
     prefix wrote.
@@ -2537,7 +2537,7 @@ def _cleanup_gcp_secrets_without_record(root: Path, name: str, *, failures: list
     The ids are composed the way the scaffold composes them -- the project
     from the scaffolded terragrunt.hcl (the state store's own pre-deploy
     reader) and the prefix from the ONE sanitizer the scaffold minted
-    `name_prefix` with -- so the error can name all six manual deletes
+    `name_prefix` with -- so the error can name all five manual deletes
     without the record. When even the sanitizer refuses the name, the
     entry names the `gcloud secrets list --filter` discovery instead,
     because a prefix that cannot be composed must never be guessed at.
@@ -2573,7 +2573,7 @@ def cleanup(root: Path, name: str, *, region: str, runner: Runner) -> tuple[str,
     Kind-aware: an EC2 instance's cleanup deletes every SSM parameter under
     the instance's prefix before the shared steps; a gcp instance's deletes
     the Secret Manager secrets the enumeration under its prefix lists --
-    the six the publish and payload paths wrote among them
+    the five the publish and payload paths wrote among them
     (`region` is an EC2-only concept and is unused on that arm); an azure
     instance's has no SSM surface at all (its TLS material lives in its
     terraform-managed Key Vault and its configuration payload beside it),

@@ -18,7 +18,7 @@ variable "name_prefix" {
 
 variable "project_id" {
   description = <<-EOT
-    GCP project id the service account and the six secrets are created in.
+    GCP project id the service account and the five secrets are created in.
     Required, no default: the module never picks a project on the caller's
     behalf, and the generated provider block is empty -- every resource
     names its project explicitly. The publication flows write into this
@@ -29,7 +29,7 @@ variable "project_id" {
 
 variable "tags" {
   description = <<-EOT
-    Common labels merged onto the six secrets this module creates. The
+    Common labels merged onto the five secrets this module creates. The
     service account carries no labels: it is an identity, not labeled
     state. Optional; defaults to an empty map when the caller has no
     additional labels to apply.

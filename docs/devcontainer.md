@@ -739,8 +739,7 @@ this order:
      writes the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line.
    - Nothing else untracked comes with the clone, so a container does not see
-     the gitignored `.devcontainer/project-setup.local.sh` or
-     `.devcontainer/aws-profile-map.json`.
+     the gitignored `.devcontainer/project-setup.local.sh`.
    - A remote engine cannot read this checkout, so it clones **origin**, with
      this machine's git credential on the seed container's standard input. An
      SSH engine is also given the transformed `shell.env` the stores would
@@ -876,7 +875,7 @@ the list below:
 - A gcp engine's revocation is the same sentence twice over: IAM authorizes the
   tunnel half (removing the operator's Owner grant or
   `roles/iap.tunnelResourceAccessor` role renders the laptop uncouplable), and
-  the material half is boot-applied, so deleting the instance's six Secret
+  the material half is boot-applied, so deleting the instance's five Secret
   Manager secrets, or publishing new material whose checksum the VM has not yet
   applied, is what makes the old server material inert at the next boot, when
   the startup script's drift comparison finds nothing to serve or something
@@ -1125,7 +1124,7 @@ Google IAP TCP tunnel in place of the tunnel machinery the other kinds own.
 
 Two halves, deliberately separate.
 
-- Configuration, meaning `shell.env` and the AWS profile map, is per-developer
+- Configuration, meaning `shell.env`, is per-developer
   setup with no credential in it, published to Parameter Store so a fresh remote
   clone-in-volume can bootstrap itself.
 - Credentials never touch Parameter Store at all: each one is resolved on the
@@ -1140,7 +1139,7 @@ flowchart LR
     gitcred["git credential helper"]
     sso["aws SSO session\n(aws configure export-credentials)"]
   end
-  ps["SSM Parameter Store\n(shell.env + profile map,\nno credentials)"]
+  ps["SSM Parameter Store\n(shell.env,\nno credentials)"]
   subgraph container["container"]
     frag["~/.hostcreds/*.env\n(fragments, mode 600)"]
     startup["shell startup block\nexports each named variable"]
@@ -1163,7 +1162,6 @@ make init
     │
     ▼
 shell.env (local, gitignored)
-aws-profile-map.json
     │
     │  push-secrets.sh
     ▼
@@ -1181,8 +1179,7 @@ shell.env in the container volume
   - The wrapper detects EC2 instance credentials via IMDSv2 (instance launched
     with hop-limit 2 so containers can reach them) and fetches
     `${DEVCONTAINER_SSM_PREFIX:-/devcontainer/<workspace-basename>}/shell.env`
-    (SecureString) and `…/aws-profile-map.json` (String), written with 0600 /
-    default perms.
+    (SecureString), written with 0600 / default perms.
   - Any failure is fatal with a message naming the remedy.
 - SSH-engine mode: an instance declared by `remote-instances/<name>/engine.json`
   has no Parameter Store behind it, so the container path never touches AWS.
@@ -1190,33 +1187,32 @@ shell.env in the container volume
     volume (`container.sh`, right after the clone), so the wrapper finds
     `shell.env` on disk and skips the Parameter Store bootstrap entirely; the
     payload is fresh on every rebuild.
-  - `make push-secrets` against such an instance refreshes the two files in the
+  - `make push-secrets` against such an instance refreshes `shell.env` in the
     running container over stdin, so a config change needs no rebuild.
   - Both channels render through one shared transform
     (`.devcontainer/remote-docker/config-payload.sh`), so the EC2 publish and
     the SSH seed are byte-identical flavors.
-- Azure-engine mode: the instance's two configuration files live in its own Key
-  Vault as secrets, and the container fetches them with the VM's user-assigned
+- Azure-engine mode: the instance's configuration file lives in its own Key
+  Vault as a secret, and the container fetches it with the VM's user-assigned
   managed identity, with no stored credential anywhere.
   - The build injects `DEVCONTAINER_ENGINE_KIND=azure` and the instance's vault
     name (read from its relay address record) into the container's environment.
   - The postcreate wrapper, seeing the azure kind, exchanges an identity token
-    from the instance metadata endpoint for the two secrets (`shell-env`,
-    `profile-map`) over the vault's REST endpoint.
+    from the instance metadata endpoint for the `shell-env` secret over the
+    vault's REST endpoint.
   - The VM identity carries Key Vault Secrets User on that vault (read only,
     never an Officer role), so the container's bootstrap can never rewrite what
     the laptop publishes; a build on an azure engine with no vault named is
     refused before anything runs.
-- Gcp-engine mode: the same shape against the gcp surface. The instance's two
-  configuration files live in Secret Manager in the project the engine address
-  record names, as `<prefix>-shell-env` and `<prefix>-profile-map` under the
-  record's secrets prefix.
+- Gcp-engine mode: the same shape against the gcp surface. The instance's
+  configuration file lives in Secret Manager in the project the engine address
+  record names, as `<prefix>-shell-env` under the record's secrets prefix.
   - The build injects `DEVCONTAINER_ENGINE_KIND=gcp`, the project
     (`DEVCONTAINER_GCP_PROJECT`) and the prefix (`DEVCONTAINER_SECRETS_PREFIX`),
     both read from the address record the deploy wrote.
   - The postcreate wrapper, seeing the gcp kind, exchanges a metadata-server
-    token for the VM's default service account, then reads the two secrets over
-    Secret Manager's REST endpoint and decodes their base64 payloads, with the
+    token for the VM's default service account, then reads the secret over
+    Secret Manager's REST endpoint and decodes its base64 payload, with the
     same umask and remedy discipline the other modes apply.
   - The VM's default service account carries read access to its own project's
     secrets, so the container's bootstrap can never rewrite what the laptop
@@ -1293,7 +1289,7 @@ ordered setup sequence, with a verification step after each stage, is
   files from your answers).
   - After changing either, re-run `make push-secrets` so the remote copies
     match.
-- The three secret-file entries in `.gitignore` are committed here; any new
+- The two secret-file entries in `.gitignore` are committed here; any new
   private file joins them the same way.
 
 ## Plugin and skills

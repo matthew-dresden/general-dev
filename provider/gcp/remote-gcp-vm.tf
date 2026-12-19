@@ -12,7 +12,7 @@
 #
 # module.platform is instantiated whenever var.create_platform is true,
 # because the platform submodule creates the service account the instance
-# assumes and the six per-instance secrets with their secretAccessor
+# assumes and the five per-instance secrets with their secretAccessor
 # bindings as a single unit with no internal toggle of its own. A
 # deployment that needs none of the platform unit sets
 # var.create_platform false and supplies the one replacement input the

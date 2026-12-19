@@ -158,7 +158,7 @@ make exec INSTANCE=<project>
     in with `gcloud auth login`
   - What `instance-deploy` provisions: the state bucket, the VPC with the
     IAP-only ingress rule, Cloud Router and NAT, the VM, the service account and
-    the six secrets; records the engine address
+    the five secrets; records the engine address
   - The one thing you edit or know: the zone derives the region and `VM_SIZE`
     defaults to `e2-standard-2`; nothing else to edit
 
@@ -376,7 +376,7 @@ clones under clones visible: the Definition section of
     `shell.env` and profile map for an EC2 engine; an azure engine's copies
     publish to the instance's own Key Vault instead, one vault per instance; a
     gcp engine's publish into its project's Secret Manager under the instance's
-    own secrets prefix, six per-instance secrets.
+    own secrets prefix, five per-instance secrets.
   - None of it is ever in git.
 
 ## Layout
@@ -396,7 +396,7 @@ clones under clones visible: the Definition section of
   see its [README](provider/azure/README.md)
 - `provider/gcp/`: The gcp Terraform module those deployments consume: network
   (the single IAP-range ingress rule, Cloud Router and NAT), platform unit
-  (service account, six Secret Manager secrets) and VM, see its
+  (service account, five Secret Manager secrets) and VM, see its
   [README](provider/gcp/README.md)
 - `.devcontainer/nix-family-os/`, `wsl-family-os/`: Host-side proxy (tinyproxy)
   helpers for local mode

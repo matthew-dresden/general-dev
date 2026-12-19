@@ -17,6 +17,6 @@ output "sa_email" {
 }
 
 output "secret_ids" {
-  description = "The six Secret Manager secret ids this module creates, in publication order: the ids the cert-publish and push-secrets flows write into and the VM's startup script fetches by."
+  description = "The five Secret Manager secret ids this module creates, in publication order: the ids the cert-publish and push-secrets flows write into and the VM's startup script fetches by."
   value       = [for leaf in local.secret_leaves : google_secret_manager_secret.this[leaf].id]
 }

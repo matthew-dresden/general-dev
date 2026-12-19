@@ -475,7 +475,7 @@ The `make help` INSTANCES group drives every stage:
   material, the record's VM name standing in for the EC2 id, with the probes its
   kind does not have dashed.
 - A gcp engine answers the same way from its own platform: its VM status and its
-  six Secret Manager secrets, the record's VM name standing in for the EC2 id,
+  five Secret Manager secrets, the record's VM name standing in for the EC2 id,
   with the probes its kind does not have dashed.
 - `make instance-status INSTANCE=<name>` narrows the report to one instance.
 - The targets that accept `INSTANCE=<name>` also take `ALL=1` for every
@@ -527,7 +527,7 @@ The lifecycle is five targets:
 - Configuration reaches such an engine's container through the volume, not
   Parameter Store: the build seeds the same transformed payload the EC2 path
   publishes straight into the freshly cloned workspace (fresh on every rebuild).
-- `make push-secrets` refreshes the two files in the running container over
+- `make push-secrets` refreshes `shell.env` in the running container over
   stdin, so a config change needs no rebuild.
 - Both channels and their guarantees are in [devcontainer.md](devcontainer.md)'s
   "Secrets model" section.
@@ -616,7 +616,7 @@ The connect flow differs from the SSM one in two ways worth knowing:
   single ingress firewall rule (tcp on the daemon port from `35.235.240.0/20`,
   Google's documented IAP range), the Cloud Router and Cloud NAT that give the
   internal-only instance its egress path, the platform unit (a service account
-  and the six per-instance Secret Manager secrets with their per-secret reader
+  and the five per-instance Secret Manager secrets with their per-secret reader
   bindings), and the VM itself with its root and data disks.
 - The instance carries no external IP and no SSH surface anywhere: the docker
   API travels over an IAP TCP tunnel the gcloud CLI opens, whose remote end is
@@ -652,7 +652,7 @@ The lifecycle is the same targets the other provisioned kinds use, selected by
   `make instance-start INSTANCE=<name>` (stop and start the VM; containers,
   volumes and checkouts survive)
 - Retire: `make instance-destroy INSTANCE=<name>`: Terragrunt destroy plus
-  cleanup of the local record, context, certificates and the six Secret Manager
+  cleanup of the local record, context, certificates and the five Secret Manager
   secrets; the state bucket survives, like the EC2 bucket
 
 The connect flow is the gcloud one:
@@ -801,7 +801,7 @@ Troubleshooting entries specific to this kind:
 
 - `make instance-destroy INSTANCE=<name>` runs terragrunt destroy for that
   instance, then cleans up everything Terragrunt does not know about: for an EC2
-  instance its Parameter Store parameters, for a gcp instance its six Secret
+  instance its Parameter Store parameters, for a gcp instance its five Secret
   Manager secrets, and for every kind its docker context and its certificate
   directory (the recorded id file included; on the azure and gcp kinds the same
   directory carries the engine-address record).

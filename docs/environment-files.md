@@ -995,7 +995,7 @@ module outputs the gcp branch of the deploy reads: the instance name, the zone,
 the project id, the region, the secrets prefix and the state bucket.
 
 - The IAP tunnel dials the instance name in the zone and project; the secret
-  publication and payload flows compose their six secret ids from the prefix;
+  publication and payload flows compose their five secret ids from the prefix;
   the state-store ensure reads the project (and the record's region is where the
   bucket lives).
 - Every accessor that reads one of those keys validates its shape on the way

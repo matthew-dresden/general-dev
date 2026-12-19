@@ -828,7 +828,7 @@ def test_the_compute_module_depends_on_the_platform_unit() -> None:
 
 
 def test_the_platform_unit_carries_the_two_tier_secret_model() -> None:
-    """Six secrets from one list, the accessor role, no project-wide grant."""
+    """Five secrets from one list, the accessor role, no project-wide grant."""
     text = _read_code(_PLATFORM_MAIN)
     for leaf in (
         certs.GCP_SERVER_KEY_SECRET,
@@ -836,7 +836,6 @@ def test_the_platform_unit_carries_the_two_tier_secret_model() -> None:
         certs.GCP_CA_SECRET,
         certs.GCP_CHECKSUM_SECRET,
         certs.GCP_SHELL_ENV_SECRET,
-        certs.GCP_PROFILE_MAP_SECRET,
     ):
         assert f'"{leaf}",' in text, (
             f"the platform unit's secret list is missing the {leaf!r} leaf "

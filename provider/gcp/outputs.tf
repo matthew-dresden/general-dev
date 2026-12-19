@@ -41,7 +41,7 @@ output "zone" {
 }
 
 output "project_id" {
-  description = "GCP project id this deployment ran against, exactly the var.project_id the caller supplied. The state bucket and the six secrets live in this project; the engine address record carries this verbatim."
+  description = "GCP project id this deployment ran against, exactly the var.project_id the caller supplied. The state bucket and the five secrets live in this project; the engine address record carries this verbatim."
   value       = var.project_id
 }
 
@@ -51,7 +51,7 @@ output "region" {
 }
 
 output "secrets_prefix" {
-  description = "The Secret Manager prefix the instance's six secrets live under: var.name_prefix unchanged, the sanitized name the publication flows compose their ids from. The engine address record carries this verbatim."
+  description = "The Secret Manager prefix the instance's five secrets live under: var.name_prefix unchanged, the sanitized name the publication flows compose their ids from. The engine address record carries this verbatim."
   value       = local.secrets_prefix
 }
 

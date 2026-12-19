@@ -249,7 +249,7 @@ shared configuration.
     outputs; the IAP transport and the Secret Manager surfaces read it)
 - Secret Manager secrets (gcp)
   - Pattern: `<name-prefix>-tls-server-key`, `-tls-server-cert`, `-tls-ca`,
-    `-tls-checksum`, `-shell-env`, `-profile-map` in the deployment's project,
+    `-tls-checksum`, `-shell-env` in the deployment's project,
     read by the VM's service account alone
   - Owned by: The platform unit (`provider/gcp/modules/platform`), from
     `var.name_prefix`

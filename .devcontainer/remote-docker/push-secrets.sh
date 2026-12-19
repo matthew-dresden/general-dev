@@ -22,7 +22,6 @@ rd_require_remote_config
 REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
 rd_set_project_name
 SHELL_ENV_SOURCE="${SHELL_ENV_SOURCE:-${REPO_ROOT}/shell.env}"
-PROFILE_MAP_SOURCE="${PROFILE_MAP_SOURCE:-${REPO_ROOT}/.devcontainer/aws-profile-map.json}"
 # The user every docker exec in the ssh delivery runs as, the same default
 # container.sh gives its own execs. The delivery branch dereferences it under
 # set -u, so it must exist here and not only in container.sh.
@@ -62,10 +61,10 @@ rd_deliver_config_payload_to_container() {
   # the whole script exits, after this function's scope is gone, and under
   # set -u an unbound name there turns a successful delivery into a failed
   # run, the same shape the EC2 publish's RD_PUT_DIR below already uses.
-  # Rendered once: every receiver is given the same files.
+  # Rendered once: every receiver is given the same file.
   RD_PAYLOAD_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-push.XXXXXX")"
   trap 'rm -rf "$RD_PAYLOAD_DIR"' EXIT
-  write_config_payload "$RD_PAYLOAD_DIR"
+  write_shell_env_payload "$RD_PAYLOAD_DIR"
 
   workspace="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
   for id in $ids; do
@@ -73,34 +72,26 @@ rd_deliver_config_payload_to_container() {
   done
 }
 
-# One container's share of the delivery: both files over stdin, then proof
-# that both landed. The payload is already rendered in RD_PAYLOAD_DIR.
+# One container's share of the delivery: the file over stdin, then proof that
+# it landed. The payload is already rendered in RD_PAYLOAD_DIR.
 rd_deliver_config_payload_into() {
   local id="$1" workspace="$2"
 
   rd_log "Writing shell.env into the running container (${workspace}/shell.env)..."
   docker exec -i -u "$CONTAINER_USER" "$id" \
-    sh -c "umask 077; mkdir -p '${workspace}/.devcontainer'; cat > '${workspace}/shell.env'" \
+    sh -c "umask 077; cat > '${workspace}/shell.env'" \
     < "${RD_PAYLOAD_DIR}/shell.env" \
     || rd_fail "shell.env could not be written into the container" \
       "Nothing else inside it was changed." \
       "" \
       "The container has to be running for this:  ${RD_BOLD}make start PROFILE=${PROFILE:-<name>}${RD_RESET}"
-  rd_log "Writing aws-profile-map.json into the running container..."
-  docker exec -i -u "$CONTAINER_USER" "$id" \
-    sh -c "umask 077; cat > '${workspace}/.devcontainer/aws-profile-map.json'" \
-    < "${RD_PAYLOAD_DIR}/.devcontainer/aws-profile-map.json" \
-    || rd_fail "aws-profile-map.json could not be written into the container" \
-      "Nothing else inside it was changed." \
-      "" \
-      "The container has to be running for this:  ${RD_BOLD}make start PROFILE=${PROFILE:-<name>}${RD_RESET}"
 
-  # Trust nothing: prove both files landed non-empty, rather than trusting
-  # the exec's exit status.
+  # Trust nothing: prove the file landed non-empty, rather than trusting the
+  # exec's exit status.
   docker exec -u "$CONTAINER_USER" "$id" \
-    sh -c "[ -s '${workspace}/shell.env' ] && [ -s '${workspace}/.devcontainer/aws-profile-map.json' ]" \
-    || rd_fail "The configuration files are missing or empty in the container" \
-      "They were written moments ago, so the container's filesystem is misbehaving." \
+    sh -c "[ -s '${workspace}/shell.env' ]" \
+    || rd_fail "shell.env is missing or empty in the container" \
+      "It was written moments ago, so the container's filesystem is misbehaving." \
       "" \
       "Re-run:  ${RD_BOLD}make push-secrets${RD_RESET}"
 }
@@ -113,12 +104,12 @@ fi
 
 # The azure engine's config channel is its own Key Vault, named in the
 # engine address record the deploy wrote: the same transformed payload the
-# EC2 path publishes to Parameter Store is stored there as two secrets
-# (shell-env and profile-map), and the container's postCreate fetches them
-# through the VM's managed identity. Every value rides a --file pointing at
-# the 0700 trap-cleaned directory the payload was rendered into, never an
-# argument -- the same invariant devcontainer_config.certs' KeyVaultClient
-# enforces for every secret set it issues, applied at this script's level.
+# EC2 path publishes to Parameter Store is stored there as the secret
+# shell-env, and the container's postCreate fetches it through the VM's
+# managed identity. The value rides a --file pointing at the 0700
+# trap-cleaned directory the payload was rendered into, never an argument --
+# the same invariant devcontainer_config.certs' KeyVaultClient enforces for
+# every secret set it issues, applied at this script's level.
 rd_publish_config_payload_to_key_vault() {
   local vault
   rd_require_cmd az "Install: brew install azure-cli"
@@ -136,19 +127,12 @@ rd_publish_config_payload_to_key_vault() {
   # --cli-input-json document.
   RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
   trap 'rm -rf "$RD_PUT_DIR"' EXIT
-  write_config_payload "$RD_PUT_DIR"
+  write_shell_env_payload "$RD_PUT_DIR"
 
   rd_log "Publishing shell-env to Key Vault '${vault}'..."
   az keyvault secret set --vault-name "$vault" --name shell-env \
     --file "${RD_PUT_DIR}/shell.env" > /dev/null \
     || rd_fail "Publishing shell-env to Key Vault '${vault}' failed" \
-      "If az reported an authentication failure, sign in and retry:" \
-      "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make push-secrets${RD_RESET}"
-
-  rd_log "Publishing profile-map to Key Vault '${vault}'..."
-  az keyvault secret set --vault-name "$vault" --name profile-map \
-    --file "${RD_PUT_DIR}/.devcontainer/aws-profile-map.json" > /dev/null \
-    || rd_fail "Publishing profile-map to Key Vault '${vault}' failed" \
       "If az reported an authentication failure, sign in and retry:" \
       "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make push-secrets${RD_RESET}"
 }
@@ -161,21 +145,19 @@ fi
 
 # The gcp engine's config channel is Secret Manager in the project the
 # engine address record names: the same transformed payload the EC2 path
-# publishes to Parameter Store is stored there as two secrets named under
+# publishes to Parameter Store is stored there as one secret named under
 # the instance's sanitized prefix, and the VM's startup fetch (the
-# container's postCreate for the container's own workspace) reads them back
-# with the VM's metadata-server identity. Every value rides a --data-file
+# container's postCreate for the container's own workspace) reads it back
+# with the VM's metadata-server identity. The value rides a --data-file
 # pointing into the 0700 trap-cleaned directory the payload was rendered
 # into, never an argument -- the same invariant devcontainer_config.certs'
 # SecretManagerClient enforces for every secret write it issues, applied at
 # this script's level. The create-versus-version-add decision is an
-# explicit probe (`gcloud secrets describe`) issued immediately before
-# EACH publish, never a caught error and never one probe shared between
-# the two payloads: the two secrets have independent histories (a partial
-# publish, a hand-created secret, a leaf added in a later version), so
-# keying one payload's decision on the other's existence would create a
-# second version where the secret did not exist or fail one that did --
-# the same probe-before-mutate discipline the state stores apply.
+# explicit probe (`gcloud secrets describe`) issued immediately before the
+# publish, never a caught error: a partial publish or a hand-created secret
+# leaves the secret in either state, so the probe is what says which one
+# this run finds -- the same probe-before-mutate discipline the state
+# stores apply.
 rd_publish_config_payload_to_secret_manager() {
   local prefix project
   rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
@@ -190,7 +172,7 @@ rd_publish_config_payload_to_secret_manager() {
       "" \
       "Deploy first:  ${RD_BOLD}make instance-deploy INSTANCE=${INSTANCE}${RD_RESET}"
 
-  # The values travel in --data-file documents, never in argv: shell.env
+  # The value travels in a --data-file document, never in argv: shell.env
   # carries every credential this repository has, and an argument is
   # visible in the process table to any other process on this machine for
   # as long as the call runs. One directory, created at mode 0700 and
@@ -198,7 +180,7 @@ rd_publish_config_payload_to_secret_manager() {
   # applies to its --cli-input-json document.
   RD_PUT_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-put.XXXXXX")"
   trap 'rm -rf "$RD_PUT_DIR"' EXIT
-  write_config_payload "$RD_PUT_DIR"
+  write_shell_env_payload "$RD_PUT_DIR"
 
   rd_gcp_put_secret() {
     local id="$1" file="$2"
@@ -220,7 +202,6 @@ rd_publish_config_payload_to_secret_manager() {
   }
 
   rd_gcp_put_secret "${prefix}-shell-env" "${RD_PUT_DIR}/shell.env"
-  rd_gcp_put_secret "${prefix}-profile-map" "${RD_PUT_DIR}/.devcontainer/aws-profile-map.json"
 }
 
 if [ "${KIND:-}" = "gcp" ]; then
@@ -263,7 +244,7 @@ trap 'rm -rf "$RD_PUT_DIR"' EXIT
 # The EC2 publish sources are the shared transform's output, byte-identical
 # to what this script's own inline sed produced before the SSH engine's
 # volume seed needed the same rules (config-payload.sh is the one owner).
-write_config_payload "$RD_PUT_DIR"
+write_shell_env_payload "$RD_PUT_DIR"
 
 rd_put_parameter() {
   local name="$1" type="$2" value="$3" document="${RD_PUT_DIR}/put-parameter.json"
@@ -281,8 +262,5 @@ rd_put_parameter() {
 
 rd_log "Publishing ${SSM_PREFIX}/shell.env (SecureString)..."
 rd_put_parameter "${SSM_PREFIX}/shell.env" SecureString "$(cat "${RD_PUT_DIR}/shell.env")"
-
-rd_log "Publishing ${SSM_PREFIX}/aws-profile-map.json (String)..."
-rd_put_parameter "${SSM_PREFIX}/aws-profile-map.json" String "$(cat "${RD_PUT_DIR}/.devcontainer/aws-profile-map.json")"
 
 rd_ok "Secrets published for project '${PROJECT_NAME}'. Remote workspaces of this project can now bootstrap."

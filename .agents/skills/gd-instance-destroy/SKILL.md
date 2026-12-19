@@ -6,7 +6,7 @@ description: >-
   work before the confirmation is even requested), then runs make
   instance-destroy and verifies every derived artifact is gone (parameters,
   certificates, context and id on EC2; the engine address record, context and
-  certificates on azure and gcp, the six secrets deleted with the instance);
+  certificates on azure and gcp, the five secrets deleted with the instance);
   never destroys on an ambiguous request.
 ---
 
@@ -45,7 +45,7 @@ by acting at the smaller scope by default.
     context and linked id; azure's engine address record, certificates and
     docker context (the deployment's own resource group dies with
     `terragrunt destroy`, and the vault inside it dies with the group; the state
-    store's dedicated group does not); gcp's six Secret Manager secrets, engine
+    store's dedicated group does not); gcp's five Secret Manager secrets, engine
     address record, certificates and docker context. `ALL=1` (fleet)
     additionally requires `CONFIRM=destroy` and belongs to `gd-instance-fleet`.
 - Verify

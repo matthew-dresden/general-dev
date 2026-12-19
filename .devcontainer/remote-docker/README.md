@@ -55,19 +55,19 @@ flowchart LR
   containers running when VS Code detaches; `live-restore` keeps them running
   across dockerd restarts; source lives in Docker volumes on the instance.
 - **Secrets:** never in git.
-  - `push-secrets.sh` publishes the local gitignored `shell.env` /
-    `aws-profile-map.json` to SSM Parameter Store per project; the postcreate
-    wrapper fetches them on the instance via the instance role.
+  - `push-secrets.sh` publishes the local gitignored `shell.env`
+    to SSM Parameter Store per project; the postcreate wrapper fetches it on
+    the instance via the instance role.
   - An SSH engine (a `remote-instances/<name>/engine.json` manifest) runs with
     zero AWS: the same transform is seeded into the workspace volume at build
     time and refreshable in the running container with `make push-secrets`, and
     Parameter Store is never involved.
-  - An azure engine's copies publish to the instance's own Key Vault instead,
-    and the container fetches them with the VM's managed identity, with no
+  - An azure engine's copy publishes to the instance's own Key Vault instead,
+    and the container fetches it with the VM's managed identity, with no
     stored credential anywhere on the azure path.
-  - A gcp engine's copies publish into its project's Secret Manager instead, as
-    two secrets under the instance's prefix beside the TLS material's three and
-    their checksum, and the container fetches them with the VM service account's
+  - A gcp engine's copy publishes into its project's Secret Manager instead, as
+    one secret under the instance's prefix beside the TLS material's three and
+    their checksum, and the container fetches it with the VM service account's
     metadata token, with no stored credential anywhere on the gcp path.
 
 ### Questions this design answers
@@ -145,13 +145,13 @@ operation and both entry points stay in step.
   daemon that returns once docker answers), and `make up` reopens a dead forward
   through the same idempotent opener.
 - `push-secrets.sh`: Transform local `shell.env` for remote use (the shared
-  rules in `config-payload.sh`) and publish both secret files to SSM Parameter
+  rules in `config-payload.sh`) and publish it to SSM Parameter
   Store (`/devcontainer/<project>/…`). Against an SSH engine (`engine.json`)
   there is no Parameter Store: the same transform seeds the workspace volume at
-  build time, and this script refreshes the two files in the running container
+  build time, and this script refreshes `shell.env` in the running container
   instead.
-- `config-payload.sh`: The remote transform of `shell.env` and the profile-map
-  copy, rendered once and consumed by both channels: the Parameter Store publish
+- `config-payload.sh`: The remote transform of `shell.env`, rendered once and
+  consumed by both channels: the Parameter Store publish
   (EC2) and the build-time volume seed (SSH engines).
 - `container.sh`: Container lifecycle for the current project: status,
   start/stop/restart, unpushed-work check, teardown, rebuild report, and seeding
@@ -176,8 +176,8 @@ operation and both entry points stay in step.
 3. `make remote`, which opens the SSM port forward and activates the instance's
    docker context.
 4. VS Code → **Dev Containers: Clone Repository in Container Volume…** → pick
-   the GitHub repo. The postcreate wrapper bootstraps `shell.env` and
-   `aws-profile-map.json` from Parameter Store automatically.
+   the GitHub repo. The postcreate wrapper bootstraps `shell.env` from
+   Parameter Store automatically.
 5. Reconnect later (any laptop state): run `make remote`, then VS Code → **Dev
    Containers: Attach to Running Container…** (or reopen the recent workspace
    entry). The container was running the whole time.

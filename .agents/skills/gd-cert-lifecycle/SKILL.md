@@ -343,9 +343,9 @@ presented inert; on gcp, removing the principal's IAP authorization (its Owner
 grant or its `roles/iap.tunnelResourceAccessor` role) renders the laptop
 uncouplable the same way, and that kind's boot-applied material model adds a
 second lever, because the VM applies material only at boot: deleting the
-instance's six Secret Manager secrets, or publishing material whose checksum the
-VM has not yet applied, is what makes the old server material inert at the next
-boot, when the startup script's drift comparison finds nothing or something
+instance's five Secret Manager secrets, or publishing material whose checksum
+the VM has not yet applied, is what makes the old server material inert at the
+next boot, when the startup script's drift comparison finds nothing or something
 different to serve. A request to revoke a certificate is answered with this
 explanation and the per-kind remedy, never with a report that a certificate was
 revoked, because nothing would have been revoked, and never by rotating the

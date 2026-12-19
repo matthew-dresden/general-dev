@@ -23,9 +23,9 @@ set -euo pipefail
 
 # The gcp bootstrap's platform constants, overridable the same way. The
 # metadata endpoint is the fixed link-local address every gcp VM answers
-# on; the Secret Manager endpoint is the REST surface the two
-# configuration secrets are read from; the metadata header is the flavor
-# header every gcp metadata request must carry.
+# on; the Secret Manager endpoint is the REST surface the shell.env
+# secret is read from; the metadata header is the flavor header every gcp
+# metadata request must carry.
 : "${DEVCONTAINER_GCP_METADATA_ENDPOINT:=http://metadata.google.internal}"
 : "${DEVCONTAINER_GCP_METADATA_TOKEN_PATH:=/computeMetadata/v1/instance/service-accounts/default/token}"
 : "${DEVCONTAINER_SECRET_MANAGER_ENDPOINT:=https://secretmanager.googleapis.com/v1}"
@@ -40,7 +40,6 @@ set -euo pipefail
 
 WORK_DIR="$(pwd)"
 SHELL_ENV="${WORK_DIR}/shell.env"
-PROFILE_MAP="${WORK_DIR}/.devcontainer/aws-profile-map.json"
 POSTCREATE="${WORK_DIR}/.devcontainer/.devcontainer.postcreate.sh"
 
 # shellcheck source=.devcontainer/devcontainer-functions.sh
@@ -119,10 +118,9 @@ bootstrap_secrets_from_key_vault() {
   previous_umask="$(umask)"
   umask "${DEVCONTAINER_SECRET_UMASK}"
   fetch_key_vault_secret "${token}" "shell-env" "${SHELL_ENV}"
-  [ -f "${PROFILE_MAP}" ] || fetch_key_vault_secret "${token}" "profile-map" "${PROFILE_MAP}"
   umask "${previous_umask}"
 
-  log_success "Bootstrapped shell.env and aws-profile-map.json from Key Vault"
+  log_success "Bootstrapped shell.env from Key Vault"
 }
 
 # The gcp twin of azure_imds_token: an OAuth access token for the VM's
@@ -172,11 +170,9 @@ bootstrap_secrets_from_secret_manager() {
   previous_umask="$(umask)"
   umask "${DEVCONTAINER_SECRET_UMASK}"
   fetch_secret_manager_secret "${token}" "${DEVCONTAINER_SECRETS_PREFIX}-shell-env" "${SHELL_ENV}"
-  [ -f "${PROFILE_MAP}" ] \
-    || fetch_secret_manager_secret "${token}" "${DEVCONTAINER_SECRETS_PREFIX}-profile-map" "${PROFILE_MAP}"
   umask "${previous_umask}"
 
-  log_success "Bootstrapped shell.env and aws-profile-map.json from Secret Manager"
+  log_success "Bootstrapped shell.env from Secret Manager"
 }
 
 bootstrap_secrets() {
@@ -214,10 +210,9 @@ bootstrap_secrets() {
   previous_umask="$(umask)"
   umask "${DEVCONTAINER_SECRET_UMASK}"
   fetch_parameter "${region}" "shell.env" "${SHELL_ENV}" decrypt
-  [ -f "${PROFILE_MAP}" ] || fetch_parameter "${region}" "aws-profile-map.json" "${PROFILE_MAP}"
   umask "${previous_umask}"
 
-  log_success "Bootstrapped shell.env and aws-profile-map.json from Parameter Store"
+  log_success "Bootstrapped shell.env from Parameter Store"
 }
 
 normalize_line_endings() {

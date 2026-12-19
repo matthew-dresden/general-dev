@@ -208,7 +208,7 @@ rather than rendering them itself.
    doing so is a work-unit failure.
 8. Run `make instance-deploy INSTANCE=<name>`. It ensures the instance's
    state bucket, applies the guarded plan (network with its one ingress
-   rule, Cloud Router and NAT, service account, the six secret vehicles,
+   rule, Cloud Router and NAT, service account, the five secret vehicles,
    the VM and its disks), records the engine address record
    `<certs-root>/<name>/engine-address.json` from the Terragrunt outputs,
    and pushes the secrets. Verify the record exists and parses before

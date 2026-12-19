@@ -2275,10 +2275,10 @@ def test_destroy_gcp_branch_keeps_the_init_helper_without_the_region() -> None:
     VM, and the cli cleanup runs without --region."""
     recipe = _target_recipe_body(_makefile_text(), "instance-destroy")
     assert "the gcp VM and its disks are deleted" in recipe
-    assert "its six secrets are deleted by cleanup" in recipe
+    assert "its five secrets are deleted by cleanup" in recipe
     # The destroy dispatch is the second gcp branch in the recipe; the first
     # is the note block above it.
-    note_end = recipe.index("fi;", recipe.index("its six secrets are deleted by cleanup"))
+    note_end = recipe.index("fi;", recipe.index("its five secrets are deleted by cleanup"))
     gcp_at = recipe.index('elif [ "$$kind" = "gcp" ]; then', note_end)
     else_at = recipe.index("else", gcp_at)
     gcp_branch = recipe[gcp_at:else_at]

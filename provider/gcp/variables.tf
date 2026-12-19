@@ -23,7 +23,7 @@
 #
 # There are three toggles, matching the azure composition's count rather
 # than aws's four, by one structural decision: the gcp platform submodule
-# is ONE platform unit (the service account and the six per-instance
+# is ONE platform unit (the service account and the five per-instance
 # secrets with their secretAccessor bindings), so there is exactly one
 # toggle for it -- var.create_platform. The gcp compute module consumes one
 # output of the platform unit (the service account email), so the
@@ -58,9 +58,9 @@ variable "create_network" {
 variable "create_platform" {
   description = <<-EOT
     Whether this deployment creates its own platform unit via the platform
-    submodule: the service account the instance assumes and the six
+    submodule: the service account the instance assumes and the five
     per-instance secrets (the three TLS material secrets, the checksum
-    secret beside them, and the two configuration-payload secrets) with the
+    secret beside them, and the configuration-payload secret) with the
     secretAccessor bindings that let exactly this instance read them. Type
     bool, defaults to true. When false, no platform resource is created and
     var.sa_email must be supplied naming the existing service account this
@@ -339,7 +339,7 @@ variable "boot_marker_timeout" {
 variable "project_id" {
   description = <<-EOT
     GCP project id every resource of this composition is created in, and
-    the project the state bucket and the six secrets live in (for example
+    the project the state bucket and the five secrets live in (for example
     "devcontainer-remote-prod"). Type string, no default: always required,
     regardless of any toggle. Carried explicitly on every resource -- the
     generated provider block stays empty -- so no resource can land in an
@@ -423,7 +423,7 @@ variable "tags" {
   description = <<-EOT
     Common labels merged onto the resources that expose labels: the
     instance and its data disk in the compute submodule and the platform
-    submodule's six per-instance secrets (for example
+    submodule's five per-instance secrets (for example
     { Environment = "acme" }). Type map(string), defaults to an empty map
     when the caller has no additional labels to apply. The network
     submodule takes no labels input, because gcp network resources expose

@@ -11,9 +11,9 @@ that both read:
   A profile also refuses `GITHUB_TOKEN_NAMES`, the two variables `gh` reads in place of its own
   sign-in, which would override the accounts the profile signs `gh` in as, so its set is
   `PROFILE_RESERVED_SECRET_NAMES`;
-- the keychain source takes two labels, `service` and `account`, each a non-empty string without a
-  newline, carriage return or quote, because a label is written into shell text and passed on a
-  command line.
+- the keychain source takes two labels, `service` and `account`, each a non-empty string of
+  printable characters without a quote, because a label is written into shell text and passed on
+  a command line, where a newline, an escape or a line separator could end or hide in the line.
 
 The functions return the problem as text, without the place it was found, so a caller that lists
 every problem in a file adds its own prefix.
@@ -71,8 +71,9 @@ PROFILE_RESERVED_SECRET_NAMES: Mapping[str, str] = MappingProxyType(
     {**RESERVED_SECRET_NAMES, **GITHUB_TOKEN_NAMES}
 )
 
-# What a label value never holds. A label reaches shell text and argv, where a newline would let
-# the rest of its line escape the comment it was written onto and a quote would end the quoting
+# What a label value never holds, besides a character that does not print (`label_problem` asks
+# `str.isprintable` as well). A label reaches shell text and argv, where a newline would let the
+# rest of its line escape the comment it was written onto and a quote would end the quoting
 # around it.
 UNSAFE_LABEL_CHARACTERS = frozenset({"\n", "\r", "'", '"'})
 
@@ -102,11 +103,11 @@ def label_problem(key: str, value: object) -> str | None:
     """Why `value` cannot be the `key` label of a secret entry, or None when it can."""
     if not isinstance(value, str) or not value:
         return f"the '{key}' label must be a non-empty string"
-    if UNSAFE_LABEL_CHARACTERS.intersection(value):
+    if UNSAFE_LABEL_CHARACTERS.intersection(value) or not value.isprintable():
         return (
-            f"the '{key}' label must not contain a newline, carriage return or quote, since "
-            "labels are written into fragment comment text and passed on argv, where a newline "
-            "would escape the line the label was written onto and a quote would end the quoting "
-            "around it"
+            f"the '{key}' label must not contain a quote or a character that does not print, "
+            "such as a newline, tab, escape or line separator, since labels are written into "
+            "fragment comment text and passed on argv, where such a character would escape the "
+            "line the label was written onto and a quote would end the quoting around it"
         )
     return None

@@ -148,7 +148,7 @@ A user name is letters and digits with single hyphens between them, and an enter
 
 ### `secrets`
 
-Each key is the name of a credential and each value is an object with `source`, which is always `keychain`, and the optional `service` and `account` labels that say which keychain item holds the value. A label is a non-empty string with no newline, carriage return or quote.
+Each key is the name of a credential and each value is an object with `source`, which is always `keychain`, and the optional `service` and `account` labels that say which keychain item holds the value. A label is a non-empty string of printable characters with no quote.
 
 A name follows the credential name rules of [the credentials manifest](environment-files.md#the-manifest-schema): its grammar, because the name becomes a shell variable and a file name, and the reserved names it lists, because a credential with one would shadow something else at shell startup. A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`, which are `gh`'s own variables and would override the accounts the profile signs `gh` in as. The manifest accepts those two. The same rules, in one place, check both.
 

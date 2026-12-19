@@ -53,7 +53,7 @@ from gd_kit.profile.model import (
     Profile,
     Secret,
 )
-from gd_kit.profile.redaction import credential_kind, quoted, scrub, withhold
+from gd_kit.profile.redaction import REDACTED, credential_kind, quoted, scrub, withhold
 from gd_kit.profile.secret_entry import (
     KEYCHAIN_LABEL_KEYS,
     PROFILE_RESERVED_SECRET_NAMES,
@@ -289,10 +289,15 @@ def _credential_problems(node: object, where: str) -> list[str]:
 
 
 def _entry(where: str, key: str) -> str:
-    """The path of the entry `key` of the object at `where`, written as the other problems do."""
+    """The path of the entry `key` of the object at `where`, written as the other problems do.
+
+    A key a person chose may be a credential pasted where a name goes, so one that looks like
+    a credential is `<redacted>` in the path, as `quoted` makes it in a keyed section.
+    """
     if where in _KEYED_SECTIONS:
         return _item(where, key)
-    return f"{where}.{key}" if where else key
+    segment = REDACTED if credential_kind(key) is not None else key
+    return f"{where}.{segment}" if where else segment
 
 
 def name_problems(name: str) -> list[str]:

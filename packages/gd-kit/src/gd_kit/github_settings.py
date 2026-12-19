@@ -26,8 +26,10 @@ failure half way leaves GitHub in a state somebody has to understand.
 
 A declaration that turns auto-merge on is refused unless its ruleset would gate it: enforcement
 `active`, the target `branch` (a tag or push ruleset gates no merge), `~DEFAULT_BRANCH` among the
-refs it includes and not among the refs it excludes, and a required status checks rule with at
-least one check. Without those, auto-merge would merge a pull request that nothing checked.
+refs it includes and no ref excluded at all, and a required status checks rule with at least
+one check. GitHub applies an exclude over an include, and a declaration cannot know the
+default branch's name, so a literal name or a glob in `exclude` could leave it ungated.
+Without those, auto-merge would merge a pull request that nothing checked.
 
 Only rulesets the repository itself holds are considered. An organization ruleset of the same name
 is another object and is never read as, or written in place of, the declared one. The listing is one
@@ -223,11 +225,12 @@ def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
             f"{prefix} the ruleset does not include {_DEFAULT_BRANCH_REF} in "
             "conditions.ref_name.include, so it would not gate merges into the default branch"
         )
-    excluded = ref_name.get("exclude") if isinstance(ref_name, dict) else None
-    if isinstance(excluded, list) and _DEFAULT_BRANCH_REF in excluded:
+    excluded = ref_name.get("exclude", []) if isinstance(ref_name, dict) else []
+    if not isinstance(excluded, list) or excluded:
         raise GitHubSettingsError(
-            f"{prefix} the ruleset lists {_DEFAULT_BRANCH_REF} in conditions.ref_name.exclude, "
-            "so it includes the default branch and then leaves it out, and would not gate it"
+            f"{prefix} conditions.ref_name.exclude is not an empty list, and GitHub applies an "
+            "exclude over an include, so the ruleset could leave the default branch ungated; "
+            "a declaration cannot know the default branch's name, so it must exclude nothing"
         )
     for rule in ruleset["rules"]:
         if rule["type"] != _STATUS_CHECKS_RULE:

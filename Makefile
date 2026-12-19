@@ -429,7 +429,7 @@ help:
 	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
-	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
+	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
 	row "make lint-spell"       "host"   "US English spelling over this repo's markdown. SPELL_FILES overrides the set."; \
 	row "make spell-fix"        "host"   "Auto-fix spelling, British-to-American included, in the same set. Rewrites the files."; \
@@ -1376,9 +1376,10 @@ push-secrets:
 	@INSTANCE="$(INSTANCE)" $(SECRETS_SH)
 
 # spec Section 4.1.2 (E6-F1-S1-T2): client and CA expiry per instance, the
-# inspection half of the `certs` module. Exit 0 when every certificate is
-# outside the warning window (including a RENEW row for one still valid but
-# inside it), exit 1 when any has expired. Fleet-wide over the remote
+# inspection half of the `certs` module. The module command exits 0 when every
+# certificate is outside the warning window (including a RENEW row for one
+# still valid but inside it) and 1 when any has expired, and make reports a
+# failure as its own exit 2 (docs/gd-kit.md#commands). Fleet-wide over the remote
 # engines: both the EC2 and the azure kind carry TLS material locally, so a
 # fleet mixing the two is reported; only an ssh engine is refused, naming
 # its kind's remedy rather than rendering silence for it.
@@ -1708,8 +1709,9 @@ lint-private:
 	@printf '  none tracked\n'
 
 # Staged content by default (spec Section 4.6); RANGE=<a>..<b> scans every
-# commit in that range instead, oldest first (E2-F1-S2-T1). Exit 1 on any
-# finding; there is no ignore list.
+# commit in that range instead, oldest first (E2-F1-S2-T1). The module command
+# exits 1 on any finding, and make reports a failure as its own exit 2
+# (docs/gd-kit.md#commands); there is no ignore list.
 lint-secrets:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli lint-secrets $(if $(RANGE),--range $(RANGE),)
 

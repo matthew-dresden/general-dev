@@ -22,14 +22,14 @@ from gd_kit.profile.model import Profile, RenderError, checked_line
 AWS_CONFIG_PATH = ".aws/config"
 
 # The loader's format rule for each field a block writes. The account name is free text, which
-# the loader accepts as one printable line, so it has no rule beyond printing. A field that is
-# not here is a KeyError, so a new field cannot be written unchecked.
+# the loader accepts as one line by the rule every such field uses. A field that is not here is
+# a KeyError, so a new field cannot be written unchecked.
 _FORMATS: Mapping[str, Callable[[str], str | None] | None] = MappingProxyType(
     {
         "name": fields.aws_profile_name_problem,
         "sso_start_url": fields.sso_start_url_problem,
         "sso_region": fields.aws_region_problem,
-        "account_name": None,
+        "account_name": fields.single_line_problem,
         "account_id": fields.aws_account_id_problem,
         "role_name": fields.aws_role_name_problem,
         "region": fields.aws_region_problem,
@@ -44,15 +44,17 @@ def render_aws_config(profile: Profile) -> str:
     Raises:
         RenderError: the profile has AWS profiles and no output format, or a value is not of the
             format the loader requires, which a profile that `load_profile` returned never
-            holds.
+            holds. The error for a missing output format names no profile, since a name
+            in a record built by hand can be any text.
     """
     aws = profile.aws
+    if not aws.profiles:
+        return ""
+    output = aws.output
+    if output is None:
+        raise RenderError("cannot write the AWS profiles: the profile has no aws.output")
     blocks: list[str] = []
     for entry in aws.profiles:
-        if aws.output is None:
-            raise RenderError(
-                f"cannot write the AWS profile {entry.name!r}: the profile has no aws.output"
-            )
         lines = (
             f"[profile {_line(entry.name, 'name')}]",
             f"sso_start_url = {_line(entry.sso_start_url, 'sso_start_url')}",
@@ -61,7 +63,7 @@ def render_aws_config(profile: Profile) -> str:
             f"sso_account_id = {_line(entry.account_id, 'account_id')}",
             f"sso_role_name = {_line(entry.role_name, 'role_name')}",
             f"region = {_line(entry.region, 'region')}",
-            f"output = {_line(aws.output, 'aws.output')}",
+            f"output = {_line(output, 'aws.output')}",
             "sso_auto_populated = true",
         )
         blocks.append("\n".join(lines) + "\n\n")

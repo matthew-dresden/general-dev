@@ -573,7 +573,8 @@ make skills-install AGENT=claude SCOPE=runtime # print the Claude Code one-sessi
   - A plan that only changes resources in place never reaches this guard.
 
 - **`make instance-destroy ALL=1` refuses.**
-  - Symptom: exit 1 with "ALL=1 destroys every configured instance; confirm it".
+  - Symptom: the target stops and prints this message.
+  - Message: "ALL=1 destroys every configured instance; confirm it".
   - Cause: the fleet-wide form destroys every instance under `remote-instances/` and demands an explicit confirmation for exactly that reason.
   - Fix: if a fleet teardown is meant, `make instance-destroy ALL=1 CONFIRM=destroy`; to end one instance, `make instance-destroy INSTANCE=<name>`, which needs no confirmation.
 

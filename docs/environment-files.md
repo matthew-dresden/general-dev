@@ -264,7 +264,7 @@ The provider keys this repository's committed configuration interpolates, both o
 
 #### What a push does
 
-- `make push-creds` resolves every entry through the `devcontainer_config.cli creds-fragments` subcommand on the host and aborts with exit 1, naming the failed credential on stderr, when ANY entry is unresolvable: a container silently shipping a subset of the manifest is the one failure the command must make impossible.
+- `make push-creds` resolves every entry through the `devcontainer_config.cli creds-fragments` subcommand on the host and aborts, naming the failed credential on stderr, when ANY entry is unresolvable: a container silently shipping a subset of the manifest is the one failure the command must make impossible.
 - Each resolved credential becomes one `<NAME>.env` fragment, written at mode 0600 into a fresh temporary directory, then piped into the container over `docker exec` stdin (never on an argument, where the host's process table would carry it) under umask 077.
 - The store directory `~/.hostcreds` is enforced at mode 700 on every push, and each fragment's 0600 mode is verified after it lands rather than trusted from the exec's exit status.
 
@@ -476,7 +476,7 @@ Both `INSTANCE` and `DEFAULT_REMOTE_INSTANCE` are read directly from the process
   - A future caller that already knows the active backend (the Makefile) passes `local_backend_active=True` to `instances.resolve` directly instead of through this flag.
 - An empty (or absent) `remote-instances/` directory on a remote backend fails, directing the operator to `gd-env-setup-remote`.
 
-- Ambiguity, meaning more than one instance configured while neither selector chose one, fails naming every configured instance and both remedies, `make <target> INSTANCE=<name>` and `DEFAULT_REMOTE_INSTANCE='<name>'` in `shell.env`, with exit code 1 and no partial work: resolution happens before any docker or AWS call.
+- Ambiguity, meaning more than one instance configured while neither selector chose one, fails naming every configured instance and both remedies, `make <target> INSTANCE=<name>` and `DEFAULT_REMOTE_INSTANCE='<name>'` in `shell.env`, with no partial work: resolution happens before any docker or AWS call.
 
 `DEFAULT_REMOTE_INSTANCE` has no default and no entry in `shell.env.example`: unset, it is simply the second resolution step producing nothing, and resolution proceeds to the third. A developer who wants one instance to be their implicit default sets it in their own `shell.env`.
 

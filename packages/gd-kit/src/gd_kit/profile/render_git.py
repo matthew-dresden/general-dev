@@ -116,7 +116,7 @@ def render_identity(profile: Profile) -> dict[str, str]:
 
 
 def _user_section(account: GitAccount) -> list[str]:
-    name = checked_line(account.name, "the display name of an account")
+    name = checked_line(account.name, "the display name of an account", fields.single_line_problem)
     email = checked_line(account.email, "the email of an account", fields.email_problem)
     return ["[user]", f"\tname = {_value(name)}", f"\temail = {_value(email)}"]
 

@@ -485,9 +485,10 @@ The container holds no credential of its own until one is pushed to it.
   the default account and `credential.https://github.com/<org>.username` per
   organization. It asks this machine's helper, through `git credential fill`,
   for the default account and for every account the rules name.
-- It writes one line per account to `~/.git-credentials` (mode 600). It writes
-  `credential.helper store` and the same username rules to
-  `~/.config/git/config` (mode 600).
+- It writes one line per account to `~/.git-credentials` (mode 600) and
+  nothing else. The username rules and `credential.helper store` in
+  `~/.config/git/config` are written by [the profile
+  push](profiles.md#pushing-a-profile).
 - `~/.config/git/config`, not `~/.gitconfig`, because the extension rewrites
   `credential.helper` in `~/.gitconfig` on every attach. Git reads
   `~/.config/git/config` as part of the global scope, after `/etc/gitconfig` and

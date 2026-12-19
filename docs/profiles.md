@@ -399,6 +399,100 @@ desired state holds is added, a name only the actual state holds is removed, and
 a name both hold with a different account, provider or toggle is changed. The
 entries are sorted, and `is_empty` is true when the container already matches.
 
+## Pushing a profile
+
+`push` in `devcontainer_config.profile_push` makes a container hold what a
+profile declares, and `verify` in `devcontainer_config.profile_verify` checks
+that it does without writing anything. Both reach the container through one
+injected runner, which in production is `docker exec -i`, and both name each
+item and never a value.
+
+A push has four steps, and nothing in the container changes before the third.
+
+1. It observes the container. `collect` runs one script in the container, sent
+   on standard input, and returns a `State` of names, so what it reads out of a
+   credential file is a user name and never a password.
+2. It plans. `plan` is a pure function of the profile and that `State`. It lists
+   what to write and where each value comes from, what to remove, and which
+   opencode toggles differ. It holds no value, so it can be printed.
+3. It resolves every value: each secret from the keychain, each account from
+   `git credential fill` and `gh auth token` on the Mac, and each file it
+   rewrites from the container. A value the Mac cannot give stops the push
+   here, naming the item.
+4. It runs the steps in order and stops at the first that fails, then checks
+   everything it wrote with the checks that `verify` runs.
+
+A value travels on standard input and never on a command line. A failed step
+names its item and quotes the first line of the error, except for a step that
+carries a secret, whose error is not quoted at all.
+
+### What a push writes
+
+Every file is written through a temporary file that is renamed into place, under
+an umask that the push sets, so a reader never sees half a file and the umask of
+the `exec` that runs it widens no mode. Modes are 600 unless the list says
+otherwise.
+
+- Each secret is `~/.hostcreds/<NAME>.env` and each exported AWS session is
+  `~/.hostcreds/aws-export-<profile>.env`, which carries the expiry guard. The
+  directory is mode 700.
+- `~/.git-credentials` has one line for each account, the default first, and
+  each account is asked of the Mac's credential helper by name, so the helper
+  never chooses one and the Mac's own `credential.*` settings are never read.
+- `~/.config/git/config`, `~/.config/git/profile-identity` and each
+  `~/.config/git/identity-<account>` are what `render_credential_config` and
+  `render_identity` return.
+- `~/.gitconfig` is read, passed through `ensure_identity_include` and written
+  back at mode 644, so the include is the last thing in it and the rest is
+  untouched. A damaged stanza stops the push before anything is written.
+- When `github.gh` is true, `gh auth login --with-token --insecure-storage`
+  signs in as each account, the default last so that it is the active one, and
+  `~/.config/gh/hosts.yml` is set to 600 whatever mode `gh` gave it. An account
+  the profile no longer declares is signed out first.
+- `~/.aws/config` is what `render_aws_config` returns, when the profile has AWS
+  profiles.
+- `/etc/claude-code/managed-settings.json` is mode 644 in a directory of mode
+  755, written as root. It is the template of the profile's own provider
+  rendered by `render_claude_settings`.
+
+What the container holds and the profile does not declare is removed: the
+fragment of a secret or an AWS session that is no longer listed, the identity
+file of an account that is no longer routed to, `hosts.yml` when `github.gh` is
+false, and `~/.aws/config` when there are no AWS profiles. The git credentials
+and the git config are rewritten whole, so an account that is dropped leaves
+them with no trace.
+
+### Provider templates
+
+Each provider has one template in `.devcontainer/claude-providers/`, named
+`<provider>.json`, for `anthropic-oauth`, `anthropic-api-key`, `bedrock`, `zai`
+and `openrouter`. A profile adds to a template and never rewrites it, so the
+`bedrock` template sets none of the three variables the profile owns. A push
+stops, naming the path, when the template of the profile's provider is missing,
+is not JSON or is not a JSON object.
+
+The provider a container holds is found by comparing the managed settings,
+byte for byte, with the render for the profile's own provider. A file that
+differs is a changed provider, and no stamp is kept beside it.
+
+### Toggles that need a rebuild
+
+The opencode toggles are variables of the container's environment, which a push
+cannot change. A push reads each one from the environment and reports a toggle
+that is unset or differs as needing a rebuild, and it writes nothing for it.
+
+### Verifying
+
+`verify` returns a report with one line for each check, `PASS` and the item when
+it holds, and `FAIL`, the item and the problem when it does not. It checks that
+each file exists, is not empty, has its mode and its directory's mode, and, when
+it holds no secret, is exactly the text the profile renders. It also checks
+that the container's own git store answers for each account with no VS Code
+window attached, that `gh` is signed in as each account with the default active,
+and that the include is the last thing in `~/.gitconfig`. Then it compares the
+container with the desired state: what the container holds and the profile does
+not declare is a finding, and so is a toggle that needs a rebuild.
+
 ## Checking a profile
 
 `make profile-check PROFILE_FILE=<path>` validates one `profile.json` by running

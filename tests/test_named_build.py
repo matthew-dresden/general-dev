@@ -243,7 +243,7 @@ def _fake_name_probe_bin(bin_dir: Path) -> None:
 
 def _run_name_validation(
     tmp_path: Path, name: str, *, name_exists: bool
-) -> tuple[subprocess.CompletedProcess, list[str]]:
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """`container.sh up` with NAME set, against the stub docker.
 
     Returns the completed run and the stub's argv log split into lines.

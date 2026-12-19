@@ -6,9 +6,12 @@ in `make validate` and in the CI `lint` job, which runs `make lint`:
 - `lint-python` runs `ruff check` and then `ruff format --check` over the repository.
   ruff comes from the locked `dev` dependency group, so a developer and CI check
   against one version.
-- `lint-types` runs mypy, strict as `pyproject.toml` configures it, over the
-  `devcontainer_config` and `gd_kit` packages, from the same locked group. Both are
-  found through `MYPYPATH`, as pytest finds them through its `pythonpath` setting.
+- `lint-types` runs mypy, strict as `pyproject.toml` configures it, over every
+  tracked Python file, from the same locked group: the tests, the scripts, the hooks,
+  the provider Python and both packages. The two packages and the `tests` directory
+  are found through `MYPYPATH`, as pytest finds them through its `pythonpath` setting
+  and its rootdir insertion, and `--explicit-package-bases` names each file by the
+  `MYPYPATH` entry that holds it.
 - `lint-workflows` runs actionlint over `.github/workflows`, with shellcheck supplied
   to it so the shell in every `run` step is checked too. Both come through `uvx`, as
   every other lint tool here does, so `uv` stays the only host prerequisite.
@@ -31,6 +34,7 @@ from pathlib import Path
 import pytest
 from conftest import _makefile_text
 from devcontainer_config.repo import find_root
+from gitfixtures import hermetic_git_env
 from test_makefile_contract import _phony_targets, _run_make, _target_recipe_body
 from workflow_steps import write_stub
 
@@ -61,6 +65,23 @@ def _assignment(name: str) -> str:
     return match.group(1).strip()
 
 
+def _tracked_python(root: Path) -> list[str]:
+    done = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--", "*.py"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=hermetic_git_env(os.environ),
+    )
+    return sorted(name for name in done.stdout.split("\0") if name)
+
+
+def _definition(name: str) -> str:
+    match = re.search(rf"^{name}\s*:?=\s*(.+)$", _makefile_text(), re.MULTILINE)
+    assert match is not None, f"no `{name}` definition in the Makefile"
+    return match.group(1).strip()
+
+
 @pytest.mark.parametrize("target", _TARGETS)
 def test_the_lint_composition_runs_the_target(target: str) -> None:
     assert target in _lint_prerequisites()
@@ -79,15 +100,21 @@ def test_mypy_comes_from_the_locked_dev_group() -> None:
     assert _assignment("TYPE_LINT") == "uv run --group dev mypy"
 
 
-def test_the_types_recipe_checks_both_packages_with_both_source_trees_on_mypypath() -> None:
+def test_the_types_recipe_checks_every_tracked_python_file() -> None:
     commands = re.findall(
         r"^\t@(MYPYPATH=.*)$",
         _target_recipe_body(_makefile_text(), "lint-types"),
         re.MULTILINE,
     )
-    assert commands == [
-        "MYPYPATH=$(PYTHON_SRC_PATH) $(TYPE_LINT) --package devcontainer_config --package gd_kit"
-    ]
+    assert commands == ["MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)"]
+
+
+def test_the_type_check_reads_the_tests_and_both_packages_through_mypypath() -> None:
+    assert _definition("TYPE_PATH") == "$(PYTHON_SRC_PATH):$(CURDIR)/tests"
+
+
+def test_the_type_check_is_handed_the_tracked_python_files() -> None:
+    assert _definition("TYPE_FILES") == "$(shell git ls-files '*.py')"
 
 
 def test_actionlint_is_given_shellcheck_through_uvx() -> None:
@@ -169,28 +196,27 @@ def test_lint_python_fails_on_a_file_ruff_would_reformat(tmp_path: Path) -> None
     assert run.calls == ["check .", "format --check ."]
 
 
-def test_lint_types_checks_both_packages_with_both_source_trees_on_mypypath(
+def test_lint_types_checks_every_tracked_python_file_with_the_source_trees_on_mypypath(
     tmp_path: Path,
 ) -> None:
     run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
-    assert run.calls == ["--package devcontainer_config --package gd_kit"]
     root = find_root(Path(__file__).resolve().parent)
+    assert len(run.calls) == 1, run.calls
+    flag, *files = run.calls[0].split()
+    assert flag == "--explicit-package-bases"
+    assert sorted(files) == _tracked_python(root)
     assert run.mypypath == os.pathsep.join(
         [
             str(root / ".claude" / "plugins" / "devcontainer" / "scripts"),
             str(root / "packages" / "gd-kit" / "src"),
+            str(root / "tests"),
         ]
     )
 
 
 def test_lint_types_fails_when_mypy_reports_an_error(tmp_path: Path) -> None:
-    run = _Run(
-        tmp_path,
-        "lint-types",
-        "TYPE_LINT",
-        fail_on="--package devcontainer_config --package gd_kit",
-    )
+    run = _Run(tmp_path, "lint-types", "TYPE_LINT", fail_on="never", env={"STUB_FAIL_ALWAYS": "1"})
     assert run.done.returncode != 0
     assert "the stub tool reports a finding" in run.done.stderr
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import subprocess
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from gd_kit.gitcmd import empty_tree_object_id, run_git
@@ -66,7 +67,8 @@ def test_run_git_raises_the_caller_supplied_error_type(
 
 
 def test_run_git_requires_an_explicit_error_type(tmp_path: Path) -> None:
-    arguments: dict[str, object] = {
+    # Built as a mapping so the call can leave out the argument under test.
+    arguments: dict[str, Any] = {
         "root": tmp_path,
         "not_installed_message": lambda: "ERROR: git is not installed",
         "failure_message": lambda stderr: f"ERROR: {stderr}",
@@ -161,7 +163,8 @@ def test_empty_tree_object_id_forwards_the_caller_supplied_error_type(
 
 
 def test_empty_tree_object_id_requires_an_explicit_error_type(tmp_path: Path) -> None:
-    arguments: dict[str, object] = {}
+    # Built as a mapping so the call can leave out the argument under test.
+    arguments: dict[str, Any] = {}
     with pytest.raises(TypeError, match="error_type"):
         empty_tree_object_id(tmp_path, **arguments)
 

@@ -1196,7 +1196,7 @@ INSTANCE_ALL_TARGETS: tuple[str, ...] = (
 # target so the Makefile stays the thin loop the module docstring of
 # `devcontainer_config.instance_ops` describes -- the aws/docker logic lives
 # in the engine, never re-implemented inline.
-_INSTANCE_TARGET_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
+_INSTANCE_TARGET_SUBCOMMANDS: tuple[tuple[str, str | None], ...] = (
     ("list-instances", "instance-list"),
     ("instance-init", "instance-init"),
     ("instance-plan", None),  # Terragrunt-only: init + plan, no cli call

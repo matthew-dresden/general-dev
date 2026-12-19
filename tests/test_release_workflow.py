@@ -24,20 +24,22 @@ def _root() -> Path:
     return repo.find_root(Path(__file__).resolve().parent)
 
 
-def _workflow() -> dict[str, Any]:
+def _workflow() -> dict[str | bool, Any]:
     parsed = yaml.safe_load((_root() / _WORKFLOW_RELATIVE).read_text(encoding="utf-8"))
     assert isinstance(parsed, dict), f"{_WORKFLOW_RELATIVE} is not a YAML mapping"
     return parsed
 
 
 def _job() -> dict[str, Any]:
-    return _workflow()["jobs"]["release"]
+    job: dict[str, Any] = _workflow()["jobs"]["release"]
+    return job
 
 
 def _triggers() -> dict[str, Any]:
     # PyYAML reads the bare key `on` as the boolean True.
     workflow = _workflow()
-    return workflow["on"] if "on" in workflow else workflow[True]
+    triggers: dict[str, Any] = workflow["on"] if "on" in workflow else workflow[True]
+    return triggers
 
 
 def test_a_push_to_main_runs_it_and_nothing_else_does() -> None:

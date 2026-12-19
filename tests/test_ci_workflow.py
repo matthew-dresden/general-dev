@@ -174,7 +174,8 @@ def _load_workflow() -> dict[str, Any]:
 
 
 def _jobs(workflow: dict[str, Any]) -> dict[str, Any]:
-    return workflow["jobs"]
+    jobs: dict[str, Any] = workflow["jobs"]
+    return jobs
 
 
 def _run_step_commands(job: dict[str, Any]) -> list[str]:

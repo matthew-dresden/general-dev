@@ -270,6 +270,10 @@ PYTHON_LINT ?= uv run --group dev ruff
 # mypy, strict as pyproject.toml [tool.mypy] configures it, from the same locked
 # group.
 TYPE_LINT ?= uv run --group dev mypy
+# Where mypy finds the modules the checked files import: both packages, as pytest's
+# `pythonpath` does, and tests/, which pytest puts on sys.path for the helpers its
+# test modules import from one another.
+TYPE_PATH := $(PYTHON_SRC_PATH):$(CURDIR)/tests
 # bandit, from the same locked group, reading [tool.bandit] in pyproject.toml.
 SECURITY_LINT ?= uv run --group dev bandit
 # actionlint checks the shell in each workflow `run` step with shellcheck, so
@@ -289,6 +293,8 @@ TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh
 # script is a tracked *.sh file or a tracked file whose first line is a sh, bash, dash
 # or ksh shebang, so the scripts with no suffix are checked too.
 MD_FILES = $(shell git ls-files '*.md')
+# Every tracked Python file is type-checked: tests, scripts, hooks and both packages.
+TYPE_FILES = $(shell git ls-files '*.py')
 SH_FILES = $(sort $(shell git ls-files '*.sh') $(shell git ls-files -z | xargs -0 -r awk 'FNR == 1 && $$0 ~ "^\#!.*[ /](ba|da|k)?sh( |$$)" { print FILENAME } { nextfile }'))
 JSON_FILES = $(shell git ls-files '*.json')
 # Override to spell-check a set this repo does not own, e.g. docs in a clone
@@ -422,7 +428,7 @@ help:
 	printf '\n\033[1mQUALITY\033[0m\n'; \
 	row "make lint"             "host"   "Private files untracked, no nested repos, no host venv, JSON, shellcheck, ruff, mypy, bandit, actionlint, markdown, US English, dash rule, staged secrets. Fails on any finding."; \
 	row "make lint-python"      "host"   "ruff check, then ruff format --check, over the repository's Python. A finding is fixed in the code; there is no ignore list."; \
-	row "make lint-types"       "host"   "mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list."; \
+	row "make lint-types"       "host"   "mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
 	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
@@ -1643,12 +1649,14 @@ lint-python:
 	@$(PYTHON_LINT) check .
 	@$(PYTHON_LINT) format --check .
 
-# The devcontainer_config and gd_kit packages, type-checked strictly. Neither sits on the
-# interpreter's path, so MYPYPATH names both trees the way pytest's `pythonpath`
-# setting does. A finding is fixed in the code; there is no ignore list.
+# Every tracked Python file, type-checked strictly. None of the trees sits on the
+# interpreter's path, so MYPYPATH names them (TYPE_PATH) the way pytest does, and
+# --explicit-package-bases names each file by the MYPYPATH entry that holds it, so a
+# file under tests/data and a script with a hyphen in its name are each checked once.
+# A finding is fixed in the code; there is no ignore list.
 lint-types:
-	@printf '\033[0;36m[LINT]\033[0m types, mypy strict over devcontainer_config and gd_kit\n'
-	@MYPYPATH=$(PYTHON_SRC_PATH) $(TYPE_LINT) --package devcontainer_config --package gd_kit
+	@printf '\033[0;36m[LINT]\033[0m types, strict (%s files)\n' "$(words $(TYPE_FILES))"
+	@MYPYPATH=$(TYPE_PATH) $(TYPE_LINT) --explicit-package-bases $(TYPE_FILES)
 
 # The security scan: bandit over SECURITY_FILES at every severity, with the rules
 # [tool.bandit] skips named in pyproject.toml, each tied to the issue that removes it.

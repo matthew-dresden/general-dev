@@ -92,7 +92,9 @@ def _dockerfile_text() -> str:
 def _devcontainer_json_document() -> dict[str, object]:
     root = repo.find_root(Path(__file__).resolve().parent)
     text = (root / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    return json.loads(text)
+    document = json.loads(text)
+    assert isinstance(document, dict), "devcontainer.json is not a JSON object"
+    return document
 
 
 # ---------------------------------------------------------------------------

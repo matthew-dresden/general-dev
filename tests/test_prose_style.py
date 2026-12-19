@@ -34,7 +34,6 @@ file never contains the character it forbids.
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,7 +41,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import hermetic_git_env
+from gitfixtures import tracked_files
 
 CHECKER_RELATIVE = Path(".devcontainer") / "lint-prose.py"
 
@@ -256,15 +255,7 @@ def _tracked_files() -> list[Path]:
     listed with its link name, as git tracks it.
     """
     root = find_root(Path(__file__).resolve().parent)
-    listing = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z"],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=hermetic_git_env(os.environ),
-        timeout=CHECKER_TIMEOUT_SECONDS,
-    ).stdout
-    return sorted(Path(name) for name in listing.split("\0") if name)
+    return [Path(name) for name in tracked_files(root, timeout=CHECKER_TIMEOUT_SECONDS)]
 
 
 def test_the_dash_check_reads_every_tracked_file() -> None:

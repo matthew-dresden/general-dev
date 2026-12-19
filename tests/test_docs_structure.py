@@ -24,16 +24,14 @@ nothing.
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import hermetic_git_env
+from gitfixtures import tracked_files
 from markdown_blocks import collapse
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -42,15 +40,8 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
 def _tracked_markdown() -> list[str]:
-    listing = subprocess.run(
-        ["git", "-C", str(_ROOT), "ls-files", "-z", "--", "*.md"],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=hermetic_git_env(os.environ),
-        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
-    ).stdout
-    return sorted(name for name in listing.split("\0") if name)
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    return tracked_files(_ROOT, "*.md", timeout=timeout)
 
 
 def _read(name: str) -> str:

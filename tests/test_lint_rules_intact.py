@@ -54,7 +54,7 @@ from typing import Any
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import hermetic_git_env
+from gitfixtures import hermetic_git_env, tracked_files
 from markdown_blocks import collapse
 from test_lint_security import _SKIPS as BANDIT_APPROVED_SKIPS
 
@@ -86,8 +86,7 @@ def _git(root: Path, *args: str) -> str:
 
 def _tracked(root: Path = _ROOT, *pathspec: str) -> list[str]:
     """Every file git tracks under `root`, optionally narrowed by `pathspec`."""
-    listing = _git(root, "ls-files", "-z", "--", *pathspec)
-    return sorted(name for name in listing.split("\0") if name)
+    return tracked_files(root, *pathspec, timeout=_timeout())
 
 
 def _read(root: Path, relative: str) -> str:

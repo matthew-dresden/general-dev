@@ -63,7 +63,7 @@ from conftest import _make_variable, _makefile_text, _removed_identifiers, _reso
 from devcontainer_config import helpline, instances
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import hermetic_git_env
+from gitfixtures import tracked_files
 from markdown_blocks import collapse
 from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
@@ -156,18 +156,11 @@ def test_the_suite_claim_scan_reads_a_phrase_wrapped_over_a_comment_line() -> No
 
 def test_no_tracked_file_outside_the_tests_calls_the_suite_hermetic() -> None:
     root = find_root(Path(__file__).resolve().parent)
-    listing = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z"],
-        capture_output=True,
-        text=True,
-        check=True,
-        env=hermetic_git_env(os.environ),
-        timeout=read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
-    ).stdout
-    offenders = []
-    for name in sorted(listing.split("\0")):
+    timeout = read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    offenders: list[str] = []
+    for name in tracked_files(root, timeout=timeout):
         path = root / name
-        if not name or name.startswith("tests/") or path.is_symlink() or not path.is_file():
+        if name.startswith("tests/") or path.is_symlink() or not path.is_file():
             continue
         try:
             text = path.read_text(encoding="utf-8")

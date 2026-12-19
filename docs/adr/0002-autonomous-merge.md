@@ -55,4 +55,4 @@ checks pass, with no review step before it.
   `make github-apply`.
 - Applying the settings to the live repository is a deliberate step and not part
   of a merge: `make github-apply` needs a path for the backup of the live
-  ruleset and changes the real repository.
+  repository settings and ruleset and changes the real repository.

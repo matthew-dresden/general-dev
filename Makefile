@@ -284,9 +284,10 @@ PYTEST ?= uv run --group dev pytest
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
 # can never document or print different remediation for the same tool.
-TEST_PREREQUISITE_TOOLS := uv zsh
+TEST_PREREQUISITE_TOOLS := uv zsh jq
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
+TEST_INSTALL_HINT_jq := brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
 # Every linter is handed every file git tracks of its kind, so there is no exclusion
 # list and no path is left out. A clone under repos/, a node_modules tree or any other
 # untracked directory is not part of this repository and is never listed. A shell
@@ -320,12 +321,13 @@ PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
 
 .DEFAULT_GOAL := help
 .PHONY: help connect-start disconnect status exec shell start stop restart rename check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
-        lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-uninstall hooks-run hooks-run-push \
+        lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
-        skills-install skills-remove skills-list release pr-title github-verify github-apply
+        skills-install skills-remove skills-list release pr-title github-verify github-apply \
+        profile-check
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -431,11 +433,12 @@ help:
 	row "make lint-types"       "host"   "mypy in strict mode over every tracked Python file: tests, scripts, hooks and both packages. A finding is fixed in the code; there is no ignore list."; \
 	row "make lint-security"    "host"   "bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code."; \
 	row "make lint-workflows"   "host"   "actionlint over .github/workflows, with shellcheck over the shell in each run step."; \
-	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list."; \
+	row "make lint-secrets"    "host"   "Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list."; \
 	row "make format"           "host"   "Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left."; \
 	row "make lint-spell"       "host"   "US English spelling over this repo's markdown. SPELL_FILES overrides the set."; \
 	row "make spell-fix"        "host"   "Auto-fix spelling, British-to-American included, in the same set. Rewrites the files."; \
 	row "make hooks-install"    "host"   "Install pre-commit and pre-push hooks via gd_kit.githooks. Refuses to clobber a hook it did not write."; \
+	row "make hooks-check"      "host"   "Check the installed hooks match what hooks-install writes. It writes nothing."; \
 	row "make hooks-run"        "host"   "Exactly what pre-commit runs. Use it to reproduce a pre-commit failure."; \
 	row "make hooks-run-push"   "host"   "Exactly what pre-push runs: lint, the pushed-range secrets scan, then the test and coverage steps CI runs."; \
 	row "make test"             "host"   "Run the pytest suite in tests/. No docker, no AWS; the lint policy tests download their linters on the first run."; \
@@ -446,6 +449,8 @@ help:
 	row "make pr-title"         "host"   "Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs."; \
 	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
 	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
+	printf '\n\033[1mPROFILES\033[0m\n'; \
+	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
@@ -463,7 +468,7 @@ help:
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
 	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
-	@printf '  %-23s %s\n' "test"                  "uv, zsh   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)"
+	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
 	@printf '\n'
 
@@ -1375,9 +1380,10 @@ push-secrets:
 	@INSTANCE="$(INSTANCE)" $(SECRETS_SH)
 
 # spec Section 4.1.2 (E6-F1-S1-T2): client and CA expiry per instance, the
-# inspection half of the `certs` module. Exit 0 when every certificate is
-# outside the warning window (including a RENEW row for one still valid but
-# inside it), exit 1 when any has expired. Fleet-wide over the remote
+# inspection half of the `certs` module. The module command exits 0 when every
+# certificate is outside the warning window (including a RENEW row for one
+# still valid but inside it) and 1 when any has expired, and make reports a
+# failure as its own exit 2 (docs/gd-kit.md#commands). Fleet-wide over the remote
 # engines: both the EC2 and the azure kind carry TLS material locally, so a
 # fleet mixing the two is reported; only an ssh engine is refused, naming
 # its kind's remedy rather than rendering silence for it.
@@ -1529,11 +1535,14 @@ release:
 pr-title:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.conventional --title-env PR_TITLE
 
-# The declared GitHub settings (config/github-settings.json) against the live repository,
+# The file that declares the GitHub settings, named once for the two targets below.
+GITHUB_SETTINGS_FILE := config/github-settings.json
+
+# The settings that file declares, against the live repository,
 # read-only. The module exits 1 on any difference, every one printed, and make then fails
 # the recipe with its own non-zero status.
 github-verify:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config config/github-settings.json
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config $(GITHUB_SETTINGS_FILE)
 
 # Write the declared settings to GitHub, the ruleset before auto-merge is enabled. The live
 # repository settings and ruleset are saved to RULESET_BACKUP first, so the target refuses to
@@ -1542,10 +1551,26 @@ github-verify:
 github-apply:
 	@if [ -z "$(RULESET_BACKUP)" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
-		printf '        The live ruleset is saved there before anything is written.\n' >&2; \
+		printf '        The live repository settings and ruleset are saved there before anything is written.\n' >&2; \
 		exit 2; \
 	fi
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config config/github-settings.json --backup "$(RULESET_BACKUP)"
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"
+
+# Validate one profile.json (docs/profiles.md). The module command,
+# `python3 -m gd_kit.profile validate`, prints `approved: <name>` and exits 0, or prints every
+# problem, one ERROR line each, and exits 1, or exits 2 when the path is not given or cannot be
+# read. make reports a failed recipe as its own exit 2, whatever the command exited with, and
+# prints the command's code in its `Error N` line, so only the module command tells an invalid
+# profile from one that could not be read (docs/gd-kit.md#commands). The profile is named by its
+# folder, so the path is required. The path is read from the environment variable PROFILE_FILE by
+# the command itself
+# (`--path-env`), the way pr-title reads PR_TITLE: it is never written into the recipe, so a path
+# that holds shell syntax is one path and runs nothing, and the command, not a guard here, refuses
+# a path that is not set or is empty. Give it as an argument (`make profile-check PROFILE_FILE=<path>`)
+# or in the environment; make expands a `$` in an argument before the recipe runs and passes an
+# environment value as it is. Read-only: it reads one file and changes nothing.
+profile-check:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
 
 # Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
 # in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which
@@ -1562,6 +1587,7 @@ test:
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
+			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
@@ -1580,6 +1606,7 @@ coverage:
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
+			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
@@ -1690,8 +1717,9 @@ lint-private:
 	@printf '  none tracked\n'
 
 # Staged content by default (spec Section 4.6); RANGE=<a>..<b> scans every
-# commit in that range instead, oldest first (E2-F1-S2-T1). Exit 1 on any
-# finding; there is no ignore list.
+# commit in that range instead, oldest first (E2-F1-S2-T1). The module command
+# exits 1 on any finding, and make reports a failure as its own exit 2
+# (docs/gd-kit.md#commands); there is no ignore list.
 lint-secrets:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli lint-secrets $(if $(RANGE),--range $(RANGE),)
 
@@ -1732,10 +1760,23 @@ hooks-run-push: lint
 
 # Hook content lives in gd_kit.githooks, not here (E2-F2-S1-T1):
 # this delegates instead of writing hook bodies inline, so that content has
-# exactly one source. install_hooks is idempotent and refuses to overwrite a
-# hook it did not author.
+# exactly one source. The install is idempotent and refuses to overwrite a
+# hook it did not author. The hooks name the target that installed them in a comment, and the
+# kit names no make target of its own, so this repository says it once, here, and both the install
+# and the drift check read it: the check compares what is installed with what that target writes.
+HOOKS_INSTALL_TARGET := hooks-install
+
 hooks-install:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli hooks-install
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target $(HOOKS_INSTALL_TARGET)
+
+# Report whether the installed hooks are the ones hooks-install writes. The module command,
+# `python3 -m gd_kit.githooks check`, prints `<hook>: match` or `<hook>: drift` for each hook and
+# exits 1 when any has drifted or is not installed. make reports a failed recipe as its own exit 2,
+# whatever the command exited with, so only the module command tells a drift from a command that
+# could not run (docs/gd-kit.md#commands). Read-only: it writes nothing, in this checkout or
+# anywhere else.
+hooks-check:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks check --install-target $(HOOKS_INSTALL_TARGET)
 
 hooks-uninstall:
 	@rm -f .git/hooks/pre-commit .git/hooks/pre-push

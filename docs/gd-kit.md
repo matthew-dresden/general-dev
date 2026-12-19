@@ -3,8 +3,10 @@
 `packages/gd-kit` is the release and repository tooling that more than one
 repository needs, packaged on its own: standard library only, Python 3.11 or
 later, no runtime dependency. This repository uses it for the release, the title
-check, the secret scan, the git hooks and the GitHub settings; another
-repository installs it by tag and uses the same code. [ADR
+check, the secret scan, the git hooks, the GitHub settings and the container
+profiles; another repository installs it by tag and uses the same code. The
+modules are listed below, and the [Commands](#commands) section covers the hook
+and scan commands a repository calls without glue. [ADR
 0001](adr/0001-shared-gd-kit.md) records why it was extracted.
 
 ## Modules
@@ -14,7 +16,8 @@ Each module has one job. The import name is `gd_kit`.
 - `conventional`: Which pull request titles are approved
   (`type(scope)!: description`, an approved type, at most 100 characters) and
   the release level each one makes: `!` is major, `feat` is minor, anything else
-  is a patch.
+  is a patch. A scope admits `.`, `_` and `/`, so it is not a name, and a caller
+  that uses one as a name validates it itself.
 - `semver`: Strict `major.minor.patch` versions and their bumps, the newest
   release tag for a tag prefix (chosen by value, ignoring every other tag form),
   the next version a list of titles calls for, and `PathFilter`, which narrows
@@ -24,16 +27,67 @@ Each module has one job. The import name is `gd_kit`.
 - `release`: Tag, push and create the GitHub Release at the version the merged
   titles call for, for any prefix and release name, and heal a tag whose GitHub
   Release is missing.
-- `secrets_scan`: Nine generic detectors selectable by name, extra detectors a
-  caller supplies, and the staged-index and commit-range scans. There is no
-  ignore list.
+- `secrets_scan`: Eleven generic detectors selectable by name, extra detectors a
+  caller supplies, and the staged-index and commit-range scans. A range scan
+  reads each commit's message as well as its added lines, says when it covers
+  the whole history, and closes a finding with the way out the caller names.
+  There is no ignore list.
 - `githooks`: Pre-commit and pre-push hook content, installation that refuses to
   overwrite a hook it did not write, and the push-range derivation the pre-push
-  hook needs.
+  hook needs. The make target that installs the hooks is the caller's.
 - `github_settings`: A declared repository and branch ruleset, verified against
   the live repository and applied to it.
+- `nesting`: The one limit on how deeply parsed JSON may nest, 32 levels, and
+  the check that enforces it without recursion. The profile validator, the
+  Claude settings renderer and the GitHub settings call it before they walk a
+  document they did not build, so a document nested past the limit is refused
+  with one message on every Python, however deep the interpreter's JSON parser
+  reads.
+- `profile`: Container profiles: a `profile.json` read into a typed, frozen
+  profile and validated completely, the pure renderers from a profile to the
+  text of the files a container is built with, and the comparison of a profile
+  with a container by name. The schema and each rendered file are in
+  [profiles.md](profiles.md).
 - `runner` and `gitcmd`: The injected command runner every function that runs
   `git` or `gh` takes, and the one git subprocess wrapper the rest share.
+
+## Commands
+
+The `githooks` and `secrets_scan` modules run as commands, so a repository that
+has no detector of its own calls the kit and writes no glue. Each takes `--root`,
+a directory inside the repository, and uses the repository the working directory
+is in without it. An exit of 0 is clean, 1 is a finding or a drifted hook, and 2
+is a command that could not run, with `ERROR:` and a remedy on standard error.
+
+`make` turns the failure of any recipe into its own exit status of 2 and prints
+the module's code in its `Error N` line, so a make target that runs a module
+command does not pass its code on: the split is the module command's, and a make
+target tells success from failure only. This is the one place the rule is
+stated, and every page that gives a module command an exit code links here.
+
+- `python3 -m gd_kit.githooks install --install-target <target>`: Writes the
+  pre-commit and pre-push hooks, and refuses a hook the kit did not write.
+- `python3 -m gd_kit.githooks check --install-target <target>`: Prints
+  `<hook>: match` or `<hook>: drift` for each hook, and writes nothing.
+- `python3 -m gd_kit.githooks pre-push`: Reads git's pre-push standard input,
+  derives the range of each ref and scans it with every generic detector.
+- `python3 -m gd_kit.secrets_scan staged`: Scans the content staged for the next
+  commit.
+- `python3 -m gd_kit.secrets_scan range <a>..<b>`: Scans each commit in the
+  range, its added lines and its message. An endpoint that starts with `-` is
+  refused, because git would read it as an option and scan nothing.
+
+The install command names no make target of its own. The hooks record the target
+that installed them in a comment, which is the repository's, so it is passed as
+`--install-target` and must be a plain target name. The hooks themselves run
+`make hooks-run` and `make hooks-run-push`, which the repository defines.
+
+A scan of a range whose base is the empty tree, which is what a first push with
+no remote-tracking ref scans, is headed as the full history and hints at
+`git rebase -i --root`, since there is no commit to rebase onto. The report ends
+by naming a way out only when the caller passes one to `render_range_report` as
+`remedy`: the kit names none of its own, because which one is right belongs to
+the repository that runs the scan.
 
 ## How this repository consumes it
 
@@ -54,13 +108,23 @@ the path, and each place that sets a path names both:
 path to the scripts directory alone. The kit's tests are in this repository's
 `tests/`, because `make test` runs that directory.
 
-What only this repository knows stays in `devcontainer_config`. `plugin_release`
-reads the plugin name from `.claude-plugin/plugin.json`, derives the prefix
-`<name>--v`, and refuses a manifest that carries a `version`. `secrets` builds
-the two detectors that need this repository's data, every resolved hostcreds
-value and every line of `shell.env`, and hands them to the kit as extra
-detectors, so the output of `make lint-secrets` is the kit's report with those
-two count lines in it.
+`make hooks-install` and `make hooks-check` run the kit's install and check
+commands, and both read the install target from the one Makefile variable
+`HOOKS_INSTALL_TARGET`, so the hooks name the target that wrote them and the
+check compares against that name. What only this repository knows stays in
+`devcontainer_config`. `plugin_release` reads the plugin name from
+`.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a
+manifest that carries a `version`. `secrets` builds the two detectors that need
+this repository's data, every resolved hostcreds value and every line of
+`shell.env`, and hands them to the kit as extra detectors, so the output of
+`make lint-secrets` is the kit's report with those two count lines in it, and
+the closing remedy of a range finding is this repository's: rotate the exposed
+value first, then follow [the procedure in the environment files
+page](environment-files.md#the-secrets-scanner).
+
+`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands
+and not the kit's, because they add this repository's hostcreds and `shell.env`
+detectors and print their count lines, which only this repository can supply.
 
 This repository has one release tag class, `devcontainer--v<semver>`. The kit
 has no tag of its own: its version is the tag of the commit that holds it.
@@ -133,18 +197,30 @@ The targets that act on the declaration:
   differ.
 - `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the
   live value of every declared repository setting and the live ruleset to the
-  path as JSON first, and refuses to run without a path. It writes only what
-  differs, prints each step as it completes, and with auto-merge on it writes
-  the ruleset first, reads it back and stops if it still differs, so auto-merge
-  is never enabled before the checks that gate it are required. It reads the
-  settings back at the end and fails if anything still differs. When a step
-  fails it names the writes already made and the backup path.
+  path as JSON first, and refuses to run without a path or with a path that
+  already exists, since a backup is never overwritten. It refuses to turn
+  auto-merge on unless the declared ruleset is active, targets branches,
+  includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status
+  check, because auto-merge would otherwise merge a pull request that nothing
+  checked. It writes only what differs, prints each step as it completes, and
+  with auto-merge on it writes the ruleset first, reads it back and stops if it
+  still differs, so auto-merge is never enabled before the checks that gate it
+  are required. It reads the settings back at the end and fails if anything
+  still differs. When a step fails it names the writes already made and the
+  backup path, and a write that was sent and not confirmed is reported as
+  `attempted, outcome unknown: <write>` with the instruction to run
+  `make github-verify`, which shows what GitHub holds now.
 
 Run as
 `python3 -m gd_kit.github_settings verify --config config/github-settings.json`,
 the module exits 1 on drift, 0 when the settings match and 2 for a bad
 declaration or a failed call; `apply` exits 2 for any failure, with the cause on
 standard error.
+
+A declaration nested more than 32 levels deep is a bad declaration, and an
+answer from `gh api` nested that deep is a failed call. Either is refused with
+`nested too deeply` before it is compared or printed, and the message never
+holds any of its content. The declared settings are seven levels deep.
 
 The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout
 gh runs in. Only a ruleset the repository itself holds counts, so an

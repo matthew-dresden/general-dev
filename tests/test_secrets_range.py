@@ -166,7 +166,7 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
     assert "src/config.py:1" in rendered
     assert "The value is in history, so removing it now is not enough." in rendered
     assert f"git rebase -i {base_commit}" in rendered
-    assert "rotate the exposed value and push deliberately with a recorded approval." in rendered
+    assert "rotate the exposed value" not in rendered
     assert line.strip() not in rendered
 
 

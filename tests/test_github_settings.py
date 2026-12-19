@@ -1020,6 +1020,264 @@ def test_a_failure_before_any_write_says_that_no_write_was_made(tmp_path: Path) 
     assert f"PATCH repos/{OWNER_NAME}" not in " ".join(live.writes())
 
 
+@pytest.mark.parametrize("kind", ["file", "directory"])
+def test_a_backup_path_that_already_exists_is_refused_before_anything_is_written(
+    tmp_path: Path, kind: str
+) -> None:
+    backup = tmp_path / "backup.json"
+    if kind == "file":
+        backup.write_text("an earlier backup", encoding="utf-8")
+    else:
+        backup.mkdir()
+    live = _out_of_sync()
+
+    with pytest.raises(GitHubSettingsError, match="already exists") as exc_info:
+        _apply(_settings(), live, backup)
+
+    assert str(backup) in str(exc_info.value)
+    assert "nothing was changed" in str(exc_info.value)
+    assert live.writes() == []
+    if kind == "file":
+        assert backup.read_text(encoding="utf-8") == "an earlier backup"
+
+
+def test_a_second_apply_to_the_same_backup_path_is_refused_and_keeps_the_first_backup(
+    tmp_path: Path,
+) -> None:
+    backup = tmp_path / "backup.json"
+    _apply(_settings(), _out_of_sync(), backup)
+    first = backup.read_text(encoding="utf-8")
+
+    with pytest.raises(GitHubSettingsError, match="already exists"):
+        _apply(_settings(), _out_of_sync(), backup)
+
+    assert backup.read_text(encoding="utf-8") == first
+
+
+@pytest.mark.parametrize(
+    ("fail", "ruleset_present", "attempted"),
+    [
+        pytest.param("PATCH", True, "update repository settings", id="repository-settings"),
+        pytest.param("PUT", True, f"update ruleset {RULESET}", id="ruleset-update"),
+        pytest.param("POST", False, f"create ruleset {RULESET}", id="ruleset-create"),
+    ],
+)
+def test_a_write_that_failed_is_reported_as_attempted_with_an_unknown_outcome(
+    tmp_path: Path, fail: str, ruleset_present: bool, attempted: str
+) -> None:
+    live = FakeGitHub(ruleset_present=ruleset_present, fail=fail)
+    live.repository.update(allow_auto_merge=False)
+    if ruleset_present:
+        _check_rule(live)["required_status_checks"] = []
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(_settings(), live, tmp_path / "backup.json")
+
+    message = str(exc_info.value)
+    assert f"attempted, outcome unknown: {attempted}" in message
+    assert "make github-verify" in message
+    assert str(tmp_path / "backup.json") in message
+
+
+def test_the_write_in_flight_is_named_apart_from_the_writes_already_made(tmp_path: Path) -> None:
+    live = _out_of_sync()
+    live.fail = "PATCH"
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(_settings(), live, tmp_path / "backup.json")
+
+    lines = str(exc_info.value).splitlines()
+    assert f"writes already made: updated ruleset {RULESET}" in lines
+    assert "attempted, outcome unknown: update repository settings" in lines
+
+
+def test_a_failure_after_a_completed_write_names_no_attempt_with_an_unknown_outcome(
+    tmp_path: Path,
+) -> None:
+    live = _out_of_sync()
+    live.ignore_repository_writes = True
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        _apply(_settings(), live, tmp_path / "backup.json")
+
+    assert "outcome unknown" not in str(exc_info.value)
+
+
+def test_a_failure_before_any_write_names_no_attempt(tmp_path: Path) -> None:
+    live = FakeGitHub(fail="GET repos/owner/name")
+
+    with pytest.raises(CommandError) as exc_info:
+        _apply(_settings(), live, tmp_path / "backup.json")
+
+    assert "outcome unknown" not in str(exc_info.value)
+
+
+def test_a_failed_write_is_reported_on_stderr_with_the_attempt_by_the_command_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = _write_config(generated_root(tmp_path))
+    live = FakeGitHub(fail="PATCH")
+    live.repository.update(allow_auto_merge=False)
+
+    code = main(
+        ["apply", "--config", str(config), "--backup", str(tmp_path / "b.json")],
+        env={REPOSITORY_ENV_VAR: OWNER_NAME},
+        runner=live,
+    )
+
+    assert code == 2
+    assert "attempted, outcome unknown: update repository settings" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# auto-merge is only declared behind a ruleset that gates it
+# ---------------------------------------------------------------------------
+
+
+def _without_check_rule(declared: dict[str, Any]) -> None:
+    declared["ruleset"]["rules"] = [
+        rule for rule in declared["ruleset"]["rules"] if rule["type"] != "required_status_checks"
+    ]
+
+
+def _empty_checks(declared: dict[str, Any]) -> None:
+    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
+    rule["parameters"]["required_status_checks"] = []
+
+
+_UNGATED_RULESETS = [
+    pytest.param(
+        _set(("ruleset", "enforcement"), "evaluate"), "enforcement.*active", id="evaluate"
+    ),
+    pytest.param(
+        _set(("ruleset", "enforcement"), "disabled"), "enforcement.*active", id="disabled"
+    ),
+    pytest.param(_without(("ruleset", "enforcement")), "enforcement.*active", id="no-enforcement"),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "include"), ["refs/heads/main"]),
+        "~DEFAULT_BRANCH",
+        id="a-named-branch-only",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "include"), []),
+        "~DEFAULT_BRANCH",
+        id="no-branch-included",
+    ),
+    pytest.param(_without(("ruleset", "conditions")), "~DEFAULT_BRANCH", id="no-conditions"),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name"), []), "~DEFAULT_BRANCH", id="ref-name-a-list"
+    ),
+    pytest.param(_set(("ruleset", "target"), "tag"), "target.*branch", id="a-tag-ruleset"),
+    pytest.param(_set(("ruleset", "target"), "push"), "target.*branch", id="a-push-ruleset"),
+    pytest.param(_without(("ruleset", "target")), "target.*branch", id="no-target"),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["~DEFAULT_BRANCH"]),
+        "exclude",
+        id="default-branch-excluded",
+    ),
+    pytest.param(
+        _set(
+            ("ruleset", "conditions", "ref_name", "exclude"),
+            ["refs/heads/other", "~DEFAULT_BRANCH"],
+        ),
+        "exclude",
+        id="default-branch-excluded-among-others",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/main"]),
+        "exclude",
+        id="the-default-branch-excluded-by-its-name",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/*"]),
+        "exclude",
+        id="every-branch-excluded-by-a-glob",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/scratch"]),
+        "exclude",
+        id="some-other-branch-excluded",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), "refs/heads/main"),
+        "exclude",
+        id="exclude-a-string",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), {"refs/heads/main": True}),
+        "exclude",
+        id="exclude-a-dict",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), None),
+        "exclude",
+        id="exclude-null",
+    ),
+    pytest.param(_without_check_rule, "required_status_checks", id="no-check-rule"),
+    pytest.param(_empty_checks, "at least one", id="empty-check-list"),
+]
+
+
+@pytest.mark.parametrize(("mutate", "message"), _UNGATED_RULESETS)
+def test_auto_merge_is_refused_behind_a_ruleset_that_would_not_gate_it(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], None], message: str
+) -> None:
+    declared = _declared()
+    mutate(declared)
+
+    with pytest.raises(GitHubSettingsError, match=message) as exc_info:
+        load_settings(_write_config(generated_root(tmp_path), declared))
+
+    assert "allow_auto_merge" in str(exc_info.value)
+
+
+@pytest.mark.parametrize(("mutate", "message"), _UNGATED_RULESETS)
+def test_the_same_ruleset_loads_when_auto_merge_is_off(
+    tmp_path: Path, mutate: Callable[[dict[str, Any]], None], message: str
+) -> None:
+    declared = _declared()
+    declared["repository"]["allow_auto_merge"] = False
+    mutate(declared)
+
+    assert load_settings(_write_config(generated_root(tmp_path), declared)).ruleset_name == RULESET
+
+
+def test_a_ruleset_that_gates_auto_merge_is_accepted(tmp_path: Path) -> None:
+    assert load_settings(_write_config(generated_root(tmp_path))).repository["allow_auto_merge"]
+
+
+def test_a_ruleset_with_an_empty_exclude_list_is_accepted(tmp_path: Path) -> None:
+    declared = _declared()
+    _set(("ruleset", "conditions", "ref_name", "exclude"), [])(declared)
+
+    assert load_settings(_write_config(generated_root(tmp_path), declared)).repository[
+        "allow_auto_merge"
+    ]
+
+
+def test_a_ruleset_that_names_no_exclude_is_accepted(tmp_path: Path) -> None:
+    declared = _declared()
+    _without(("ruleset", "conditions", "ref_name", "exclude"))(declared)
+
+    assert load_settings(_write_config(generated_root(tmp_path), declared)).repository[
+        "allow_auto_merge"
+    ]
+
+
+def test_the_refusal_names_the_exclude_and_does_not_guess_the_default_branch(
+    tmp_path: Path,
+) -> None:
+    declared = _declared()
+    _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/main"])(declared)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        load_settings(_write_config(generated_root(tmp_path), declared))
+
+    message = str(exc_info.value)
+    assert "conditions.ref_name.exclude" in message
+    assert "empty" in message
+
+
 def test_a_failure_to_read_the_live_settings_changes_nothing_and_writes_no_backup(
     tmp_path: Path,
 ) -> None:

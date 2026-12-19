@@ -19,7 +19,8 @@ include.
 
 `validate_name` is the grammar a release name must follow, `[a-z0-9]+(-[a-z0-9]+)*`, so no name
 starts or ends with a hyphen or holds two in a row, with the words a caller reserves refused so a
-name cannot collide with something the caller already uses.
+name cannot collide with something the caller already uses. `name_problem` is the same rule as a
+message, for a caller that collects every problem in a file instead of stopping at the first.
 
 Every git call goes through an injected `Runner`, so the decisions are driven with a fake.
 """
@@ -103,19 +104,28 @@ def validate_prefix(prefix: str) -> str:
     return prefix
 
 
+def name_problem(name: str, *, reserved: Collection[str]) -> str | None:
+    """Why `name` cannot be used, or None when it follows `NAME_GRAMMAR` and is not reserved.
+
+    The text names the name and the rule, and carries no prefix, so a caller that collects every
+    problem in a file puts it after the place it found the name.
+    """
+    if _NAME.fullmatch(name) is None:
+        return f"{name!r} is not a valid name; it must match {NAME_GRAMMAR}"
+    if name in reserved:
+        return f"{name!r} is a reserved name; the reserved names are {', '.join(sorted(reserved))}"
+    return None
+
+
 def validate_name(name: str, *, reserved: Collection[str]) -> str:
     """`name`, once it is known to follow `NAME_GRAMMAR` and not to be a reserved word.
 
     Raises:
         SemverError: the name is outside the grammar, or equals one of the `reserved` words.
     """
-    if _NAME.fullmatch(name) is None:
-        raise SemverError(f"ERROR: {name!r} is not a valid name; it must match {NAME_GRAMMAR}")
-    if name in reserved:
-        raise SemverError(
-            f"ERROR: {name!r} is a reserved name; the reserved names are "
-            f"{', '.join(sorted(reserved))}"
-        )
+    problem = name_problem(name, reserved=reserved)
+    if problem is not None:
+        raise SemverError(f"ERROR: {problem}")
     return name
 
 

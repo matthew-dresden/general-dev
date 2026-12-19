@@ -53,6 +53,7 @@ non-secret-shaped credential document.
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -734,10 +735,11 @@ def test_credential_name_and_reserved_name_claims_match_hostcreds() -> None:
         "the credential name pattern with 'must match'."
     )
     documented_pattern = pattern_match.group(1)
-    enforced_pattern = hostcreds._CREDENTIAL_NAME_PATTERN.pattern.strip("^$")
+    secret_entry = importlib.import_module("gd_kit.profile.secret_entry")
+    enforced_pattern = secret_entry.SECRET_NAME_GRAMMAR
     assert documented_pattern == enforced_pattern, (
         f"the runbook states the credential name pattern as {documented_pattern!r} but "
-        f"hostcreds enforces {enforced_pattern!r} (up to its ^...$ anchors)."
+        f"hostcreds enforces {enforced_pattern!r}, the grammar it shares with profiles."
     )
     reserved_match = re.search(r"refused outright: (.*?), each of which", section)
     assert reserved_match is not None, (
@@ -745,7 +747,8 @@ def test_credential_name_and_reserved_name_claims_match_hostcreds() -> None:
         "enumerates the reserved credential names with 'refused outright:'."
     )
     documented_reserved = set(re.findall(r"`([^`]+)`", reserved_match.group(1)))
-    assert documented_reserved == set(hostcreds._RESERVED_CREDENTIAL_NAMES), (
+    enforced_reserved = set(secret_entry.RESERVED_SECRET_NAMES)
+    assert documented_reserved == enforced_reserved, (
         f"the runbook's reserved-name list {sorted(documented_reserved)!r} differs from "
-        f"hostcreds's enforced set {sorted(hostcreds._RESERVED_CREDENTIAL_NAMES)!r}."
+        f"hostcreds's enforced set {sorted(enforced_reserved)!r}."
     )

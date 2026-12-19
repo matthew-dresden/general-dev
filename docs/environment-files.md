@@ -90,7 +90,7 @@ agent: Your developer name, as tooling should label work?
 you:  Matthew Dresden
 
 agent: Git user and email for the container's global git config?
-you:  matthew-dresden / contact@matthewdresden.com
+you:  personal-user / you@example.com
 
 agent: Configure AWS profiles in the container? (true/false)
 you:  true
@@ -382,10 +382,10 @@ optional per provider:
 #### What a push does
 
 - `make push-creds` resolves every entry through the
-  `devcontainer_config.cli creds-fragments` subcommand on the host and aborts
-  with exit 1, naming the failed credential on stderr, when ANY entry is
-  unresolvable: a container silently shipping a subset of the manifest is the
-  one failure the command must make impossible.
+  `devcontainer_config.cli creds-fragments` subcommand on the host and aborts,
+  naming the failed credential on stderr, when ANY entry is unresolvable: a
+  container silently shipping a subset of the manifest is the one failure the
+  command must make impossible.
 - Each resolved credential becomes one `<NAME>.env` fragment, written at mode
   0600 into a fresh temporary directory, then piped into the container over
   `docker exec` stdin (never on an argument, where the host's process table
@@ -418,6 +418,17 @@ wrapped in a guard comparing that expiry against the wall clock.
   rather than failing the scan, and a resolved value never reaches stdout,
   stderr or the report: the finding names the credential, never the value.
 - There is no ignore list and no suppression annotation.
+- A finding in a commit range means the value is in history, and a later commit
+  that deletes it leaves it in every commit before. Rotate the value first, at
+  its issuer, so what was exposed stops being valid, and store and deliver the
+  replacement with `make creds-init` and `make push-creds`.
+- Then remove the value from the commits: `git rebase -i <before>` for commits
+  that have not been shared, `git rebase -i --root` when the range is the whole
+  history and there is no commit to rebase onto, or `git filter-repo` to rewrite
+  a history that holds the value in many commits.
+- Never push past the hook. The pre-push hook is what stops the value reaching
+  the remote, and no flag or setting is the way around it; push once the range
+  scans clean.
 
 `AWS_PROFILE` selects the profile the aws CLI resolves credentials through on
 the host-side cert publishing path: `certs.py`'s Parameter Store client takes no
@@ -979,8 +990,8 @@ distinct outcome instead of folding into one failure:
 - Ambiguity, meaning more than one instance configured while neither selector
   chose one, fails naming every configured instance and both remedies,
   `make <target> INSTANCE=<name>` and `DEFAULT_REMOTE_INSTANCE='<name>'` in
-  `shell.env`, with exit code 1 and no partial work: resolution happens before
-  any docker or AWS call.
+  `shell.env`, with no partial work: resolution happens before any docker or AWS
+  call.
 
 `DEFAULT_REMOTE_INSTANCE` has no default and no entry in `shell.env.example`:
 unset, it is simply the second resolution step producing nothing, and resolution

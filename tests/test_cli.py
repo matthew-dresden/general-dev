@@ -1,13 +1,15 @@
-"""Tests for devcontainer_config.cli: the `lint-secrets --range`, `hooks-install`,
+"""Tests for devcontainer_config.cli: the `lint-secrets --range` and
 
-`hooks-check` and `hooks-pre-push` entry points (E2-F1-S2-T1, E2-F2-S1-T1).
+`hooks-pre-push` entry points (E2-F1-S2-T1, E2-F2-S1-T1).
 
 `tests/test_lint_secrets_cli.py` already covers the `lint-secrets` command's
 staged-mode behavior in full (E2-F1-S1-T2). This file covers what E2-F1-S2-T1
 added to the CLI (the `--range <a>..<b>` flag, its mutual exclusivity with
 `--staged`, and its help text -- spec Section 4.1.2, AC-DOC-002) and what
-E2-F2-S1-T1 adds on top: the `hooks-install`, `hooks-check` and
-`hooks-pre-push` subcommands that wrap `gd_kit.githooks`.
+E2-F2-S1-T1 adds on top: the `hooks-pre-push` subcommand that wraps `gd_kit.githooks`.
+The install and the drift check are the kit's own commands, which `make hooks-install` and
+`make hooks-check` run, so `tests/test_githooks_cli.py` and `tests/test_hooks_check_target.py`
+cover them and this module carries neither.
 
 The `devcontainer_config` import is deferred into function bodies (via
 `import_cli` / `import_secrets`), for the same reason documented in
@@ -153,59 +155,6 @@ def test_range_help_states_every_commit_scanned_and_why_tip_insufficient(
     assert "removed later, which still reaches the remote in history" in normalized
 
 
-def test_hooks_install_writes_both_hooks_and_exits_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """AC-FUNC-002: `hooks-install` writes both hooks under .git/hooks and exits 0."""
-    root = generated_root(tmp_path)
-    init_repo(root)
-
-    exit_code = run_cli(monkeypatch, root, ["hooks-install"])
-
-    out = capsys.readouterr().out
-    assert exit_code == 0
-    assert (root / ".git" / "hooks" / "pre-commit").is_file()
-    assert (root / ".git" / "hooks" / "pre-push").is_file()
-    assert "pre-commit" in out
-    assert "pre-push" in out
-
-
-def test_hooks_check_reports_match_after_install_and_exits_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """AC-FUNC-003: `hooks-check` exits 0 and reports a match right after install."""
-    root = generated_root(tmp_path)
-    init_repo(root)
-    run_cli(monkeypatch, root, ["hooks-install"])
-    capsys.readouterr()
-
-    exit_code = run_cli(monkeypatch, root, ["hooks-check"])
-
-    out = capsys.readouterr().out
-    assert exit_code == 0
-    assert "pre-commit: match" in out
-    assert "pre-push: match" in out
-
-
-def test_hooks_check_reports_drift_and_exits_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """AC-FUNC-003: `hooks-check` exits 1 and reports drift after a hook is edited."""
-    root = generated_root(tmp_path)
-    init_repo(root)
-    run_cli(monkeypatch, root, ["hooks-install"])
-    capsys.readouterr()
-    hook_path = root / ".git" / "hooks" / "pre-commit"
-    hook_path.write_text(hook_path.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
-
-    exit_code = run_cli(monkeypatch, root, ["hooks-check"])
-
-    out = capsys.readouterr().out
-    assert exit_code == 1
-    assert "pre-commit: drift" in out
-    assert "pre-push: match" in out
-
-
 def test_hooks_pre_push_reports_finding_attributed_to_commit_and_exits_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -274,7 +223,7 @@ def test_hooks_pre_push_scans_a_new_branch_the_remote_has_never_seen(
 # `--help` text, the `--local-backend-active` flag's presence, and that an
 # invalid flag is rejected the same way every other subcommand's parser
 # rejects one, matching the convention this file's other subcommand
-# sections (`hooks-install`, `hooks-check`) already establish above.
+# section (`lint-secrets`) already establishes above.
 # ---------------------------------------------------------------------------
 
 

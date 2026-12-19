@@ -6,12 +6,17 @@ always agree:
 
 - the pull request title check, which runs this module's command on every pull request and fails
   one whose title is not approved;
-- `gd_kit.semver`, which reads the subjects merged since the last release and releases at the
-  highest level among them.
+- `gd_kit.semver`, which reads the subjects merged since the last release and calculates the
+  version at the highest level among them; `gd_kit.release` then publishes that version.
 
 An approved title is `<type>(<scope>)!: <description>`. `<type>` is one of `TYPES`, `(<scope>)` and
 `!` are optional, and the whole title is at most `MAX_TITLE_LENGTH` characters. `!` makes a major
 release, `feat` a minor one, and every other type a patch.
+
+A scope is looser than the name grammar of `gd_kit.semver` (`[a-z0-9]+(-[a-z0-9]+)*`). It starts
+with a lowercase letter or a digit and admits `.`, `_` and `/` as well as `-`, so `release.v2/tags`
+is a scope and is not a name. A caller that uses a scope as a name, a file name or part of a tag
+must validate it itself; this module approves a title and promises nothing more about its scope.
 
 Run the check with the title in an environment variable so it never becomes part of a shell
 command:
@@ -58,7 +63,11 @@ class Level(IntEnum):
 
 @dataclass(frozen=True)
 class Title:
-    """An approved title, taken apart."""
+    """An approved title, taken apart.
+
+    `scope` is the text between the parentheses, as written: it is not a name. It admits characters
+    a name does not (`.`, `_`, `/`), so validate it before using it as one.
+    """
 
     type: str
     scope: str | None

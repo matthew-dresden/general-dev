@@ -66,6 +66,10 @@ never assume silence is a yes.
   - What this skill runs: `make github-verify`
   - Notes: Read-only: reports every difference between
     `config/github-settings.json` and the live repository.
+- Check a profile
+  - What this skill runs: `make profile-check PROFILE_FILE=<path>`
+  - Notes: Read-only: prints `approved: <name>`, or every problem in the file,
+    one `ERROR` line each. `docs/profiles.md` is the schema it checks against.
 - Never run by this skill
   - What this skill runs: `make release`, `make github-apply`
   - Notes: `release` tags and pushes and `github-apply` rewrites the live
@@ -222,7 +226,7 @@ sub-target's own author never gave it.
   - Failure means: The pytest suite (`make test`; no docker, no AWS, and no
     network after the first run, when the lint policy tests download their
     linters, Section 4.1.2) reported a failure, or its own leading prerequisite
-    loop found `uv` or `zsh` missing.
+    loop found a tool of `TEST_PREREQUISITE_TOOLS` missing.
   - Root cause: A missing host tool needs no further diagnosis: the prerequisite
     loop's own printed line already names the install command. A test failure is
     either the production code under test behaving incorrectly, or the test's
@@ -296,22 +300,20 @@ entries, and this section states Section 4.6's own consequence directly rather
 than leaving it implied: "The value is in history, so removing it now is not
 enough." A value already staged or already pushed is reachable from every clone
 that fetched it, and deleting the line in a later commit leaves it recoverable
-from every commit before that one. Section 4.6 names exactly two remedies, and
-this skill states both rather than choosing one on the operator's behalf:
+from every commit before that one. Section 4.6 names exactly two remedies,
+listed here in the order the procedure on [the secrets
+scanner](../../../docs/environment-files.md#the-secrets-scanner) gives them, and
+which also says that a push never goes past the hook:
 
-- **Rewrite history**: `git rebase -i <before>` (edit the offending
-  commit, remove the value, continue), for a value that has not left the
-  operator's own unpublished branch, or that the operator chooses to
-  force-push despite having shared it.
-- **Rotate and push deliberately with a recorded approval**: replace the
-  exposed value at its real source, the credential's own issuer, so
-  the leaked value stops being valid, then store the replacement in the
-  keychain through the hostcreds manifest (`make creds-init`) and re-push
-  it into the container (`make push-creds`), the rotation
-  `gd-creds-setup` performs, with the rotation and the approval
-  recorded. Rewriting history does not remove the need for this remedy: a
-  value recoverable from earlier commits stays valid until its issuer
-  retires it.
+- **Rotate the exposed value**: replace the exposed value at its real source,
+  the credential's own issuer, so the leaked value stops being valid, then store
+  the replacement in the keychain through the hostcreds manifest
+  (`make creds-init`) and re-push it into the container (`make push-creds`), the
+  rotation `gd-creds-setup` performs, with the rotation recorded.
+- **Rewrite history**: `git rebase -i <before>` (edit the offending commit,
+  remove the value, continue), for a value that has not left the operator's own
+  unpublished branch, or that the operator chooses to force-push despite having
+  shared it.
 
 This skill never rewrites history and never rotates a value itself: both
 remedies change something outside the file that failed the check, and
@@ -374,10 +376,11 @@ or a fix already applied under `## Findings`.
 
 - A precondition check fails: This skill has no precondition of its own ahead of
   the first `make validate` run: `make test`'s own leading prerequisite loop (a
-  missing `uv` or `zsh`, `## Findings`'s `test` entry) is the one precondition
-  `make validate` itself can fail on before any sub-target actually runs, and
-  this skill reports it exactly as that entry states, then stops rather than
-  attempting `## Procedure`'s later steps against a suite that never ran.
+  missing tool of `TEST_PREREQUISITE_TOOLS`, `## Findings`'s `test` entry) is
+  the one precondition `make validate` itself can fail on before any sub-target
+  actually runs, and this skill reports it exactly as that entry states, then
+  stops rather than attempting `## Procedure`'s later steps against a suite that
+  never ran.
 - An action the skill took did not verify: Every fix this skill applies is
   verified only by `## Completion`'s own fresh `make validate` run, never by the
   fix's own edit alone. A fix that run still reports failing is reported exactly

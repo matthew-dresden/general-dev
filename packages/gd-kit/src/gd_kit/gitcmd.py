@@ -10,11 +10,16 @@ operator should do about it.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import overload
+
+# What ends the options of a git command. A call that passes a revision a person or a ref supplied
+# puts this before it, so a value that starts with a dash is read as a revision, never as an option.
+END_OF_OPTIONS = "--end-of-options"
 
 
 @overload
@@ -60,9 +65,11 @@ def run_git(
 
     `input_bytes` is fed to git's stdin. `config` becomes one `-c key=value` pair per entry, ahead
     of `-C`, so a caller can run a command with `core.quotepath=false`. `tolerated_exit_code`
-    names the single exit code that is an expected outcome rather than a failure, for the
-    subcommand that reserves one for "this object does not resolve"; the call then returns None.
-    Every other failure still raises, whether or not a code is tolerated.
+    names the single exit code that is an expected outcome rather than a failure. It belongs to the
+    subcommand the caller runs, which reserves that code for a result that is not an error: the
+    exit code `cat-file` reserves for an object that is missing, or the one `merge-base` reserves
+    for two commits with no common ancestor. The call then returns None. Every other failure still
+    raises, whether or not a code is tolerated.
 
     Raises:
         error_type: built from `not_installed_message` if the `git` binary is not on PATH, or from
@@ -118,3 +125,33 @@ def empty_tree_object_id(root: Path, *, error_type: type[Exception]) -> str:
         ),
     )
     return stdout.decode("utf-8").strip()
+
+
+def repository_root(start: Path, *, error_type: type[Exception]) -> Path:
+    """The top of the git work tree that contains `start`.
+
+    A command run from a subdirectory, or given a directory that is not a repository at all, must
+    not write into or scan whatever `start` happens to be, so each module command resolves its
+    root through this one call: `git rev-parse --show-toplevel`.
+
+    Raises:
+        error_type: if the `git` binary is not on PATH, or if `start` is not inside a git work
+            tree.
+    """
+    stdout = run_git(
+        ["rev-parse", "--show-toplevel"],
+        root=start,
+        error_type=error_type,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"repository_root needs the git binary to find the repository containing {start} "
+            "and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: {start} is not inside a git work tree\n"
+            f"'git rev-parse --show-toplevel' reported: {stderr}\n"
+            "Run this from inside a git checkout, or name one with --root."
+        ),
+    )
+    return Path(os.fsdecode(stdout).removesuffix("\n"))

@@ -55,13 +55,15 @@ interpolation its block carries:
 
 Toggles:
 
-- `ZAI_ENABLED` and `OPENROUTER_ENABLED` are read from the host shell at build
-  time through `devcontainer.json`'s `containerEnv` block, which uses the colon
-  form for reference (`${localEnv:ZAI_ENABLED:1}`): the value after the colon is
-  the default, so both providers are on unless you export `0` in your shell
-  before `make build`.
+- `ZAI_ENABLED` and `OPENROUTER_ENABLED` come from the profile. `make build
+  PROFILE=<name>` lays an override configuration over `devcontainer.json` that
+  sets each one to `1` when `opencode.providers` lists the provider and to `0`
+  when it does not ([profiles.md](profiles.md#opencode-toggles)).
+- `devcontainer.json` carries no default for either. A container that was built
+  any other way has no toggle, and provisioning stops naming
+  `make build PROFILE=<name>`.
 - Only `0` and `1` are accepted; anything else aborts the build naming the
-  toggle and where it is set.
+  toggle and the command that sets it.
 - Each toggle resolves `enabled_providers` and the default models per this
   matrix:
   - Both on: both providers, `model` `zai-max/glm-5.3`, `small_model`
@@ -313,7 +315,8 @@ make init             # create the four gitignored config files from examples
                       # OPENROUTER_API_KEY entry per enabled provider)
 make creds-init       # store each keychain credential the manifest names
 make local            # point docker and VS Code at the local engine
-make build            # build, run postCreate, push every credential
-make exec             # a shell inside the container
+make build PROFILE=<name>        # build the container and run postCreate
+make push-creds PROFILE=<name>   # push every credential the manifest names
+make exec PROFILE=<name>         # a shell inside the container
 ocd                   # open opencode
 ```

@@ -4,30 +4,26 @@
   "build": {
     "dockerfile": "Dockerfile"
   },
-  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
+  "workspaceFolder": "/workspaces/general-dev",
   "shutdownAction": "none",
-  "containerEnv": {
-    "ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",
-    "OPENROUTER_ENABLED": "${localEnv:OPENROUTER_ENABLED:1}"
-  },
   "remoteEnv": {
     "PATH": "${containerEnv:PATH}:/home/vscode/.local/bin"
   },
   "runArgs": [
     "--name",
-    "${localWorkspaceFolderBasename}-${devcontainerId}",
+    "general-dev",
     "--label",
-    "devcontainer.project=${localWorkspaceFolderBasename}"
+    "devcontainer.project=general-dev"
   ],
   "mounts": [
     {
       "type": "volume",
-      "source": "vscode-server-${localWorkspaceFolderBasename}",
+      "source": "vscode-server-general-dev",
       "target": "/home/vscode/.vscode-server/bin"
     },
     {
       "type": "volume",
-      "source": "vscode-extensions-cache-${localWorkspaceFolderBasename}",
+      "source": "vscode-extensions-cache-general-dev",
       "target": "/home/vscode/.vscode-server/extensionsCache"
     }
   ],

@@ -502,14 +502,6 @@ def _shipped_opencode_config() -> dict[str, Any]:
     return config
 
 
-def _devcontainer_json() -> dict[str, Any]:
-    """`.devcontainer/devcontainer.json`, parsed fresh for every call."""
-    text = (_repo_root() / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    config = json.loads(text)
-    assert isinstance(config, dict), "devcontainer.json is not a JSON object"
-    return config
-
-
 def _configure_opencode_body() -> str:
     """The `configure_opencode` function body from `.devcontainer.postcreate.sh`."""
     return _function_body("configure_opencode")
@@ -748,39 +740,27 @@ def test_shipped_config_carries_model_limits_and_compaction_buffer() -> None:
     )
 
 
-# ---------------------------------------------------------------- devcontainer.json
-
-
-def test_devcontainer_json_carries_the_provider_toggles_in_colon_form() -> None:
-    """The toggles reach the container through containerEnv, in the colon form.
-
-    devcontainer's variable substitution supports the `${VAR:default}` colon
-    form; the bash-style `${VAR:-default}` form is not substituted (verified
-    against the devcontainer CLI) and would ship the literal text. The exact
-    spelling is pinned so a rewording back to the broken form fails here.
-    """
-    container_env = _devcontainer_json().get("containerEnv", {})
-    assert container_env.get("ZAI_ENABLED") == "${localEnv:ZAI_ENABLED:1}", (
-        "ZAI_ENABLED must be '${localEnv:ZAI_ENABLED:1}' exactly: the colon form "
-        "substitutes, the bash ':-' form does not"
-    )
-    assert container_env.get("OPENROUTER_ENABLED") == "${localEnv:OPENROUTER_ENABLED:1}"
-
-
 # ---------------------------------------------------------------- postcreate wiring
 
 
 def test_configure_opencode_validates_the_provider_toggles() -> None:
-    """Both toggles must be 0 or 1; anything else aborts, naming the variable
-    and where it is set."""
+    """Both toggles must be 0 or 1; anything else aborts, naming the variable and the build
+    that sets it.
+
+    devcontainer.json carries no default (`tests/test_devcontainer_static.py`), so a container that
+    was not built from a profile has no toggle, and this refusal is what it meets: it names
+    `make build PROFILE=<name>`, the command that sets both, and not a file that no longer does.
+    """
     body = _configure_opencode_body()
     for toggle in _PROVIDER_TOGGLES:
         assert toggle in body, f"{toggle} is no longer read by configure_opencode"
     assert "0|1" in body, "the toggle values are not restricted to 0 and 1"
     assert "exit_with_error" in body
-    assert "devcontainer.json" in body, (
-        "the refusal must name where the toggle is set (devcontainer.json's "
-        "containerEnv, from the host environment) so the fix is findable"
+    assert "make build PROFILE=<name>" in body, (
+        "the refusal must name the command that sets the toggle, so the fix is findable"
+    )
+    assert "containerEnv" not in body and "host environment" not in body, (
+        "the toggles are no longer read from devcontainer.json's containerEnv or the host"
     )
 
 

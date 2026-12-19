@@ -331,9 +331,9 @@ configure_opencode() {
       0|1) ;;
       *) exit_with_error "$(printf '%s\n' \
         "${toggle} is '${value:-unset}', but only 0 (disabled) or 1 (enabled) is accepted." \
-        "It is set by the containerEnv block in .devcontainer/devcontainer.json, which" \
-        "reads the host environment of the same name; set ${toggle}=0 or ${toggle}=1" \
-        "on the host (or change the devcontainer.json default), then rebuild.")" ;;
+        "A profile sets it, through the override configuration that make build lays over" \
+        "devcontainer.json, so a container that was built any other way has no value." \
+        "Build it from a profile:  make build PROFILE=<name>")" ;;
     esac
   done
 

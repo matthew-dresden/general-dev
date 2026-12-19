@@ -19,7 +19,7 @@
 # Model and default agent
 ########################
 # The postcreate resolves the provider toggles (ZAI_ENABLED /
-# OPENROUTER_ENABLED, from devcontainer.json's containerEnv) into
+# OPENROUTER_ENABLED, set from the profile) into
 # enabled_providers and the model matrix. Override the result here, for this
 # user only. Every value must name a generated agent or a provider/model
 # pair the installed config defines; the generated set is listed in

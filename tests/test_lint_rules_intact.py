@@ -897,17 +897,49 @@ def test_no_tracked_python_script_escapes_the_type_check_for_want_of_a_suffix() 
     assert _suffixless_python_scripts() == []
 
 
-def test_the_suffixless_script_check_finds_a_python_shebang(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
+# Every spelling of a first line that starts a Python interpreter, each a file with no `.py`
+# suffix and so outside `TYPE_FILES`: a path, `env`, a CRLF line ending, `env -S` with flags,
+# `uv run --script` (which runs the file under Python) and pypy.
+_PYTHON_SHEBANGS = {
+    "path": b"#!/usr/bin/python\nprint(1)\n",
+    "env": b"#!/usr/bin/env python3\nprint(1)\n",
+    "crlf": b"#!/usr/bin/env python3\r\nprint(1)\r\n",
+    "env-split-string": b"#!/usr/bin/env -S python3 -u\nprint(1)\n",
+    "uv-script": b"#!/usr/bin/env -S uv run --script\nprint(1)\n",
+    "pypy": b"#!/usr/bin/pypy3\nprint(1)\n",
+    "env-pypy": b"#!/usr/bin/env pypy\nprint(1)\n",
+}
+_NOT_PYTHON_SCRIPTS = {
+    "shell": b"#!/bin/sh\necho 1\n",
+    "no-shebang": b"python is not a shebang here\n",
+    "shebang-on-a-later-line": b"echo 1\n#!/usr/bin/env python3\n",
+    "empty": b"",
+}
+
+
+def _tracked_checkout(parent: Path, files: dict[str, bytes]) -> Path:
+    """A scratch repository that tracks `files`, made through the module `_git` helper."""
+    root = parent / "repo"
     root.mkdir()
-    (root / "tool").write_text("#!/usr/bin/env python3\nprint(1)\n", encoding="utf-8")
-    (root / "other").write_text("#!/usr/bin/python\n", encoding="utf-8")
-    (root / "run").write_text("#!/bin/sh\necho 1\n", encoding="utf-8")
-    (root / "module.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-    (root / "notes.txt").write_text("python is not a shebang here\n", encoding="utf-8")
-    subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=hermetic_git_env(os.environ))
-    subprocess.run(["git", "add", "."], cwd=root, check=True, env=hermetic_git_env(os.environ))
-    assert _suffixless_python_scripts(root) == ["other", "tool"]
+    for name, content in files.items():
+        (root / name).write_bytes(content)
+    _git(root, "init", "-q")
+    _git(root, "add", ".")
+    return root
+
+
+@pytest.mark.parametrize("content", _PYTHON_SHEBANGS.values(), ids=list(_PYTHON_SHEBANGS))
+def test_the_suffixless_script_check_finds_a_python_shebang(tmp_path: Path, content: bytes) -> None:
+    root = _tracked_checkout(tmp_path, {"tool": content, "module.py": content})
+    assert _suffixless_python_scripts(root) == ["tool"]
+
+
+@pytest.mark.parametrize("content", _NOT_PYTHON_SCRIPTS.values(), ids=list(_NOT_PYTHON_SCRIPTS))
+def test_the_suffixless_script_check_leaves_other_files_alone(
+    tmp_path: Path, content: bytes
+) -> None:
+    root = _tracked_checkout(tmp_path, {"tool": content})
+    assert _suffixless_python_scripts(root) == []
 
 
 def test_a_clean_checkout_passes_the_type_check(

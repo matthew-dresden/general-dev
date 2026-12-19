@@ -85,8 +85,8 @@ class ProfileSelectError(RuntimeError):
 class Selection:
     """What a build needs to know about the profile it was asked to build.
 
-    The container and volume names are derived from the pinned project name and the profile, in
-    the properties below, so they cannot disagree with each other.
+    The container and volume names are derived from the pinned project name and the profile, by the
+    functions of `repo` that the override configuration reads too, so they cannot disagree.
     """
 
     profile: str
@@ -102,15 +102,15 @@ class Selection:
 
     @property
     def container_name(self) -> str:
-        return f"{self.project_name}-{self.profile}"
+        return repo.container_name(self.profile)
 
     @property
     def workspace_volume(self) -> str:
-        return f"{self.project_name}-{self.profile}"
+        return repo.workspace_volume(self.profile)
 
     @property
     def claude_volume(self) -> str:
-        return f"{self.project_name}-{self.profile}-claude"
+        return repo.claude_volume(self.profile)
 
     def keys(self) -> tuple[tuple[str, str], ...]:
         """Every key and its value, in the order they are printed.

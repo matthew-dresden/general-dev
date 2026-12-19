@@ -23,6 +23,10 @@ from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 # there instead of deriving a name from the folder, and `workspace_name` returns it.
 PROJECT_NAME = "general-dev"
 
+# Where the container keeps Claude's state (decision D17): the place the profile's claude volume is
+# mounted and the value of CLAUDE_CONFIG_DIR, one constant so the two cannot differ.
+CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
+
 SHELL_ENV = "shell.env"
 DEVCONTAINER_ENV_JSON = "devcontainer-environment-variables.json"
 AWS_PROFILE_MAP = ".devcontainer/aws-profile-map.json"
@@ -222,6 +226,21 @@ def workspace_name(root: Path) -> str:
     through this one function, as `container_workspace` and `containers.project_label` do.
     """
     return PROJECT_NAME
+
+
+def container_name(profile: str) -> str:
+    """The name of the container built from `profile`: the project's name and the profile's."""
+    return f"{PROJECT_NAME}-{profile}"
+
+
+def workspace_volume(profile: str) -> str:
+    """The volume that holds the workspace of the container built from `profile`."""
+    return f"{PROJECT_NAME}-{profile}"
+
+
+def claude_volume(profile: str) -> str:
+    """The volume that holds Claude's state for `profile`, and that a rebuild keeps."""
+    return f"{PROJECT_NAME}-{profile}-claude"
 
 
 def container_workspace(root: Path, workspaces_root: str = "/workspaces") -> str:

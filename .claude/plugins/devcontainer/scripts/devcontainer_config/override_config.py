@@ -1,0 +1,379 @@
+"""The configuration a build hands `devcontainer up` in place of the repository's own.
+
+Every engine builds the same way (decision D8), so every build runs `devcontainer up` from one
+generated configuration. It starts from what `devcontainer read-configuration` resolved from
+`.devcontainer/devcontainer.json`, which is static and valid on its own, and adds what only a build
+for one profile knows:
+
+- the workspace is the volume `general-dev-<profile>`, mounted at the workspaces root, and the
+  workspace folder is `/workspaces/general-dev`, whatever the folder of the checkout is called;
+- the container is named `general-dev-<profile>` and carries the labels `devcontainer.project`,
+  `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
+- the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
+  of the profile's `-claude` volume (decision D17), carries the opencode toggles from the profile
+  (decision D6), and carries what the engine kind's postCreate bootstrap reads;
+- the Dockerfile and its context are made absolute, since the override is read from a temporary
+  file and not from the folder the paths in the base are relative to.
+
+The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...` with
+`devcontainer read-configuration`'s output on standard input and the override on standard output.
+The settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`, `CONFIG_DIR` and
+`CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is made from, named as the
+container's own environment names them. Nothing here reads a value: a profile holds names only, and
+the environment of an engine holds the names of its stores.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from gd_kit.profile import load_profile, render_opencode_toggles
+
+from devcontainer_config import containers, repo
+
+JsonObject = dict[str, object]
+
+# The engine kinds a build is for: the engine of this machine, and the four kinds of remote engine
+# `rd_engine_kind` names (an EC2 instance is `ec2`, the default of that predicate).
+KIND_LOCAL = "local"
+KIND_EC2 = "ec2"
+KIND_SSH = "ssh"
+KIND_AZURE = "azure"
+KIND_GCP = "gcp"
+
+# The environment a container reads to find its store, by the names it reads them under.
+ENGINE_KIND_VARIABLE = "DEVCONTAINER_ENGINE_KIND"
+SSM_PREFIX_VARIABLE = "DEVCONTAINER_SSM_PREFIX"
+VAULT_NAME_VARIABLE = "DEVCONTAINER_VAULT_NAME"
+GCP_PROJECT_VARIABLE = "DEVCONTAINER_GCP_PROJECT"
+SECRETS_PREFIX_VARIABLE = "DEVCONTAINER_SECRETS_PREFIX"
+
+# What each kind adds to the container's environment: the entries it always has, and the values it
+# needs from the caller, which go in under the names they are given by. An ssh engine has no store,
+# and gets the prefix empty, as it always has: its seed volume carries the files a store would.
+_ENGINE_PATCHES: Mapping[str, tuple[Mapping[str, str], tuple[str, ...]]] = {
+    KIND_LOCAL: ({}, ()),
+    KIND_EC2: ({}, (SSM_PREFIX_VARIABLE,)),
+    KIND_SSH: ({SSM_PREFIX_VARIABLE: ""}, ()),
+    KIND_AZURE: ({ENGINE_KIND_VARIABLE: KIND_AZURE}, (VAULT_NAME_VARIABLE,)),
+    KIND_GCP: (
+        {ENGINE_KIND_VARIABLE: KIND_GCP},
+        (GCP_PROJECT_VARIABLE, SECRETS_PREFIX_VARIABLE),
+    ),
+}
+
+# The settings the command takes. The first five are required, and an engine's values are optional
+# beyond what its kind needs.
+PROFILE_FILE = "PROFILE_FILE"
+PROFILE_REF = "PROFILE_REF"
+ENGINE_KIND = "ENGINE_KIND"
+CONFIG_DIR = "CONFIG_DIR"
+WORKSPACES_ROOT = "CONTAINER_WORKSPACES_ROOT"
+_REQUIRED = (PROFILE_FILE, PROFILE_REF, ENGINE_KIND, CONFIG_DIR, WORKSPACES_ROOT)
+_ENGINE_VALUES = (
+    SSM_PREFIX_VARIABLE,
+    VAULT_NAME_VARIABLE,
+    GCP_PROJECT_VARIABLE,
+    SECRETS_PREFIX_VARIABLE,
+)
+
+CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+
+# The labels the build owns, which it replaces in what the base carries in `runArgs`.
+_OWNED_LABELS = frozenset(
+    {containers.PROJECT_LABEL, containers.PROFILE_LABEL, containers.PROFILE_REF_LABEL}
+)
+
+_READ_CONFIGURATION = "devcontainer read-configuration --workspace-folder <checkout>"
+
+
+class OverrideConfigError(RuntimeError):
+    """The override cannot be made. The message says what is wrong and how to fix it."""
+
+
+@dataclass(frozen=True)
+class EngineEnvironment:
+    """The engine a build is for: its kind, and the values the kind's patch is made from."""
+
+    kind: str
+    values: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class Settings:
+    """What the command was given, checked."""
+
+    profile_file: Path
+    profile_ref: str
+    config_dir: str
+    workspaces_root: str
+    engine: EngineEnvironment
+
+
+# ---------------------------------------------------------------------------
+# the settings
+# ---------------------------------------------------------------------------
+
+
+def parse_settings(arguments: Sequence[str]) -> Settings:
+    """The `Settings` that `KEY=VALUE` arguments say, or the failure that lists every problem.
+
+    Raises:
+        OverrideConfigError: an argument is not `KEY=VALUE`, names no setting or names one twice, a
+            required setting is missing or empty, or the engine kind is not one of the kinds.
+    """
+    given: dict[str, str] = {}
+    problems: list[str] = []
+    known = (*_REQUIRED, *_ENGINE_VALUES)
+    for argument in arguments:
+        key, separator, value = argument.partition("=")
+        if not separator:
+            problems.append(f"{argument!r} is not KEY=VALUE")
+        elif key not in known:
+            problems.append(f"{key} is not a setting; the settings are {', '.join(known)}")
+        elif key in given:
+            problems.append(f"{key} is given more than once")
+        else:
+            given[key] = value
+    problems.extend(
+        f"{key} is not set" if key not in given else f"{key} is empty"
+        for key in _REQUIRED
+        if not given.get(key)
+    )
+    kind = given.get(ENGINE_KIND)
+    if kind and kind not in _ENGINE_PATCHES:
+        problems.append(f"{ENGINE_KIND}={kind} is not a kind; the kinds are {_kinds()}")
+    if problems:
+        raise OverrideConfigError(
+            "ERROR: profile-override cannot use its arguments\n"
+            + "\n".join(f"  {problem}" for problem in problems)
+        )
+    return Settings(
+        profile_file=Path(given[PROFILE_FILE]),
+        profile_ref=given[PROFILE_REF],
+        config_dir=given[CONFIG_DIR],
+        workspaces_root=given[WORKSPACES_ROOT],
+        engine=EngineEnvironment(
+            kind=given[ENGINE_KIND],
+            values={key: given[key] for key in _ENGINE_VALUES if key in given},
+        ),
+    )
+
+
+def _kinds() -> str:
+    return ", ".join(_ENGINE_PATCHES)
+
+
+# ---------------------------------------------------------------------------
+# the base
+# ---------------------------------------------------------------------------
+
+
+def configuration_of(read_configuration_output: str) -> JsonObject:
+    """The resolved configuration inside what `devcontainer read-configuration` printed.
+
+    Raises:
+        OverrideConfigError: the text is not JSON, or is not an object that holds an object under
+            `configuration`.
+    """
+    refusal = OverrideConfigError(
+        "ERROR: standard input is not what `devcontainer read-configuration` prints\n"
+        "It is a JSON object that holds the resolved config as an object under `configuration`.\n"
+        f"Pipe it in: {_READ_CONFIGURATION} | python3 -m devcontainer_config.cli profile-override"
+    )
+    try:
+        document = json.loads(read_configuration_output)
+    except json.JSONDecodeError as error:
+        raise refusal from error
+    configuration = document.get("configuration") if isinstance(document, dict) else None
+    if not isinstance(configuration, dict):
+        raise refusal
+    return {str(key): value for key, value in configuration.items()}
+
+
+def _object_of(configuration: Mapping[str, object], key: str) -> JsonObject:
+    value = configuration.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise OverrideConfigError(f"ERROR: `{key}` in the configuration is not a JSON object")
+    return {str(name): item for name, item in value.items()}
+
+
+def _list_of(configuration: Mapping[str, object], key: str) -> list[object]:
+    value = configuration.get(key)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise OverrideConfigError(f"ERROR: `{key}` in the configuration is not a JSON array")
+    return list(value)
+
+
+# ---------------------------------------------------------------------------
+# the override
+# ---------------------------------------------------------------------------
+
+
+def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
+    """What `engine`'s kind adds to the container's environment.
+
+    Raises:
+        OverrideConfigError: the kind is not one of the kinds, or a value it needs is empty.
+    """
+    if engine.kind not in _ENGINE_PATCHES:
+        raise OverrideConfigError(
+            f"ERROR: {ENGINE_KIND}={engine.kind} is not a kind; the kinds are {_kinds()}"
+        )
+    fixed, needed = _ENGINE_PATCHES[engine.kind]
+    missing = [name for name in needed if not engine.values.get(name)]
+    if missing:
+        raise OverrideConfigError(
+            f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, which is empty\n"
+            "The container's postCreate reads it to find the store its configuration is in. It "
+            "comes from the engine's resolved address block; an azure or gcp engine's is in the "
+            "record that `make instance-deploy INSTANCE=<name>` writes.\n"
+            "What is configured:  make list-instances"
+        )
+    return {**fixed, **{name: engine.values[name] for name in needed}}
+
+
+def _without_owned_arguments(run_args: Sequence[object]) -> list[str]:
+    """`run_args` without a name and without the labels the build sets, whatever their spelling."""
+    words = [str(word) for word in run_args]
+    kept: list[str] = []
+    position = 0
+    while position < len(words):
+        owned = _owned_width(words, position)
+        if owned:
+            position += owned
+        else:
+            kept.append(words[position])
+            position += 1
+    return kept
+
+
+def _owned_width(words: Sequence[str], position: int) -> int:
+    """How many words from `position` are a name or a label the build owns; 0 when none are.
+
+    A name is `--name <name>` or `--name=<name>`. A label is `--label <k=v>`, `-l <k=v>` or
+    `--label=<k=v>`, and only a key the build sets counts.
+    """
+    word = words[position]
+    if word == "--name":
+        _require_value(words, position)
+        return 2
+    if word.startswith("--name="):
+        return 1
+    if word in ("--label", "-l"):
+        _require_value(words, position)
+        label, width = words[position + 1], 2
+    elif word.startswith("--label="):
+        label, width = word.removeprefix("--label="), 1
+    else:
+        return 0
+    return width if label.partition("=")[0] in _OWNED_LABELS else 0
+
+
+def _require_value(words: Sequence[str], position: int) -> None:
+    if position + 1 >= len(words):
+        raise OverrideConfigError(
+            f"ERROR: `runArgs` ends with {words[position]}, which takes a value"
+        )
+
+
+def build_override(
+    configuration: Mapping[str, object],
+    *,
+    profile: str,
+    profile_ref: str,
+    toggles: Mapping[str, str],
+    engine: EngineEnvironment,
+    config_dir: str,
+    workspaces_root: str,
+) -> JsonObject:
+    """The configuration that builds the container of `profile` on `engine`.
+
+    `configuration` is the resolved config of `devcontainer read-configuration`. Everything in it
+    that this function does not name is carried through unchanged.
+
+    Raises:
+        OverrideConfigError: `configuration` holds a value of the wrong shape, or `engine` needs a
+            value it was not given.
+    """
+    override: JsonObject = {
+        key: value for key, value in configuration.items() if key != "configFilePath"
+    }
+    override["workspaceMount"] = (
+        f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
+    )
+    override["workspaceFolder"] = repo.container_workspace(Path(config_dir), workspaces_root)
+    override["containerEnv"] = {
+        **_object_of(configuration, "containerEnv"),
+        CLAUDE_CONFIG_DIR_VARIABLE: repo.CLAUDE_STATE_DIR,
+        **toggles,
+        **engine_patch(engine),
+    }
+    override["runArgs"] = [
+        *_without_owned_arguments(_list_of(configuration, "runArgs")),
+        "--name",
+        repo.container_name(profile),
+        *_label_arguments(
+            (containers.PROJECT_LABEL, repo.PROJECT_NAME),
+            (containers.PROFILE_LABEL, profile),
+            (containers.PROFILE_REF_LABEL, profile_ref),
+        ),
+    ]
+    override["mounts"] = [
+        *_list_of(configuration, "mounts"),
+        {
+            "type": "volume",
+            "source": repo.claude_volume(profile),
+            "target": repo.CLAUDE_STATE_DIR,
+        },
+    ]
+    build = _object_of(configuration, "build")
+    if build.get("dockerfile"):
+        build["dockerfile"] = f"{config_dir}/{build['dockerfile']}"
+        build["context"] = (
+            f"{config_dir}/{build['context']}" if build.get("context") else config_dir
+        )
+        override["build"] = build
+    return override
+
+
+def _label_arguments(*labels: tuple[str, str]) -> list[str]:
+    return [word for key, value in labels for word in ("--label", f"{key}={value}")]
+
+
+def render(override: Mapping[str, object]) -> str:
+    """`override` as the JSON text the devcontainer CLI reads, ended by a newline."""
+    return json.dumps(override, indent=2) + "\n"
+
+
+def override_from(arguments: Sequence[str], standard_input: str) -> str:
+    """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
+
+    The profile file is read here, and its opencode toggles are what the container is told.
+
+    Raises:
+        OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
+            engine value is missing.
+        gd_kit.profile.ProfileError: the profile file cannot be read or is not valid.
+    """
+    settings = parse_settings(arguments)
+    profile = load_profile(settings.profile_file)
+    configuration = configuration_of(standard_input)
+    return render(
+        build_override(
+            configuration,
+            profile=profile.name,
+            profile_ref=settings.profile_ref,
+            toggles=render_opencode_toggles(profile),
+            engine=settings.engine,
+            config_dir=settings.config_dir,
+            workspaces_root=settings.workspaces_root,
+        )
+    )

@@ -37,13 +37,13 @@ from . import instances, repo
 # rdc_container_ids filters on the identical pair, and the two must agree or
 # this listing and the acting targets disagree about what exists. Its value is
 # the one pinned project name, `repo.PROJECT_NAME`.
-_PROJECT_LABEL = "devcontainer.project"
+PROJECT_LABEL = "devcontainer.project"
 
 # The labels that say which profile a container was built from, and at which
 # git ref of the profiles repository. A container built before profiles has
 # neither, and its row says so with empty values.
-_PROFILE_LABEL = "devcontainer.profile"
-_PROFILE_REF_LABEL = "devcontainer.profile.ref"
+PROFILE_LABEL = "devcontainer.profile"
+PROFILE_REF_LABEL = "devcontainer.profile.ref"
 
 # docker ps --format template: one tab-separated line per container, the six
 # fields the table columns carry. Tab is the separator because a space inside
@@ -55,8 +55,8 @@ _PS_FIELDS = (
     "{{.State}}",
     "{{.Image}}",
     "{{.RunningFor}}",
-    f'{{{{.Label "{_PROFILE_LABEL}"}}}}',
-    f'{{{{.Label "{_PROFILE_REF_LABEL}"}}}}',
+    f'{{{{.Label "{PROFILE_LABEL}"}}}}',
+    f'{{{{.Label "{PROFILE_REF_LABEL}"}}}}',
 )
 _PS_FORMAT = "\t".join(_PS_FIELDS)
 
@@ -100,14 +100,14 @@ def project_label(root: Path) -> str:
     """The `--filter` value matching this project's containers on any engine.
 
     `label=<key>=<workspace name>`, composed from the label every build
-    stamps (`_PROJECT_LABEL`) and the pinned workspace name
+    stamps (`PROJECT_LABEL`) and the pinned workspace name
     `repo.workspace_name` returns, the same for every checkout. One
     composition site: `list_containers` probes with it and
     `instance_ops.engine_remove` refuses to remove an engine that still
     holds a match, so the listing and the refusal can never disagree about
     what "this project's container" means.
     """
-    return f"label={_PROJECT_LABEL}={repo.workspace_name(root)}"
+    return f"label={PROJECT_LABEL}={repo.workspace_name(root)}"
 
 
 def _engines(root: Path, local_context: str) -> list[tuple[str, str]]:

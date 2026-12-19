@@ -103,6 +103,12 @@ profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
 carries the `--local-context`, `--json` and per-engine degradation contracts of
 `container-list`.
 
+`profile-override` is the configuration a build hands `devcontainer up`, a thin handler over
+`devcontainer_config.override_config`. It reads what `devcontainer read-configuration` printed on
+standard input, takes `KEY=VALUE` settings (the profile file and ref, the engine kind, the config
+folder, the workspaces root and the values the patch for an engine kind is made from), and prints
+the override JSON on standard output; it prints nothing to stdout and exits 1 on any refusal.
+
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
 the `make skills-install`, `make skills-remove` and `make skills-list`
@@ -146,6 +152,7 @@ from devcontainer_config import (
     hostcreds,
     instance_ops,
     instances,
+    override_config,
     profile_select,
     repo,
     skills_install,
@@ -238,6 +245,20 @@ _PROFILE_ALLOW_UNSAVED_HELP = (
     "exists and builds or pushes nothing from the profile file; it leaves FORCE "
     "alone, which the container script also reads."
 )
+
+_PROFILE_OVERRIDE_DESCRIPTION = (
+    "Reads what `devcontainer read-configuration` printed on stdin and prints on "
+    "stdout the configuration a build gives `devcontainer up` as its override: the "
+    "workspace volume and folder, the container name and the project, profile and "
+    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, the opencode "
+    "toggles of the profile and what the bootstrap of the engine kind reads. The "
+    "settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
+    "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
+    "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
+    "exits 1 on any refusal."
+)
+
+_PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
 
 _PROFILE_LIST_DESCRIPTION = (
     "One row per container and per profile that has none: every profile "
@@ -591,6 +612,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     profile_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
     profile_list_parser.set_defaults(handler=_run_profile_list)
+
+    profile_override_parser = subparsers.add_parser(
+        "profile-override",
+        help="Print the configuration a build gives devcontainer up for a profile.",
+        description=_PROFILE_OVERRIDE_DESCRIPTION,
+    )
+    profile_override_parser.add_argument(
+        "settings", nargs="*", metavar="KEY=VALUE", help=_PROFILE_OVERRIDE_SETTINGS_HELP
+    )
+    profile_override_parser.set_defaults(handler=_run_profile_override)
 
     instance_status_parser = subparsers.add_parser(
         "instance-status",
@@ -1252,6 +1283,16 @@ def _run_profile_resolve(args: argparse.Namespace) -> int:
     """
     selection = profile_select.resolve_from_environment(allow_unsaved=args.allow_unsaved)
     print(profile_select.render(selection), end="")
+    return 0
+
+
+def _run_profile_override(args: argparse.Namespace) -> int:
+    """Print the override configuration for the settings given and the config read on stdin.
+
+    Nothing is printed to stdout unless the whole override was made, so a caller that redirects
+    the output never keeps half of one. The decisions are `override_config.override_from`.
+    """
+    print(override_config.override_from(args.settings, sys.stdin.read()), end="")
     return 0
 
 
@@ -1985,7 +2026,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     command handler raises `SecretScanError`, `repo.RepoError`,
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
     `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
-    `profile_select.ProfileSelectError` or `gd_kit.profile.ProfileError` on a
+    `profile_select.ProfileSelectError`, `override_config.OverrideConfigError` or
+    `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
     becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
     a stack trace.
@@ -2003,6 +2045,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         hostcreds.HostCredsError,
         skills_install.SkillsInstallError,
         profile_select.ProfileSelectError,
+        override_config.OverrideConfigError,
         ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,

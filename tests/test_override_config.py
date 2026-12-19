@@ -64,7 +64,13 @@ def a_profile(tmp_path: Path, providers: list[str] | None = None, name: str = PR
     """A valid profile file in the folder `name`, listing `providers` for opencode if given."""
     document = fixture_document()
     if providers is not None:
-        document = changed(document, (("opencode", "providers"), providers))
+        # A provider the profile lists needs its key among the secrets, so the profile is valid.
+        keys = {f"{provider.upper()}_API_KEY": {"source": "keychain"} for provider in providers}
+        document = changed(
+            document,
+            (("opencode", "providers"), providers),
+            (("secrets",), {"EXAMPLE_API_TOKEN": {"source": "keychain"}, **keys}),
+        )
     return write_profile(tmp_path / "profiles", document, name)
 
 

@@ -1,0 +1,108 @@
+---
+name: gd-profile-apply
+description: >-
+  Applies a profile to its container by checking this machine with make
+  profile-validate, previewing the change with make profile-diff, pushing with
+  make push-creds, and verifying with make verify-container, rebuilding with
+  make rebuild only when a runtime change needs it; PROFILE on every acting
+  target, and never a secret value on a command line or in the conversation.
+---
+
+# gd-profile-apply
+
+This skill makes a running container hold what a profile declares: its secrets,
+AWS sessions, git and `gh` accounts, AWS config, Claude settings and opencode
+toggles. It runs the targets below in an order that finds a problem on this
+machine before anything is written to the container, shows the operator what
+will change before it changes, and ends by re-reading the container rather than
+trusting the push's own exit code.
+
+Every acting target takes `PROFILE=<name>`; the skill passes it on each one and
+never relies on a default, because a target that acts on the wrong profile
+changes the wrong container. The container, its volumes and its engine follow
+from the profile; the skill does not take an `ENGINE` or an `INSTANCE` of its
+own. How a push resolves each value is `docs/profiles.md`'s Pushing a profile
+section; the skill does not restate it.
+
+## Invocation map
+
+- Check this machine
+  - What this skill runs: `make profile-validate PROFILE=<name>`
+  - Notes: Read-only. Lists every keychain item, sign-in and AWS session the
+    profile names that this machine lacks, each with its fix, and prints
+    `approved: <name>` only when none is missing. It runs first, so a push does
+    not stop halfway at the first missing item.
+- Preview
+  - What this skill runs: `make profile-diff PROFILE=<name>`
+  - Notes: Read-only. Prints what a push would add, change or remove in the
+    container, by section and name, and changes nothing.
+- Push
+  - What this skill runs: `make push-creds PROFILE=<name>`
+  - Notes: Writes what the profile declares into the container from this
+    machine. Run only after the operator has seen the preview.
+- Verify
+  - What this skill runs: `make verify-container PROFILE=<name>`
+  - Notes: Read-only. Checks each item inside the container and names each
+    failure, never a value.
+- Rebuild
+  - What this skill runs: `make rebuild PROFILE=<name>`
+  - Notes: Only when a runtime change needs it, such as an opencode toggle. It
+    destroys container state, so the skill hands it to `gd-container-lifecycle`
+    and runs it only through that skill's own confirmation.
+
+## Checks
+
+- this machine holds everything the profile names
+  - Prevents: a push that stops at the first missing item and leaves the
+    container half written
+  - Failure message: `make profile-validate` prints a `MISSING` line with its
+    fix for each item, and no `approved:` line
+  - Remedy: Name the fix each line gives: `make creds-init PROFILE=<name>` for
+    a keychain item, or `gh auth login --hostname github.com` for an account.
+    Have the operator run it and re-run the check. The skill stops before the
+    push until the check prints `approved: <name>`.
+- the operator has seen what will change
+  - Prevents: a push that removes an account or a secret nobody expected to lose
+  - Failure message: `make profile-diff` lists a `remove` or a `change` the
+    operator did not expect
+  - Remedy: Show the preview, ask whether to go on, and stop on anything but a
+    yes. The skill never pushes on a silent preview.
+- the container holds what the profile declares after the push
+  - Prevents: reporting an applied profile while an item did not arrive
+  - Failure message: `make verify-container` names each item that is not in the
+    container, never its value
+  - Remedy: Re-run `make push-creds PROFILE=<name>` once; if the same item
+    fails again, hand the finding to `gd-creds-doctor` and stop.
+- a change that only a rebuild applies is not reported as applied
+  - Prevents: an opencode toggle that the profile sets and the running
+    container does not yet have
+  - Failure message: `make profile-diff` still lists a toggle after the push
+  - Remedy: Name `gd-container-lifecycle` for the rebuild, with what it
+    destroys and what survives; this skill does not rebuild by itself.
+
+## Failure semantics
+
+- A target fails: Report its own message and fix verbatim, and stop. A failed
+  check never turns into a push, and a failed push is never reported as applied.
+- The container is not there: The targets name the profile and the fix; build it
+  first with `gd-container-local` or `gd-container-remote`, then start again at
+  the check.
+- A value is needed: State `make creds-init PROFILE=<name>` and wait. The value
+  is entered by the operator at the prompt, never into this conversation and
+  never on a command line.
+- An action the skill took did not verify: Run `make verify-container` and
+  report the item and the failing line, never a silent retry.
+- A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
+  writes no AWS resource and runs no Terragrunt command. The rebuild's own
+  confirmation belongs to `gd-container-lifecycle`.
+- The operator aborts: Nothing is written before the push. After it, say what
+  was pushed and run the verify step, so the state left is on record.
+
+## Related skills
+
+- `gd-profile-doctor`: the read-only check to run when an applied profile does
+  not behave.
+- `gd-profile-create`: how a profile comes to exist.
+- `gd-creds-setup` and `gd-creds-rotate`: store or replace a keychain value.
+- `gd-container-lifecycle`: owns `make rebuild`, with its confirmation.
+- `gd-help`: the roster index when the right skill is unclear.

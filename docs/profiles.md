@@ -566,6 +566,75 @@ caller imports `gd_kit.profile` and calls `load_profile`, which raises
 `ProfileError`, or `UnreadableProfileError` for a file that cannot be read. The
 `problems` of the error hold the same lines without the `ERROR: <file>:` prefix.
 
+## Writing a profile
+
+`make profile-init PROFILE=<new> FROM=<existing>` writes
+`$GD_PROFILES_DIR/profiles/<new>/profile.json` as a copy of the profile
+`<existing>` and writes nothing else. A profile holds names only, so the copy
+holds the names its source held and no value, and the target asks this machine
+for nothing. The developer then edits what differs.
+
+The new name follows [the name grammar](#schema-reference), and `repo` is
+reserved. It is checked before any path is built, so a name such as `../x` or
+`a/b` never reaches the file system. The target fails, naming the variable and
+what is wrong, and writes nothing, when:
+
+- `PROFILE` or `FROM` is not set, or is not a name.
+- `PROFILE` names a folder under `profiles/` that exists, whether or not it
+  holds a `profile.json`. A profile is never replaced, and a folder is never
+  merged into.
+- `FROM` names a profile that does not exist, which lists the ones that do, or
+  one that is not valid, which lists every problem as `make profile-check` does.
+- `GD_PROFILES_DIR` is not set, is not a directory, or is not inside a git
+  repository.
+
+It prints the file it wrote and the next step: edit the copy, run
+`make profile-validate PROFILE=<new>`, and open a pull request in the profiles
+repository titled `feat(<new>): add the profile`. It stages and commits
+nothing, because a copy is a starting point and not yet the profile.
+
+## Checking this machine
+
+`make profile-validate PROFILE=<name>` checks that a profile is valid and that
+this machine has everything it names. A push resolves each value on this
+machine and stops at the first one it cannot find, so the target asks for all
+of them first and lists each one that is missing with the command that fixes
+it.
+
+It reads the profile as its file stands, whatever git says of it, so an edit is
+checked before it is committed. Nothing is built, pushed or recorded from the
+file, so the refusal of an unsaved profile that
+[the selection](#selecting-a-profile) makes for a build does not apply, and no
+container is needed. An item is asked of the same helper a push resolves it
+with, so it is ready exactly when a push would find it.
+
+- Each keychain secret in `secrets`: the keychain holds the item, found by its
+  service and by its account when the secret names one. The item is looked up
+  and never read, so the password is not in hand. The fix is
+  `make creds-init PROFILE=<name>`.
+- Each account that gets a git credential, which is the default and each one an
+  organization routes to: the credential helper of this machine answers for it
+  on `github.com`.
+- Each account, when `github.gh` is true: `gh` is signed in as it. The fix for
+  this and the one before is `gh auth login --hostname github.com`, signing in
+  as that account.
+- The session in `aws.export`: `aws` has one for the profile. The fix is
+  `aws sso login --profile <aws-profile>`.
+
+It prints `READY <item>` on standard output for each item that is there and
+`MISSING <item>: <problem>. Fix: <command>` on standard error for each one that
+is not, then a count. It prints `approved: <name>` last and only when nothing is
+missing, so a profile is never called approved while this machine lacks what it
+names. The target fails when anything is missing, and when the profile is not
+valid, which it reports as `make profile-check` does and before it asks this
+machine anything. The items are named as `make verify-container` names them.
+
+No line holds a value. The answers of the keychain, the credential helper, `gh`
+and `aws` are read in memory to see that they came, and dropped, and a message
+from one of them is never repeated, because it may quote what it was given. A
+command that is not installed stops the check and is named, because a list of
+missing items that left it out would be wrong.
+
 ## Selecting a profile
 
 A target acts on one profile, named by `PROFILE`. The profiles repository is a
@@ -627,8 +696,13 @@ refuses, in this order:
   `profile-diff`, pass it, because checking an edit before it is saved is the
   point of the last two; the ones that build or push from the file do not.
 
+`make profile-list` shows every profile with the state of its container. It
+needs no `PROFILE`, and it reads the local engine's context from `config.env`,
+as `make list-containers` does.
+
 `python3 -m devcontainer_config.cli profile-list --local-context <context>`
-shows every profile with the state of its container, one line each, found on
+is the command behind it. It shows every profile with the state of its
+container, one line each, found on
 every engine by the label `devcontainer.project=general-dev`. A container says
 which profile built it in the label `devcontainer.profile`, and its ref in
 `devcontainer.profile.ref`. The state is the container's own, `absent` for a

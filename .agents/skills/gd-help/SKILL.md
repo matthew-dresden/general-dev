@@ -1,7 +1,7 @@
 ---
 name: gd-help
 description: >-
-  The roster index, mapping the skill hierarchy and its seven families, names
+  The roster index, mapping the skill hierarchy and its eight families, names
   the one skill to invoke for a stated goal, and points at the make targets each
   family drives; reads only, changes nothing, and is itself the entry point
   every other skill names when the right skill is unclear.
@@ -16,7 +16,7 @@ it indexes is the list in `docs/skills.md`, which `tests/test_skill_lint.py`
 pins to the directories actually present, so this index cannot name a skill that
 does not exist.
 
-The hierarchy is one flat namespace, `gd-<name>`, grouped into seven
+The hierarchy is one flat namespace, `gd-<name>`, grouped into eight
 families by the middle segment. The list below is this skill's
 invocation map: each family's make targets, beside its members.
 
@@ -50,6 +50,11 @@ invocation map: each family's make targets, beside its members.
 - creds-
   - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
   - Drives: `make creds-init`, `make push-creds`, `make verify-container`
+- profile-
+  - Members: `gd-profile-create`, `gd-profile-apply`, `gd-profile-doctor`
+  - Drives: `make profile-list`, `make profile-init`, `make profile-check`,
+    `make profile-validate`, `make profile-diff`, `make push-creds`;
+    `PROFILE=<name>` selects the profile
 - cert-
   - Members: `gd-cert-lifecycle`
   - Drives: `make cert-ca`, `make cert-client`, `make cert-publish`,
@@ -73,7 +78,11 @@ invocation map: each family's make targets, beside its members.
    family; `gd-creds-doctor` when the question is "is it working".
 5. Goal mentions certificates or expiry: `gd-cert-lifecycle`.
 6. Goal is a red `make validate`: `gd-quality`.
-7. Anything else, or an ambiguous goal: state the two closest items above and
+7. Goal is about a profile: the profile- family. A new profile is
+   `gd-profile-create`, putting a profile into a container is
+   `gd-profile-apply`, and "why does this profile not work" is
+   `gd-profile-doctor`.
+8. Anything else, or an ambiguous goal: state the two closest items above and
    ask, never guess into a destructive skill.
 
 ## Failure semantics

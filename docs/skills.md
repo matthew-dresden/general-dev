@@ -136,6 +136,20 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
 - gd-creds-doctor: `gd-creds-doctor` (creds-): verifies the credential path end
   to end by running `gd-env-doctor`'s secrets checks on demand and driving each
   finding's repair through the creds- make targets
+- gd-profile-create: `gd-profile-create` (profile-): creates a profile as a copy
+  of an existing one with `make profile-init`, interviews for what differs,
+  edits the copy by names only, checks it with `make profile-validate` and
+  `make profile-check`, and ends at the pull request in the profiles repository
+  titled `feat(<name>): add the profile`, never accepting a secret value
+- gd-profile-apply: `gd-profile-apply` (profile-): applies a profile to its
+  container by checking this machine with `make profile-validate`, previewing
+  with `make profile-diff`, pushing with `make push-creds` and verifying with
+  `make verify-container`; rebuilds, through `gd-container-lifecycle`, only when
+  a runtime change needs it
+- gd-profile-doctor: `gd-profile-doctor` (profile-): read-only diagnosis of one
+  profile, running `make profile-validate`, `make verify-container`,
+  `make profile-diff` and `make status` and naming the fix for each finding;
+  repairs nothing
 - gd-cert-lifecycle: `gd-cert-lifecycle` (cert-): asks which instance, creates
   the CA and issues the server and client certificates on first use, rotates the
   client certificate with the instance left running, reports expiry (the
@@ -166,7 +180,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   stops and asks for human approval on a suspected false positive, hands
   anything else it cannot fix to `gd-env-doctor` or the operator, and ends by
   reporting the exit code of a fresh `make validate` run
-- gd-help: `gd-help` (cross-cutting): the roster index: maps the seven families,
+- gd-help: `gd-help` (cross-cutting): the roster index: maps the eight families,
   names the one skill to invoke for a stated goal, and points at the make
   targets each family drives
 

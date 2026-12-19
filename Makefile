@@ -318,7 +318,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
         skills-install skills-remove skills-list release pr-title github-verify github-apply \
-        profile-check
+        profile-check profile-init profile-validate profile-list
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -442,6 +442,9 @@ help:
 	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
 	printf '\n\033[1mPROFILES\033[0m\n'; \
 	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
+	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
+	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
+	row "make profile-list"     "host"   "Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>"; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
@@ -1606,6 +1609,33 @@ github-apply:
 # environment value as it is. Read-only: it reads one file and changes nothing.
 profile-check:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
+
+# The three profile targets that need no container (docs/profiles.md). Each runs a
+# subcommand of `python3 -m devcontainer_config.cli` and reads its variables from the
+# environment make hands the recipe, as `profile-resolve` does, so a name that holds shell
+# syntax is one name and runs nothing: PROFILE, FROM and GD_PROFILES_DIR are never written
+# into a recipe line.
+#
+# profile-init writes profiles/<PROFILE>/profile.json as a copy of profiles/<FROM>, refuses a
+# name that is taken or outside the grammar, and names the next step. It writes the copy and
+# nothing else, and asks this machine for nothing.
+profile-init:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-init
+
+# profile-validate checks the profile as its file stands, whatever git says of it, so an edit is
+# checked before it is committed, and then asks this machine for everything the profile names.
+# It needs no container, and it selects the profile without `profile-resolve`, which exists to
+# refuse a build from a profile that is not committed and pushed. It prints the items that are
+# there, each item that is missing with the command that fixes it, and `approved: <name>` only
+# when nothing is missing. It reads each answer in memory and prints no value.
+profile-validate:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-validate
+
+# profile-list shows every profile in the profiles repository with the state of its container,
+# found on every engine by the project label, the way list-containers finds them. It needs no
+# PROFILE: it lists them all.
+profile-list:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-list --local-context "$(LOCAL_CONTEXT)"
 
 # Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
 # in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which

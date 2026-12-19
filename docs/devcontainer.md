@@ -1355,7 +1355,7 @@ directory under `.agents/skills/`, with the per-skill summaries.
   - Every bare `gd-<name>` reference, in any `SKILL.md`, in `docs/skills.md`, or
     in this document, names a skill present in the roster.
 
-The roster, grouped into the seven families `gd-help` maps in prose:
+The roster, grouped into the eight families `gd-help` maps in prose:
 
 - env-: `gd-env-setup-local`, `gd-env-setup-remote`, `gd-env-setup-azure`,
   `gd-env-setup-gcp`, `gd-env-doctor`
@@ -1365,6 +1365,7 @@ The roster, grouped into the seven families `gd-help` maps in prose:
 - container-: `gd-container-local`, `gd-container-remote`,
   `gd-container-verify`, `gd-container-lifecycle`
 - creds-: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
+- profile-: `gd-profile-create`, `gd-profile-apply`, `gd-profile-doctor`
 - cert-: `gd-cert-lifecycle`
 - skills-: `gd-skills-install`, `gd-skills-remove`, `gd-skills-scope`
 - cross-cutting: `gd-quality`, `gd-help`

@@ -110,18 +110,12 @@ container is read as a normal, actionable state rather than as a failure:
    exact two-way split `docker start` itself already treats as idempotent
    against and non-idempotent against.
 4. When docker reports the container running, this skill probes it with
-   `rdc_exec_probe <id> true` (`container.sh:91-94`). This skill reuses
-   `rdc_exec_probe` rather than `rdc_exec` deliberately: `rdc_exec` calls
-   `rd_docker` (`container.sh:86-89`), whose fail-fast translation
-   (`lib.sh:333`) turns a non-zero exit into a diagnosed engine failure
-   rather than a value this skill could inspect, while `rdc_exec_probe`
-   calls `docker exec` directly with no such translation
-   (`container.sh:91-94`), so a non-zero exit is returnable, which is the
-   entire reason a probe wants it. This is the same choice `rdc_check`'s own
-   ahead probe already makes (`container.sh:382`, in contrast to the same
-   function's dirty probe at `container.sh:381`, which uses `rdc_exec`
-   because a failing `git status` there should stop the check, not be read
-   as a probe result) and the same choice the git-credential probe makes
+   `rdc_exec_probe <id> true` (`container.sh:91-94`). `rdc_exec_probe` calls
+   `docker exec` directly, with none of the fail-fast translation
+   `rd_docker` applies (`lib.sh:333`), which would turn a non-zero exit into
+   a diagnosed engine failure rather than a value this skill could inspect, so
+   a non-zero exit is returnable, which is the entire reason a probe wants it.
+   It is the same choice the git-credential probe makes
    (`container.sh:619`). The probe returning is "running and answering"; the
    probe failing (a non-zero exit from the exec itself, not from `true`,
    which never fails on its own) is "running but not answering", a wedged

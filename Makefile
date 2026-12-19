@@ -405,18 +405,18 @@ help:
 	row "make remote"           "host"   "Point them at the remote engine ($(REMOTE_CONTEXT)): ensures its forward in the background, then switches docker. INSTANCE=<name> picks it. Optional: a profile names its engine."; \
 	note "BUILD" "every target blocks until the container is up and exits non-zero if anything fails"; \
 	row "make build"            "both"   "Create the profile's container on the profile's engine. Refuses if that profile already has one. PROFILE=<name>"; \
-	row "make rebuild"          "both"   "clean, then build. Prerequisites are checked before anything is destroyed. PROFILE=<name>"; \
+	row "make rebuild"          "both"   "clean, then build, keeping the Claude state volume. Prerequisites are checked before anything is destroyed. PROFILE=<name>"; \
 	row "make build-no-cache"   "both"   "build with the image rebuilt from scratch. PROFILE=<name>"; \
 	row "make rebuild-no-cache" "both"   "rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>"; \
-	row "make clean"            "both"   "Destroy the container, its private volumes and its image; the image is kept when a sibling still uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)"; \
+	row "make clean"            "both"   "Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)"; \
 	printf '\n\033[1mLIFECYCLE\033[0m\n'; \
 	row "make status"           "both"   "Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
-	row "make reopen"           "both"   "Open the container in VS Code. Local opens the folder; remote names the container to attach to. PROFILE=<name>"; \
+	row "make reopen"           "both"   "Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>"; \
 	row "make exec"             "both"   "Interactive shell inside the container. CONTAINER_SHELL picks which one. PROFILE=<name>"; \
 	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \
 	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine."; \
 	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
-	row "make check"            "both"   "Remote: report uncommitted or unpushed work in the volume, non-zero when dirty. Local: a no-op. PROFILE=<name> | ALL=1 for every engine."; \
+	row "make check"            "both"   "Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
 	row "make push-creds"       "both"   "Resolve every hostcreds manifest entry on this machine and push it into the container. Git entries also seed ~/.git-credentials. PROFILE=<name>"; \
 	row "make creds-init"       "host"   "Prompt once per missing keychain item the hostcreds manifest names and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \

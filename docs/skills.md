@@ -112,16 +112,18 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
 - gd-container-verify: `gd-container-verify` (container-): read-only state
   verification through `make status` and `make check`, plus
   `make list-containers` when the question spans engines rather than the active
-  one, flagging uncommitted or unpushed work in a remote volume and naming the
+  one, flagging uncommitted changes, branches with no upstream and unpushed
+  commits in every repository of the workspace, on any engine, and naming the
   remedy without repairing
 - gd-container-lifecycle: `gd-container-lifecycle` (container-): asks for
   confirmation, always, taken against an inventory of what `make clean` or
-  `make rebuild` will destroy (the container, its private volumes, its image)
-  and what will survive (shared volumes, the base image); explains the
-  unpushed-work and uncommitted-config guards rather than only enforcing them,
-  never sets `FORCE` itself, destroys container state only (never an instance,
-  which stays behind `GATE-DESTROY`), and ends by reporting what was destroyed
-  and what survived from a fresh post-operation read
+  `make rebuild` will destroy (the container, its private volumes, its image;
+  the Claude state volume only for `make clean`) and what will survive (shared
+  volumes, the base image, and for `make rebuild` the Claude state volume);
+  explains the unpushed-work and uncommitted-config guards rather than only
+  enforcing them, never sets `FORCE` itself, destroys container state only
+  (never an instance, which stays behind `GATE-DESTROY`), and ends by reporting
+  what was destroyed and what survived from a fresh post-operation read
 - gd-creds-setup: `gd-creds-setup` (creds-): asks which credential, manages the
   hostcreds manifest and the keychain items it names entirely through
   `make creds-init` and `make push-creds` (never a value on a command line,

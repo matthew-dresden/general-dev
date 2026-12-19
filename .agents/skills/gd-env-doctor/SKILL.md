@@ -195,24 +195,26 @@ on those primitives, rather than a new resolution scheme.
     Build one with `make up` (builds, starts and opens it) or `make build`
     (builds it and stops there), then re-run `gd-env-doctor`.
 - The container's workspace volume holds no uncommitted or unpushed work
-  - Source: `make check` (`container.sh`'s `rdc_check`). For a local backend
-    this always reports `rdc_check`'s own local-branch result verbatim ("local
-    backend, the container shares this working tree, nothing to check"), since
-    the container mounts the host's working tree directly rather than holding an
-    independent clone. This differs from `gd-instance-list`'s own remote-only
-    check "no unpushed work in the volume" (Section 4.2.1): that check inspects
-    only unpushed commits, over the resolved remote context, and only as the
-    last of a chain of prior remote checks; `rdc_check` additionally flags
-    uncommitted working-tree changes (`git status --porcelain`), is invoked on
-    both backends but performs this inspection only on a remote one (the local
-    early return this same finding states above), and reads the currently active
-    docker context directly rather than depending on the SSO, instance and
-    port-forward checks ahead of it.
-  - Remedy: `rdc_check`'s own remedy, verbatim in substance: push from inside
-    the container (`docker exec -u <CONTAINER_USER> <container-name> git
-    -C <CONTAINER_WORKSPACE> push`) since a rebuild re-clones from origin and
-    none of this comes back, or destroy it deliberately with
-    `make clean FORCE=1`. Then re-run `gd-env-doctor`.
+  - Source: `make check` (`container.sh`'s `rdc_check`), which runs the
+    workspace guard (`python3 -m devcontainer_config.cli workspace-guard`) in
+    the container on every engine, the local one included, since a local
+    container holds its own clone in a volume rather than the host's working
+    tree. The guard walks every repository under the container's workspace and
+    reports each finding with that repository's path. This differs from
+    `gd-instance-list`'s own remote-only check "no unpushed work in the
+    volume" (Section 4.2.1): that check inspects only unpushed commits, over the
+    resolved remote context, and only as the last of a chain of prior remote
+    checks; the guard additionally flags uncommitted changes, branches with no
+    upstream and commits held only on a detached HEAD, in every repository
+    rather than the main checkout alone, runs on both backends, and reads the
+    currently active docker context directly rather than depending on the SSO,
+    instance and port-forward checks ahead of it. A workspace it could not
+    inspect is a failure here, never an `ok`.
+  - Remedy: `rdc_check_one`'s own remedy, verbatim in substance: push from
+    inside the container (`make exec`, then `git push` in each repository the
+    finding names) since a rebuild seeds a fresh volume and none of this comes
+    back, or destroy it deliberately with `make clean FORCE=1`. Then re-run
+    `gd-env-doctor`.
 
 ### Drift
 
@@ -289,17 +291,16 @@ by side:
     E4-F3-S2-T2), then re-run `gd-env-doctor`.
 - Hooks installed on the host are also installed inside the container
   - Source: `make hooks-check` run on the host, compared against the same
-    command run inside the container. For a local backend the two are
-    definitionally equal, since the container mounts the host's working tree
-    directly (the same fact `rdc_check`'s local-branch finding above states);
-    for a remote backend, run it inside the container over the resolved docker
-    context with `rdc_exec` (`container.sh`, the same helper `rdc_check` already
-    uses): `rdc_exec <container-id> make -C <CONTAINER_WORKSPACE> hooks-check`,
-    where `<CONTAINER_WORKSPACE>` is `repo.container_workspace(root)`. The `-C`
-    is required, not cosmetic: `rdc_exec` forwards everything after the
-    container id straight through as the command
-    (`rd_docker exec -u "$CONTAINER_USER" "$id" "$@"`, `container.sh:86-89`), so
-    there is no way to inject a bare `-w` after the container id, and `make`
+    command run inside the container. A local container holds its own clone in
+    a volume, not the host's working tree, so on either backend the second run
+    is inside the container over the resolved docker context with
+    `rdc_exec_probe` (`container.sh`, the helper the other container probes
+    use): `rdc_exec_probe <container-id> make -C <CONTAINER_WORKSPACE>
+    hooks-check`, where `<CONTAINER_WORKSPACE>` is
+    `repo.container_workspace(root)`. The `-C` is required, not cosmetic:
+    `rdc_exec_probe` forwards everything after the container id straight
+    through as the command (`docker exec -u "$CONTAINER_USER" "$id" "$@"`),
+    so there is no way to inject a bare `-w` after the container id, and `make`
     started at `/` finds no `hooks-check` target instead of reporting hook
     drift. This is exactly the gap AC-4.7 (Section 4.6) exists to prevent:
     "Hooks are installed on the host by `make hooks-install` and inside the
@@ -343,10 +344,9 @@ by side:
 The transcript below depicts this skill's contract today, run against a local
 backend: the five drift findings with no owning module yet report `NOT RUN`,
 exactly as `## Findings` states, never a fabricated `ok`; and the
-container-state finding below prints `rdc_check`'s own local-branch result
-verbatim, exactly as `## Findings`' container-state group states, never the
-computed "0 commits ahead" only a remote run's `dirty`/`ahead` check ever
-produces (`container.sh:381-386`). The `ENGINE` line is a single summary line
+container-state finding below prints the workspace guard's own clean report
+verbatim, exactly as `## Findings`' container-state group states, never a
+count this skill computed itself. The `ENGINE` line is a single summary line
 this skill derives from `gd-instance-list`'s own per-check `## Verdict`
 transcript; it never reproduces that transcript's own lines here, since doing so
 a second time is exactly the duplication Section 3 forbids. The line states how
@@ -383,8 +383,8 @@ CONTAINER STATE
   container, image and volumes exist
       ok       general-dev  [running]
   no uncommitted or unpushed work in the volume
-      ok       local backend, the container shares this working tree,
-               nothing to check
+      ok       the workspace of general-dev holds nothing that exists
+               nowhere else, safe to destroy
 
 DRIFT
   every .example variable is present in the rendered file

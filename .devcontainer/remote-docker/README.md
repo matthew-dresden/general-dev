@@ -439,13 +439,18 @@ The clone-in-volume checkout is a working tree independent of your Mac.
   does not come back.
 
 ```bash
-make check          # exits non-zero if the volume holds uncommitted
-                    # or unpushed work
+make check          # exits non-zero if the workspace holds uncommitted
+                    # changes, a branch with no upstream, or a commit no
+                    # remote has
 ```
 
+- It runs on every engine, local and remote, and walks every repository under
+  the workspace, `repos/*`, worktrees and submodules included, naming the path
+  of each one it reports and never printing file contents.
 - `make clean` and `make rebuild` run this first and refuse to destroy a dirty
-  checkout; `make clean FORCE=1` overrides that deliberately.
-- The underlying query, if you want to run it by hand:
+  workspace; `make clean FORCE=1` overrides that deliberately.
+- The underlying query for the main checkout alone, if you want to run it by
+  hand:
 
 ```bash
 docker exec -u vscode <container> git -C /workspaces/<project> status --short
@@ -490,6 +495,10 @@ It reads the container's own mounts before removing it, so the volumes it
 deletes are the ones actually attached, not guessed from a naming convention,
 then removes the container, those volumes, and the image.
 
+- The Claude state volume is one of those volumes: `make clean` removes it and
+  lists it, with its `devcontainer.persist` label, in what it reports.
+  `make rebuild` is the way to keep it.
+
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
 - The VS Code server volume is excluded by its mount point.
@@ -509,13 +518,16 @@ docker ps -a && docker volume ls && docker images    # confirm the engine is cle
 
 ```bash
 make build      # create the container
-make rebuild    # clean, then build
+make rebuild    # clean, keeping the Claude state volume, then build
 ```
 
 - Both block until the container is actually up, through the image build *and*
   postCreate, and exit non-zero if either fails, so they are safe to script.
 - `rebuild` checks every prerequisite before destroying anything, so a missing
   tool cannot leave you with neither a container nor a way to create one.
+- `rebuild` removes the workspace volume and keeps every volume labeled
+  `devcontainer.persist`, which is the Claude state volume; it says which
+  volumes it removed and which it kept.
 
 What `build` does:
 
@@ -523,8 +535,8 @@ What `build` does:
    using the cached base image, then hands the tree to the container's uid. A
    remote engine clones **origin**; the local engine clones this checkout, so
    its unpushed commits are in the container.
-2. Creates the volume `general-dev-<profile>-claude` if it is not there, and
-   hands it to the container's user.
+2. Creates the volume `general-dev-<profile>-claude` if it is not there (a
+   rebuild finds the one it kept), and hands it to the container's user.
 3. Generates an override config, the resolved `devcontainer.json` with
    `workspaceMount` pointed at the workspace volume, the profile's names,
    labels and opencode toggles, the engine kind's environment, and
@@ -590,9 +602,9 @@ they reach you.
 Two rules keep it honest, and both matter when editing these scripts:
 
 - Only calls where a non-zero status is an *error* go through the wrappers.
-  Where it is an *answer*, such as "does this volume exist" or "is this branch
-  ahead of its upstream", the command is called directly and the caller reads
-  the status. `rdc_exec` and `rdc_exec_probe` in `container.sh` are that
+  Where it is an *answer*, such as "does this volume exist" or "does the
+  workspace hold work that exists nowhere else", the command is called directly
+  and the caller reads the status. `rdc_exec_probe` in `container.sh` is that
   distinction made explicit.
 - On the bash 3.2 that macOS ships, `set -e` does not apply inside a command
   substitution. A helper that fails there ends only its own subshell, and its

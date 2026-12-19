@@ -87,11 +87,12 @@ volumes a second way:
    (`container.sh:140-142`) finds none. When it does, this skill states
    there is nothing to destroy and stops, the same outcome a real
    `make clean` invocation reaches on its own no-container branch
-   (`rdc_clean`, `container.sh:1214-1228`), which also removes an orphaned
-   workspace volume named by the selection's `WORKSPACE_VOLUME`
-   (`container.sh:1220-1223`) if one survived a previous run, so this skill
-   names that same possibility rather than only the container's own
-   absence. When more than one container carries the project's label,
+   (`rdc_clean`), which also removes an orphaned workspace volume named by the
+   selection's `WORKSPACE_VOLUME` if one survived a previous run, and, for
+   `make clean` only, an orphaned Claude state volume named by `CLAUDE_VOLUME`
+   (a `make rebuild` keeps that one), so this skill names those same
+   possibilities rather than only the container's own absence. When more than
+   one container carries the project's label,
    `make status` prints one block per id it finds (`container.sh:230-240`),
    and this skill cannot name a single container, image and volume set for
    `## Confirmation` until `PROFILE=<name>` names the profile whose
@@ -109,26 +110,34 @@ volumes a second way:
    three exactly as `make status` reports them: the container (name,
    state), its image (the project-specific tag `docker inspect
    --format '{{.Config.Image}}'` reports, never the cached base layer), and
-   its private volumes.
+   its private volumes. One of those private volumes is the Claude state
+   volume, labeled `devcontainer.persist=claude`: the inventory names it on
+   its own line, because it is destroyed by `make clean` and survives
+   `make rebuild`, and an operator who asked for a rebuild expects it to
+   survive.
 3. **What will survive.** The shared volumes `SHARED_VOLUMES` names and the
    cached base image `CLONE_IMAGE` (`container.sh:18`, default
    `mcr.microsoft.com/devcontainers/base:noble`) are not re-inspected,
-   since nothing in `## Guards` or `rdc_clean` ever destroys either one;
-   this is exactly what `make clean`'s own `make help` line already states
-   verbatim: "Destroy the container, its private volumes and its image.
-   Shared volumes and the base image are kept." (`Makefile:72`).
+   since nothing in `## Guards` or `rdc_clean` ever destroys either one.
+   For `make rebuild`, every volume carrying the `devcontainer.persist` label
+   (the Claude state volume) survives too, and `make rebuild` says so when it
+   runs. This matches what the two targets' own `make help` lines state:
+   `make clean` destroys "the container, its private volumes (Claude state
+   included) and its image", and `make rebuild` is "clean, then build, keeping
+   the Claude state volume".
 4. **Guard pre-flight, before confirmation is ever asked.** With a container
-   confirmed present, this skill also runs `make check` (`rdc_check`,
-   `container.sh:372-400`) as part of this same inventory read, the identical
-   reuse `gd-env-doctor`'s own "Container state" finding already makes of this
-   primitive, rather than waiting for `rdc_clean`'s own internal call to
-   discover the same guard later. On a local backend this always reports "local
-   backend, the container shares this working tree, nothing to check"
-   (`container.sh:403-405`) and the inventory proceeds straight to confirmation;
-   on a remote backend a non-empty result here is `## Guards`' first guard
-   failing, reported and stopped on before confirmation is ever asked, since
-   there is nothing left to responsibly confirm destroying while that guard is
-   unresolved. When the requested operation is `rebuild`, this skill also
+   confirmed present, this skill also runs `make check` (`rdc_check`) as part
+   of this same inventory read, the identical reuse `gd-env-doctor`'s own
+   "Container state" finding already makes of this primitive, rather than
+   waiting for `rdc_clean`'s own internal call to discover the same guard
+   later. `make check` runs the same workspace guard on every engine, the local
+   one included, and starts a stopped container to do it. A non-empty result
+   here, a repository with uncommitted changes, a branch with no upstream or a
+   commit no remote has, is `## Guards`' first guard failing, reported and
+   stopped on before confirmation is ever asked, since there is nothing left to
+   responsibly confirm destroying while that guard is unresolved; so is a
+   workspace the guard could not inspect, which is never read as clean. When
+   the requested operation is `rebuild`, this skill also
    pre-flights `## Guards`' second guard here, before confirmation, using the
    technique `## Guards` describes; when the requested operation is `clean`,
    that second guard is never pre-flighted, because `rdc_clean` never reaches it
@@ -141,7 +150,9 @@ Section 4.2's own roster entry reads "Asks: Confirmation, always." It is taken
 against the inventory `## Inventory` just built: the container, its private
 volumes and its image named individually as what will be destroyed, and the
 shared volumes and base image named as what will survive, not the bare word
-`clean` or `rebuild` on its own. A confirmation given against a list the
+`clean` or `rebuild` on its own. The Claude state volume is named on its own
+line either way: destroyed when the operation is `clean`, kept when it is
+`rebuild`. A confirmation given against a list the
 operator can check against what they actually expect to be running is
 informed in a way a confirmation given against a verb never is.
 
@@ -167,45 +178,45 @@ Both operations this skill runs are gated by the same two guards
 unpushed-work and uncommitted-config guards." (`Makefile`'s `OPTIONS`
 section, spec Section 14.1). This skill sets `FORCE` on neither guard,
 ever; every remedy below is stated to the operator, who runs it themselves.
-Every "local backend"/"remote backend" split below reads the identical
-`rdc_backend` result (`container.sh:108-126`, spec Section 3.3) `rdc_check`'s
-own `[ "$(rdc_backend)" != "remote" ]` (`container.sh:403`) and
-`rdc_build_prereqs`'s own `[ "$(rdc_backend)" = "remote" ]`
-(`container.sh:1164`) already branch on; this skill resolves it no
-differently than the target it is about to run.
+The first guard runs on every engine and has no local/remote split. The second
+reads the `rdc_backend` result (spec Section 3.3) that `rdc_build_prereqs`'s own
+`[ "$(rdc_backend)" = "remote" ]` already branches on; this skill resolves it
+no differently than the target it is about to run.
 
-- Unpushed commits (checked on the host and inside the container's own checkout)
-  and uncommitted changes (checked inside the container's own checkout)
+- Work that exists nowhere else, in every repository of the workspace:
+  uncommitted changes, a branch with no upstream, and a commit no remote ref
+  contains (a detached HEAD included)
   - Protects: Commits or changes made from inside the container (an editor
     session, or a terminal opened with `make exec`) that exist nowhere else,
-    checked by `rdc_check` (`container.sh:372-400`) whenever `rdc_clean` runs it
-    (`container.sh:1184-1188`), for both `make clean` on its own and for
-    `make rebuild`'s own leading call to `rdc_clean` (`container.sh:1235`).
-    Checked on the remote backend only for now: `rdc_check` returns early on
-    local, reporting "local backend, the container shares this working tree,
-    nothing to check" (`container.sh:403-405`), a message from when the local
-    container mounted the host's working tree. A local container holds its own
-    clone, so a local `make clean` is not guarded by it until the guard runs on
-    every engine. A second, host-side instance of the
+    found by `rdc_check_one` whenever `rdc_clean_one` runs it, for both
+    `make clean` on its own and for `make rebuild`'s own leading call to
+    `rdc_clean`. It runs on every engine, the local one included: a local
+    container holds its own clone in a volume, so its work is as unrecoverable
+    as a remote container's. The check is `workspace-guard`
+    (`python3 -m devcontainer_config.cli workspace-guard`), which sends the
+    guard module's source to `python3 -` inside the container on standard
+    input, so the container's own checkout version never decides what runs.
+    It treats a directory or a file named `.git` as a repository, so worktrees
+    and submodules count, walks every one under the workspace including
+    `repos/*`, and reports each finding with the repository's path and never
+    with file contents. A workspace with no repository, or one the guard could
+    not read, is an error and never a pass. A second, host-side instance of the
     same underlying concern, commits on this machine's own checkout that are not
-    on `origin/<branch>`, is checked separately by `rdc_build_prereqs`
-    (`container.sh:450-461`) before `make rebuild`'s `build` half runs;
-    `make clean` alone never reaches it, since `rdc_clean` never calls
-    `rdc_build_prereqs`.
-  - Satisfied properly by: Push from inside the container: `docker exec -u
-    ${CONTAINER_USER} <container-name> git -C ${CONTAINER_WORKSPACE} push`, the
-    exact command `rdc_check`'s own remedy states (`container.sh:394-397`). For
-    the host-side instance, push this machine's own branch:
-    `git push origin <branch>` (`container.sh:460-461`).
-  - What `FORCE=1` discards: `rdc_clean` never even calls `rdc_check` under
-    `FORCE=1` (`container.sh:1184-1189`), so whichever `rdc_check` would have
-    listed is discarded unseen: the unpushed commits (`ahead`,
-    `container.sh:382`), the uncommitted changes (`dirty`, `container.sh:381`),
-    or both, exactly as `rdc_check`'s own combined `rd_fail` names them
-    (`container.sh:392-399`). The host-side instance is likewise skipped
-    entirely under `FORCE=1` (`container.sh:453`), discarding the same guarantee
-    that every commit on this machine reached origin before the container is
-    rebuilt from origin.
+    on `origin/<branch>`, is checked separately by `rdc_build_prereqs` before
+    `make rebuild`'s `build` half runs; `make clean` alone never reaches it,
+    since `rdc_clean` never calls `rdc_build_prereqs`.
+  - Satisfied properly by: Push from inside the container, from each repository
+    the finding names: `make exec`, then `git push` there (a branch with no
+    upstream needs `git push -u origin <branch>`), the remedy `rdc_check_one`
+    states. For the host-side instance, push this machine's own branch:
+    `git push origin <branch>`.
+  - What `FORCE=1` discards: `rdc_clean_one` never even calls `rdc_check_one`
+    under `FORCE=1`, so whatever the guard would have listed is discarded
+    unseen: the uncommitted changes, the branches with no upstream and the
+    commits no remote has, in every repository of the workspace. The host-side
+    instance is likewise skipped entirely under `FORCE=1`, discarding the same
+    guarantee that every commit on this machine reached origin before the
+    container is rebuilt from origin.
 - Uncommitted `.devcontainer` configuration
   - Protects: The guarantee that the container's own configuration matches what
     git records, checked by `rdc_build_prereqs` (`container.sh:465-475`), which
@@ -272,9 +283,9 @@ meant is not read as consent to the container-only meaning by default.
 After `make clean` or `make rebuild` runs, this skill re-reads state with
 the same primitives `## Inventory` used and reports success only from that
 fresh reading, never from `rdc_clean`'s or `rdc_build`'s own exit code.
-`rdc_clean`'s own trailing `rd_ok "torn down, shared volumes (...) ... were
-kept"` (`container.sh:1212`) is printed once every removal call above it
-(`container.sh:1196-1210`: `rd_docker rm -f`, `rd_docker volume rm`,
+`rdc_clean_one`'s own trailing `rd_ok "torn down ...; volumes removed: ...;
+kept: ..."` names the volumes it removed and the ones it kept, and is printed
+once every removal call above it (`rd_docker rm -f`, `rd_docker volume rm`,
 `rd_docker rmi`) itself returns zero; what a zero exit there cannot rule out
 is exactly Section 4.2.2's own condition: a docker call that exits zero
 while the resource it targeted is still reachable a moment later (a stale
@@ -287,17 +298,20 @@ itself claims.
 
 - **After `make clean`:** the fresh `make status` must show no container
   for the project, and, when `CONTAINER` was unset, no orphaned workspace
-  volume either (mirroring `rdc_clean`'s own orphan-volume branch,
-  `container.sh:1214-1228`). The survived half is confirmed by that same
+  volume and no orphaned Claude state volume either (mirroring `rdc_clean`'s
+  own orphan-volume branch). The Claude state volume is gone: a fresh
+  `docker volume ls` read for the profile's `-claude` name finds nothing.
+  The survived half is confirmed by that same
   fresh read still naming the `SHARED_VOLUMES` volumes; the base image
   needs no separate check, since nothing in `## Guards` or `rdc_clean` ever
   removes a cached layer, only the one image tag the destroyed container
   used.
 - **After `make rebuild`:** the fresh `make status` must show a new
   container, built from the same image and configuration `## Inventory`
-  read before this run started. `rdc_build`'s own trailing `rdc_status`
-  call (`container.sh:1172-1174`) already prints this, but this skill
-  performs its own read anyway rather than relying on that call, for the
+  read before this run started, and the Claude state volume must be the same
+  one `## Inventory` named, not a new empty one: `make rebuild` keeps it.
+  `rdc_build`'s own trailing `rdc_status` call already prints this, but this
+  skill performs its own read anyway rather than relying on that call, for the
   identical reason stated above.
 - **When the fresh read disagrees**: an artifact `## Inventory` named as
   destroyed is still present after the operation reported success, this

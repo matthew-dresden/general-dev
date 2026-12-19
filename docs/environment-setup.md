@@ -366,7 +366,7 @@ make reopen
 
 Seeds the VS Code server the window will need (so the first attach does not
 transfer ~200 MiB over the connection) and opens the workspace attached to the
-container.
+container by its name, on the local engine and on a remote one alike.
 
 Verify: the window opens on `/workspaces/<project>` and a terminal lands in the
 shared tmux session.

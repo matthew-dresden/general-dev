@@ -55,19 +55,19 @@ INSTANCES                         one remote engine per project under remote-ins
 
 BUILD                             every target blocks until the container is up and exits non-zero if anything fails
   make build              both    Create the profile's container on the profile's engine. Refuses if that profile already has one. PROFILE=<name>
-  make rebuild            both    clean, then build. Prerequisites are checked before anything is destroyed. PROFILE=<name>
+  make rebuild            both    clean, then build, keeping the Claude state volume. Prerequisites are checked before anything is destroyed. PROFILE=<name>
   make build-no-cache     both    build with the image rebuilt from scratch. PROFILE=<name>
   make rebuild-no-cache   both    rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>
-  make clean              both    Destroy the container, its private volumes and its image; the image is kept when a sibling still uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)
+  make clean              both    Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)
 
 LIFECYCLE
   make status             both    Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other.
-  make reopen             both    Open the container in VS Code. Local opens the folder; remote names the container to attach to. PROFILE=<name>
+  make reopen             both    Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>
   make exec               both    Interactive shell inside the container. CONTAINER_SHELL picks which one. PROFILE=<name>
   make vscode-server      both    Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>
   make start / stop       both    Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine.
   make restart            both    Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine.
-  make check              both    Remote: report uncommitted or unpushed work in the volume, non-zero when dirty. Local: a no-op. PROFILE=<name> | ALL=1 for every engine.
+  make check              both    Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine.
 
 SECRETS AND CERTIFICATES
   make push-creds         both    Resolve every hostcreds manifest entry on this machine and push it into the container. Git entries also seed ~/.git-credentials. PROFILE=<name>

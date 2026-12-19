@@ -268,8 +268,10 @@ Deeper on each step:
   untouched
 - The targets that act on a container take `PROFILE=<name>`; `make status` and
   `make list-containers` need none
-- `make check`: report uncommitted/unpushed work inside a remote volume
-- `make clean` / `make rebuild`: destroy / destroy and build again
+- `make check`: on every engine, report uncommitted changes, branches with no
+  upstream and unpushed commits in every repository of the workspace
+- `make clean` / `make rebuild`: destroy / destroy and build again; `make clean`
+  removes the Claude state volume and `make rebuild` keeps it
 - `make exec`: a shell inside the container, the only shell available
 - `make cert-status`: client and CA expiry per instance
 - `make disconnect`: point docker back at the local engine

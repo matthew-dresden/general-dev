@@ -572,3 +572,79 @@ def test_listing_profiles_needs_a_directory_with_a_profiles_folder(tmp_path: Pat
         select_module().known_profiles(str(tmp_path / "nowhere"))
     with pytest.raises(select_module().ProfileSelectError, match="does not exist"):
         select_module().known_profiles(str(generated_root(tmp_path)))
+
+
+# ---------------------------------------------------------------------------
+# the environment a make target gives
+# ---------------------------------------------------------------------------
+
+
+def _set_selection_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    root: Path,
+    *,
+    engine: str | None = None,
+    force: str | None = None,
+) -> None:
+    """The four variables a make target gives, with `engine` and `force` unset when None."""
+    monkeypatch.setenv(PROFILES_VARIABLE, str(root))
+    monkeypatch.setenv("PROFILE", PROFILE)
+    for name, value in (("ENGINE", engine), ("FORCE", force)):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+
+def test_the_selection_is_read_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    _set_selection_environment(monkeypatch, root, engine="local", force="1")
+
+    selection = select_module().resolve_from_environment(FakeGit())
+
+    assert selection.profile == PROFILE
+    assert selection.profile_file == profile_file(root)
+
+
+@pytest.mark.parametrize(
+    ("force", "guard_runs"),
+    [("1", False), (None, True), ("", True), ("0", True), ("true", True), ("yes", True)],
+)
+def test_force_skips_the_guard_only_when_it_is_exactly_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, force: str | None, guard_runs: bool
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    _set_selection_environment(monkeypatch, root, force=force)
+    fake = FakeGit()
+
+    select_module().resolve_from_environment(fake)
+
+    assert bool(fake.ran("status")) is guard_runs
+
+
+def test_an_engine_in_the_environment_must_agree_with_the_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    _set_selection_environment(monkeypatch, root, engine="elsewhere", force="1")
+
+    with pytest.raises(select_module().ProfileSelectError, match="elsewhere"):
+        select_module().resolve_from_environment(FakeGit())
+
+
+def test_the_profiles_are_listed_from_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents("beta", "alpha"))
+    monkeypatch.setenv(PROFILES_VARIABLE, str(root))
+
+    assert select_module().known_profiles_from_environment() == ("alpha", "beta")
+
+
+def test_listing_from_the_environment_needs_the_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PROFILES_VARIABLE, raising=False)
+
+    with pytest.raises(select_module().ProfileSelectError, match=PROFILES_VARIABLE):
+        select_module().known_profiles_from_environment()

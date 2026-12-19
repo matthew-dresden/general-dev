@@ -1373,6 +1373,7 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         'export INSTANCE="fake-inst"\n'
         'export PROFILE="clean-profile"\n'
         f'export WORKSPACE_VOLUME="{repo.workspace_volume("clean-profile")}"\n'
+        f'export CLAUDE_VOLUME="{repo.claude_volume("clean-profile")}"\n'
         f'export REPO_SHELL_ENV="{tmp_path / "no-shell-env"}"\n'
         f'"{_CONTAINER_SH}" clean\n'
     )
@@ -1421,6 +1422,10 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         call.startswith("volume inspect") and repo.workspace_volume("clean-profile") in call
         for call in calls
     ), f"the profile's own workspace volume is the one looked for; calls={calls!r}"
+    assert any(
+        call.startswith("volume inspect") and repo.claude_volume("clean-profile") in call
+        for call in calls
+    ), f"a clean also looks for the profile's Claude state volume; calls={calls!r}"
     assert not any("volume rm" in call for call in calls), (
         f"nothing may be removed when no container exists; calls={calls!r}"
     )

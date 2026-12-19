@@ -87,19 +87,22 @@ def test_exec_target_delegates_to_container_sh() -> None:
 
 
 def test_container_sh_dispatches_exec_to_a_distinct_helper() -> None:
-    """`exec` dispatches to rdc_exec_shell, not the pre-existing rdc_exec helper.
+    """`exec` dispatches to rdc_exec_shell, not the non-interactive rdc_exec_probe helper.
 
-    rdc_exec already existed as the non-interactive helper rdc_check and others
-    use to run one command and capture output. Reusing that name would have
-    silently replaced it, so the interactive shell has its own.
+    rdc_exec_probe is what the verify and seed steps use to run one command and
+    capture its output. Reusing that name would have silently replaced it, so the
+    interactive shell has its own.
     """
     text = _CONTAINER_SH.read_text(encoding="utf-8")
     assert "rdc_exec_shell()" in text
     assert re.search(r"^\s*exec\)\s+rdc_require_docker && rdc_exec_shell ;;", text, re.MULTILINE), (
         "the exec case must dispatch to rdc_exec_shell"
     )
-    assert re.search(r"^rdc_exec\(\) \{", text, re.MULTILINE), (
-        "the pre-existing rdc_exec helper must survive; other callers depend on it"
+    assert re.search(r"^rdc_exec_probe\(\) \{", text, re.MULTILINE), (
+        "the non-interactive helper must survive; the verify and seed steps depend on it"
+    )
+    assert not re.search(r"^rdc_exec\(\) \{", text, re.MULTILINE), (
+        "rdc_exec had one caller, the unpushed-work check, which now runs the guard instead"
     )
 
 

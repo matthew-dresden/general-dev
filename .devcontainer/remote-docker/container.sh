@@ -31,8 +31,11 @@ rd_set_project_name
 : "${CLONE_SOURCE_MOUNT:=/source}"
 # Where a seed container sees the claude volume, to hand it to the container user.
 : "${CLAUDE_SEED_MOUNT:=/claude}"
-# The label that says a volume holds what a rebuild keeps (decision D17).
-: "${CLAUDE_VOLUME_LABEL:=devcontainer.persist=claude}"
+# The label that says a volume holds state that outlives the container it is mounted in (decision
+# D17): a rebuild keeps such a volume and only a clean removes it. Its value says what it holds, and
+# the Claude state volume is made with it.
+: "${PERSIST_LABEL_KEY:=devcontainer.persist}"
+: "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
 
@@ -95,11 +98,6 @@ rdc_workspace_folder() {
     "  ${RD_BOLD}\"workspaceFolder\": \"${CONTAINER_WORKSPACE}\"${RD_RESET}"
 
   printf '%s\n' "$RDC_WORKSPACE_FOLDER"
-}
-
-rdc_exec() {
-  local id="$1"; shift
-  rd_docker exec -u "$CONTAINER_USER" "$id" "$@"
 }
 
 rdc_exec_probe() {
@@ -205,10 +203,34 @@ rdc_container_name() {
   rd_docker inspect "$1" --format '{{.Name}}' | sed 's|^/||'
 }
 
+# The named volumes a container mounts, as one "name destination" line each, read from the
+# container itself and not from a naming convention.
+rdc_volume_mounts() {
+  rd_docker inspect "$1" \
+    --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}{{end}}'
+}
+
+# The named volume the container mounts at `dir`, or nothing when no named volume is there.
+rdc_volume_at() {
+  rdc_volume_mounts "$1" \
+    | awk -v dir="$2" '{ name = $1; target = substr($0, length(name) + 2) } target == dir { print name }' \
+    | sed -n 1p
+}
+
+# The names of the containers other than `id` that mount `volume`, stopped ones included: a stopped
+# container reads from it again as soon as it is started.
+rdc_other_mounters() {
+  local id="$1" volume="$2" own holders
+  own="$(rdc_container_name "$id")" || return $?
+  holders="$(rd_docker ps -a --filter "volume=${volume}" --format '{{.Names}}')" || return $?
+  printf '%s\n' "$holders" | awk -v own="$own" 'NF && $0 != own'
+}
+
+# The volumes of the container that its teardown handles: every named volume but the shared ones
+# and the VS Code server and extension volumes, which belong to the engine and not to a profile.
 rdc_project_volumes() {
   local id="$1" vol target
-  rd_docker inspect "$id" \
-    --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}{{end}}' \
+  rdc_volume_mounts "$id" \
     | while read -r vol target; do
         [ -n "$vol" ] || continue
         case " ${SHARED_VOLUMES} " in
@@ -359,41 +381,49 @@ rdc_restart() {
   rdc_for_each_selected rdc_restart_one
 }
 
+# The unpushed-work guard, for one container, on every engine: the module of devcontainer_config
+# that walks every repository in the workspace runs inside the container from its source on standard
+# input (workspace-guard), so what runs is this checkout's copy and not the container's. A status
+# of 0 is clean, 1 is work that exists nowhere else, and anything else is a workspace that could
+# not be looked at, which is never taken for a clean one.
 rdc_check_one() {
-  local id state dirty ahead
-  id="$1"
+  local id="$1" state name report status=0
+  name="$(rdc_container_name "$id")"
   state="$(rdc_container_state "$id")"
   if [ "$state" != "running" ]; then
-    rd_log "$(rdc_container_name "$id") is '${state}', starting it to inspect the checkout"
+    rd_log "${name} is '${state}', starting it to inspect the workspace"
     rd_docker start "$id" > /dev/null
   fi
 
-  dirty="$(rdc_exec "$id" git -C "${CONTAINER_WORKSPACE}" status --porcelain)"
-  ahead="$(rdc_exec_probe "$id" git -C "${CONTAINER_WORKSPACE}" log --oneline '@{upstream}..HEAD' 2> /dev/null || true)"
-
-  if [ -z "$dirty" ] && [ -z "$ahead" ]; then
-    rd_ok "checkout in $(rdc_container_name "$id")'s volume is clean and pushed, safe to destroy"
-    return 0
-  fi
-  local lines
-  lines=()
-  [ -z "$ahead" ] || lines+=("unpushed commits:" "$(rd_quote "$ahead")" "")
-  [ -z "$dirty" ] || lines+=("uncommitted changes:" "$(rd_quote "$dirty")" "")
-  lines+=(
-    "A rebuild re-clones from origin, so none of this comes back. Push it from inside"
-    "the container, then retry:"
-    "  ${RD_BOLD}docker exec -u ${CONTAINER_USER} $(rdc_container_name "$id") git -C ${CONTAINER_WORKSPACE} push${RD_RESET}"
-    ""
-    "Or destroy it deliberately:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
-  )
-  rd_fail "The volume holds work that exists nowhere else" "${lines[@]}"
+  report="$(PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli workspace-guard \
+    --container "$id" --user "$CONTAINER_USER" --workspace "$CONTAINER_WORKSPACE")" || status=$?
+  case "$status" in
+    0)
+      rd_ok "the workspace of ${name} holds nothing that exists nowhere else, safe to destroy"
+      rd_quote "$report"
+      ;;
+    1)
+      rd_fail "The workspace of ${name} holds work that exists nowhere else" \
+        "$(rd_quote "$report")" \
+        "" \
+        "A rebuild seeds a fresh volume, so none of this comes back. Push it from inside the" \
+        "container, from each repository named above, then retry:" \
+        "  ${RD_BOLD}$(rdc_make exec)${RD_RESET}" \
+        "" \
+        "Or destroy it deliberately:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
+      ;;
+    *)
+      rd_fail "The workspace of ${name} could not be inspected (the guard ended with status ${status})" \
+        "Work in it may exist nowhere else, so it is not taken for clean. The reason is in the" \
+        "output above. The container has to be running, with git and python3 in it:" \
+        "  ${RD_BOLD}$(rdc_make start)${RD_RESET}" \
+        "" \
+        "Or destroy it without looking:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
+      ;;
+  esac
 }
 
 rdc_check() {
-  if [ "$(rdc_backend)" != "remote" ]; then
-    rd_ok "local backend, the container shares this working tree, nothing to check"
-    return 0
-  fi
   rdc_for_each_selected rdc_check_one
 }
 
@@ -803,9 +833,9 @@ rdc_seed_volume() {
 
 # The volume that holds a profile's Claude state. A build that finds it keeps what it holds, because
 # Claude's login and history are worth more than the container, and the label says that it holds
-# state that outlives the container (the targets that remove a container's volumes do not read it
-# yet). A volume is made owned by root and the container user is not root, so the ownership is set
-# on every build, which also repairs a volume that an earlier build made and did not finish.
+# state that outlives the container: a rebuild keeps it, and only a clean removes it. A volume is
+# made owned by root and the container user is not root, so the ownership is set on every build,
+# which also repairs a volume that an earlier build made and did not finish.
 rdc_ensure_claude_volume() {
   local volume="$CLAUDE_VOLUME"
   if docker volume inspect "$volume" > /dev/null 2>&1; then
@@ -1229,8 +1259,23 @@ mv -n \"\$incoming\" '${dir}/${commit}'
   rdc_prune_vscode_servers "$id" "$dir" "$commit"
 }
 
+# Removes the server builds nothing is running, but only when no other container mounts the volume
+# they are in (decision D9). One volume pair serves every container on an engine, so a build this
+# container has no process for may be the one another container, or a window another machine opened
+# on it, runs from. With no named volume at `dir` there is no asking who else mounts it, so nothing
+# is removed then either.
 rdc_prune_vscode_servers() {
-  local id="$1" dir="$2" keep="$3" build removed=0
+  local id="$1" dir="$2" keep="$3" build removed=0 volume others
+  volume="$(rdc_volume_at "$id" "$dir")"
+  if [ -z "$volume" ]; then
+    rd_log "not pruning the server builds in ${dir}, no named volume is mounted there to ask about"
+    return 0
+  fi
+  others="$(rdc_other_mounters "$id" "$volume")"
+  if [ -n "$others" ]; then
+    rd_log "not pruning the server builds in volume ${volume}, it is mounted by $(printf '%s' "$others" | tr '\n' ' ')as well"
+    return 0
+  fi
   while IFS= read -r build; do
     [ -n "$build" ] || continue
     [ "$build" != "$keep" ] || continue
@@ -1246,21 +1291,14 @@ rdc_prune_vscode_servers() {
   [ "$removed" -eq 0 ] || rd_ok "pruned ${removed} unused server build(s) from the volume"
 }
 
+# The window is opened on the container by its name and the engine's context, on every engine: the
+# container is on an engine, not in a folder of this machine, so what names it is the same for all.
 rdc_reopen() {
-  local id name workspace authority
+  local id name workspace authority authority_context
   id="$(rdc_require_container)"
 
   rdc_seed_vscode_server "$id"
   name="$(rdc_container_name "$id")"
-
-  if [ "$(rdc_backend)" != "remote" ]; then
-    rd_require_cmd "$VSCODE_CLI" "Install the VS Code 'code' command: Command Palette > Shell Command: Install 'code' command in PATH"
-    workspace="$(rdc_workspace_folder)"
-    rd_log "opening ${REPO_ROOT} in its container"
-    "$VSCODE_CLI" --folder-uri "vscode-remote://dev-container+$(printf '%s' "$REPO_ROOT" | od -A n -t x1 | tr -d ' \n')${workspace}"
-    rd_ok "VS Code opening, the window attaches to '${name}'"
-    return 0
-  fi
 
   rd_require_cmd "$VSCODE_CLI" "Install the VS Code 'code' command: Command Palette > Shell Command: Install 'code' command in PATH"
   # The authority must name the engine this run addresses, not whichever
@@ -1268,7 +1306,6 @@ rdc_reopen() {
   # opened against the active context attaches to the wrong engine's
   # container. Unset, rd_engine_context prints nothing and the active context
   # is exactly what it always was.
-  local authority_context
   authority_context="$(rd_engine_context)"
   [ -n "$authority_context" ] || authority_context="$(docker context show)"
   authority="$(printf '{"containerName":"/%s","settings":{"context":"%s"}}' \
@@ -1285,9 +1322,9 @@ rdc_exec_shell() {
   # removed: the container is where work happens, and the host deliberately has
   # no human access path left.
   #
-  # Named rdc_exec_shell, not rdc_exec: that name is already taken above by the
-  # non-interactive helper rdc_check and others use to run a single command in
-  # a container and capture its output.
+  # Named rdc_exec_shell, not rdc_exec_probe: that name is already taken above by
+  # the non-interactive helper the verify and seed steps use to run a single
+  # command in a container and capture its output.
   local id
   id="$(rdc_require_container)" || exit $?
   docker exec -it "$id" "$CONTAINER_SHELL" \
@@ -1502,6 +1539,12 @@ rdc_build() {
   rdc_status
 }
 
+# The label of a volume that holds state outliving the container, and what it says it holds; empty
+# for any other volume.
+rdc_persist_label() {
+  rd_docker volume inspect --format "{{index .Labels \"${PERSIST_LABEL_KEY}\"}}" "$1"
+}
+
 # One container's teardown: guards, container, its private volumes, then the
 # image only when no surviving container still uses it. Several containers
 # of this project share one image, so an unconditional rmi would either
@@ -1509,8 +1552,11 @@ rdc_build() {
 # it succeeded, strand the sibling without its image; the ancestor probe
 # runs after this container's removal so the probe cannot count the
 # container being torn down.
+#
+# $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
+# (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local id="$1" name image volumes
+  local persist="$1" id="$2" name image volumes
   if [ "${FORCE:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -1524,37 +1570,56 @@ rdc_clean_one() {
   rd_log "removing container ${name}"
   rd_docker rm -f "$id" > /dev/null
 
-  local vol
+  local vol label removed="" held=""
   for vol in $volumes; do
-    rd_log "removing volume ${vol}"
+    label="$(rdc_persist_label "$vol")"
+    if [ -n "$label" ] && [ "$persist" = "keep" ]; then
+      rd_log "keeping volume ${vol}, labeled ${PERSIST_LABEL_KEY}=${label}: it holds state that outlives the container"
+      held+=" ${vol}"
+      continue
+    fi
+    if [ -n "$label" ]; then
+      rd_log "removing volume ${vol}, labeled ${PERSIST_LABEL_KEY}=${label}: the state it holds goes with it"
+    else
+      rd_log "removing volume ${vol}"
+    fi
     rd_docker volume rm "$vol" > /dev/null
+    removed+=" ${vol}"
   done
 
-  local kept=""
+  local image_note=""
   if [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
-    kept=", the image was kept (another container still uses it)"
+    image_note=", the image was kept (another container still uses it)"
   else
     rd_log "removing image ${image}"
     rd_docker rmi "$image" > /dev/null
   fi
 
-  rd_ok "torn down ${name}; shared volumes (${SHARED_VOLUMES}) and the VS Code server cache were kept${kept}"
+  rd_ok "torn down ${name}; volumes removed:${removed:- none}; kept:${held:- none}, with the shared volumes (${SHARED_VOLUMES}) and the VS Code server cache${image_note}"
 }
 
+# Removes a volume a container no longer holds, when it exists.
+rdc_remove_orphan_volume() {
+  local volume="$1" what="$2"
+  if docker volume inspect "$volume" > /dev/null 2>&1; then
+    rd_log "removing orphaned ${what} volume ${volume}"
+    rd_docker volume rm "$volume" > /dev/null
+  fi
+}
+
+# The teardown of the selected container, or of the volumes it left when there is none. $1 is `keep`
+# or `remove`, as in rdc_clean_one: it decides whether the profile's Claude state volume is taken.
 rdc_clean() {
-  local existing orphan
+  local persist="$1" existing
   existing="$(rdc_container_ids)"
   if [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
     rd_log "no container for profile '${PROFILE:-<none>}'"
-    orphan="$WORKSPACE_VOLUME"
-    if docker volume inspect "$orphan" > /dev/null 2>&1; then
-      rd_log "removing orphaned workspace volume ${orphan}"
-      rd_docker volume rm "$orphan" > /dev/null
-    fi
+    rdc_remove_orphan_volume "$WORKSPACE_VOLUME" workspace
+    [ "$persist" = "keep" ] || rdc_remove_orphan_volume "$CLAUDE_VOLUME" "Claude state"
     rd_ok "nothing left to remove"
     return 0
   fi
-  rdc_for_each_selected rdc_clean_one
+  rdc_for_each_selected rdc_clean_one "$persist"
 }
 
 rdc_rebuild() {
@@ -1562,7 +1627,7 @@ rdc_rebuild() {
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
   fi
-  rdc_clean
+  rdc_clean keep
   rdc_build
 }
 
@@ -1698,7 +1763,7 @@ case "$RDC_COMMAND" in
   exec) rdc_require_docker && rdc_exec_shell ;;
   push-creds) rdc_require_docker && rdc_push_creds ;;
   verify) rdc_require_docker && rdc_verify_container ;;
-  clean) rdc_require_docker && rdc_clean ;;
+  clean) rdc_require_docker && rdc_clean remove ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
   *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|clean|rebuild>" ;;
 esac

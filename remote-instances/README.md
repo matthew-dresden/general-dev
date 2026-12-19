@@ -300,13 +300,18 @@ certificate modules).
 
 ## Choosing which instance a command acts on
 
-Every make target that reaches the remote engine accepts `INSTANCE`:
+Every make target that reaches an instance without naming a container accepts
+`INSTANCE`:
 
 ```sh
-INSTANCE=personal make build
-INSTANCE=personal make status
+INSTANCE=personal make connect-start
+INSTANCE=personal make instance-status
 INSTANCE=personal make push-secrets
 ```
+
+A target that acts on a container takes `PROFILE=<name>` instead, and the
+profile's `engine` field, `{"instance": "personal"}`, names the instance
+([profiles.md](../docs/profiles.md#selecting-a-profile)).
 
 The name is resolved once per invocation, by
 `devcontainer_config.cli resolve-instance`, which owns the resolution order:

@@ -476,6 +476,18 @@ def test_the_lint_section_names_the_one_scope_narrower_than_every_tracked_file()
     )
     assert "bandit" in section and "tests/" in section, "the bandit exclusion is not named"
     assert "#66" in section, "the bandit exclusion of tests/ is not tied to its issue"
+    assert "mypy runs over every tracked Python file" in section, (
+        "the section does not say what mypy covers"
+    )
     assert "`devcontainer_config` and `gd_kit` packages" not in section, (
         "the section still says mypy checks only two packages"
+    )
+
+
+def test_the_lint_section_lists_the_seeded_type_error_the_policy_test_pins() -> None:
+    text = collapse(_read("docs/devcontainer.md"))
+    start = text.index("`tests/test_lint_rules_intact.py` pins this")
+    bullet = text[start : text.index("Installing is idempotent")]
+    assert "type error" in bullet, (
+        "the pinned seeds omit the type error in each kind of Python file"
     )

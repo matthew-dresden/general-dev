@@ -109,6 +109,25 @@ def _is_shell_script(root: Path, relative: str) -> bool:
         return _SHELL_SHEBANG.match(handle.readline(200)) is not None
 
 
+_PYTHON_SHEBANG = re.compile(rb"#!.*\bpython")
+
+
+def _suffixless_python_scripts(root: Path = _ROOT) -> list[str]:
+    """The tracked files with no `.py` suffix whose first line is a Python shebang.
+
+    `TYPE_FILES` is every tracked `*.py`, so such a file would escape mypy.
+    """
+    found: list[str] = []
+    for name in _tracked(root):
+        path = root / name
+        if name.endswith(".py") or path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as handle:
+            if _PYTHON_SHEBANG.match(handle.readline(200)):
+                found.append(name)
+    return found
+
+
 def _shell_scripts(root: Path = _ROOT) -> list[str]:
     return [name for name in _tracked(root) if _is_shell_script(root, name)]
 
@@ -639,6 +658,10 @@ def test_no_tracked_file_carries_an_inline_suppression() -> None:
         "# pragma: no cover",
         "# pylint: disable=unused-import",
         "# fmt: off",
+        "# mypy: allow-untyped-defs",
+        "# mypy: strict=False",
+        "# mypy: disable-error-code=misc",
+        "# mypy: ignore-errors",
     ],
 )
 def test_the_python_scan_reports_a_directive_in_a_comment(comment: str) -> None:
@@ -867,6 +890,23 @@ def type_check_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str
     home directory, which a scratch checkout's name would litter.
     """
     return {"UV_PROJECT_ENVIRONMENT": str(tmp_path_factory.mktemp("lint-types-env") / "venv")}
+
+
+def test_no_tracked_python_script_escapes_the_type_check_for_want_of_a_suffix() -> None:
+    assert _suffixless_python_scripts() == []
+
+
+def test_the_suffixless_script_check_finds_a_python_shebang(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "tool").write_text("#!/usr/bin/env python3\nprint(1)\n", encoding="utf-8")
+    (root / "other").write_text("#!/usr/bin/python\n", encoding="utf-8")
+    (root / "run").write_text("#!/bin/sh\necho 1\n", encoding="utf-8")
+    (root / "module.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+    (root / "notes.txt").write_text("python is not a shebang here\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True, env=hermetic_git_env(os.environ))
+    subprocess.run(["git", "add", "."], cwd=root, check=True, env=hermetic_git_env(os.environ))
+    assert _suffixless_python_scripts(root) == ["other", "tool"]
 
 
 def test_a_clean_checkout_passes_the_type_check(

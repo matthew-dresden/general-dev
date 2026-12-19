@@ -20,10 +20,11 @@ and recorded verbatim, by the human operator, never on this skill's own
 behalf. A confirmation taken before the work-loss evidence exists is not a
 confirmation this skill may act on.
 
-Container-level teardown is never this skill's scope: `make clean` and
-`make rebuild` belong to `gd-container-lifecycle`, and an ambiguous "tear it
-down" is resolved by stating the boundary and asking which was meant, never
-by acting at the smaller scope by default.
+Container-level teardown is never this skill's scope: cleaning or rebuilding a
+profile's container (`make clean PROFILE=<name>` and
+`make rebuild PROFILE=<name>`) belongs to `gd-container-lifecycle`, and an
+ambiguous "tear it down" is resolved by stating the boundary and asking which was
+meant, never by acting at the smaller scope by default.
 
 ## Invocation map
 

@@ -33,12 +33,16 @@ configuration, secrets, container state and drift.
 Unlike `gd-instance-list` and `gd-env-setup-remote`, this skill takes no
 `INSTANCE=<name>` argument and asks nothing of its own: every check below reads
 whichever backend is currently active (`rdc_backend`, `docker context show`) and
-the profile the run selects. Delegating to
-`gd-instance-list` can still surface engine's own one question (which instance,
-only when Section 4.1.1 resolution is ambiguous, and only on a remote backend);
-that question belongs to `gd-instance-list`, not to this skill, so it does not
-appear in a `## Questions` list here and this skill's own roster entry in
-Section 4.2 correctly reads `Nothing` under `Asks`.
+the profile the invocation names, `PROFILE=<name>`, which it passes on every
+target that acts on a profile. The secrets and container-state groups need that
+profile; a run that names none reports those two groups as `NOT RUN`, naming
+`make profile-list` as the place the operator finds one, and never asks for it
+(`gd-profile-doctor` is the skill that diagnoses one profile end to end).
+Delegating to `gd-instance-list` can still surface engine's own one question
+(which instance, only when Section 4.1.1 resolution is ambiguous, and only on a
+remote backend); that question belongs to `gd-instance-list`, not to this skill,
+so it does not appear in a `## Questions` list here and this skill's own roster
+entry in Section 4.2 correctly reads `Nothing` under `Asks`.
 
 `gd-env-doctor` reports; it does not act. Section 4.2's interaction contract,
 "Where a skill cannot act itself, it states the exact command, waits, then
@@ -65,19 +69,20 @@ operator (or the named skill) to run, never a run of this skill's own
     (`## Report shape`), never restated.
 - Configuration
   - What this skill runs: The `shell.env` credential-shape scan of `## Findings`
-  - Notes: Read-only; the remedy names `make creds-init` and a hand edit of
-    `shell.env`.
+  - Notes: Read-only; the remedy names `make creds-init PROFILE=<name>` and a
+    hand edit of `shell.env`.
 - Secrets
-  - What this skill runs: The four hostcreds checks of `## Findings`
-  - Notes: Read-only; remedies name `make init`, `make creds-init`,
-    `make push-creds` and `make verify-container`.
+  - What this skill runs: The four secrets checks of `## Findings`, for
+    `PROFILE=<name>`
+  - Notes: Read-only; remedies name `make init`, `make creds-init PROFILE=<name>`,
+    `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`.
 - Container state
-  - What this skill runs: `make status` and `make check`
+  - What this skill runs: `make status` and `make check PROFILE=<name>`
   - Notes: The two dispatch reads `## Findings`' container-state group is built
-    on; remedies name `make up`, `make build` and `make clean FORCE=1` for the
-    operator. When the question spans engines rather than the active one,
-    `make list-containers` is the fleet read `gd-container-verify`'s own map
-    carries.
+    on; remedies name `make up PROFILE=<name>`, `make build PROFILE=<name>` and
+    `make clean PROFILE=<name> FORCE=1` for the operator. When the question
+    spans engines rather than the active one, `make list-containers` is the
+    fleet read `gd-container-verify`'s own map carries.
 - Drift
   - What this skill runs: The host-against-container hooks comparison; the other
     five findings report `NOT RUN`
@@ -106,9 +111,9 @@ looks like.
 Section 5.2 makes `shell.env`'s content a rule of the file, not a
 suggestion: "Phase 1 changes only what it is allowed to contain: identity
 and configuration, never a credential." `verify` already owns whether the
-three private files are complete, placeholder-free and internally
+two private files are complete, placeholder-free and internally
 consistent (spec Section 4.5), which is exactly `gd-instance-list`'s
-own check "the three files complete and consistent" (its `## Checks` item,
+own check "the two files complete and consistent" (its `## Checks` item,
 Section 4.2.1), so this skill carries that result forward from the engine
 verdict above rather than calling `verify.verify_all` a second time and
 restating it under a different name (AC-FUNC-003). The one configuration
@@ -123,12 +128,13 @@ place:
     restricted to the credential-bearing detectors: every entry of
     `gd_kit.secrets_scan.GENERIC_DETECTORS` whose `printable` is false, and the
     `hostcreds-value` detector `devcontainer_config.secrets.source_detectors`
-    builds from the resolved hostcreds values. The entries whose `printable` is
-    true find data `shell.env` legitimately carries as configuration, such as a
-    resolved AWS account or instance identifier, so flagging one would be a
-    false positive by design. `shell-env-line`, the other detector
-    `source_detectors` builds, is excluded too: it needs a comparison source
-    this scan is not a comparison against.
+    builds from the keychain secrets of every profile under `GD_PROFILES_DIR`,
+    which is zero profiles when that variable is not set. The entries whose
+    `printable` is true find data `shell.env` legitimately carries as
+    configuration, such as a resolved AWS account or instance identifier, so
+    flagging one would be a false positive by design. `shell-env-line`, the
+    other detector `source_detectors` builds, is excluded too: it needs a
+    comparison source this scan is not a comparison against.
   - Remedy: Name the secret the value belongs to (the `hostcreds-value`
     finding names the credential), add it to the secrets of the profile and
     store it with `make creds-init PROFILE=<name>` (never on a command line),
@@ -142,16 +148,17 @@ place:
 
 ### Secrets
 
-The hostcreds mechanism is the only credential path this skill checks: the
-secrets the profile declares, the keychain items they name, and the credentials
-the container actually received. Every check names an exact
-remedy, never a fallback: a credential that cannot be resolved fails
-`make push-creds` outright, and this skill reports that fact rather than
-probing a second store.
+The profile is the only credential path this skill checks: the secrets the
+profile declares, the keychain items they name, and the credentials the
+container actually received. Every check names an exact remedy, never a
+fallback: a credential that cannot be resolved fails
+`make push-creds PROFILE=<name>` outright, and this skill reports that fact
+rather than probing a second store.
 
 - The profile loads
   - Source: `gd_kit.profile.load_profile`, exercised read-only by
-    `make profile-check PROFILE_FILE=<path>`
+    `make profile-check PROFILE_FILE=<path>`, with `make profile-validate
+    PROFILE=<name>` adding what this machine must hold
   - Remedy: An invalid profile fails with one line for each problem, naming the
     file and the place in it; a missing one is named by the selection that
     fails. Fix the profile, then re-run `gd-env-doctor`.
@@ -165,13 +172,13 @@ probing a second store.
     `gd-env-doctor`.
 - Every item the profile declares reached the container
   - Source: `make verify-container PROFILE=<name>` (the container-side check
-    `make push-creds` delivers: each file's mode and content, `gh` and the git
-    store for each account)
-  - Remedy: A credential that failed to resolve failed `make push-creds` naming
-    itself and its remedy (an expired SSO session for `aws.export`, remedied by
-    `aws sso login`, or a missing keychain item, remedied by
-    `make creds-init PROFILE=<name>`); fix it, re-push, then re-run
-    `gd-env-doctor`. A container is never shipped a subset of the profile.
+    `make push-creds PROFILE=<name>` delivers: each file's mode and content, `gh`
+    and the git store for each account)
+  - Remedy: A credential that failed to resolve failed
+    `make push-creds PROFILE=<name>` naming itself and its remedy (an expired SSO
+    session for `aws.export`, remedied by `aws sso login`, or a missing keychain
+    item, remedied by `make creds-init PROFILE=<name>`); fix it, re-push, then
+    re-run `gd-env-doctor`. A container is never shipped a subset of the profile.
 - Every secret name is a valid environment-variable identifier
   - Source: Every secret name cross-checked against the identifier rule the
     profile loader itself enforces (`gd_kit.profile.secret_entry.name_problem`)
@@ -183,25 +190,28 @@ probing a second store.
 
 Section 3.3 names `rdc_container_ids` and `rdc_require_container`
 (`container.sh`) as the container-resolution primitives every skill reuses
-rather than reinventing; this skill's container-state findings read `make
-status` and `make check`, the two existing dispatch targets already built
-on those primitives, rather than a new resolution scheme.
+rather than reinventing; this skill's container-state findings read
+`make status` and `make check PROFILE=<name>`, the two existing dispatch targets
+already built on those primitives, rather than a new resolution scheme.
 
 - A container, image and volumes exist for the active backend
   - Source: `make status` (`container.sh`'s `rdc_status`, itself built on
-    `rdc_container_ids`, `docker inspect` and `rdc_project_volumes`)
+    `rdc_container_ids`, `docker inspect` and `rdc_project_volumes`), which lists
+    every container of the project with the profile that built it
   - Remedy: When none exists, `rdc_require_container`'s own condition applies
     verbatim:
-    `"No container for project '<PROJECT_NAME>' exists on context '<context>'"`.
-    Build one with `make up` (builds, starts and opens it) or `make build`
-    (builds it and stops there), then re-run `gd-env-doctor`.
+    `"No container for profile '<name>' exists on context '<context>'"`.
+    Build one with `make up PROFILE=<name>` (builds, starts and opens it) or
+    `make build PROFILE=<name>` (builds it and stops there), then re-run
+    `gd-env-doctor`.
 - The container's workspace volume holds no uncommitted or unpushed work
-  - Source: `make check` (`container.sh`'s `rdc_check`), which runs the
-    workspace guard (`python3 -m devcontainer_config.cli workspace-guard`) in
-    the container on every engine, the local one included, since a local
-    container holds its own clone in a volume rather than the host's working
-    tree. The guard walks every repository under the container's workspace and
-    reports each finding with that repository's path. This differs from
+  - Source: `make check PROFILE=<name>` (`container.sh`'s `rdc_check`), which
+    runs the workspace guard
+    (`python3 -m devcontainer_config.cli workspace-guard`) in the container on
+    every engine, the local one included, since a local container holds its own
+    clone in a volume rather than the host's working tree. The guard walks every
+    repository under the container's workspace and reports each finding with
+    that repository's path. This differs from
     `gd-instance-list`'s own remote-only check "no unpushed work in the
     volume" (Section 4.2.1): that check inspects only unpushed commits, over the
     resolved remote context, and only as the last of a chain of prior remote
@@ -212,10 +222,10 @@ on those primitives, rather than a new resolution scheme.
     instance and port-forward checks ahead of it. A workspace it could not
     inspect is a failure here, never an `ok`.
   - Remedy: `rdc_check_one`'s own remedy, verbatim in substance: push from
-    inside the container (`make exec`, then `git push` in each repository the
-    finding names) since a rebuild seeds a fresh volume and none of this comes
-    back, or destroy it deliberately with `make clean FORCE=1`. Then re-run
-    `gd-env-doctor`.
+    inside the container (`make exec PROFILE=<name>`, then `git push` in each
+    repository the finding names) since a rebuild seeds a fresh volume and none
+    of this comes back, or destroy it deliberately with
+    `make clean PROFILE=<name> FORCE=1`. Then re-run `gd-env-doctor`.
 
 ### Drift
 
@@ -234,7 +244,7 @@ by side:
     4.5 already gives `verify` the "written configuration is complete"
     responsibility this comparison extends.
   - Remedy: Once implemented: re-render with `gd-env-setup-local` or
-    `gd-env-setup-remote` (moving the three existing private files aside first,
+    `gd-env-setup-remote` (moving the two existing private files aside first,
     since the setup skills always call `render.write_all` with
     `overwrite=False`, so it refuses and names every existing path rather than
     replacing one already on disk), then re-run `gd-env-doctor`.
@@ -327,10 +337,10 @@ by side:
    finding it can.
 2. Configuration: run the credential-shape scan against `shell.env`
    described in `## Findings`.
-3. Secrets: run the four hostcreds checks described in `## Findings`
-   (manifest loads, every keychain item exists, every entry reached the
+3. Secrets: run the four secrets checks described in `## Findings`
+   (the profile loads, every keychain item exists, every item reached the
    container, every name is a valid identifier).
-4. Container state: run `make status` and `make check`.
+4. Container state: run `make status` and `make check PROFILE=<name>`.
 5. Drift: run the host-against-container hooks comparison. Report the other five
    drift findings as `NOT RUN`, each naming the module a future work unit will
    extend to own it, per `## Findings`.
@@ -362,7 +372,7 @@ a failure into a fabricated `ok`, so the same `NOT RUN` discipline this
 document's own drift findings follow applies here too.
 
 ```console
-$ gd-env-doctor
+$ gd-env-doctor PROFILE=<name>
 ENGINE      4 checks ok, 2 NOT RUN
             (disk headroom, HOST_PROXY agrees with a reachable proxy)
 
@@ -382,10 +392,10 @@ SECRETS
 
 CONTAINER STATE
   container, image and volumes exist
-      ok       general-dev  [running]
+      ok       general-dev-<name>  [running]
   no uncommitted or unpushed work in the volume
-      ok       the workspace of general-dev holds nothing that exists
-               nowhere else, safe to destroy
+      ok       the workspace of general-dev-<name> holds nothing that
+               exists nowhere else, safe to destroy
 
 DRIFT
   every .example variable is present in the rendered file
@@ -413,8 +423,8 @@ on an earlier finding succeeding.
 ## What this skill fixes itself
 
 None. `gd-env-doctor` reports; it never writes a file, never creates or destroys
-a docker context, never edits `shell.env`, and never touches the hostcreds
-manifest or the keychain. Every remedy in `## Findings` names the exact operator
+a docker context, never edits `shell.env`, and never edits a profile or touches
+the keychain. Every remedy in `## Findings` names the exact operator
 command or skill invocation that fixes the condition instead.
 
 ## Failure semantics
@@ -473,7 +483,8 @@ command or skill invocation that fixes the condition instead.
 - Section 4.2.1 and 4.2.2: the thirteen checks this skill delegates by
   reference rather than restating, and the failure-semantics table this
   document's own `## Failure semantics` list instantiates.
-- The hostcreds mechanism (`devcontainer_config.hostcreds`,
+- The profile and the hostcreds mechanism that pushes it
+  (`devcontainer_config.hostcreds`, `docs/profiles.md`, and
   `docs/environment-files.md`'s "Host credentials" section): the secrets
   contract and value discipline `## Findings`' secrets group checks
   against.

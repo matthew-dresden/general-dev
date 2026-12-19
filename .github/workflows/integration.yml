@@ -1,12 +1,12 @@
 # SSH engine integration: the SSH-engine lifecycle exercised against a REAL
 # ssh+docker endpoint built ephemerally on this runner.
 #
-# This workflow is deliberately SEPARATE from ci.yml. The hermetic suite
-# (`make lint` + `make test`) must stay hermetic: no docker, no network, no
-# ssh. This job needs all three -- the runner's own docker daemon plays the
-# remote engine, an sshd container carries the docker CLI with the runner's
-# socket mounted read-write, and every docker call the lifecycle makes rides
-# an `ssh -N -L` forward into that container. Nothing here is checked in: the
+# This workflow is deliberately SEPARATE from ci.yml. `make test` installs
+# nothing and uses no docker, and the lint policy tests download the linters on
+# their first run. This job needs docker, ssh and the network -- the runner's
+# own docker daemon plays the remote engine, an sshd container carries the
+# docker CLI with the runner's socket mounted read-write, and every docker call
+# the lifecycle makes rides an `ssh -N -L` forward into that container. Nothing here is checked in: the
 # SSH keypair is generated per run, the sshd image is built inline, and no
 # repository secret is read, so this job can only fail when the ssh/docker
 # machinery itself is broken -- never for want of secrets.

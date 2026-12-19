@@ -3,7 +3,7 @@
 # Runs the real lifecycle against a disposable instance in eastus: provision,
 # converge, publish, tunnel, daemon handshake, power cycle, teardown, and a
 # zero-residue check. Costs real money for the duration of the run (a cheap
-# VM plus relay listener-hours); it exists because the hermetic suite can fake
+# VM plus relay listener-hours); it exists because the unit suite can fake
 # az but cannot fake Azure.
 #
 # Authentication is OIDC federation, not a stored client secret: an app

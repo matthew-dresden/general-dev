@@ -172,6 +172,8 @@ def test_a_branch_with_no_upstream_is_a_finding(tmp_path: Path) -> None:
     assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)]
     (finding,) = report.findings
     assert "feature" in finding.summary
+    assert "has no upstream" in finding.summary
+    assert "no longer exists" not in finding.summary, "it never had one to lose"
 
 
 def test_a_branch_whose_upstream_is_gone_is_a_finding(tmp_path: Path) -> None:
@@ -188,6 +190,7 @@ def test_a_branch_whose_upstream_is_gone_is_a_finding(tmp_path: Path) -> None:
     )
     (finding,) = report.findings
     assert "feature" in finding.summary
+    assert "no longer exists" in finding.summary
 
 
 def test_a_branch_another_remote_ref_holds_is_a_no_upstream_finding_and_nothing_more(

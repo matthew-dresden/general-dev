@@ -558,6 +558,29 @@ def test_load_manifest_rejects_label_values_with_unsafe_characters(
     assert "service" in message
 
 
+@pytest.mark.parametrize("label", ["service", "account"])
+@pytest.mark.parametrize(
+    "character", ["\x00", "\t", "\x1b", "\x85", "\u2028", "\u2029", "\u200b", "\xa0"], ids=repr
+)
+def test_load_manifest_rejects_a_label_with_a_character_that_does_not_print(
+    tmp_path: Path, label: str, character: str
+) -> None:
+    """The rule for a label is shared with the profile, so the manifest refuses the same."""
+    hc = _import_hostcreds()
+    value = f"devcontainer/x{character}y"
+    _write_manifest(
+        tmp_path,
+        hc.MANIFEST_FILENAME,
+        json.dumps({"TOKEN": {"source": "keychain", label: value}}),
+    )
+    with pytest.raises(hc.ManifestError) as excinfo:
+        hc.load_manifest(tmp_path)
+    message = str(excinfo.value)
+    assert "TOKEN" in message
+    assert label in message
+    assert value not in message
+
+
 def test_load_manifest_reports_every_problem_in_one_error(tmp_path: Path) -> None:
     """Fail fast and completely: three broken entries surface in one
     ManifestError, not three push-creds runs.

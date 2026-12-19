@@ -319,3 +319,15 @@ def test_a_helper_reached_only_as_the_attribute_of_another_module_is_dead() -> N
     other = "def report(model, names):\n    return model._listed(names)\n"
 
     assert _unused_private_functions({_MODEL: _LISTED, _VALIDATE: other}) == [f"{_MODEL}:_listed"]
+
+
+def test_a_helper_another_module_defines_and_imports_from_a_third_module_is_not_a_use() -> None:
+    """Only an import from the module that defines the function counts, not one of its name."""
+    other = "gd_kit.profile.other"
+    sources = {
+        _MODEL: _LISTED,
+        other: _LISTED,
+        _VALIDATE: f"from {other} import _listed\n" + _REPORT,
+    }
+
+    assert _unused_private_functions(sources) == [f"{_MODEL}:_listed"]

@@ -354,7 +354,7 @@ def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> No
 
     assert (
         "refuses to turn auto-merge on unless the declared ruleset is active, targets branches, "
-        "includes `~DEFAULT_BRANCH` without excluding it and requires at least one status check"
+        "includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check"
     ) in bullet
 
 

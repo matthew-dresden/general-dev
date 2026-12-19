@@ -230,19 +230,19 @@ def _row_tool_names(row: str) -> list[str]:
     return [name.strip() for name in match.group(1).split(",")]
 
 
-def _install_hint(makefile_text: str, tool: str) -> str:
-    """The real `Install it: ...` text the `test:` recipe's guard prints for `tool`.
+def _install_hint(makefile_text: str, tool: str, recipe: str | None = None) -> str:
+    """The real `Install it: ...` text the guard of `recipe` prints for `tool`.
 
-    Read out of the recipe body's `case` dispatch (not repeated as a literal
-    here), then resolved through `_resolve_make_refs` against the same
-    `TEST_INSTALL_HINT_<tool>` variable the PREREQUISITES row reads, so a test
-    asserting on this string can never fall out of sync with what the guard
-    actually prints.
+    `recipe` is the body of the `test:` recipe unless a caller names another, the `coverage:`
+    recipe, which carries its own copy of the guard. Read out of the recipe body's `case`
+    dispatch (not repeated as a literal here), then resolved through `_resolve_make_refs` against
+    the same `TEST_INSTALL_HINT_<tool>` variable the PREREQUISITES row reads, so a test asserting
+    on this string can never fall out of sync with what the guard actually prints.
     """
-    recipe = _test_recipe_body(makefile_text)
+    body = _test_recipe_body(makefile_text) if recipe is None else recipe
     pattern = re.compile(re.escape(tool) + r"\)\s+hint=\"(.+?)\"\s*;;")
-    match = pattern.search(recipe)
-    assert match is not None, f"no install hint found for {tool!r} in the test recipe's guard"
+    match = pattern.search(body)
+    assert match is not None, f"no install hint found for {tool!r} in the recipe's guard"
     return _resolve_make_refs(makefile_text, match.group(1))
 
 
@@ -557,6 +557,26 @@ def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path:
     assert hint in combined, f"the failure output must carry the install command for {tool!r}"
     assert "passed" not in combined and "failed" not in combined, (
         "pytest must never run (partially or fully) when a prerequisite tool is missing"
+    )
+
+
+@pytest.mark.parametrize("tool", TEST_PREREQUISITE_TOOLS)
+def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path: Path) -> None:
+    """The coverage run has its own copy of the guard, so each of its arms is run, jq included."""
+    makefile_text = _makefile_text()
+    hint = _install_hint(makefile_text, tool, _coverage_recipe_body(makefile_text))
+    env = dict(os.environ)
+    env["PATH"] = _minimal_path_missing_tool(tool, tmp_path)
+
+    result = _run_make("coverage", env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
+
+    combined = result.stdout + result.stderr
+    assert result.returncode != 0, f"make coverage must fail fast when {tool!r} is absent"
+    assert tool in combined, f"the failure output must name the missing tool {tool!r}"
+    assert hint, f"the coverage guard prints no install command for {tool!r}"
+    assert hint in combined, f"the failure output must carry the install command for {tool!r}"
+    assert "passed" not in combined and "failed" not in combined, (
+        "pytest must never run when a prerequisite tool is missing"
     )
 
 

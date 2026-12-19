@@ -87,7 +87,7 @@ QUALITY
   make lint-types         host    mypy in strict mode over the devcontainer_config and gd_kit packages. A finding is fixed in the code; there is no ignore list.
   make lint-security      host    bandit over the tracked Python outside tests, at every severity, with four rules skipped until their issues are done. A finding is fixed in the code.
   make lint-workflows     host    actionlint over .github/workflows, with shellcheck over the shell in each run step.
-  make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Exit 1 on any finding; there is no ignore list.
+  make lint-secrets       host    Scan staged content for secrets, or RANGE=<a>..<b> for a commit range. Make exits non-zero on any finding (docs/gd-kit.md#commands); there is no ignore list.
   make format             host    Auto-fix what the markdown tooling can fix and reformat the Python with ruff format, then report what is left.
   make lint-spell         host    US English spelling over this repo's markdown. SPELL_FILES overrides the set.
   make spell-fix          host    Auto-fix spelling, British-to-American included, in the same set. Rewrites the files.

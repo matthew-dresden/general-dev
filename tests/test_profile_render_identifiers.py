@@ -232,6 +232,35 @@ def test_an_output_format_that_is_not_one_of_the_formats_is_not_rendered(output:
     assert "aws.output" in str(raised.value)
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["x] [profile evil", "INJECTED\n[default]", "a" * 200, "\x1b[31mred", ""],
+    ids=["bracket", "newline", "long", "escape", "empty"],
+)
+def test_an_aws_profile_with_no_output_format_is_refused_without_repeating_its_name(
+    name: str,
+) -> None:
+    profile = _with_aws(_profile(), name=name)
+    profile = dataclasses.replace(profile, aws=dataclasses.replace(profile.aws, output=None))
+
+    with pytest.raises(_error(), match="aws.output") as raised:
+        profile_module("render_aws").render_aws_config(profile)
+
+    message = str(raised.value)
+    assert name.strip() == "" or name not in message
+    assert "INJECTED" not in message
+    assert repr(name) not in message
+
+
+def test_a_profile_with_no_aws_profile_needs_no_output_format() -> None:
+    profile = _profile()
+    profile = dataclasses.replace(
+        profile, aws=dataclasses.replace(profile.aws, profiles=(), output=None)
+    )
+
+    assert profile_module("render_aws").render_aws_config(profile) == ""
+
+
 def test_a_profile_the_loader_accepts_still_renders_everywhere() -> None:
     profile = _profile()
 

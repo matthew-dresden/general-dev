@@ -1180,6 +1180,36 @@ _UNGATED_RULESETS = [
         "exclude",
         id="default-branch-excluded-among-others",
     ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/main"]),
+        "exclude",
+        id="the-default-branch-excluded-by-its-name",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/*"]),
+        "exclude",
+        id="every-branch-excluded-by-a-glob",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/scratch"]),
+        "exclude",
+        id="some-other-branch-excluded",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), "refs/heads/main"),
+        "exclude",
+        id="exclude-a-string",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), {"refs/heads/main": True}),
+        "exclude",
+        id="exclude-a-dict",
+    ),
+    pytest.param(
+        _set(("ruleset", "conditions", "ref_name", "exclude"), None),
+        "exclude",
+        id="exclude-null",
+    ),
     pytest.param(_without_check_rule, "required_status_checks", id="no-check-rule"),
     pytest.param(_empty_checks, "at least one", id="empty-check-list"),
 ]
@@ -1213,13 +1243,36 @@ def test_a_ruleset_that_gates_auto_merge_is_accepted(tmp_path: Path) -> None:
     assert load_settings(_write_config(generated_root(tmp_path))).repository["allow_auto_merge"]
 
 
-def test_a_ruleset_that_excludes_some_other_branch_still_gates_auto_merge(tmp_path: Path) -> None:
+def test_a_ruleset_with_an_empty_exclude_list_is_accepted(tmp_path: Path) -> None:
     declared = _declared()
-    _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/scratch"])(declared)
+    _set(("ruleset", "conditions", "ref_name", "exclude"), [])(declared)
 
-    settings = load_settings(_write_config(generated_root(tmp_path), declared))
+    assert load_settings(_write_config(generated_root(tmp_path), declared)).repository[
+        "allow_auto_merge"
+    ]
 
-    assert settings.repository["allow_auto_merge"]
+
+def test_a_ruleset_that_names_no_exclude_is_accepted(tmp_path: Path) -> None:
+    declared = _declared()
+    _without(("ruleset", "conditions", "ref_name", "exclude"))(declared)
+
+    assert load_settings(_write_config(generated_root(tmp_path), declared)).repository[
+        "allow_auto_merge"
+    ]
+
+
+def test_the_refusal_names_the_exclude_and_does_not_guess_the_default_branch(
+    tmp_path: Path,
+) -> None:
+    declared = _declared()
+    _set(("ruleset", "conditions", "ref_name", "exclude"), ["refs/heads/main"])(declared)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        load_settings(_write_config(generated_root(tmp_path), declared))
+
+    message = str(exc_info.value)
+    assert "conditions.ref_name.exclude" in message
+    assert "empty" in message
 
 
 def test_a_failure_to_read_the_live_settings_changes_nothing_and_writes_no_backup(

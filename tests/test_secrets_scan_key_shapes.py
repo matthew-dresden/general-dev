@@ -115,6 +115,56 @@ def test_the_prefix_is_declared_once_and_the_pattern_is_built_from_it(detector_i
     assert _detector(detector_id).find(f"{prefix}{_body()}") is not None
 
 
+# The pattern opens with `\b`, so a prefix that is the tail of a longer word is not a key. These
+# are the words a person writes (`desk-ant-...`, `task-or-...`), and the other characters a word is
+# made of, in front of a valid prefix and a valid tail.
+_WORD_BEFORE = {"anthropic-key": "de", "openrouter-key": "ta"}
+_WORD_CHARACTERS = ["a", "Z", "0", "9", "_"]
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_a_prefix_that_ends_a_longer_word_is_not_a_finding(detector_id: str) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    (prefix,) = _prefixes(detector_id)
+    tail = _body()
+    lines = [f"{_WORD_BEFORE[detector_id]}{prefix}{tail}"] + [
+        f"{character}{prefix}{tail}" for character in _WORD_CHARACTERS
+    ]
+
+    for line in lines:
+        findings = scan.scan_lines([(1, line)], scan.select_detectors([detector_id]))
+        assert findings == (), line
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+@pytest.mark.parametrize(
+    "before", [" ", "\t", "=", ":", '"', "'", "(", "[", ",", "/", ".", ">", "-"]
+)
+def test_a_prefix_after_a_character_that_is_not_part_of_a_word_is_a_finding(
+    detector_id: str, before: str
+) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    (prefix,) = _prefixes(detector_id)
+    line = f"{_WORD_BEFORE[detector_id]}{before}{prefix}{_body()}"
+
+    findings = scan.scan_lines([(1, line)], scan.select_detectors([detector_id]))
+
+    assert [finding.detector_id for finding in findings] == [detector_id], repr(before)
+
+
+@pytest.mark.parametrize("detector_id", _SHAPES)
+def test_a_prefix_at_the_start_of_a_line_is_a_finding(detector_id: str) -> None:
+    scan = _scan()
+    _detector(detector_id)
+    (prefix,) = _prefixes(detector_id)
+
+    findings = scan.scan_lines([(1, f"{prefix}{_body()}")], scan.select_detectors([detector_id]))
+
+    assert [finding.detector_id for finding in findings] == [detector_id]
+
+
 def test_the_other_detectors_still_find_what_they_found() -> None:
     scan = _scan()
     github = f"{scan.SAMPLE_PREFIXES['github-token'][0]}{_body()}"

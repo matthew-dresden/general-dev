@@ -469,3 +469,10 @@ def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_i
     assert "twelve-digit" not in text
     assert "(../profiles.md#example-profile)" in text
     assert "## Example profile" in _text(_PAGE)
+
+
+def test_the_page_states_the_label_rule_the_code_applies() -> None:
+    text = _squashed(_PAGE)
+
+    assert "A label is a non-empty string of printable characters with no quote." in text
+    assert "carriage return" not in text

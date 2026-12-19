@@ -355,3 +355,69 @@ def test_an_api_key_of_a_known_shape_used_as_a_name_is_redacted(
 def _redacted_form(text: str) -> str:
     quoted: str = profile_module("redaction").quoted(text)
     return quoted
+
+
+# ---------------------------------------------------------------------------
+# a key of an object a person wrote freely is not in the path of what sits below it
+# ---------------------------------------------------------------------------
+
+_FREE_OBJECTS = {
+    "the document": (),
+    "claude": ("claude",),
+    "engine": ("engine",),
+    "github": ("github",),
+    "aws": ("aws",),
+}
+
+
+def _with_free_object(
+    document: dict[str, Any], parent: tuple[str, ...], content: dict[str, Any]
+) -> Any:
+    """`document` with `content` added to the object at `parent`, made one if it is not."""
+    result = copy.deepcopy(document)
+    if not parent:
+        result.update(content)
+        return result
+    node: Any = result
+    for step in parent[:-1]:
+        node = node[step]
+    existing = node[parent[-1]]
+    node[parent[-1]] = {**(existing if isinstance(existing, dict) else {}), **content}
+    return result
+
+
+@pytest.mark.parametrize("parent", _FREE_OBJECTS.values(), ids=_FREE_OBJECTS)
+def test_a_key_that_looks_like_a_credential_is_not_written_into_the_path_of_what_is_below_it(
+    tmp_path: Path, parent: tuple[str, ...]
+) -> None:
+    key, below = _token(), _token()
+
+    problems = problems_of(tmp_path, _with_free_object(fixture_document(), parent, {key: below}))
+
+    assert mentioning(problems, "looks like a credential"), problems
+    assert all(key not in problem for problem in problems), problems
+    assert all(below not in problem for problem in problems), problems
+
+
+@pytest.mark.parametrize("parent", _FREE_OBJECTS.values(), ids=_FREE_OBJECTS)
+def test_that_holds_for_a_key_two_objects_down(tmp_path: Path, parent: tuple[str, ...]) -> None:
+    key, below = _token(), _token()
+    content = {"outer": {key: below}}
+
+    problems = problems_of(tmp_path, _with_free_object(fixture_document(), parent, content))
+
+    assert mentioning(problems, "outer", "looks like a credential"), problems
+    assert all(key not in problem for problem in problems), problems
+    assert all(below not in problem for problem in problems), problems
+
+
+def test_a_key_that_is_not_a_credential_is_still_named_in_the_path_below_it(
+    tmp_path: Path,
+) -> None:
+    below = _token()
+
+    problems = problems_of(
+        tmp_path, _with_free_object(fixture_document(), ("claude",), {"surprise": below})
+    )
+
+    assert mentioning(problems, "claude.surprise", "looks like a credential"), problems

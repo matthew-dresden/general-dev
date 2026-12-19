@@ -807,6 +807,22 @@ def test_a_label_that_is_empty_or_unsafe_is_refused(
     assert mentioning(problems, f"secrets['OTHER_KEY'].{label}")
 
 
+@pytest.mark.parametrize("label", ["service", "account"])
+@pytest.mark.parametrize(
+    "character", ["\x00", "\t", "\x1b", "\x85", "\u2028", "\u2029", "\u200b", "\xa0"], ids=repr
+)
+def test_a_label_with_a_character_that_does_not_print_is_refused(
+    tmp_path: Path, label: str, character: str
+) -> None:
+    value = f"a{character}b"
+    problems = problems_of(
+        tmp_path, _with_secret("OTHER_KEY", {"source": "keychain", label: value})
+    )
+
+    assert mentioning(problems, f"secrets['OTHER_KEY'].{label}")
+    assert all(value not in problem for problem in problems)
+
+
 @pytest.mark.parametrize("entry", ["keychain", [], 5, None])
 def test_a_secret_entry_must_be_an_object(tmp_path: Path, entry: object) -> None:
     problems = problems_of(tmp_path, _with_secret("OTHER_KEY", entry))

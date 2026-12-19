@@ -147,6 +147,34 @@ def test_a_label_holding_an_unsafe_character_is_a_problem_naming_the_label(
     assert set(rules.UNSAFE_LABEL_CHARACTERS) == {"\n", "\r", "'", '"'}
 
 
+# A label is written into comment text and passed on argv, so any character that does not print can
+# end the line it is on or hide in it: a control character, a line or paragraph separator, a
+# zero-width or other format character.
+UNPRINTABLE_IN_A_LABEL = {
+    "nul": "\x00",
+    "tab": "\t",
+    "escape": "\x1b",
+    "delete": "\x7f",
+    "next line": "\x85",
+    "line separator": "\u2028",
+    "paragraph separator": "\u2029",
+    "zero-width space": "\u200b",
+    "no-break space": "\xa0",
+}
+
+
+@pytest.mark.parametrize("key", ["service", "account"])
+@pytest.mark.parametrize("character", UNPRINTABLE_IN_A_LABEL.values(), ids=UNPRINTABLE_IN_A_LABEL)
+def test_a_label_holding_a_character_that_does_not_print_is_a_problem_naming_the_label(
+    key: str, character: str
+) -> None:
+    problem = _rules().label_problem(key, f"a{character}b")
+
+    assert problem is not None
+    assert f"'{key}'" in problem
+    assert f"a{character}b" not in problem
+
+
 def test_the_keychain_source_and_its_two_labels_are_named_once() -> None:
     rules = _rules()
 

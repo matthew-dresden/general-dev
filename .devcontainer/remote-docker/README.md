@@ -21,7 +21,7 @@ flowchart LR
     fwd["SSM agent"]
     tls["dockerd TLS listener\n(loopback only)"]
     dockerd["rootless dockerd\n(data on the data volume)"]
-    ctr["devcontainer per project\n(source in named volume)"]
+    ctr["devcontainer per profile\n(source in named volume)"]
   end
   ps["SSM Parameter Store"]
 
@@ -89,7 +89,8 @@ section that goes deeper.
   to the engine is gone.
 - `make connect-status INSTANCE=<name>` names the daemon's state,
   `make connect-refresh INSTANCE=<name>` reopens it from the recorded command,
-  and `make remote` is the one-step version that also points docker at it.
+  and `make remote INSTANCE=<name>` is the one-step version that also points
+  docker at it.
 - If the SSO session expired, the refresh says so:
   `aws sso login --profile <profile>`, then refresh again.
 - See the "Daily workflow, connect & disconnect" section below.
@@ -118,7 +119,8 @@ section that goes deeper.
 - Client certificate material for the instance, issued by `make cert-status`'s
   module (`~/.docker/certs/<instance>/`)
 
-`make build` / `make rebuild` additionally need:
+`make build PROFILE=<name>` and `make rebuild PROFILE=<name>` additionally
+need:
 
 ```sh
 npm install -g @devcontainers/cli
@@ -129,8 +131,9 @@ brew install jq            # and python3, used to compare timestamps
   for whatever is missing.
 - All of the above applies to the remote engine only: on a machine that only
   ever targets a local engine, none of the `REMOTE_*` configuration needs to
-  exist, and only the remote targets (`connect`, `shell`, `push-secrets`) and
-  commands run while the remote context is active validate it.
+  exist, and only the remote targets (`connect-start`, `remote`,
+  `push-secrets`) and commands run while the remote context is active validate
+  it.
 
 ## Scripts
 
@@ -142,8 +145,8 @@ operation and both entry points stay in step.
 - `devcontainer_config.transport`: Installs an instance's TLS material
   (`make cert-install`). Forward establishment is not here:
   `devcontainer_config.forwards` owns it (`make connect-start`, a background
-  daemon that returns once docker answers), and `make up` reopens a dead forward
-  through the same idempotent opener.
+  daemon that returns once docker answers), and `make up PROFILE=<name>`
+  reopens a dead forward through the same idempotent opener.
 - `push-secrets.sh`: Transform local `shell.env` for remote use (the shared
   rules in `config-payload.sh`) and publish it to SSM Parameter
   Store (`/devcontainer/<project>/…`). Against an SSH engine (`engine.json`)
@@ -153,9 +156,10 @@ operation and both entry points stay in step.
 - `config-payload.sh`: The remote transform of `shell.env`, rendered once and
   consumed by both channels: the Parameter Store publish
   (EC2) and the build-time volume seed (SSH engines).
-- `container.sh`: Container lifecycle for the current project: status,
-  start/stop/restart, unpushed-work check, teardown, rebuild report, and seeding
-  the VS Code server (`vscode-server`, which `reopen` runs for you).
+- `container.sh`: Container lifecycle for a profile: build, status,
+  start/stop/restart, unpushed-work check, teardown, rebuild report, the profile
+  push and its verification, and seeding the VS Code server (`vscode-server`,
+  which `reopen` runs for you).
 - `lib.sh`: Shared functions (sourced by the others), including the failure
   translation described below.
 - `../resmon-disks.py`: Runs from `postAttachCommand`, by the absolute path
@@ -167,23 +171,28 @@ operation and both entry points stay in step.
   environment variables, including `SKIP_VSCODE_SERVER_SEED=1` to open a window
   without seeding the server.
 
-## Launching a project on the remote engine
+## Launching a container on the remote engine
 
-1. Push the project repo to GitHub (must be reachable from VS Code).
-2. `./push-secrets.sh`, once per project (re-run after token rotation or
-   template changes). The project is `general-dev`, pinned: its name is not
-   taken from the folder of the checkout or from `PROJECT_NAME`.
-3. `make remote`, which opens the SSM port forward and activates the instance's
-   docker context.
-4. VS Code → **Dev Containers: Clone Repository in Container Volume…** → pick
-   the GitHub repo. The postcreate wrapper bootstraps `shell.env` from
-   Parameter Store automatically.
-5. Reconnect later (any laptop state): run `make remote`, then VS Code → **Dev
-   Containers: Attach to Running Container…** (or reopen the recent workspace
-   entry). The container was running the whole time.
+A profile runs on a remote instance when its `engine` field is
+`{"instance": "<name>"}` ([profiles.md](../../docs/profiles.md)). The profile is
+created, checked and saved as steps 6 to 10 of
+[environment-setup.md](../../docs/environment-setup.md) say.
 
-Multiple projects run concurrently: each clone-in-volume creates its own
-volume + container on the shared engine.
+1. Push this repository's branch to GitHub: a remote engine clones origin.
+2. `make push-secrets INSTANCE=<name>`, once per instance (re-run after token
+   rotation or template changes). The project is `general-dev`, pinned: its name
+   is not taken from the folder of the checkout or from `PROJECT_NAME`.
+3. `make up PROFILE=<name>`, which opens the instance's forward, builds the
+   container (cloning origin into a volume on the engine, where the postcreate
+   wrapper bootstraps `shell.env` from Parameter Store), pushes the profile and
+   opens VS Code attached to the container. The same steps by hand are
+   `make connect-start INSTANCE=<name>`, `make build PROFILE=<name>` and
+   `make reopen PROFILE=<name>`.
+4. Reconnect later (any laptop state): run `make up PROFILE=<name>`. The
+   container was running the whole time.
+
+Containers of several profiles run concurrently: each profile creates its own
+volumes and container on the shared engine.
 
 ### Naming instances
 
@@ -222,27 +231,24 @@ make clean PROFILE=review
 - There are no shell aliases: the Makefile already gives every capability an
   alias would wrap, and aliases are one more thing to keep in step with it.
 
-- To drive several engines at once, one per project instance under
-  `remote-instances/` plus this machine's own, prefix `ENGINE=local` or
-  `ENGINE=<instance-name>` instead of switching contexts; see
+- Every profile names its own engine, so one terminal can drive a profile on
+  this machine's engine while another drives one on an instance, with no
+  context switching; see
   [docs/environment-setup.md](../../docs/environment-setup.md)'s "Working with
   several engines at once", and `make list-instances` for what exists.
 
 **Connect (or reconnect after sleep/reboot/SSO expiry):**
 
-1. `make remote`, if it fails with an auth error, run
-   `aws sso login --profile default` first.
-2. VS Code → new window → **Dev Containers: Attach to Running Container…** →
-   pick the `vsc-<project>…` container. Your container was running the whole
-   time; terminals and processes inside it are exactly where you left them (a
-   Claude session that lost its terminal resumes with `ccdr`).
+1. `make up PROFILE=<name>`, which opens the forward again if it dropped. If it
+   fails with an auth error, run `aws sso login --profile default` first.
+2. Or open the forward with `make connect-start INSTANCE=<name>` and then open
+   the window with `make reopen PROFILE=<name>`. Your container was running the
+   whole time; terminals and processes inside it are exactly where you left them
+   (a Claude session that lost its terminal resumes with `ccdr`).
 
-> Always reconnect via **Attach to Running Container**. Do NOT reopen the
-> "… in volume" Open Recent entry: the extension's clone-in-volume reattach
-> path removes its own bootstrap helper mid-session (exit 137, "No such
-> container" in the Dev Containers log), which kills the new window every
-> time on a high-latency remote context. The clone-in-volume command is only
-> for the FIRST create of a project. Attach uses no helper and is immune.
+> Always reconnect with `make reopen PROFILE=<name>` or `make up
+> PROFILE=<name>`. They attach to the container by its name on its engine, so
+> the window needs no bootstrap helper and no local folder.
 
 **Disconnect, there is nothing to shut down:**
 
@@ -266,19 +272,19 @@ git credentials into the container, so git "just works".
 So the container gets a credential of its own:
 
 ```bash
-make push-creds
+make push-creds PROFILE=<name>
 ```
 
-- `make build` runs this as its final step, so a freshly built container already
-  has one.
+- A build runs this as its final step, so a freshly built container already has
+  one.
 - Run it again whenever the credential on your machine changes or is revoked.
 
-It copies whatever credentials already work **on this machine**, asked for via
+It copies credentials that already work **on this machine**, asked for via
 `git credential fill`, so it uses your configured helper (Git Credential Manager
 or osxkeychain on macOS, libsecret / gh / store on Linux) with no separate token
-to maintain. It copies one for the host's default account and one for each
-account your `credential.<url>.username` rules name, so a work account that
-alone can read the work organizations comes along.
+to maintain. It asks for one for the profile's default account and one for each
+account the profile routes an organization to, so a work account that alone can
+read the work organizations comes along.
 
 - The secrets travel on stdin, so they appear in neither the exec's arguments
   nor its inspect output, and land in `~/.git-credentials` mode 600, with the
@@ -299,12 +305,13 @@ To check a container's credentials directly, with no VS Code window attached:
 
 ```bash
 docker exec -u vscode <container> bash -lc \
-  'cd /workspaces/<project> && GIT_TERMINAL_PROMPT=0 git ls-remote origin'
+  'cd /workspaces/general-dev && GIT_TERMINAL_PROMPT=0 git ls-remote origin'
 ```
 
-- `could not read Username` means it has none, run `make push-creds`.
-- Local commands like `git status` and `make check` keep working regardless, so
-  this failure stays hidden until something tries to push.
+- `could not read Username` means it has none, run
+  `make push-creds PROFILE=<name>`.
+- Local commands like `git status` and `make check PROFILE=<name>` keep working
+  regardless, so this failure stays hidden until something tries to push.
 
 ### Keeping work running across a disconnect
 
@@ -398,8 +405,8 @@ What this does and does not survive:
 
 - Closing the VS Code window, quitting VS Code, laptop sleep or shutdown: yes
 - Losing the SSM tunnel or SSO session: yes
-- `make stop` / `make restart` / container recreate: **no**, the tmux server
-  dies with the container
+- `make stop PROFILE=<name>` / `make restart PROFILE=<name>` / container
+  recreate: **no**, the tmux server dies with the container
 
 tmux is installed via `EXTRA_APT_PACKAGES` in `shell.env`, so it is published to
 Parameter Store by `make push-secrets` and installed by postCreate. A container
@@ -411,27 +418,18 @@ Pick the smallest operation that does what you need; a full teardown throws away
 the checkout in the volume.
 
 - Pause work, free the CPU
-  - Do this: `make stop` / `make start`
+  - Do this: `make stop PROFILE=<name>` / `make start PROFILE=<name>`
   - Checkout in the volume: preserved
 - Container wedged, image is fine
-  - Do this: `make restart`
-  - Checkout in the volume: preserved
-- Rebuild the image, keep the checkout
-  - Do this: VS Code → **Dev Containers: Rebuild Container**
+  - Do this: `make restart PROFILE=<name>`
   - Checkout in the volume: preserved
 - Start completely fresh
-  - Do this: `make rebuild`
+  - Do this: `make rebuild PROFILE=<name>`
   - Checkout in the volume: **destroyed**
-
-> The teardown + clone-in-volume path below is the one verified against this
-> remote setup. The extension's in-place **Rebuild Container** relies on the
-> same helper machinery that misbehaves on the clone-in-volume reattach path
-> (see the warning above), so if it fails, fall back to a full teardown rather
-> than retrying it.
 
 ### First: the volume is the only copy of your work
 
-The clone-in-volume checkout is a working tree independent of your Mac.
+The workspace volume holds a working tree independent of your Mac.
 
 - What you change there is on neither the Mac nor GitHub until you push it *from
   inside the container*, and a rebuild clones again (from `origin` on a remote
@@ -439,21 +437,23 @@ The clone-in-volume checkout is a working tree independent of your Mac.
   does not come back.
 
 ```bash
-make check          # exits non-zero if the workspace holds uncommitted
-                    # changes, a branch with no upstream, or a commit no
-                    # remote has
+make check PROFILE=<name>   # exits non-zero if the workspace holds
+                            # uncommitted changes, a branch with no upstream,
+                            # or a commit no remote has
 ```
 
 - It runs on every engine, local and remote, and walks every repository under
   the workspace, `repos/*`, worktrees and submodules included, naming the path
-  of each one it reports and never printing file contents.
-- `make clean` and `make rebuild` run this first and refuse to destroy a dirty
-  workspace; `make clean FORCE=1` overrides that deliberately.
+  of each one it reports and never printing file contents
+  ([Guarding unpushed work](../../docs/devcontainer.md#guarding-unpushed-work)).
+- `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` run this first
+  and refuse to destroy a dirty workspace; `FORCE=1` on either overrides that
+  deliberately.
 - The underlying query for the main checkout alone, if you want to run it by
   hand:
 
 ```bash
-docker exec -u vscode <container> git -C /workspaces/<project> status --short
+docker exec -u vscode <container> git -C /workspaces/general-dev status --short
 ```
 
 `-u vscode` is required; as root, git aborts with "detected dubious ownership".
@@ -461,9 +461,9 @@ docker exec -u vscode <container> git -C /workspaces/<project> status --short
 If that prints anything you want to keep, push it before tearing down:
 
 ```bash
-docker exec -u vscode <container> git -C /workspaces/<project> add -A
-docker exec -u vscode <container> git -C /workspaces/<project> commit -m "wip"
-docker exec -u vscode <container> git -C /workspaces/<project> push
+docker exec -u vscode <container> git -C /workspaces/general-dev add -A
+docker exec -u vscode <container> git -C /workspaces/general-dev commit -m "wip"
+docker exec -u vscode <container> git -C /workspaces/general-dev push
 ```
 
 ### Identify what the project owns
@@ -481,23 +481,23 @@ Each profile owns one container, one image, and three volumes:
 
 ```bash
 docker ps -a --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
-docker inspect <container> --format '{{index .Config.Labels "vsch.local.repository.volume"}}'
+docker inspect <container> --format '{{index .Config.Labels "devcontainer.profile"}}'
 docker inspect <container> --format '{{json .Mounts}}'
 ```
 
 ### Full teardown
 
 ```bash
-make clean
+make clean PROFILE=<name>
 ```
 
 It reads the container's own mounts before removing it, so the volumes it
 deletes are the ones actually attached, not guessed from a naming convention,
 then removes the container, those volumes, and the image.
 
-- The Claude state volume is one of those volumes: `make clean` removes it and
-  lists it, with its `devcontainer.persist` label, in what it reports.
-  `make rebuild` is the way to keep it.
+- The Claude state volume is one of those volumes: a clean removes it and lists
+  it, with its `devcontainer.persist` label, in what it reports. A rebuild is the
+  way to keep it.
 
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
@@ -517,8 +517,8 @@ docker ps -a && docker volume ls && docker images    # confirm the engine is cle
 ### Build and rebuild
 
 ```bash
-make build      # create the container
-make rebuild    # clean, keeping the Claude state volume, then build
+make build PROFILE=<name>      # create the container
+make rebuild PROFILE=<name>    # clean, keeping the Claude state volume, then build
 ```
 
 - Both block until the container is actually up, through the image build *and*
@@ -544,9 +544,11 @@ What `build` does:
    lives in a temp file and the CLI resolves relative paths against it. The
    committed file is untouched.
 4. Runs `devcontainer up` against it.
-
-The build does not push credentials yet; it ends by saying so. Push them with
-`make push-creds PROFILE=<name>`.
+5. Pushes the profile into the container, the same push as
+   `make push-creds PROFILE=<name>`, and ends by saying
+   `the profile is in the container`. A credential that cannot be resolved fails
+   this step and the build exits non-zero, with the container up and the profile
+   not in it.
 
 It refuses to start, before touching anything, when:
 
@@ -565,11 +567,11 @@ It refuses to start, before touching anything, when:
     with stale configuration
   - Override: `SKIP_SECRETS_CHECK=1`
 
-- VS Code → **Dev Containers: Clone Repository in Container Volume…** still
-  works and produces an equivalent container; `make build` exists because it
-  blocks, reports an exit code, and can be scripted.
-- Reconnect on later sessions with **Attach to Running Container…** per the
-  warning above.
+- A build blocks, reports an exit code and can be scripted. Every container of
+  this project is built from a profile; the containers VS Code's own
+  clone-in-volume and Reopen in Container commands create are ones no target
+  selects by profile.
+- Reconnect on later sessions with `make reopen PROFILE=<name>`.
 
 ## Instance reference (sandbox `<aws-account-id>`, us-east-1)
 
@@ -627,17 +629,14 @@ Two rules keep it honest, and both matter when editing these scripts:
 - **`bind source path does not exist: /Users/<you>/…` when starting a
   devcontainer:** you used **Reopen in Container** on a local folder while the
   remote context was active.
-  - Bind mounts are resolved by the *daemon*, so the EC2 engine looked for your
-    Mac path and did not find it.
-  - There is nothing to fix in `.devcontainer/`; pick the workflow that matches
-    the context:
-    - Remote engine → **Attach to Running Container…** (or clone-in-volume for
-      the first create of a project). Never Reopen in Container.
-    - Local engine → `make disconnect` first, then Reopen in Container.
-  - The two working trees are independent: the local folder and the
-    `<project>-<branch>-<hash>` volume are separate checkouts that can hold
-    different uncommitted changes. Check both before assuming work is lost:
-    `docker exec -u vscode <container> git -C /workspaces/<project> status`.
+  - The daemon resolves a path a container mounts from this Mac, so the engine
+    looked for your Mac path and did not find it.
+  - There is nothing to fix in `.devcontainer/`: a container of this project is
+    built from a profile into a volume, and opened with
+    `make reopen PROFILE=<name>`.
+  - The local folder and the workspace volume are separate checkouts that can
+    hold different uncommitted changes. Check the volume before assuming work is
+    lost: `make check PROFILE=<name>`.
 - **`docker version` hangs / SSH fails:** AWS SSO session expired, run
   `aws sso login --profile default`. Then re-run
   `make connect-refresh INSTANCE=<name>`.
@@ -671,9 +670,10 @@ Two rules keep it honest, and both matter when editing these scripts:
 - **Instance not Online in SSM:** check instance state and
   `aws ssm describe-instance-information` in us-east-1.
 - **postCreate fails with "shell.env not found … SSM bootstrap failed":**
-  `push-secrets.sh` wasn't run for this project, or the parameter prefix
-  differs; the wrapper uses `/devcontainer/<workspace-basename>` by default
-  (override with `DEVCONTAINER_SSM_PREFIX`).
+  `make push-secrets INSTANCE=<name>` wasn't run for this instance, or the
+  parameter prefix differs; an EC2 build gives the container
+  `DEVCONTAINER_SSM_PREFIX`, which is `/devcontainer/general-dev` because the
+  project name is pinned.
 - **Back to local development:** `make disconnect`, switches to the
   `LOCAL_DOCKER_CONTEXT` from `config.env` (`orbstack`).
   - The `default` context points at Docker Desktop's socket, which is not what

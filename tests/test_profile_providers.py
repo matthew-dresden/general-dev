@@ -73,13 +73,21 @@ def test_each_provider_template_renders_into_managed_settings(
     template = _template(provider)
     rendered = profile_module().render_claude_settings(profile, template)
     mac, values = a_mac(with_any_service="the-value-of-a-secret")
-    container = a_container(tmp_path, values)
+    container = a_container(
+        tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
+    )
 
     push_profile(profile, container, mac, templates_dir=_shipped())
 
     assert json.loads(container.read(_SETTINGS)) == rendered
     assert container.read(_SETTINGS) == push.managed_settings_text(profile, template)
     assert verify_profile(profile, container, templates_dir=_shipped()).ok
+
+
+def test_a_push_reads_the_templates_from_the_shipped_folder() -> None:
+    root = find_root(Path(__file__).resolve().parent)
+
+    assert module("profile_push").provider_templates_dir(root) == _shipped()
 
 
 def test_the_bedrock_template_sets_none_of_the_three_variables_the_profile_owns() -> None:

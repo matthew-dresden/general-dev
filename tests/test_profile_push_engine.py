@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from profile_push_support import (
+    PROJECT,
     FakeContainer,
     a_container,
     a_mac,
@@ -46,6 +48,22 @@ class _FailingOn:
     ) -> subprocess.CompletedProcess[str]:
         if self.needle in argv:
             return subprocess.CompletedProcess(list(argv), 1, "", self.stderr)
+        return self.inner(argv, stdin, root=root)
+
+
+class _Pretending:
+    """A container that says every write of `needle` worked and writes nothing."""
+
+    def __init__(self, inner: FakeContainer, needle: str) -> None:
+        self.inner = inner
+        self.needle = needle
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        command = tuple(argv)
+        if command[3:4] == ("write",) and command[4] == self.needle:
+            return subprocess.CompletedProcess(list(command), 0, "", "")
         return self.inner(argv, stdin, root=root)
 
 
@@ -309,3 +327,104 @@ def test_plan_of_an_empty_container_removes_nothing() -> None:
     planned = module("profile_push").plan(profile_of(), nothing_observed(), "{}\n", "demo-project")
 
     assert planned.removed_items == ()
+
+
+def test_a_step_that_says_it_worked_and_did_not_is_caught_by_the_checks_after_it(
+    tmp_path: Path,
+) -> None:
+    push = module("profile_push")
+    mac, values = a_mac()
+    container = _Pretending(a_container(tmp_path, values), ".git-credentials")
+
+    with pytest.raises(push.PushError) as raised:
+        push.push(
+            profile_of(),
+            templates_dir=TEMPLATES,
+            keychain_project=PROJECT,
+            container=container,
+            mac=mac,
+        )
+
+    message = str(raised.value)
+    assert "the container does not match the profile after the push" in message
+    assert "git credentials file is missing" in message
+    assert not any(value in message for value in values.values())
+
+
+def test_a_container_that_cannot_be_read_stops_the_push_before_the_mac_is_asked_anything() -> None:
+    push = module("profile_push")
+    mac, _ = a_mac()
+    seen: list[tuple[str, ...]] = []
+
+    def broken(
+        argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        seen.append(tuple(argv))
+        return subprocess.CompletedProcess(list(argv), 3, "", "docker: no such container\n")
+
+    with pytest.raises(push.PushError, match="no such container"):
+        push.push(
+            profile_of(),
+            templates_dir=TEMPLATES,
+            keychain_project=PROJECT,
+            container=broken,
+            mac=mac,
+        )
+
+    assert len(seen) == 1 and mac.calls == []
+
+
+def test_a_secret_with_a_source_the_push_cannot_read_stops_the_plan() -> None:
+    push = module("profile_push")
+    profile = profile_of()
+    odd = replace(
+        profile, secrets=(replace(profile.secrets[0], source="env"), *profile.secrets[1:])
+    )
+
+    with pytest.raises(push.PushError, match="EXAMPLE_API_TOKEN"):
+        push.plan(odd, nothing_observed(), "{}\n", PROJECT)
+
+
+def test_a_profile_that_cannot_be_written_as_text_stops_the_plan() -> None:
+    push = module("profile_push")
+    profile = profile_of()
+    broken = replace(profile, github=replace(profile.github, default="two\nlines"))
+
+    with pytest.raises(push.PushError, match="control character"):
+        push.plan(broken, nothing_observed(), "{}\n", PROJECT)
+
+
+def test_a_path_no_profile_manages_has_no_item_name() -> None:
+    with pytest.raises(ValueError, match="not a file a profile manages"):
+        module("profile_checks").item_of_path(".bashrc")
+
+
+def test_verify_says_an_include_stanza_that_is_damaged_or_gone(tmp_path: Path) -> None:
+    kit = profile_module()
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    profile = profile_of()
+    push_profile(profile, container, mac)
+
+    container.write(".gitconfig", f"{kit.IDENTITY_BEGIN_MARKER}\n[user]\n", mode=0o644)
+    damaged = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    assert [item for item, _ in damaged] == ["git include stanza"]
+    assert "damaged" in damaged[0][1]
+
+    container.path(".gitconfig").unlink()
+    gone = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    assert gone == [("git include stanza", "is missing from ~/.gitconfig")]
+
+
+def test_verify_says_a_gitconfig_it_cannot_read(tmp_path: Path) -> None:
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    profile = profile_of()
+    push_profile(profile, container, mac)
+    container.path(".gitconfig").unlink()
+    container.path(".gitconfig").mkdir()
+
+    found = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+
+    include = [problem for item, problem in found if item == "git include stanza"]
+    assert len(include) == 1 and "reading .gitconfig in the container failed" in include[0]

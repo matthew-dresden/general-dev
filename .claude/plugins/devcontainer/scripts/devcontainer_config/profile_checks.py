@@ -1,0 +1,351 @@
+"""What a profile owns in a container, and the checks that prove it is there.
+
+`declared_files` is the one list of the files a profile owns, each with the item name a report
+uses, its path, its mode and, where the push creates one, the mode of its directory.
+`rendered_texts` is the text of each file that holds no secret. The push writes from these lists
+and the checks below read the same lists, so the two cannot disagree about a mode.
+
+A check is one question put to the container, answered with None when it holds or with a sentence
+that says what is wrong. A sentence names a mode, a state or a missing thing and never a value, so
+a report built from findings can be printed. `declared_checks` is every check a profile asks for:
+each file by its mode and, when it has rendered text, by that text; the git store answering for
+each account with no VS Code attached; `gh` signed in as each account with the default active; and
+the identity include being the last thing in `~/.gitconfig`.
+
+Nothing here writes to the container.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Protocol
+
+from gd_kit.profile.model import Profile
+from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH
+from gd_kit.profile.render_aws import AWS_CONFIG_PATH, render_aws_config
+from gd_kit.profile.render_git import (
+    CREDENTIAL_CONFIG_PATH,
+    CREDENTIALS_PATH,
+    GITHUB_HOST,
+    IDENTITY_BEGIN_MARKER,
+    IDENTITY_PATH,
+    GitConfigError,
+    ensure_identity_include,
+    identity_paths,
+    render_credential_config,
+    render_identity,
+    routed_accounts,
+)
+from gd_kit.profile.state import GH_HOSTS_PATH
+
+from devcontainer_config import hostcreds
+from devcontainer_config.profile_state import (
+    GH_HOSTS_AWK,
+    IDENTITY_FILE_PREFIX,
+    TARGET_PRELUDE,
+    CollectError,
+    ContainerRunner,
+    read_file,
+)
+
+GITCONFIG_PATH = ".gitconfig"
+
+PRIVATE_FILE = 0o600
+PRIVATE_DIRECTORY = 0o700
+SHARED_FILE = 0o644
+SHARED_DIRECTORY = 0o755
+
+ITEM_GIT_CREDENTIALS = "git credentials file"
+ITEM_GIT_CONFIG = "git credential config"
+ITEM_GIT_INCLUDE = "git include stanza"
+ITEM_GIT_IDENTITY = "git identity profile-identity"
+ITEM_GH_HOSTS = "gh hosts file"
+ITEM_GH_ACTIVE = "gh active account"
+ITEM_AWS_CONFIG = "aws config"
+ITEM_SETTINGS = "claude managed settings"
+
+# What `FileCheck`'s script exits with, and what each exit says is wrong with the file. They are
+# the script's own numbers, so no other failure can read as one of them.
+_FILE_PROBLEMS: Mapping[int, str] = {
+    11: "is missing",
+    12: "is empty",
+    13: "has the wrong mode",
+    14: "is in a directory with the wrong mode",
+    15: "differs from what the profile renders",
+}
+
+# `find -maxdepth 0 -perm` and `cmp -s` are in every `find` and `cmp`, so the same script runs
+# against the container whichever libc it has.
+_CHECK_FILE_SCRIPT = (
+    TARGET_PRELUDE
+    + r"""
+[ -f "$target" ] || exit 11
+[ -s "$target" ] || exit 12
+[ -n "$(find "$target" -maxdepth 0 -perm "$2")" ] || exit 13
+if [ "$3" != "-" ]; then
+  [ -n "$(find "$(dirname "$target")" -maxdepth 0 -perm "$3")" ] || exit 14
+fi
+if [ "$4" = "text" ]; then cmp -s - "$target" || exit 15; fi
+"""
+)
+_GH_SCRIPT = f'awk "$2" "$HOME/{GH_HOSTS_PATH}" | grep -Fqx -- "$1"'
+# One `git credential fill` inside the container, with the extension's socket variable removed
+# and prompting off, which is how a process with no VS Code attached sees git. Only its exit
+# status leaves the container: the answer, which holds the password, stops at `grep`.
+_GIT_STORE_SCRIPT = (
+    'env -u REMOTE_CONTAINERS_IPC GIT_TERMINAL_PROMPT=0 git credential fill | grep -q "^password=."'
+)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing that is wrong: the item and a sentence that names it, never a value."""
+
+    item: str
+    problem: str
+
+
+class Check(Protocol):
+    """One question put to the container."""
+
+    @property
+    def item(self) -> str: ...
+
+    def run(self, container: ContainerRunner) -> str | None:
+        """None when it holds, otherwise what is wrong."""
+        ...
+
+
+@dataclass(frozen=True)
+class FileSpec:
+    """A file a profile owns in the container: where, how private, and whether root writes it."""
+
+    item: str
+    path: str
+    mode: int
+    dir_mode: int | None = None
+    root: bool = False
+
+
+def secret_item(name: str) -> str:
+    """The item name of the fragment of the secret `name`."""
+    return f"secret {name}"
+
+
+def aws_export_item(profile: str) -> str:
+    """The item name of the fragment of the exported session of an AWS profile."""
+    return f"aws export {profile}"
+
+
+def fragment_path(filename: str) -> str:
+    """The home-relative path of a fragment in the store directory."""
+    return f"{hostcreds.DEFAULT_STORE_DIR_NAME}/{filename}"
+
+
+def git_usernames(profile: Profile) -> tuple[str, ...]:
+    """The accounts that get a credential: the default, then each account a route names."""
+    default = profile.github.default
+    return (default, *(name for name in routed_accounts(profile) if name != default))
+
+
+def item_of_path(path: str) -> str:
+    """The item name of a managed file, for one the container holds and the profile dropped.
+
+    Raises:
+        ValueError: the path is not one a profile manages.
+    """
+    fixed = {
+        CREDENTIALS_PATH: ITEM_GIT_CREDENTIALS,
+        CREDENTIAL_CONFIG_PATH: ITEM_GIT_CONFIG,
+        IDENTITY_PATH: ITEM_GIT_IDENTITY,
+        GH_HOSTS_PATH: ITEM_GH_HOSTS,
+        AWS_CONFIG_PATH: ITEM_AWS_CONFIG,
+        CLAUDE_SETTINGS_PATH: ITEM_SETTINGS,
+    }
+    if path in fixed:
+        return fixed[path]
+    if path.startswith(IDENTITY_FILE_PREFIX):
+        return f"git identity of {path.removeprefix(IDENTITY_FILE_PREFIX)}"
+    raise ValueError(f"{path} is not a file a profile manages, so it has no item name")
+
+
+def declared_files(profile: Profile) -> tuple[FileSpec, ...]:
+    """Every file the profile owns in the container, in the order a push writes them.
+
+    Raises:
+        hostcreds.HostCredsError: a secret or an AWS profile name is not safe in a path.
+    """
+    files = [
+        *(
+            FileSpec(
+                secret_item(secret.name),
+                fragment_path(hostcreds.secret_fragment_filename(secret.name)),
+                PRIVATE_FILE,
+                PRIVATE_DIRECTORY,
+            )
+            for secret in profile.secrets
+        ),
+        *(
+            FileSpec(
+                aws_export_item(exported),
+                fragment_path(hostcreds.aws_export_fragment_filename(exported)),
+                PRIVATE_FILE,
+                PRIVATE_DIRECTORY,
+            )
+            for exported in profile.aws.export
+        ),
+        FileSpec(ITEM_GIT_CREDENTIALS, CREDENTIALS_PATH, PRIVATE_FILE),
+        FileSpec(ITEM_GIT_CONFIG, CREDENTIAL_CONFIG_PATH, PRIVATE_FILE),
+        *(FileSpec(item_of_path(path), path, PRIVATE_FILE) for path in identity_paths(profile)),
+    ]
+    if profile.github.gh:
+        files.append(FileSpec(ITEM_GH_HOSTS, GH_HOSTS_PATH, PRIVATE_FILE))
+    if profile.aws.profiles:
+        files.append(FileSpec(ITEM_AWS_CONFIG, AWS_CONFIG_PATH, PRIVATE_FILE))
+    files.append(
+        FileSpec(ITEM_SETTINGS, CLAUDE_SETTINGS_PATH, SHARED_FILE, SHARED_DIRECTORY, root=True)
+    )
+    return tuple(files)
+
+
+def rendered_texts(profile: Profile, settings_text: str) -> dict[str, str]:
+    """The text of each managed file that holds no secret, by path.
+
+    Raises:
+        gd_kit.profile.model.RenderError: the profile cannot be written as text.
+    """
+    texts = {
+        CREDENTIAL_CONFIG_PATH: render_credential_config(profile),
+        **render_identity(profile),
+        CLAUDE_SETTINGS_PATH: settings_text,
+    }
+    if profile.aws.profiles:
+        texts[AWS_CONFIG_PATH] = render_aws_config(profile)
+    return texts
+
+
+@dataclass(frozen=True)
+class FileCheck:
+    """A file exists, is not empty, has its mode and its directory's, and holds its text."""
+
+    item: str
+    path: str
+    mode: int
+    dir_mode: int | None = None
+    text: str | None = None
+
+    def run(self, container: ContainerRunner) -> str | None:
+        done = container(
+            [
+                "sh",
+                "-c",
+                _CHECK_FILE_SCRIPT,
+                "check",
+                self.path,
+                f"{self.mode:o}",
+                "-" if self.dir_mode is None else f"{self.dir_mode:o}",
+                "-" if self.text is None else "text",
+            ],
+            self.text,
+        )
+        if done.returncode == 0:
+            return None
+        return _FILE_PROBLEMS.get(
+            done.returncode, f"could not be checked (the check exited {done.returncode})"
+        )
+
+
+@dataclass(frozen=True)
+class GhCheck:
+    """One line `GH_HOSTS_AWK` prints: `gh-account <name>`, or `gh-active <name>`."""
+
+    item: str
+    line: str
+    problem: str
+
+    def run(self, container: ContainerRunner) -> str | None:
+        done = container(["sh", "-c", _GH_SCRIPT, "check", self.line, GH_HOSTS_AWK])
+        return None if done.returncode == 0 else self.problem
+
+
+@dataclass(frozen=True)
+class GitStoreCheck:
+    """The container's git store answers for one account with no VS Code attached."""
+
+    item: str
+    host: str
+    username: str
+
+    def run(self, container: ContainerRunner) -> str | None:
+        query = f"protocol=https\nhost={self.host}\nusername={self.username}\n\n"
+        done = container(["sh", "-c", _GIT_STORE_SCRIPT], query)
+        return None if done.returncode == 0 else "is not answered by the container's git store"
+
+
+@dataclass(frozen=True)
+class GitconfigCheck:
+    """The identity include is the last thing in `~/.gitconfig`, exactly once."""
+
+    item: str = ITEM_GIT_INCLUDE
+
+    def run(self, container: ContainerRunner) -> str | None:
+        try:
+            current = read_file(container, GITCONFIG_PATH, missing_ok=True)
+            managed = ensure_identity_include(current)
+        except (GitConfigError, CollectError) as error:
+            return str(error)
+        if managed == current:
+            return None
+        if IDENTITY_BEGIN_MARKER not in current:
+            return "is missing from ~/.gitconfig"
+        return "is not the last thing in ~/.gitconfig"
+
+
+def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:
+    """Every check the profile asks for.
+
+    Raises:
+        hostcreds.HostCredsError: a secret or an AWS profile name is not safe in a path.
+        gd_kit.profile.model.RenderError: the profile cannot be written as text.
+    """
+    texts = rendered_texts(profile, settings_text)
+    checks: list[Check] = [
+        FileCheck(file.item, file.path, file.mode, file.dir_mode, texts.get(file.path))
+        for file in declared_files(profile)
+    ]
+    checks.append(GitconfigCheck())
+    checks += [
+        GitStoreCheck(f"git credentials of {username}", GITHUB_HOST, username)
+        for username in git_usernames(profile)
+    ]
+    if profile.github.gh:
+        checks += [
+            GhCheck(
+                f"gh sign-in {account.username}", f"gh-account {account.username}", "is missing"
+            )
+            for account in profile.github.accounts
+        ]
+        checks.append(
+            GhCheck(
+                ITEM_GH_ACTIVE,
+                f"gh-active {profile.github.default}",
+                "is not the profile's default account",
+            )
+        )
+    return tuple(checks)
+
+
+def run_checks(
+    checks: tuple[Check, ...], container: ContainerRunner
+) -> tuple[tuple[str, ...], tuple[Finding, ...]]:
+    """The items that passed and the findings of those that did not, each in the order given."""
+    passed: list[str] = []
+    findings: list[Finding] = []
+    for check in checks:
+        problem = check.run(container)
+        if problem is None:
+            passed.append(check.item)
+        else:
+            findings.append(Finding(check.item, problem))
+    return tuple(passed), tuple(findings)

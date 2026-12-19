@@ -59,6 +59,7 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
         (("opencode", "providers"), []),
         _NO_AWS,
     )
+    container.environment = {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
     report = push_profile(kept, container, mac)
 
     assert sorted(entry.name for entry in container.path(_STORE).iterdir()) == [

@@ -183,7 +183,7 @@ def test_an_account_dropped_from_the_profile_loses_its_identity_file_and_credent
     credentials = container.read(".git-credentials")
     assert values["git-work-user"] not in credentials
     assert values["git-personal-user"] in credentials
-    assert any("identity-work-user" in item for item in report.removed)
+    assert "git identity of work-user" in report.removed
     assert mac.asked_of_git()[asked_before:] == [
         "protocol=https\nhost=github.com\nusername=personal-user\n\n"
     ], "no credential is asked for an account the profile no longer routes to"

@@ -178,13 +178,14 @@ def test_provider_is_changed_when_the_managed_settings_differ_from_the_render(
     ] == []
 
     container.write(_SETTINGS, _expected_settings(profile) + " ", mode=0o644)
-    assert _provider_of(profile, container) == state_module.PROVIDER_DIFFERS
+    assert _provider_of(profile, container) == state_module.DIFFERS
     changed = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
     assert _names(changed.changed) == [("claude", "provider")]
 
     other = profile_of((("claude",), {"provider": "zai"}), (("opencode", "providers"), []))
-    container.write(_SETTINGS, _expected_settings(other), mode=0o644)
-    assert _provider_of(profile, container) == state_module.PROVIDER_DIFFERS, (
+    other_template = push.load_provider_template(TEMPLATES, "zai")
+    container.write(_SETTINGS, push.managed_settings_text(other, other_template), mode=0o644)
+    assert _provider_of(profile, container) == state_module.DIFFERS, (
         "only the render for the profile's own provider is compared, and no stamp is read"
     )
     assert not [path for path in container.home.rglob("*") if "stamp" in path.name]
@@ -219,7 +220,7 @@ def test_an_identity_file_the_profile_does_not_recognize_has_a_default_that_diff
 
     state = state_module.collect(profile, container, _expected_settings(profile))
 
-    assert dict(state.identity) == {"(default)": state_module.PROVIDER_DIFFERS}
+    assert dict(state.identity) == {"(default)": state_module.DIFFERS}
 
 
 def test_hosts_yml_is_read_whatever_its_indentation_and_only_for_github_com(
@@ -298,3 +299,32 @@ def test_a_docker_exec_names_the_user_and_always_gives_the_command_a_stdin() -> 
         ([*prefix, "root", "the-id", "true"], ""),
         ([*prefix, "vscode", "the-id", "cat"], ""),
     ]
+
+
+def test_an_identity_file_that_cannot_be_read_is_an_error_naming_it(tmp_path: Path) -> None:
+    state_module = module("profile_state")
+    profile = profile_of()
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.path(".config/git/profile-identity").mkdir(parents=True)
+
+    with pytest.raises(state_module.CollectError, match="reading .config/git/profile-identity"):
+        state_module.collect(profile, container, _expected_settings(profile))
+
+
+def test_a_comparison_that_cannot_run_is_an_error_naming_what_it_said(tmp_path: Path) -> None:
+    state_module = module("profile_state")
+    profile = profile_of()
+    _, values = a_mac()
+    inner = a_container(tmp_path, values)
+    inner.write(_SETTINGS, _expected_settings(profile), mode=0o644)
+
+    def broken_cmp(
+        argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "cmp":
+            return subprocess.CompletedProcess(list(argv), 2, "", "cmp: Input/output error\n")
+        return inner(argv, stdin, root=root)
+
+    with pytest.raises(state_module.CollectError, match="Input/output error"):
+        state_module.collect(profile, broken_cmp, _expected_settings(profile))

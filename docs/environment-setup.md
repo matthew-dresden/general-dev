@@ -941,11 +941,10 @@ make skills-install AGENT=claude SCOPE=runtime
     `make up`, which pushes as part of its normal work, and open a new shell.
 
 - **A keychain item is missing.**
-  - Symptom: `make build` or `make push-creds` aborts with
+  - Symptom: `make push-creds` aborts with
     `cannot resolve <NAME> from the keychain source`, naming the keychain
     service and the command that failed.
-  - Because the push is the build's last step, the container is otherwise
-    complete and no rebuild is needed.
+  - The container is already built, so no rebuild is needed.
   - Fix: `make creds-init` stores the item (the error message says so), then
     re-run `make push-creds`.
   - An item that exists with an empty password counts as missing; creds-init

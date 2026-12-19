@@ -120,7 +120,7 @@ absent container is read as a normal, actionable state rather than as a failure:
    probe returning is "running and answering"; the probe failing (a non-zero exit
    from the exec itself, not from `true`, which never fails on its own) is
    "running but not answering", a wedged container, the exact condition the
-   restart row of `make help` names: "Restart in place. Fixes a wedged container
+   restart line of `make help` names: "Restart in place. Fixes a wedged container
    without rebuilding anything."
 
 Whenever a container already exists (stage 2 step 2 resolved one), this skill
@@ -161,7 +161,7 @@ combination of container present or absent and running or stopped:
 - A container exists and is not running
   - Target: `make start PROFILE=<name>`
   - Reason: Resumes the same container against the same image with no re-clone
-    and no rebuild, exactly as the start and stop row of `make help` states:
+    and no rebuild, exactly as the start and stop line of `make help` states:
     "Start or stop the container. The checkout survives either way."
 - A container exists, is running, and answers the stage 2 probe
   - Target: `make reopen PROFILE=<name>`

@@ -128,9 +128,9 @@ re-deriving the container id, its image or its volumes a second way:
    the container is itself kept when another container still runs from it. For
    a rebuild, every volume carrying the `devcontainer.persist` label (the Claude
    state volume) survives too, and the rebuild says so when it runs. This
-   matches what the two rows of `make help` state: the clean row destroys "the
-   container, its private volumes (Claude state included) and its image", and
-   the rebuild row is "clean, then build, keeping the Claude state volume".
+   matches what the two targets' lines in `make help` state: clean destroys
+   "the container, its private volumes (Claude state included) and its image",
+   and rebuild is "clean, then build, keeping the Claude state volume".
 4. **Guard pre-flight, before confirmation is ever asked.** With a container
    confirmed present, this skill also runs `make check PROFILE=<name>`
    (`rdc_check`) as part of this same inventory read, the identical reuse
@@ -220,7 +220,7 @@ differently than the target it is about to run.
   - Protects: The guarantee that the container's own configuration matches what
     git records, checked by `rdc_build_prereqs`, which `rdc_build` calls and
     which `rdc_rebuild` also calls directly, before `rdc_clean` ever runs, the
-    same order the rebuild row of `make help` already promises:
+    same order the rebuild line of `make help` already promises:
     "Prerequisites are checked before anything is destroyed". Every engine seeds
     the workspace from a clone, which carries commits and not the working tree,
     so an uncommitted edit under `.devcontainer` is read by the build from this

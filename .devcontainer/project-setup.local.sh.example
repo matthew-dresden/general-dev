@@ -1,19 +1,23 @@
-# project-setup.local.sh.example - the per-user project-setup seam.
+# project-setup.local.sh.example - the catalog of per-user project-setup commands.
 #
-# Copy this file to .devcontainer/project-setup.local.sh and edit it:
+# A container's workspace is a clone of this checkout made by
+# 'make build PROFILE=<name>', and a clone carries tracked files only, so the
+# gitignored .devcontainer/project-setup.local.sh that the postcreate sources
+# when it exists in the workspace is never there on a fresh build: a copy made
+# in this checkout stays on this Mac. Supply a per-user step in one of two ways:
 #
-#   cp .devcontainer/project-setup.local.sh.example .devcontainer/project-setup.local.sh
+#   - run the command by hand in the container (make exec PROFILE=<name>);
+#   - commit it to .devcontainer/project-setup.sh, which every build of that
+#     branch runs.
 #
-# The live file is gitignored (see .gitignore's private-files block): it
-# carries per-developer overrides only, never a committed value. The
-# postcreate sources it, as the container user and in the same environment
-# context as project-setup.sh (WORK_DIR and shell.env exported, workspace on
-# PATH), AFTER the project script and AFTER the postcreate resolved the
-# opencode config -- so everything here overrides provisioning.
+# The commands below are the examples of both. One committed to
+# project-setup.sh runs as the container user with WORK_DIR and shell.env
+# exported and the workspace on PATH, after the postcreate resolved the opencode
+# config, so it overrides provisioning.
 #
 # The same three rules that govern shell.env apply here: no committed values,
-# no secrets (a credential belongs in the profile's secrets; see below),
-# and anything you leave commented stays untouched.
+# no secrets (a credential belongs in the "secrets" section of the profile; see
+# below), and anything you leave commented stays untouched.
 
 ########################
 # Model and default agent

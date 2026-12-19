@@ -1,0 +1,3 @@
+{
+    "apiKeyHelper": "printenv ANTHROPIC_API_KEY"
+}

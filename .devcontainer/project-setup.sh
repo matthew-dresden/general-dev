@@ -32,9 +32,9 @@ log_info "Running project-specific setup..."
 #
 # - Provider API keys: do NOT set them here. Keys reach opencode only through
 #   the {env:...} interpolations the shipped config carries, and the
-#   hostcreds startup block exports the values; add the key to
-#   .devcontainer/hostcreds.map.json instead and run 'make creds-init' /
-#   'make push-creds'. See project-setup.local.sh.example.
+#   hostcreds startup block exports the values; add the key to the profile's
+#   secrets instead and run 'make creds-init PROFILE=<name>' /
+#   'make push-creds PROFILE=<name>'. See project-setup.local.sh.example.
 #
 # - gws state restore: the gws CLI keeps its OAuth refresh token in
 #   ~/.config/gws; a fresh container starts without it. Restore it from a

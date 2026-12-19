@@ -294,7 +294,7 @@ configure_claude_settings() {
 # (.devcontainer/opencode.json) carries no credential: each provider block
 # injects its key through a {env:...} interpolation, which the hostcreds
 # startup block exports from the fragments 'make push-creds' wrote for the
-# manifest's keychain entries.
+# profile's keychain secrets.
 #
 # The installed copy is resolved from the shipped one at provisioning time,
 # in three steps jq applies in one pass:
@@ -491,7 +491,7 @@ notify_opencode_mcp_credentials() {
   local i
   for i in "${!provider_toggles[@]}"; do
     if [ "${!provider_toggles[$i]:-}" = "1" ] && [ -z "${!provider_keys[$i]:-}" ]; then
-      WARNINGS+=("the ${provider_toggles[$i]} toggle is 1 but ${provider_keys[$i]} is absent from the environment: the hostcreds manifest fragment named ${provider_keys[$i]} did not export it. Remedy: add the ${provider_keys[$i]} entry to the gitignored hostcreds manifest, run 'make creds-init', then 'make push-creds'.")
+      WARNINGS+=("the ${provider_toggles[$i]} toggle is 1 but ${provider_keys[$i]} is absent from the environment: no secret named ${provider_keys[$i]} was pushed. Remedy: declare ${provider_keys[$i]} in the secrets of the profile, run 'make creds-init PROFILE=<name>', then 'make push-creds PROFILE=<name>'.")
     fi
   done
 

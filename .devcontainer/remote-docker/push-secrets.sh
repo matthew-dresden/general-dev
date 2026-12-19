@@ -34,8 +34,8 @@ PROFILE_MAP_SOURCE="${PROFILE_MAP_SOURCE:-${REPO_ROOT}/.devcontainer/aws-profile
 # the checkout the container already mounts, and the container can be
 # refreshed without a rebuild. The resolver has already run (above), so the
 # project's workspace path is addressed on the engine this run resolved.
-# Every value rides stdin (`cat >`, the same discipline rdc_push_creds
-# applies to every credential fragment), never a docker exec's argv, where
+# Every value rides stdin (`cat >`, the same discipline the profile push
+# applies to every credential), never a docker exec's argv, where
 # it would sit in the process table for the life of the call. The workspace
 # path is the same CONTAINER_WORKSPACES_ROOT + PROJECT_NAME derivation
 # container.sh uses; config-payload.sh sources the same default, so the

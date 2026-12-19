@@ -155,7 +155,8 @@ def test_verify_container_checks_what_the_profile_declares_and_shows_each_result
     assert done.returncode == 0, done.stderr
     verify = the_one(build.python.calls("profile-verify"), "verify")
     assert_ran_as(verify, "profile-verify", build.profiles)
-    assert done.stdout.splitlines()[-2:] == ["PASS secret EXAMPLE_API_TOKEN", "PASS aws config"]
+    passed = [line for line in done.stdout.splitlines() if line.startswith("PASS ")]
+    assert passed == ["PASS secret EXAMPLE_API_TOKEN", "PASS aws config"]
 
 
 def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
@@ -310,25 +311,6 @@ def test_a_build_whose_push_fails_fails_and_names_the_command_that_repeats_it(
     assert "secret EXAMPLE_API_TOKEN" in done.stderr
     assert f"make push-creds PROFILE={PROFILE}" in done.stderr, "the container is up; push again"
     assert f"make creds-init PROFILE={PROFILE}" in done.stderr
-
-
-@pytest.mark.parametrize("kind", ["ec2", "ssh"])
-def test_a_build_on_a_remote_engine_pushes_the_profile_after_the_container_is_up(
-    tmp_path: Path, kind: str
-) -> None:
-    kit = StubKit(tmp_path)
-    python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=kit.devcontainer.log)
-    answer_a_build(kit)
-    root = checkout(tmp_path, SHELL_ENV)
-    profiles = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
-    environment = remote_environment(tmp_path, kit, profiles, kind, python)
-
-    done = container_sh(root, "build", environment)
-
-    assert done.returncode == 0, done.stderr
-    push = the_one(python.calls("profile-push"), "push")
-    assert_ran_as(push, "profile-push", profiles, BUILT_CONTAINER)
-    assert push.seen[-1] == "up"
 
 
 def test_up_on_a_container_that_exists_pushes_the_profile_and_builds_nothing(

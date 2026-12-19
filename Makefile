@@ -309,18 +309,9 @@ SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
 # no path and no file type is left out.
 PROSE_FILES ?= $(shell git ls-files)
 PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json .devcontainer/aws-profile-map.json
-# The hostcreds manifest is private like the PRIVATE_FILES entries (make init
-# creates it from its committed example; lint-private refuses to let it be
-# tracked) but it is NOT rendered from setup answers -- the operator and
-# 'make creds-init' own its content -- so it stays out of PRIVATE_FILES,
-# which tests/test_private_files_consistency.py pins to
-# devcontainer_config.repo.PRIVATE_FILES (the files render/verify own). The
-# two PRIVATE_FILES consumers that must also cover the manifest iterate this
-# union instead.
-PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
 
 .DEFAULT_GOAL := help
-.PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
+.PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container profile-diff clean rebuild push-secrets list-containers \
         lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
         proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
@@ -370,7 +361,7 @@ help:
 	printf '\n\033[1mSTART HERE\033[0m\n'; \
 	row "make up"               "both"   "Get working from any state: refreshes the tunnel (remote), builds or starts as needed, then opens VS Code. PROFILE=<name>"; \
 	note "FIRST RUN" "once per machine"; \
-	row "make init"             "host"   "Create the gitignored config files (incl. the hostcreds manifest) from their examples. Never overwrites an existing one."; \
+	row "make init"             "host"   "Create the gitignored config files from their examples. Never overwrites an existing one."; \
 	row "make keybindings"      "host"   "Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container."; \
 	note "ENGINE" "pick where builds and containers live"; \
 	row "make local"            "host"   "Point docker and VS Code at the local engine ($(LOCAL_CONTEXT)). Nothing remote is stopped. Optional: a profile names its own engine."; \
@@ -418,9 +409,10 @@ help:
 	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
 	row "make check"            "both"   "Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
-	row "make push-creds"       "both"   "Resolve every hostcreds manifest entry on this machine and push it into the container. Git entries also seed ~/.git-credentials. PROFILE=<name>"; \
-	row "make creds-init"       "host"   "Prompt once per missing keychain item the hostcreds manifest names and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \
-	row "make verify-container" "both"   "Check the pushed credentials inside the container: fragment modes, startup block, git and aws reachability. PROFILE=<name>"; \
+	row "make push-creds"       "both"   "Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>"; \
+	row "make creds-init"       "host"   "Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \
+	row "make verify-container" "both"   "Check each item the profile declares inside the container and name each failure, never a value. PROFILE=<name>"; \
+	row "make profile-diff"     "both"   "Print what a push would add, change or remove in the container, by section and name, and change nothing. PROFILE=<name>"; \
 	note "HOST PROXY" "only needed behind a corporate proxy; remote builds force HOST_PROXY=false"; \
 	row "make proxy-start"      "local"  "Run tinyproxy on this machine. Local containers reach it via host.docker.internal."; \
 	row "make proxy-status"     "local"  "Whether it is running, and on which port."; \
@@ -861,7 +853,7 @@ check:
 
 init:
 	@printf '\033[0;36m[INIT]\033[0m creating config files from their examples\n'
-	@for target in $(PRIVATE_FILES_AND_MANIFEST); do \
+	@for target in $(PRIVATE_FILES); do \
 		source="$$target.example"; \
 		if [ ! -f "$$source" ]; then \
 			printf '\033[0;31m[ERROR]\033[0m %s is missing, so %s cannot be created\n' "$$source" "$$target" >&2; \
@@ -876,7 +868,7 @@ init:
 	done
 	@printf '\n'
 	@remaining=0; \
-	for target in $(PRIVATE_FILES_AND_MANIFEST); do \
+	for target in $(PRIVATE_FILES); do \
 		[ -f "$$target" ] || continue; \
 		n=$$(grep -o '<[^<>]*>' "$$target" 2>/dev/null | sort -u | wc -l | tr -d ' '); \
 		if [ "$$n" -gt 0 ]; then \
@@ -1383,29 +1375,35 @@ shell:
 vscode-server:
 	@$(call CONTAINER_FOR_PROFILE,vscode-server,$(UNSAVED_PROFILE_OK))
 
-# The hostcreds push: resolves every manifest entry on this machine (the
-# container never resolves anything itself) and writes the fragments into
-# the container. Delegates to container.sh, which pipes each fragment over
-# stdin so no value rides a docker exec's argv. It pushes for a profile, so it
-# refuses a profile with unsaved changes like a build does.
+# The profile push: resolves every value the profile declares on this machine
+# (the container never resolves anything itself) and writes it into the
+# container. Delegates to container.sh, which runs the push on this machine and
+# sends each value on the standard input of the one command in the container
+# that writes it, so no value rides a docker exec's argv. It pushes for a
+# profile, so it refuses a profile with unsaved changes like a build does.
 push-creds:
 	@$(call CONTAINER_FOR_PROFILE,push-creds)
 
-# Host only: prompts once per keychain credential the manifest names whose
-# item is missing, storing each through 'security -i' with the value on
-# stdin. CREDS_INIT_ARGS passes flags through to the subcommand for
-# automation: make creds-init CREDS_INIT_ARGS="--stdin NAME" with the value
-# piped on stdin. It acts for a profile, so one is selected first; the items
-# it stores are still the manifest's until the push reads them from the profile.
+# Host only: prompts once per keychain secret the profile declares whose item is
+# missing, storing each through 'security -i' with the value on stdin.
+# CREDS_INIT_ARGS passes flags through to the subcommand for automation: make
+# creds-init CREDS_INIT_ARGS="--stdin NAME" with the value piped on stdin. It
+# acts for a profile, so one is selected first, and it reads and writes nothing
+# of the container, so an unsaved profile is fine.
 creds-init:
 	@$(call PROFILE_SELECTION,$(UNSAVED_PROFILE_OK)); \
-	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init $(CREDS_INIT_ARGS)
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init --profile-file "$$PROFILE_FILE" $(CREDS_INIT_ARGS)
 
-# Structural plus functional verification of the pushed credentials, through
-# docker exec against the active context, so it works identically on either
-# engine.
+# Checks each item the profile declares inside the container, through docker
+# exec against the active context, so it works identically on either engine.
 verify-container:
 	@$(call CONTAINER_FOR_PROFILE,verify,$(UNSAVED_PROFILE_OK))
+
+# What a push of the profile would add, change and remove in the container, by
+# section and name. Reads the container, changes nothing, and so takes a profile
+# with unsaved changes: checking an edit before it is committed is the point.
+profile-diff:
+	@$(call CONTAINER_FOR_PROFILE,profile-diff,$(UNSAVED_PROFILE_OK))
 
 clean:
 	@$(call CONTAINER_FLEET_DISPATCH,clean,$(UNSAVED_PROFILE_OK))
@@ -1745,7 +1743,7 @@ lint-json:
 
 lint-private:
 	@printf '\033[0;36m[LINT]\033[0m private files not tracked\n'
-	@for f in $(PRIVATE_FILES_AND_MANIFEST); do \
+	@for f in $(PRIVATE_FILES); do \
 		if git ls-files --error-unmatch "$$f" > /dev/null 2>&1; then \
 			printf '\033[0;31m[ERROR]\033[0m %s is tracked by git, it holds identity/secrets. Untrack it: git rm --cached %s\n' "$$f" "$$f" >&2; \
 			exit 1; \

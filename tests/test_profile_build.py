@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 from build_support import (
+    BUILT_CONTAINER,
     CLAUDE_VOLUME,
     LOCAL_CONTEXT,
     PROFILE,
@@ -85,7 +86,11 @@ def test_build_refuses_only_a_container_of_the_same_profile(tmp_path: Path) -> N
     build.kit.docker.answer(
         "ps", "-aq", PROJECT_FILTER, "label=devcontainer.profile=alpha", stdout="id-alpha\n"
     )
-    build.kit.docker.answer("ps", "-aq", PROJECT_FILTER, "label=devcontainer.profile=beta")
+    # Beta's container exists once its build has given the Claude volume to vscode, as in a first
+    # build (`answer_a_build`), so the push that ends the build finds it.
+    beta = (PROJECT_FILTER, "label=devcontainer.profile=beta")
+    build.kit.docker.answer("ps", "-aq", *beta, stdout=f"{BUILT_CONTAINER}\n")
+    build.kit.docker.answer("ps", "-aq", *beta, until=("run", "chown"))
 
     refused = build.make("build", "alpha")
     proceeded = build.make("build", "beta")
@@ -370,7 +375,7 @@ def test_the_local_workspace_is_cloned_from_the_checkout_so_an_unpushed_commit_t
     assert mounts == [f"{build.root}:{build.root}:ro"], "the checkout is mounted read-only"
 
 
-def test_the_build_ends_with_the_push_seam_after_the_container_is_up() -> None:
+def test_the_build_ends_with_the_profile_push_after_the_container_is_up() -> None:
     body = _function_body("rdc_build", text=_container_text())
 
     for step in ("rdc_ensure_claude_volume", "rd_devcontainer_up", "rdc_push_profile"):
@@ -379,7 +384,6 @@ def test_the_build_ends_with_the_push_seam_after_the_container_is_up() -> None:
     start = body.index("rd_devcontainer_up")
     seam = body.index("rdc_push_profile")
     assert prepare < start < seam, "the push comes last: the container is up and owned first"
-    assert "rdc_push_creds" not in body, "the build does not take the old push path"
     tail = [line.strip() for line in body[seam:].splitlines()[1:] if line.strip()]
     assert tail == ['rd_ok "container is up"', "rdc_status"], "only the report follows the push"
 

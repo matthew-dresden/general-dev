@@ -12,7 +12,7 @@
 # opencode config -- so everything here overrides provisioning.
 #
 # The same three rules that govern shell.env apply here: no committed values,
-# no secrets (a credential belongs in the hostcreds manifest; see below),
+# no secrets (a credential belongs in the profile's secrets; see below),
 # and anything you leave commented stays untouched.
 
 ########################
@@ -49,22 +49,20 @@
 # Do NOT export a provider key here. opencode reads keys only through the
 # {env:ZAI_API_KEY} / {env:OPENROUTER_API_KEY} interpolations the shipped
 # config carries, and the values are exported automatically by the hostcreds
-# startup block -- the manifest (gitignored,
-# .devcontainer/hostcreds.map.json, created by 'make init' from its committed
-# example) names the entry, 'make creds-init' stores it in the keychain, and
-# 'make push-creds' delivers it into the container:
+# startup block -- the profile's secrets name the entry, 'make creds-init'
+# stores it in the keychain, and 'make push-creds' delivers it into the
+# container:
 #
-#   OPENROUTER_API_KEY -> add to .devcontainer/hostcreds.map.json:
+#   OPENROUTER_API_KEY -> add to the secrets of the profile:
 #     "OPENROUTER_API_KEY": { "source": "keychain" }
-#   then: make creds-init CREDS_INIT_ARGS='--stdin OPENROUTER_API_KEY'
-#         make push-creds
+#   then: make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin OPENROUTER_API_KEY'
+#         make push-creds PROFILE=<name>
 #
-# (ZAI_API_KEY follows the same shape; it is already the entry this
-# repository's committed configuration expects.) Nothing here is needed for
-# that flow -- the block below exists only if you must re-read an exported
-# key for a non-opencode consumer in this same environment:
+# (ZAI_API_KEY follows the same shape.) Nothing here is needed for that
+# flow -- the block below exists only if you must re-read an exported key for
+# a non-opencode consumer in this same environment:
 #
-# : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not exported; add it to the hostcreds manifest and run make creds-init + make push-creds}"
+# : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not exported; add it to the profile's secrets and run make creds-init + make push-creds}"
 
 ########################
 # gws state restore

@@ -945,8 +945,8 @@ def test_configure_opencode_notifies_when_mcp_credential_sources_are_absent() ->
 
 def test_notify_warns_when_a_provider_toggle_is_on_without_its_key_variable() -> None:
     """A toggle at 1 whose key variable is absent from the environment gets a
-    provisioning-time warning naming the toggle, the hostcreds manifest
-    fragment named after that variable, and the make push-creds remedy. The
+    provisioning-time warning naming the toggle, the secret named after that
+    variable that the profile has to declare, and the make push-creds remedy. The
     warning rides WARNINGS+= like every other notice here and is never
     fatal: provisioning may legitimately run before the operator pushed the
     credentials."""
@@ -960,8 +960,8 @@ def test_notify_warns_when_a_provider_toggle_is_on_without_its_key_variable() ->
     assert "make push-creds" in notify_body, (
         "the missing-key warning must name the push-creds remedy"
     )
-    assert "hostcreds manifest fragment named" in notify_body, (
-        "the missing-key warning must name the expected manifest fragment"
+    assert "declare ${provider_keys[$i]} in the secrets of the profile" in notify_body, (
+        "the missing-key warning must name the secret the profile has to declare"
     )
     assert "exit_with_error" not in notify_body, (
         "the credential notices must stay warnings; a missing key never aborts provisioning"

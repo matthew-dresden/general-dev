@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from build_support import (
+    BUILT_CONTAINER,
     PROFILE,
     PROFILE_COMMANDS,
     PROJECT,
@@ -114,6 +115,19 @@ def test_a_remote_workspace_is_cloned_from_origin_with_the_credential_on_stdin(
         for call in stub.calls():
             assert build.secret not in call.line, f"the credential is in an argument: {call.line}"
     assert build.secret not in build.done.stdout + build.done.stderr
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_remote_build_pushes_the_profile_once_the_container_is_up(
+    tmp_path: Path, kind: str
+) -> None:
+    build = RemoteBuild(tmp_path, kind)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    pushes = build.python.calls("profile-push")
+    assert len(pushes) == 1, f"expected one push, the build made: {[p.line for p in pushes]}"
+    assert pushes[0].value_of("--container") == BUILT_CONTAINER
+    assert pushes[0].seen[-1] == "up", "the push is the step after the container is up"
 
 
 def test_an_ssh_engine_is_given_the_transformed_shell_env_and_no_profile_map(

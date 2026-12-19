@@ -91,8 +91,9 @@ def test_one_place_builds_the_call_of_the_profile_commands() -> None:
     verify and diff act on the same container for the same profile."""
     text = _container_sh_text()
     assert text.count('--profile-file "$PROFILE_FILE"') == 1
-    assert text.count('--container "$id"') == 1
-    assert text.count('--user "$CONTAINER_USER"') == 1
+    assert (
+        text.count('--profile-file "$PROFILE_FILE" --container "$id" --user "$CONTAINER_USER"') == 1
+    )
     assert "python3 -m devcontainer_config.cli" in text
 
 

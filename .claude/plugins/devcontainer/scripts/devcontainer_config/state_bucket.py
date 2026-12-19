@@ -18,8 +18,8 @@ Terragrunt itself resolves (`${local.NAME}` tokens), composing the name from
 the instance name, the region in `REMOTE_AWS_REGION` and the ambient AWS
 account -- the same three components root.hcl's own locals resolve. Every
 aws call is issued through an injected `Runner` (the shape
-`devcontainer_config.instance_ops` defines), so the unit suite runs
-hermetically -- no AWS, no network -- and no test patches this module.
+`devcontainer_config.instance_ops` defines), so this module's unit tests
+run hermetically -- no AWS, no network -- and none patches it.
 """
 
 from __future__ import annotations

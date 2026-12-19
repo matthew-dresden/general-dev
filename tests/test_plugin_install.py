@@ -20,7 +20,7 @@ the binary does not exist. After this unit lands, every check
 `plugin_install.dockerfile_findings` runs passes against the real file,
 which is the source-level fact behind the observed successful `--version`
 in the rebuilt image. This suite never builds or runs a container itself
-(Makefile's `test:` target is hermetic: no docker, no AWS, and no network beyond
+(Makefile's `test:` target runs no docker and no AWS, and reaches no network beyond
 the one first-run exception its comment names, AC-10.14); the actual `docker
 build` before-and-after evidence for AC-TEST-001/AC-TEST-002, and the
 deliberately-corrupted-signature build failure for AC-TEST-003, are isolated

@@ -57,7 +57,7 @@ DEVCONTAINER_JSON_RELATIVE = ".devcontainer/devcontainer.json"
 
 # Bounds how long this module waits on `terragrunt --version` / `<engine>
 # --version` before giving up; both are local subprocess calls with no
-# network involved (spec Section 10.1's hermetic-suite contract), so this
+# network involved (the no-network rule of spec Section 10.1), so this
 # only guards against a genuinely hung process, never a slow remote call.
 # Read from the environment, with a documented default, rather than a bare
 # literal at the `subprocess.run` call site: CLAUDE.md requires "timeout

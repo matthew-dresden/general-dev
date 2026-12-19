@@ -5,8 +5,8 @@ out of `.PHONY`, which turns it into a no-op the moment a path named exactly
 `test` (a file or a directory) exists in the repository root; `validate`
 losing `lint`, `test`, or both, which narrows what `make validate` verifies
 without any caller noticing; and the `test` recipe reaching for something off
-this machine (docker, aws, ssh, curl, an HTTP endpoint), which turns a
-hermetic suite into an environment-dependent one (AC-10.14).
+this machine (docker, aws, ssh, curl, an HTTP endpoint), which turns
+tests that need nothing outside this machine into environment-dependent ones (AC-10.14).
 
 The suite has one network use, and it is stated once here and above `test:` in the
 Makefile: the lint policy tests in `tests/test_lint_rules_intact.py` run the real
@@ -133,26 +133,44 @@ def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> No
 
 # What the guard below covers. It reads every tracked text file, tests/ included, for a
 # sentence that says the repository's whole suite, or `make test`, is hermetic or
-# network-free. None is, quite: the policy tests download the linters on their first run
-# (AC-10.14), so a claim holds only with the exception it names.
+# network-free. Neither is quite true: the policy tests download the linters on their first
+# run (AC-10.14), so such a claim holds only with the exception it names.
 #
-# Said of the whole suite, it is refused everywhere: "the hermetic suite", "a hermetic test
-# suite", "the unit suite runs hermetically", "the whole suite is network-free", "make test is
-# hermetic" and the hyphenated compound. Said of one module it is left alone, and so is a
-# test, a fixture or a git environment called hermetic, and "not network-free". A bare "the
-# suite stays hermetic" is such a module sentence inside tests/, where a docstring says "the
-# suite" of its own file, so there only the whole-suite forms count; anywhere else the bare
-# form is a claim about the whole suite too.
+# Said of the whole suite it is refused wherever it is written. That is the adjective on
+# "suite" or "test suite" after "the" or "a" or as a hyphenated compound; the whole, entire,
+# full, unit or test suite said to be, run or stay either; and `make test`, or the `test:`
+# target, said to be or to stay either. What it leaves alone: a claim about one module, a
+# test, a fixture or a git environment, and "not network-free". The bare "suite" of a test
+# module's docstring is that module's own, so inside tests/ the bare forms count for
+# nothing and only the whole-suite forms are read; anywhere else the bare forms are claims
+# about the whole suite as well.
 #
 # The sentences below are built from `_WORD` and `_FREE`, so this module quotes no claim
 # for the scan to find in itself.
 _WORD = "hermetic"
 _FREE = "network-" + "free"
 
-# (RED) the three forms the scan knew.
-_CALLS_THE_SUITE_HERMETIC = re.compile(
-    r"\bhermetic suite\b|\bsuite stays? hermetic\b|\bmust stay hermetic\b", re.IGNORECASE
-)
+_SAID = rf"(?:{_WORD}(?:ally)?|{_FREE})"
+_IS = r"(?:is|are|runs?|stays?|remains?|must\s+(?:be|stay|remain))"
+_WHOLE = r"(?:whole|entire|full|unit|test)"
+
+# Said of the whole suite, wherever it is written.
+_WHOLE_SUITE_FORMS = [
+    rf"\b(?:the|a)\s+{_WORD}[ -](?:test\s+)?suite\b",
+    rf"\b{_WORD}[ -]test[ -]suite\b",
+    rf"\b{_WORD}-suite\b",
+    rf"\b{_FREE}\s+(?:test\s+)?suite\b",
+    rf"\b{_WHOLE}\s+suite\s+{_IS}\s+{_SAID}",
+    rf"\b(?:make\s+test|test:\s+target)\s+{_IS}\s+{_SAID}",
+]
+# The bare forms: a module sentence inside tests/, a claim about the whole suite elsewhere.
+_BARE_SUITE_FORMS = [
+    rf"\b{_WORD}\s+suite\b",
+    rf"\bsuite\s+{_IS}\s+{_SAID}",
+    rf"\bmust\s+stay\s+{_WORD}\b",
+]
+_CLAIM_IN_TESTS = re.compile("|".join(_WHOLE_SUITE_FORMS), re.IGNORECASE)
+_CLAIM_OUTSIDE_TESTS = re.compile("|".join(_WHOLE_SUITE_FORMS + _BARE_SUITE_FORMS), re.IGNORECASE)
 
 
 def _prose(text: str) -> str:
@@ -162,8 +180,12 @@ def _prose(text: str) -> str:
 
 
 def _suite_claims(text: str, *, in_tests: bool = False) -> list[str]:
-    """Each place `text` calls the whole suite, or `make test`, hermetic or network-free."""
-    return [match.group(0) for match in _CALLS_THE_SUITE_HERMETIC.finditer(_prose(text))]
+    """Each place `text` calls the whole suite, or `make test`, hermetic or network-free.
+
+    `in_tests` says `text` is a test module, where only the whole-suite forms are claims.
+    """
+    pattern = _CLAIM_IN_TESTS if in_tests else _CLAIM_OUTSIDE_TESTS
+    return [match.group(0) for match in pattern.finditer(_prose(text))]
 
 
 # Said of the whole suite: found wherever it is written.

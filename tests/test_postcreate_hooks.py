@@ -2,8 +2,8 @@
 
 `.devcontainer/.devcontainer.postcreate.sh` is asserted on as text here, never
 executed: the script's very first non-comment lines require a real
-`CONTAINER_USER` resolvable through `getent passwd`, which the hermetic suite
-cannot guarantee, and Section 10.2 says outright that this suite cannot start
+`CONTAINER_USER` resolvable through `getent passwd`, which a test run on the
+host cannot guarantee, and Section 10.2 says outright that this suite cannot start
 docker. What AC-4.7 actually cares about -- that the container installs hooks
 through the identical `Makefile` entry point the host uses, so the two
 cannot render different content -- is a property of the script's text, not

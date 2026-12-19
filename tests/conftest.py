@@ -209,7 +209,7 @@ class FakeRunner:
     pairs in issue order, so a test can assert the sequence a probe
     function issued without any of those commands ever reaching a real
     subprocess. A command not present in the fixture map is a
-    test-authoring bug, not a hermetic-suite escape hatch, so this raises
+    test-authoring bug, not a way around hermeticity, so this raises
     `AssertionError` naming the unexpected command rather than falling back
     to a default result.
     """

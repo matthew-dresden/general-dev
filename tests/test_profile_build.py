@@ -332,7 +332,15 @@ def test_project_name_is_not_derived_from_the_folder(tmp_path: Path) -> None:
     assert '-z "${PROJECT_NAME:-}"' not in setter, "the environment cannot change the project name"
 
 
-def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_child() -> None:
+def without_project_name(environment: dict[str, str]) -> dict[str, str]:
+    """`environment` as a process that was given no name for the project would see it."""
+    return {key: value for key, value in environment.items() if key != "PROJECT_NAME"}
+
+
+@pytest.mark.parametrize("given", [{}, {"PROJECT_NAME": "named-by-the-environment"}])
+def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_child(
+    given: dict[str, str],
+) -> None:
     script = (
         f'source "{_LIB_SH}"\n'
         "rd_set_project_name\n"
@@ -344,7 +352,7 @@ def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_chi
         ["bash", "-c", script],
         capture_output=True,
         text=True,
-        env={**hermetic_git_env(os.environ), "PROJECT_NAME": "named-by-the-environment"},
+        env={**without_project_name(hermetic_git_env(os.environ)), **given},
         check=False,
     )
 

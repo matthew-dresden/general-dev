@@ -6,6 +6,7 @@ not in the document tests that depend on it.
 
 from __future__ import annotations
 
+import re
 import textwrap
 from pathlib import Path
 
@@ -101,15 +102,31 @@ def test_a_blank_line_inside_a_fence_is_not_a_block() -> None:
     assert blocks(text) == ["alpha", "beta"]
 
 
+# The two ways a whitespace collapse gets written out again: a `re.sub` of the runs and a
+# join of a split.
+_COLLAPSE_SPELLINGS = re.compile(r"""re\.sub\(r"\\s\+", " "|["'] ["']\.join\(.*\.split\(\)""")
+
+
 def test_the_whitespace_collapse_is_defined_once() -> None:
-    """`collapse` is the one definition; no other test module re-implements it."""
-    needle = "re.sub(" + 'r"' + "\\" + 's+", " "'
+    """`collapse` is the one definition; no other test module re-implements it.
+
+    It is written two ways, a `re.sub` of the whitespace runs and a join of a split, and
+    each way is a copy of it.
+    """
     definers = sorted(
         path.name
         for path in Path(__file__).resolve().parent.glob("*.py")
-        if needle in path.read_text(encoding="utf-8")
+        if _COLLAPSE_SPELLINGS.search(path.read_text(encoding="utf-8"))
     )
     assert definers == ["markdown_blocks.py"]
+
+
+def test_the_collapse_check_sees_both_spellings() -> None:
+    sub = "re.sub(" + 'r"' + "\\" + 's+", " ", text)'
+    join = '" "' + ".join(text" + ".split())"
+    assert _COLLAPSE_SPELLINGS.search(sub) is not None
+    assert _COLLAPSE_SPELLINGS.search(join) is not None
+    assert _COLLAPSE_SPELLINGS.search("collapse(text)") is None
 
 
 def test_a_two_column_row_splits_at_its_first_colon() -> None:

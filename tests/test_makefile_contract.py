@@ -63,6 +63,7 @@ from conftest import _make_variable, _makefile_text, _removed_identifiers, _reso
 from devcontainer_config import helpline, instances
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from markdown_blocks import collapse
 from test_ci_workflow import _COVERAGE_FAIL_UNDER_FLAG, _PACKAGE_COVERAGE_PATHS
 
 # Spec Section 4.1.2 requires the `make test` row to stay "no docker, no AWS,
@@ -106,6 +107,24 @@ def test_the_hermetic_claim_names_its_one_exception() -> None:
     skill = find_root(Path(__file__).resolve().parent) / ".agents/skills/gd-quality/SKILL.md"
     entry = " ".join(skill.read_text(encoding="utf-8").split())
     assert "first run" in entry[entry.index("- `test`") :][:800]
+
+
+# Where else the claim lives: the two documents that describe how this repository reaches
+# gd-kit, and the comment in pyproject.toml that explains `package = false`.
+_FILES_THAT_DESCRIBE_THE_SUITE = (
+    "docs/gd-kit.md",
+    "docs/adr/0001-shared-gd-kit.md",
+    "pyproject.toml",
+)
+
+
+@pytest.mark.parametrize("name", _FILES_THAT_DESCRIBE_THE_SUITE)
+def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> None:
+    root = find_root(Path(__file__).resolve().parent)
+    text = collapse(re.sub(r"^\s*#", "", (root / name).read_text(encoding="utf-8"), flags=re.M))
+    for claim in ("stays hermetic", "stay hermetic", "network-free"):
+        assert claim not in text, f"{name} still says the suite {claim}"
+    assert "first run" in text, f"{name} does not name the first-run download"
 
 
 def _phony_targets(makefile_text: str) -> set[str]:

@@ -214,7 +214,26 @@ def _defined_targets() -> set[str]:
 
 def test_the_target_scanner_reads_inline_code_and_fenced_commands() -> None:
     text = "Run `make build` or `make proxy-*`.\n```sh\n$ make test\nmake sure\n```\n"
-    assert _named_targets(text) == [(1, "build"), (3, "test"), (4, "sure")]
+    assert _named_targets(text) == [(1, "build"), (3, "test")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Run `make connectt` now.\n",
+        "Run `INSTANCE=x make connectt` now.\n",
+        "```sh\nINSTANCE=x make connectt\n```\n",
+        "Then run make connectt to open it.\n",
+    ],
+    ids=["inline", "env-prefix-inline", "env-prefix-fenced", "prose"],
+)
+def test_the_target_scanner_finds_a_misspelled_target_in_every_form(text: str) -> None:
+    assert [target for _number, target in _named_targets(text)] == ["connectt"]
+
+
+def test_the_target_scanner_leaves_the_english_verb_alone() -> None:
+    text = "To make sure it works, make the change, make it so and make a plan.\n"
+    assert _named_targets(text) == []
 
 
 @pytest.mark.parametrize("name", _tracked_markdown())

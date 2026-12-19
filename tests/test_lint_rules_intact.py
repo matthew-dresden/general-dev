@@ -311,21 +311,61 @@ def _narrowing(text: str, variable: str) -> list[str]:
     return re.findall(rf"(?<![\w-])(?:{alternatives})(?![\w-])", text)
 
 
-_LINT_COMMAND_VARIABLES = (
-    "MARKDOWN_LINT",
-    "SPELL_LINT",
-    "SHELL_LINT",
-    "PYTHON_LINT",
-    "TYPE_LINT",
-    "SECURITY_LINT",
-    "WORKFLOW_LINT",
-)
+# The exact command each linter runs as. A flag the denylist above does not know about
+# still changes this value, so it cannot slip in: the denylist is the second line of
+# defense, this pin is the first.
+_PINNED_LINT_COMMANDS = {
+    "MARKDOWN_LINT": "$(UVX) pymarkdownlnt --config .pymarkdown.json",
+    "SPELL_LINT": "$(UVX) codespell --builtin clear,rare,en-GB_to_en-US",
+    "SHELL_LINT": "$(UVX) --from shellcheck-py shellcheck -x",
+    "PYTHON_LINT": "uv run --group dev ruff",
+    "TYPE_LINT": "uv run --group dev mypy",
+    "SECURITY_LINT": "uv run --group dev bandit",
+    "WORKFLOW_LINT": "$(UVX) --from actionlint-py --with shellcheck-py actionlint",
+}
+_LINT_COMMAND_VARIABLES = tuple(_PINNED_LINT_COMMANDS)
+
+
+@pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
+def test_each_lint_command_is_exactly_the_pinned_one(variable: str) -> None:
+    assert _assignment(variable) == _PINNED_LINT_COMMANDS[variable]
+
+
+def test_every_tool_variable_the_makefile_defines_is_pinned() -> None:
+    defined = set(re.findall(r"^([A-Z]+_LINT)\s*[?:]?=", _makefile(), re.MULTILINE))
+    assert defined == set(_PINNED_LINT_COMMANDS), "a lint command is defined but not pinned"
 
 
 @pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
 def test_no_lint_command_carries_a_flag_that_narrows_it(variable: str) -> None:
     command = _assignment(variable)
     assert _narrowing(command, variable) == [], f"{variable} is `{command}`"
+
+
+# A flag that narrows a tool, in the long form a seeded Makefile could carry.
+_SEEDED_NARROWING = (
+    ("SECURITY_LINT", "uv run --group dev bandit --severity-level high"),
+    ("SECURITY_LINT", "uv run --group dev bandit --level high"),
+    ("SECURITY_LINT", "uv run --group dev bandit --confidence high"),
+    ("SECURITY_LINT", "uv run --group dev bandit --confidence-level high"),
+    ("PYTHON_LINT", "uv run --group dev ruff --select E"),
+    ("PYTHON_LINT", "uv run --group dev ruff --extend-select E"),
+    ("TYPE_LINT", "uv run --group dev mypy --disable-error-code=misc"),
+)
+
+
+@pytest.mark.parametrize(
+    ("variable", "command"),
+    _SEEDED_NARROWING,
+    ids=[row[1].split(" dev ")[1] for row in _SEEDED_NARROWING],
+)
+def test_the_flag_denylist_catches_a_long_flag_that_narrows(variable: str, command: str) -> None:
+    assert _narrowing(command, variable), f"`{command}` narrows {variable} and is not caught"
+
+
+def test_the_flag_denylist_does_not_catch_the_pinned_commands() -> None:
+    for variable, command in _PINNED_LINT_COMMANDS.items():
+        assert _narrowing(command, variable) == [], f"{variable} is `{command}`"
 
 
 def _recipe(target: str) -> str:
@@ -359,8 +399,7 @@ def test_no_lint_recipe_swallows_a_failure_or_passes_a_narrowing_flag(
     assert _narrowing(recipe, variable) == [], f"{target} passes a narrowing flag"
 
 
-def test_the_shell_check_follows_sourced_files_and_runs_at_default_severity() -> None:
-    assert _assignment("SHELL_LINT") == "$(UVX) --from shellcheck-py shellcheck -x"
+def test_the_shell_check_is_handed_the_shell_files_and_nothing_else() -> None:
     assert re.search(r"^\t@\$\(SHELL_LINT\) \$\(SH_FILES\)$", _recipe("lint-sh"), re.M)
 
 

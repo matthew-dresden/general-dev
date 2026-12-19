@@ -440,7 +440,7 @@ def _run_connect_start_against_fake_engine(
     return result, marker
 
 
-def _run_lib_snippet(path_prepend: str, snippet: str) -> subprocess.CompletedProcess:
+def _run_lib_snippet(path_prepend: str, snippet: str) -> subprocess.CompletedProcess[str]:
     """`snippet` as a bash script that has sourced lib.sh, with `path_prepend` first on PATH.
 
     The script starts from a clean variable slate (ENGINE, INSTANCE,
@@ -678,7 +678,7 @@ def _make_target_recipe(target: str) -> str:
     return match.group(1)
 
 
-def _run_make(target: str, extra_env: dict[str, str]) -> subprocess.CompletedProcess:
+def _run_make(target: str, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     """`make <target>` with the given additions over a cleaned environment.
 
     MAKEFLAGS/MAKELEVEL are dropped so the child is a top-level make, and

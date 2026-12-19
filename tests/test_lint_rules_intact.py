@@ -19,7 +19,9 @@ What the tests here pin, in four layers.
    file sets come from `git ls-files`, there is no exclusion list, and no
    linter runs with a severity floor, a skip list or an ignore flag. The tests
    run `make -n` on the real Makefile and compare the files it would hand
-   each tool with git's own list.
+   each tool with git's own list. mypy is one of them: it checks every tracked
+   Python file (the tests, the scripts, the `.devcontainer` and provider Python,
+   the hooks and both packages), not only the two packages.
 3. Inline suppressions. No tracked file carries a directive that tells a tool
    to look away from a line: Python comments are read with `tokenize`, so a
    directive named in a string or a docstring is not mistaken for one. The
@@ -28,9 +30,9 @@ What the tests here pin, in four layers.
    and `disable=` are not.
 4. Behavior. A scratch checkout of the tracked files is seeded with one
    defect at a time (a long line, a bold line standing in for a heading, a
-   repeated heading, inline HTML, an em dash, an info-level shell finding),
-   each under a path the old exclusions skipped, and the real lint target must
-   fail naming the defect. A clean scratch checkout passes the same targets,
+   repeated heading, inline HTML, an em dash, an info-level shell finding, a
+   type error), each under a path the old exclusions skipped, and the real lint
+   target must fail naming the defect. A clean scratch checkout passes the same targets,
    so a failure is the seed's.
 
 Every character the checks look for is built at run time with `chr`, so this
@@ -94,17 +96,37 @@ def _read(root: Path, relative: str) -> str:
 
 
 _SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|da|k)?sh\b")
+# A first line that starts Python: python, pypy, or `uv run`, which runs a script under
+# Python. `.*` before the name lets `env`, `env -S` and its flags, a path and a CRLF ending
+# through; the pattern is matched from the start of the line, so a shebang on a later line
+# does not count.
+_PYTHON_SHEBANG = re.compile(rb"#!.*\b(?:python|pypy|uv\s+run\b)")
+
+
+def _first_line(root: Path, relative: str) -> bytes:
+    """The first line of a tracked file, up to 200 bytes; empty for a symlink or a directory."""
+    path = root / relative
+    if path.is_symlink() or not path.is_file():
+        return b""
+    with path.open("rb") as handle:
+        return handle.readline(200)
 
 
 def _is_shell_script(root: Path, relative: str) -> bool:
     """True for a `.sh` file and for any tracked file whose first line is a shell shebang."""
-    if relative.endswith(".sh"):
-        return True
-    path = root / relative
-    if path.is_symlink() or not path.is_file():
-        return False
-    with path.open("rb") as handle:
-        return _SHELL_SHEBANG.match(handle.readline(200)) is not None
+    return relative.endswith(".sh") or _SHELL_SHEBANG.match(_first_line(root, relative)) is not None
+
+
+def _suffixless_python_scripts(root: Path = _ROOT) -> list[str]:
+    """The tracked files with no `.py` suffix whose first line is a Python shebang.
+
+    `TYPE_FILES` is every tracked `*.py`, so such a file would escape mypy.
+    """
+    return [
+        name
+        for name in _tracked(root)
+        if not name.endswith(".py") and _PYTHON_SHEBANG.match(_first_line(root, name))
+    ]
 
 
 def _shell_scripts(root: Path = _ROOT) -> list[str]:
@@ -248,7 +270,7 @@ def test_the_makefile_keeps_no_exclusion_list() -> None:
     assert "LINT_EXCLUDES" not in _makefile()
 
 
-_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "PROSE_FILES")
+_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "PROSE_FILES", "TYPE_FILES")
 
 # What would narrow a file set: a find exclusion, a grep filter, a pathspec exclusion, or
 # a tree named for skipping.
@@ -488,10 +510,16 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
         timeout=_timeout(),
     )
     assert done.returncode == 0, done.stderr
-    commands = [line for line in done.stdout.splitlines() if tool in line]
+    # A command runs the tool when one of its words ends with the tool's name, so a
+    # progress line that merely names the tool is not mistaken for the command.
+    commands = [
+        tokens
+        for tokens in (shlex.split(line) for line in done.stdout.splitlines() if tool in line)
+        if any(token.endswith(tool) for token in tokens)
+    ]
     assert len(commands) == 1, f"expected one `{tool}` command in:\n{done.stdout}"
     known_set = set(known)
-    tokens = shlex.split(commands[0])
+    tokens = commands[0]
     first = next(index for index, token in enumerate(tokens) if token.endswith(tool))
     # The value of --config is the tool's own configuration, not a file it checks.
     return [
@@ -507,6 +535,7 @@ _FILE_SET_TARGETS = (
     ("lint-json", "lint-json.py", lambda: _tracked(_ROOT, "*.json")),
     ("lint-prose", "lint-prose.py", lambda: _tracked(_ROOT)),
     ("lint-sh", "shellcheck", _shell_scripts),
+    ("lint-types", "mypy", lambda: _tracked(_ROOT, "*.py")),
 )
 
 
@@ -559,8 +588,9 @@ def test_no_tracked_file_name_needs_quoting() -> None:
 
 _PYTHON_DIRECTIVE = re.compile(
     r"\bnoqa\b|\bnosec\b|\bskipcq\b|type:\s*ignore|pragma:\s*no\s*(?:cover|branch)"
-    r"|\b(?:pylint|mypy|pyright|ruff|flake8|isort|fmt|yapf|black|coverage):"
-    r"\s*(?:disable|ignore|off|skip|noqa)",
+    r"|\b(?:pylint|pyright|ruff|flake8|isort|fmt|yapf|black|coverage):"
+    r"\s*(?:disable|ignore|off|skip|noqa)"
+    r"|\bmypy:\s*\S",
     re.IGNORECASE,
 )
 
@@ -630,6 +660,10 @@ def test_no_tracked_file_carries_an_inline_suppression() -> None:
         "# pragma: no cover",
         "# pylint: disable=unused-import",
         "# fmt: off",
+        "# mypy: allow-untyped-defs",
+        "# mypy: strict=False",
+        "# mypy: disable-error-code=misc",
+        "# mypy: ignore-errors",
     ],
 )
 def test_the_python_scan_reports_a_directive_in_a_comment(comment: str) -> None:
@@ -688,7 +722,8 @@ def clean_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _seeded_checkout(clean: Path, destination: Path, seeds: dict[str, str]) -> Path:
-    shutil.copytree(clean, destination, symlinks=True)
+    # A tool's cache is not a tracked file, so a check that ran in `clean` leaves none behind.
+    shutil.copytree(clean, destination, symlinks=True, ignore=shutil.ignore_patterns(".mypy_cache"))
     for name, content in seeds.items():
         path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -698,14 +733,16 @@ def _seeded_checkout(clean: Path, destination: Path, seeds: dict[str, str]) -> P
     return destination
 
 
-def _make(checkout: Path, target: str) -> subprocess.CompletedProcess[str]:
+def _make(
+    checkout: Path, target: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["make", target],
         cwd=checkout,
         capture_output=True,
         text=True,
         check=False,
-        env=hermetic_git_env(os.environ),
+        env={**hermetic_git_env(os.environ), **(env or {})},
         timeout=_timeout(),
     )
 
@@ -815,6 +852,117 @@ def test_the_shell_lint_fails_on_an_info_level_finding_in(
     assert done.returncode != 0, f"`make lint-sh` passed with an info finding in {path}"
     assert "SC2016" in done.stdout + done.stderr
     assert path in done.stdout + done.stderr
+
+
+# One type error under each kind of Python file git tracks, each in a new file so the
+# seed is not hidden behind a `raise SystemExit` that ends a script (mypy does not read
+# code after one). The file names differ because mypy refuses two files that would be
+# the same top-level module. The tests get a missing annotation, which only strict
+# typing reports.
+_MISSING_ANNOTATION = "def seeded(value):\n    return value\n"
+_WRONG_TYPE = 'SEEDED: int = "text"\n'
+_TYPE_SEEDS: dict[str, tuple[str, str, str]] = {
+    "a test module": ("tests/seeded_types.py", _MISSING_ANNOTATION, "no-untyped-def"),
+    "a test data module": ("tests/data/seeded_types.py", _WRONG_TYPE, "assignment"),
+    "a devcontainer script": (".devcontainer/seeded-types.py", _WRONG_TYPE, "assignment"),
+    "a hook": (".claude/hooks/seeded_hook_types.py", _WRONG_TYPE, "assignment"),
+    "a provider script": (
+        "provider/azure/modules/compute/seeded-provider-types.py",
+        _WRONG_TYPE,
+        "assignment",
+    ),
+    "the devcontainer_config package": (
+        ".claude/plugins/devcontainer/scripts/devcontainer_config/seeded_types.py",
+        _WRONG_TYPE,
+        "assignment",
+    ),
+    "the gd_kit package": (
+        "packages/gd-kit/src/gd_kit/seeded_types.py",
+        _WRONG_TYPE,
+        "assignment",
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def type_check_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    """A project environment kept under pytest's temporary root, shared by the runs below.
+
+    The Makefile names the environment after the checkout directory and keeps it in the
+    home directory, which a scratch checkout's name would litter.
+    """
+    return {"UV_PROJECT_ENVIRONMENT": str(tmp_path_factory.mktemp("lint-types-env") / "venv")}
+
+
+def test_no_tracked_python_script_escapes_the_type_check_for_want_of_a_suffix() -> None:
+    assert _suffixless_python_scripts() == []
+
+
+# Every spelling of a first line that starts a Python interpreter, each a file with no `.py`
+# suffix and so outside `TYPE_FILES`: a path, `env`, a CRLF line ending, `env -S` with flags,
+# `uv run --script` (which runs the file under Python) and pypy.
+_PYTHON_SHEBANGS = {
+    "path": b"#!/usr/bin/python\nprint(1)\n",
+    "env": b"#!/usr/bin/env python3\nprint(1)\n",
+    "crlf": b"#!/usr/bin/env python3\r\nprint(1)\r\n",
+    "env-split-string": b"#!/usr/bin/env -S python3 -u\nprint(1)\n",
+    "uv-script": b"#!/usr/bin/env -S uv run --script\nprint(1)\n",
+    "pypy": b"#!/usr/bin/pypy3\nprint(1)\n",
+    "env-pypy": b"#!/usr/bin/env pypy\nprint(1)\n",
+}
+_NOT_PYTHON_SCRIPTS = {
+    "shell": b"#!/bin/sh\necho 1\n",
+    "no-shebang": b"python is not a shebang here\n",
+    "shebang-on-a-later-line": b"echo 1\n#!/usr/bin/env python3\n",
+    "empty": b"",
+}
+
+
+def _tracked_checkout(parent: Path, files: dict[str, bytes]) -> Path:
+    """A scratch repository that tracks `files`, made through the module `_git` helper."""
+    root = parent / "repo"
+    root.mkdir()
+    for name, content in files.items():
+        (root / name).write_bytes(content)
+    _git(root, "init", "-q")
+    _git(root, "add", ".")
+    return root
+
+
+@pytest.mark.parametrize("content", _PYTHON_SHEBANGS.values(), ids=list(_PYTHON_SHEBANGS))
+def test_the_suffixless_script_check_finds_a_python_shebang(tmp_path: Path, content: bytes) -> None:
+    root = _tracked_checkout(tmp_path, {"tool": content, "module.py": content})
+    assert _suffixless_python_scripts(root) == ["tool"]
+
+
+@pytest.mark.parametrize("content", _NOT_PYTHON_SCRIPTS.values(), ids=list(_NOT_PYTHON_SCRIPTS))
+def test_the_suffixless_script_check_leaves_other_files_alone(
+    tmp_path: Path, content: bytes
+) -> None:
+    root = _tracked_checkout(tmp_path, {"tool": content})
+    assert _suffixless_python_scripts(root) == []
+
+
+def test_a_clean_checkout_passes_the_type_check(
+    clean_checkout: Path, type_check_environment: dict[str, str]
+) -> None:
+    done = _make(clean_checkout, "lint-types", type_check_environment)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_type_check_fails_on_an_error_in_every_kind_of_python_file(
+    clean_checkout: Path, type_check_environment: dict[str, str], tmp_path: Path
+) -> None:
+    seeds = {path: content for path, content, _ in _TYPE_SEEDS.values()}
+    checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", seeds)
+    done = _make(checkout, "lint-types", type_check_environment)
+    assert done.returncode != 0, "`make lint-types` passed with a type error in every kind of file"
+    reported = (done.stdout + done.stderr).splitlines()
+    for defect, (path, _, code) in sorted(_TYPE_SEEDS.items()):
+        assert any(line.startswith(f"{path}:") and f"[{code}]" in line for line in reported), (
+            f"`make lint-types` did not report the [{code}] error seeded in {defect} ({path}):\n"
+            + "\n".join(reported)
+        )
 
 
 # ---------------------------------------------------------------------------

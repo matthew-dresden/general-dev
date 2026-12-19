@@ -72,6 +72,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Protocol
 
 from devcontainer_config import (
     instances,
@@ -178,11 +179,32 @@ class ForwardError(RuntimeError):
     """
 
 
+class StoppableChild(Protocol):
+    """What stopping a spawned daemon uses of its handle: the pid to signal and a bounded wait.
+
+    `subprocess.Popen` satisfies it, and so does a double that has no process behind it.
+    """
+
+    @property
+    def pid(self) -> int: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+
+class ForwardChild(StoppableChild, Protocol):
+    """What opening a forward uses of the daemon handle: the exit status too."""
+
+    @property
+    def returncode(self) -> int | None: ...
+
+    def poll(self) -> int | None: ...
+
+
 # Spawns the detached child: given the full argv and the log path the
 # child's stdout and stderr stream into, return a handle carrying `.pid`
 # and `poll()`. Injected rather than called internally, so the unit suite
 # substitutes a fake spawner instead of patching this module.
-Spawner = Callable[[Sequence[str], Path], subprocess.Popen[bytes]]
+Spawner = Callable[[Sequence[str], Path], ForwardChild]
 
 # Signals the stop path sends: injected so tests record them instead of
 # signalling real processes.
@@ -463,7 +485,7 @@ def _default_spawner(argv: Sequence[str], log_file: Path) -> subprocess.Popen[by
 
 
 def _poll_open(
-    process: subprocess.Popen[bytes],
+    process: ForwardChild,
     log_file: Path,
     *,
     poll_clock: Callable[[float], None],
@@ -510,7 +532,7 @@ def _poll_open(
     )
 
 
-def _stop_child(process: subprocess.Popen[bytes]) -> None:
+def _stop_child(process: StoppableChild) -> None:
     """Stop a live child handle: its whole GROUP, escalating, never waiting forever.
 
     The daemon spawns with `start_new_session=True`, so its pid IS its pgid
@@ -546,7 +568,7 @@ def _spawn_until_ready(
     poll_clock: Callable[[float], None],
     poll_seconds: float,
     poll_limit: int,
-) -> subprocess.Popen[bytes]:
+) -> ForwardChild:
     """Empty the daemon log, spawn the child, and wait for its readiness marker.
 
     The log is emptied HERE, before the child starts, and this is the one
@@ -614,7 +636,7 @@ def _default_port_probe(port: int) -> bool:
 
 def _verify_port_ready(
     port: int,
-    process: subprocess.Popen[bytes],
+    process: ForwardChild,
     log_file: Path,
     *,
     probe: Callable[[int], bool],

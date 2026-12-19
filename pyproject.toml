@@ -36,6 +36,8 @@ package = false
 # mentions a target string cannot pass a contract test that never runs it.
 # Nothing under .claude/plugins/devcontainer/scripts/devcontainer_config
 # imports it (spec Section 3.4 keeps new source on the standard library).
+# types-pyyaml is the type stubs for it, so mypy checks those tests' use of yaml
+# strictly instead of treating the module as untyped.
 dev = [
     "pytest",
     "pytest-cov",
@@ -43,6 +45,7 @@ dev = [
     "mypy",
     "bandit",
     "pyyaml",
+    "types-pyyaml",
 ]
 
 # pythonpath is required because devcontainer_config lives inside the plugin

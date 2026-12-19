@@ -27,7 +27,9 @@ import json
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import (
@@ -492,16 +494,20 @@ _ORGANIZATION_LITERALS = (
 _PROVIDER_TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
 
 
-def _shipped_opencode_config() -> dict:
+def _shipped_opencode_config() -> dict[str, Any]:
     """`.devcontainer/opencode.json`, parsed fresh for every call."""
     text = (_repo_root() / _SHIPPED_CONFIG_RELATIVE_PATH).read_text(encoding="utf-8")
-    return json.loads(text)
+    config = json.loads(text)
+    assert isinstance(config, dict), "opencode.json is not a JSON object"
+    return config
 
 
-def _devcontainer_json() -> dict:
+def _devcontainer_json() -> dict[str, Any]:
     """`.devcontainer/devcontainer.json`, parsed fresh for every call."""
     text = (_repo_root() / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    return json.loads(text)
+    config = json.loads(text)
+    assert isinstance(config, dict), "devcontainer.json is not a JSON object"
+    return config
 
 
 def _configure_opencode_body() -> str:
@@ -795,7 +801,7 @@ def test_configure_opencode_writes_enabled_providers_and_the_model_matrix() -> N
 
 # A synthetic provider surface for the matrix-assertion fixtures below:
 # both shipped providers, each defining the pair the toggle matrix writes.
-_MATRIX_PROVIDERS = {
+_MATRIX_PROVIDERS: dict[str, dict[str, dict[str, dict[str, object]]]] = {
     "zai-max": {"models": {"glm-5.3": {}, "glm-5.3-flash": {}}},
     "openrouter": {"models": {"glm-5.3": {}, "glm-5.3-flash": {}}},
 }
@@ -822,7 +828,7 @@ def _configure_opencode_matrix_assertion() -> str:
     return match.group(1)
 
 
-def _run_matrix_assertion(config: dict) -> int:
+def _run_matrix_assertion(config: Mapping[str, object]) -> int:
     """Run the extracted assertion against `config` through jq -e, the same
     interpreter and flag the postcreate uses, returning jq's exit code."""
     return subprocess.run(

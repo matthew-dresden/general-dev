@@ -157,8 +157,8 @@ sub-target's own author never gave it.
     this sub-target's own instance of `## Never`'s suppression prohibition, not
     an exception to it.
 - `lint-types`
-  - Failure means: `mypy` in strict mode reported a type error in the
-    `devcontainer_config` or `gd_kit` package.
+  - Failure means: `mypy` in strict mode reported a type error in a tracked
+    `*.py` file: a test, a script, a hook or one of the two packages.
   - Root cause: A real mismatch between what the code declares and what it does,
     named by mypy's own error code and line.
   - Fix: Correct the code or its annotations per the cited error. A

@@ -32,6 +32,7 @@ _MODULES = (
     "secrets_scan",
     "githooks",
     "github_settings",
+    "nesting",
     "profile",
 )
 
@@ -252,6 +253,7 @@ def test_the_package_docstring_lists_every_module_group_including_the_profile_pa
 
     assert gd_kit.__doc__ is not None
     assert "- `profile`:" in gd_kit.__doc__
+    assert "- `nesting`:" in gd_kit.__doc__
 
 
 def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_ruleset() -> None:

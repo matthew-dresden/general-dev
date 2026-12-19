@@ -25,6 +25,7 @@ _EXPECTED_MODULES = (
     "gitcmd",
     "github_settings",
     "githooks",
+    "nesting",
     "release",
     "runner",
     "secrets_scan",

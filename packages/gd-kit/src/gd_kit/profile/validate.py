@@ -32,6 +32,7 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Any
 
+from gd_kit.nesting import TOO_DEEP, nests_too_deeply
 from gd_kit.profile import fields
 from gd_kit.profile.model import (
     CLAUDE_PROVIDERS,
@@ -67,6 +68,11 @@ TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude", "ope
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
+
+# The one problem of a document nested past `gd_kit.nesting.MAX_NESTING_DEPTH`. A profile is at
+# most four levels deep, so a document past the limit is no profile, and the line names nothing of
+# what is in it.
+TOO_DEEP_PROBLEM = f"not a usable profile: the document is {TOO_DEEP}"
 
 # The objects whose keys a person chooses, each key naming one entry. A path into one of them is
 # written `section['name']`, and a path into any other object, whose keys the schema fixes, is
@@ -639,8 +645,12 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     its file, and `source` says where the document came from, for the error's lines.
 
     Raises:
-        ProfileError: the name or the document breaks a rule. Every problem is in the one error.
+        ProfileError: the name or the document breaks a rule. Every problem is in the one error,
+            except that a document nested more than `MAX_NESTING_DEPTH` levels is refused with the
+            one problem `TOO_DEEP_PROBLEM`, before any check walks it.
     """
+    if nests_too_deeply(document):
+        raise ProfileError([TOO_DEEP_PROBLEM], source)
     reader = _Reader()
     reader.problems.extend(name_problems(name))
     reader.problems.extend(_credential_problems(document, _ROOT))

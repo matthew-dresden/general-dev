@@ -15,6 +15,7 @@ from pathlib import Path
 
 from gd_kit.profile.model import Profile
 from gd_kit.profile.validate import (
+    TOO_DEEP_PROBLEM,
     JsonObject,
     ProfileError,
     UnreadableProfileError,
@@ -57,6 +58,4 @@ def _read_document(source: str) -> object:
         # An integer with more digits than Python converts is not a JSONDecodeError.
         raise ProfileError([f"not valid JSON: {error}"], source) from error
     except RecursionError as error:
-        raise ProfileError(
-            ["not a usable profile: the JSON is nested too deeply"], source
-        ) from error
+        raise ProfileError([TOO_DEEP_PROBLEM], source) from error

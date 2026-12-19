@@ -37,6 +37,12 @@ Each module has one job. The import name is `gd_kit`.
   hook needs. The make target that installs the hooks is the caller's.
 - `github_settings`: A declared repository and branch ruleset, verified against
   the live repository and applied to it.
+- `nesting`: The one limit on how deeply parsed JSON may nest, 32 levels, and
+  the check that enforces it without recursion. The profile validator, the
+  Claude settings renderer and the GitHub settings call it before they walk a
+  document they did not build, so a document nested past the limit is refused
+  with one message on every Python, however deep the interpreter's JSON parser
+  reads.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile
@@ -210,6 +216,11 @@ Run as
 the module exits 1 on drift, 0 when the settings match and 2 for a bad
 declaration or a failed call; `apply` exits 2 for any failure, with the cause on
 standard error.
+
+A declaration nested more than 32 levels deep is a bad declaration, and an
+answer from `gh api` nested that deep is a failed call. Either is refused with
+`nested too deeply` before it is compared or printed, and the message never
+holds any of its content. The declared settings are seven levels deep.
 
 The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout
 gh runs in. Only a ruleset the repository itself holds counts, so an

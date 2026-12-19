@@ -61,6 +61,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from gd_kit.nesting import TOO_DEEP, nests_too_deeply
 from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, Runner, run_checked, subprocess_runner
 
 # The keys of the `repository` object, and the type each holds. Every key is required, so the file
@@ -249,20 +250,41 @@ def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
     )
 
 
+def _parse_json(text: str, name: str) -> Any:
+    """The JSON in `text`, which `name` stands for in an error, and no deeper than the kit walks.
+
+    Whatever is parsed here is later copied, compared, dumped or shown by code that recurses, so a
+    document nested past `gd_kit.nesting.MAX_NESTING_DEPTH` is refused now, whether the parser
+    read it or gave up on it first, and its content is never put in the message.
+
+    Raises:
+        GitHubSettingsError: `text` is not JSON, or is nested too deeply.
+    """
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise GitHubSettingsError(f"ERROR: {name} is not valid JSON ({exc})") from exc
+    except RecursionError as exc:
+        raise GitHubSettingsError(f"ERROR: {name} is {TOO_DEEP}") from exc
+    if nests_too_deeply(parsed):
+        raise GitHubSettingsError(f"ERROR: {name} is {TOO_DEEP}")
+    return parsed
+
+
 def load_settings(path: Path) -> Settings:
     """The declaration at `path`, once it is known to hold exactly what `apply` can write.
 
     Raises:
-        GitHubSettingsError: the file cannot be read, is not JSON, or does not have the shape
-            above, or it turns auto-merge on behind a ruleset that would not gate it; the message
-            names the first thing wrong.
+        GitHubSettingsError: the file cannot be read, is not JSON, is nested too deeply
+            (`gd_kit.nesting.MAX_NESTING_DEPTH`), or does not have the shape above, or it turns
+            auto-merge on behind a ruleset that would not gate it; the message names the first
+            thing wrong.
     """
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise GitHubSettingsError(f"ERROR: cannot read {path} ({exc})") from exc
-    except json.JSONDecodeError as exc:
-        raise GitHubSettingsError(f"ERROR: {path} is not valid JSON ({exc})") from exc
+    parsed = _parse_json(text, str(path))
     if not isinstance(parsed, dict) or set(parsed) != _TOP_LEVEL_KEYS:
         raise GitHubSettingsError(
             _keys_error(
@@ -292,12 +314,7 @@ def _base(repository: str | None) -> str:
 def _json(runner: Runner, path: str, expected: type) -> Any:
     """The JSON answer of `gh api <path>`, which must be of the `expected` kind."""
     text = run_checked(runner, ["gh", "api", path])
-    try:
-        answer = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise GitHubSettingsError(
-            f"ERROR: the answer of gh api {path} is not valid JSON ({exc})"
-        ) from exc
+    answer = _parse_json(text, f"the answer of gh api {path}")
     if not isinstance(answer, expected):
         kind = "object" if expected is dict else "list"
         raise GitHubSettingsError(

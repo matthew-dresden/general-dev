@@ -139,6 +139,15 @@ no key has a default, and a key the schema does not know is a problem wherever
 it sits. A key written twice in one object is a problem too, because JSON
 parsers keep the last one and say nothing.
 
+A document nested more than 32 levels deep, counting each object and list that
+holds another, is refused with the one problem `not a usable profile: the
+document is nested too deeply, more than 32 levels`, before any other rule is
+checked. The line names nothing of what the document holds. A valid profile is
+four levels deep at most: the document, a section, a group whose entries the
+author names, and one entry, as in `github.accounts.<user>.name`. The limit is
+`gd_kit.nesting.MAX_NESTING_DEPTH`, the same on every Python, and not whatever
+depth the interpreter's JSON parser happens to read.
+
 The profile's name is the name of the folder that holds `profile.json`. It
 follows the name grammar of `gd_kit.semver`, `[a-z0-9]+(-[a-z0-9]+)*`, and
 `repo` is reserved for changes that belong to no profile.
@@ -351,8 +360,9 @@ template, the settings the caller loaded for `claude.provider`, for
 sets three variables in the template's `env` from `claude.bedrock`:
 `CLAUDE_CODE_USE_BEDROCK` is `"1"`, `AWS_PROFILE` is `aws_profile` and
 `AWS_REGION` is `region`. It raises `RenderError` when the template is not an
-object, when its `env` is not an object, or when the template already sets one
-of those three variables, since the profile owns them.
+object, when its `env` is not an object, when it is nested more deeply than a
+profile may be ([the limit](#schema-reference)), or when the template already
+sets one of those three variables, since the profile owns them.
 
 ### opencode toggles
 

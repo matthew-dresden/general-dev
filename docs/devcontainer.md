@@ -372,9 +372,6 @@ secrets, in both local and remote mode.
      credential-startup block appended to both: `python3` with `PYTHONPATH`
      holding the plugin scripts directory and `packages/gd-kit/src`, required
    - `ccd` / `ccdr` aliases: `claude-code` feature
-   - `claude-settings.json` merged into `~/.claude/settings.json` (GLM endpoint,
-     model tiers, `apiKeyHelper` reading `ZAI_API_KEY`): `claude-code` feature +
-     `jq` + a `ZAI_API_KEY` secret in the profile
    - opencode installed globally, `~/.config/opencode/opencode.json` written
      from `.devcontainer/opencode.json` (GLM 5.3 flagship + GLM 5.3 Flash; the
      z.ai key is injected at run time through `{env:ZAI_API_KEY}`, supplied by
@@ -386,9 +383,8 @@ secrets, in both local and remote mode.
    - `vscode-settings-sync.py` linked into `~/.local/bin` for postAttach:
      `python3`, required
    - Oh My Zsh theme and options: `common-utils` `installOhMyZsh`
-   - `~/.aws/config` from `aws-profile-map.json`: `jq` + a non-empty map
    - host proxy reachability: `HOST_PROXY=true`
-   - git identity and credential helper: `git`
+   - git settings and credential helper: `git`
    - pre-commit and pre-push hooks, via `make hooks-install`: the workspace
      `.git` directory, required
    - `.gitmodules` per repository, for live repo detection: `git`
@@ -419,23 +415,21 @@ secrets, in both local and remote mode.
        still root-owned, which reported a successful build and left the update
        broken until someone ran `claude update` by hand.
 
-   `.devcontainer/claude-settings.json` is the desired state for Claude Code's
-   own `~/.claude/settings.json`.
+   Claude Code's settings are the profile's provider, not a file postCreate
+   merges. A push writes the template of `claude.provider`,
+   `.devcontainer/claude-providers/<provider>.json`, as the container's managed
+   settings ([Provider templates](profiles.md#provider-templates)), and
+   postCreate writes nothing into `~/.claude/settings.json`.
 
-   - It is merged in rather than written over, so anything the CLI has already
-     stored there survives.
-   - `$HOME` is not a volume, so a rebuild starts from an empty `~/.claude` and
-     the merge is what makes the choice repeatable.
-   - It currently sets `tui` to `default`, the classic main-screen renderer.
+   The `zai` template sets `tui` to `default`, the classic main-screen renderer.
+
    - The value matters less than the key being present: Claude Code offers the
      flicker-free fullscreen renderer on startup only while `tui` is unset, so
      declaring it both picks the renderer and retires the prompt and the tip
      that advertises it.
-   - `/tui fullscreen` still switches the running container, and postCreate puts
-     it back on the next rebuild.
 
-   The same file also points Claude Code at the z.ai GLM Coding Plan, the same
-   provider opencode uses.
+   The same template also points Claude Code at the z.ai GLM Coding Plan, the
+   same provider opencode uses.
 
    - `ANTHROPIC_BASE_URL` selects the Anthropic-compatible endpoint.
    - The `ANTHROPIC_DEFAULT_*_MODEL` entries map Claude Code's model tiers onto

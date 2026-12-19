@@ -328,10 +328,10 @@ delete.
 
 ### `~/.aws/config`
 
-`render_aws_config` is a port of the `jq` program the container's postCreate
-runs today, so the text is the same bytes. Each profile is a block followed by a
-blank line, in the order the profile declares them, and a profile with no AWS
-profiles renders an empty string.
+`render_aws_config` is the one writer of `~/.aws/config`, and postCreate does
+not write it. Each profile is a block followed by a blank line, in the order the
+profile declares them, and a profile with no AWS profiles renders an empty
+string.
 
 ```ini
 [profile example-dev]

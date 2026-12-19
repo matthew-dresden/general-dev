@@ -8,8 +8,8 @@ turns a valid profile into the text of the files a push writes. Standard library
 
 - `model`: the frozen `Profile` and the values its fields take;
 - `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a
-  secret entry that a credentials manifest shares, what an error may say about text that looks
-  like a credential, and the validator that collects every problem;
+  secret entry, what an error may say about text that looks like a credential, and the validator
+  that collects every problem;
 - `loader`: `load_profile`, which reads a file and names the profile for its folder;
 - `render_git`, `render_aws`, `render_agents`: pure functions from a profile to the text of the
   git, AWS, Claude and opencode files;

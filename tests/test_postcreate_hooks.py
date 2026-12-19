@@ -236,7 +236,7 @@ def test_provisioning_flow_list_stays_in_sync_with_mains_step_order() -> None:
     `main()` calls `configure_git`, then `install_git_hooks`, then
     `configure_repo_detection`; `docs/devcontainer.md`'s provisioning-flow
     list was written to document a hooks-install step between the
-    git-identity step and the `.gitmodules` step to match. Pinning both
+    git-settings step and the `.gitmodules` step to match. Pinning both
     orderings here means a future step reordered or added in `main()` with
     no matching list update fails this test instead of surfacing only at
     doc_review time.
@@ -255,12 +255,12 @@ def test_provisioning_flow_list_stays_in_sync_with_mains_step_order() -> None:
     def position(fragment: str) -> int:
         return next(index for index, step in enumerate(steps) if fragment in step)
 
-    git_row_idx = position("git identity and credential helper")
+    git_row_idx = position("git settings and credential helper")
     hooks_row_idx = position("make hooks-install")
     gitmodules_row_idx = position("`.gitmodules` per repository")
     assert git_row_idx < hooks_row_idx < gitmodules_row_idx, (
         "docs/devcontainer.md's provisioning-flow list no longer documents the "
-        "hooks-install step between the git-identity and .gitmodules steps"
+        "hooks-install step between the git-settings and .gitmodules steps"
     )
 
 
@@ -287,22 +287,21 @@ def test_provisioning_flow_intro_enumerates_every_required_step() -> None:
     )
 
 
-def test_git_identity_variables_fail_with_a_named_error_not_an_unbound_variable() -> None:
+def test_git_provider_url_fails_with_a_named_error_not_an_unbound_variable() -> None:
     """`set -u` turns a missing shell.env value into a line number, not a remedy.
 
-    `configure_git` reads GIT_USER, GIT_USER_EMAIL and GIT_PROVIDER_URL straight
-    out of the environment. With any of them unset the script died with
-    "GIT_USER: unbound variable" and a line number, naming neither where the
-    value comes from nor how to supply it -- observed during a real container
-    bring-up. The fail-fast standard requires the error to be actionable, which
-    the sibling DEFAULT_GIT_BRANCH check already demonstrates.
+    `configure_git` reads GIT_PROVIDER_URL straight out of the environment. With it unset
+    the script died with "GIT_PROVIDER_URL: unbound variable" and a line number, naming
+    neither where the value comes from nor how to supply it -- observed during a real
+    container bring-up. The fail-fast standard requires the error to be actionable, which
+    the sibling DEFAULT_GIT_BRANCH check already demonstrates. The commit identity is not
+    read here: the profile decides it (`tests/test_container_side_removals.py`).
     """
     text = (_repo_root() / ".devcontainer" / ".devcontainer.postcreate.sh").read_text(
         encoding="utf-8"
     )
     section = text[text.index("configure_git() {") : text.index("install_git_hooks() {")]
-    for name in ("GIT_USER", "GIT_USER_EMAIL", "GIT_PROVIDER_URL"):
-        assert name in section, f"{name} is no longer read here; update this test"
+    assert "GIT_PROVIDER_URL" in section, "GIT_PROVIDER_URL is no longer read here; update this"
     assert "is not set in the environment." in section, (
         "configure_git must name the missing variable and where it comes from, rather than "
         "letting set -u report an unbound variable"

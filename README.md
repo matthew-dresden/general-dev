@@ -346,14 +346,15 @@ clones under clones visible: the Definition section of
     scaffolded, verified and removed with `make engine-init`,
     `make engine-verify` and `make engine-remove`.
 - Claude Code starts on the classic renderer and never offers the flicker-free
-  fullscreen one, from `.devcontainer/claude-settings.json`. `/tui fullscreen`
-  still opts in for the current container.
-- Claude Code is configured through one committed settings file, the same
-  generic-install shape: the shipped values point at the z.ai GLM Coding Plan,
-  one example of what a configured provider looks like, where `/model opus` (or
-  `--model opus`) runs the GLM 5.3 flagship, `/model sonnet` runs GLM 5.3 Flash,
-  and `/status` shows the active one. The key comes from `ZAI_API_KEY` at
-  request time, never from a file.
+  fullscreen one, from the `zai` provider template,
+  `.devcontainer/claude-providers/zai.json`.
+- Claude Code is configured through one committed template for each provider,
+  `.devcontainer/claude-providers/<provider>.json`, which a push writes as the
+  container's managed settings, the same generic-install shape: the `zai`
+  template points at the z.ai GLM Coding Plan, one example of what a configured
+  provider looks like, where `/model opus` (or `--model opus`) runs the GLM 5.3
+  flagship, `/model sonnet` runs GLM 5.3 Flash, and `/status` shows the active
+  one. The key comes from `ZAI_API_KEY` at request time, never from a file.
 - Shift+Enter inserts a newline in every VS Code terminal, tmux or not, once
   `make keybindings` has run on the machine.
 - kubectl + helm installed (minikube removed); Python 3.14, Node 25, AWS CLI,

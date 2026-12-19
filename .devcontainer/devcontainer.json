@@ -186,7 +186,6 @@
         "aws.codeWhisperer.shareCodeWhispererContentWithAWS": false,
         "aws.experiments.jsonResourceModification": true,
         "aws.toolkit.useConnectionWizard": false,
-        "claude-code.disableLoginPrompt": true,
         "claude-code.telemetry.enabled": false,
         "claude-code.shareCodeContext": false,
         "chat.agent.enabled": true,

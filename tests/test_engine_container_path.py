@@ -18,9 +18,9 @@ aws sso login and never the SSM session.
 
 container.sh (static, the approach of `tests/test_container_fleet.py` and
 `tests/test_container_verify.py`: no docker in this file): the secrets
-freshness probe is skipped for ssh; the volume seed writes both payload
-files over a stdin heredoc with `rdc_sh_escape`d values and a chown, only
-under the ssh guard, and the EC2 clone heredoc carries no payload write; the
+freshness probe is skipped for ssh; the volume seed writes the transformed
+shell.env (and no profile map) over the seed container's stdin with a chown,
+only under the ssh guard, and the EC2 clone heredoc carries no payload write; the
 up-path refresh drives the forwards CLI in both branches -- the ssh flag
 form for ssh, the instance-id form for ssm -- with no aws sso login text in
 the ssh branch and no foreground `transport connect` anywhere; and the
@@ -29,15 +29,16 @@ carries no PARAMETER_PREFIX, and dereferencing it under set -u ended every
 command before its dispatch), assigning and exporting it on the EC2 arm
 alone.
 
-config-payload.sh (behavioral): `write_config_payload` applies the exact
+config-payload.sh (behavioral): `write_shell_env_payload` applies the exact
 transform push-secrets.sh has always published -- HOST_PROXY forced off,
 BASH_ENV repointed, proxy/asdf/localscripts lines and comments and blanks
-stripped, the profile map copied verbatim -- and push-secrets.sh consumes
-that one transform instead of carrying its own copy. With no caller-provided
-sources it renders from the repository's own shell.env and profile map,
-byte-identical to the render an explicit pin produces, and an explicit pin
-still wins over the defaults -- the properties that keep container.sh's ssh
-seed safe without any caller setup.
+stripped -- and needs no profile map, which is what container.sh's ssh seed
+renders; `write_config_payload` adds the profile map, copied verbatim, for the
+stores, and push-secrets.sh consumes that one transform instead of carrying its
+own copy. With no caller-provided sources it renders from the repository's own
+shell.env and profile map, byte-identical to the render an explicit pin
+produces, and an explicit pin still wins over the defaults -- the properties
+that keep container.sh's ssh seed safe without any caller setup.
 
 push-secrets.sh (static): the ssh branch resolves first, delivers over
 stdin (`cat >`), verifies the files landed, and never touches Parameter
@@ -67,6 +68,7 @@ import uuid
 from pathlib import Path
 
 from conftest import _function_body, _synthetic_instance_id
+from devcontainer_config import repo
 from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -552,43 +554,52 @@ def test_ensure_secrets_current_skips_the_aws_probe_for_ssh() -> None:
 
 
 def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
-    """The payload seed sits behind the ssh guard and writes both files via a
-    stdin heredoc, escaped, chowned; the EC2 clone heredoc writes none of it."""
-    body = _sh_function_body("rdc_seed_volume", _container_text())
-    clone_at = body.index("<<SEED")
-    guard_at = body.index('if [ "$(rd_engine_kind)" = "ssh" ]')
-    call_at = body.index("rdc_seed_config_payload")
-    ok_at = body.index('rd_ok "checkout seeded')
-    assert clone_at < guard_at < call_at < ok_at, (
-        "the payload seed must run after the clone succeeds and only under the ssh guard"
+    """The payload seed sits behind the engine kind, after the clone, and writes shell.env alone.
+
+    The clone is `rdc_seed_volume`'s (the checkout's, or origin's for a remote engine); what the
+    container is told besides is `rdc_seed_environment`'s: the local engine's shell.env as it is,
+    an ssh engine's transformed payload, and nothing for the engines whose container bootstraps
+    from a store at postCreate.
+    """
+    container = _container_text()
+    seed = _sh_function_body("rdc_seed_volume", container)
+    clone_at = seed.index("rdc_seed_clone_from_origin")
+    environment_at = seed.index("rdc_seed_environment")
+    ok_at = seed.index('rd_ok "checkout seeded')
+    assert clone_at < environment_at < ok_at, (
+        "the environment is seeded after the clone succeeds, and before the build reports it"
     )
 
-    seed_end = body.index("\nSEED\n", clone_at)
-    clone_heredoc = body[clone_at:seed_end]
-    assert "shell.env" not in clone_heredoc and "aws-profile-map" not in clone_heredoc, (
+    environment = _sh_function_body("rdc_seed_environment", container)
+    local_at = environment.index('"$(rdc_backend)" != "remote"')
+    ssh_at = environment.index('"$(rd_engine_kind)" = "ssh"')
+    payload_at = environment.index("rdc_seed_config_payload")
+    assert local_at < ssh_at < payload_at, "the payload seed runs only under the ssh guard"
+    assert "else" not in environment, "no other engine is seeded: ec2, azure and gcp bootstrap"
+
+    origin_clone = _sh_function_body("rdc_seed_clone_from_origin", container)
+    assert "shell.env" not in origin_clone and "aws-profile-map" not in origin_clone, (
         "the EC2 clone heredoc must carry no payload write"
     )
 
-    payload = _sh_function_body("rdc_seed_config_payload", _container_text())
-    assert "write_config_payload" in payload, "the payload is the shared transform's output"
+    payload = _sh_function_body("rdc_seed_config_payload", container)
+    assert "write_shell_env_payload" in payload, "the payload is the shared transform's output"
+    assert "write_config_payload" not in payload and "aws-profile-map" not in payload, (
+        "the ssh seed ships no profile map: a container's configuration is its profile's"
+    )
     assert "mktemp" in payload and "umask 077" in payload, (
         "the payload is rendered under a private temp directory"
     )
-    assert 'docker run --rm -i -v "${volume}:/workspaces"' in payload, (
-        "the payload rides a second stdin heredoc into the same volume"
+    assert "rdc_seed_shell_env" in payload, "it is carried in by the one shell.env seed"
+
+    seed_env = _sh_function_body("rdc_seed_shell_env", container)
+    assert 'docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}"' in seed_env
+    assert '< "$source"' in seed_env, "the values ride the seed container's stdin, not an argv"
+    assert "umask 077" in seed_env and 'chown "$2"' in seed_env, (
+        "the seeded file is private and handed to the container user"
     )
-    assert "sh -s <<PAYLOAD" in payload
-    assert payload.count("rdc_sh_escape") >= 2, "the values are escaped for the heredoc they ride"
-    assert "'${esc_env}'" in payload and "'${esc_map}'" in payload, (
-        "both payload files' values ride the heredoc body, not an argv"
-    )
-    assert "${esc_workspace}/shell.env" in payload
-    assert "${esc_workspace}/.devcontainer/aws-profile-map.json" in payload
-    assert "chown ${CONTAINER_UID_GID}" in payload, (
-        "the seeded files are chowned to the container user"
-    )
-    assert 'docker volume rm "$volume"' in payload and "rd_fail" in payload, (
-        "a failed payload write removes the partial volume and diagnoses, like the clone failure"
+    assert 'rdc_discard_volume "$volume"' in seed_env and "rd_fail" in seed_env, (
+        "a failed write removes the partial volume and diagnoses, like the clone failure"
     )
 
 
@@ -722,6 +733,7 @@ def _run_write_config_payload(
     *,
     repo_root: Path | None = None,
     dest_name: str = "payload-dest",
+    render: str = "write_config_payload",
 ) -> subprocess.CompletedProcess[str]:
     """Render a payload the way a caller of the helper would.
 
@@ -747,7 +759,7 @@ def _run_write_config_payload(
         f'source "{_CONFIG_PAYLOAD_SH}"\n'
         f"{pin_lines}"
         f'PROJECT_NAME="{project_name}"\n'
-        f'write_config_payload "{dest}"\n'
+        f'{render} "{dest}"\n'
     )
     assert _BASH_BIN is not None
     env = dict(os.environ)
@@ -853,6 +865,38 @@ def test_config_payload_applies_the_remote_transform(tmp_path: Path) -> None:
 
     copied = dest / ".devcontainer" / "aws-profile-map.json"
     assert copied.read_bytes() == profile_map.read_bytes(), "the profile map is copied verbatim"
+
+
+def test_shell_env_payload_needs_no_profile_map(tmp_path: Path) -> None:
+    """The ssh seed renders shell.env alone: no map is read, none is required, none is written."""
+    source_env, _profile_map = _write_fixture_sources(tmp_path)
+    result = _run_write_config_payload(
+        tmp_path,
+        source_env,
+        tmp_path / "no-such-map.json",
+        "general-dev",
+        render="write_shell_env_payload",
+    )
+    assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
+
+    dest = tmp_path / "payload-dest"
+    transformed = (dest / "shell.env").read_text(encoding="utf-8")
+    assert "export HOST_PROXY='false'" in transformed
+    assert "export BASH_ENV='/workspaces/general-dev/shell.env'" in transformed
+    assert "HTTP_PROXY" not in transformed and "#" not in transformed
+    assert not (dest / ".devcontainer").exists(), "no profile map is rendered with it"
+
+
+def test_shell_env_payload_fails_fast_on_a_missing_source(tmp_path: Path) -> None:
+    result = _run_write_config_payload(
+        tmp_path,
+        tmp_path / "no-such-shell.env",
+        None,
+        "general-dev",
+        render="write_shell_env_payload",
+    )
+    assert result.returncode != 0, "a missing shell.env must fail the render"
+    assert "shell.env not found" in result.stderr, f"stderr={result.stderr[:400]!r}"
 
 
 def test_config_payload_fails_fast_on_a_missing_source(tmp_path: Path) -> None:
@@ -1060,9 +1104,12 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
 def test_config_payload_is_sourced_by_both_consumers() -> None:
     container = _container_text()
     push = _push_secrets_text()
-    for name, text in (("container.sh", container), ("push-secrets.sh", push)):
+    for name, text, render in (
+        ("container.sh", container, "write_shell_env_payload"),
+        ("push-secrets.sh", push, "write_config_payload"),
+    ):
         assert "config-payload.sh" in text, f"{name} must source the shared transform"
-        assert "write_config_payload" in text, f"{name} must render through it"
+        assert render in text, f"{name} must render through {render}"
 
 
 # ---------------------------------------------------------------------------
@@ -1079,9 +1126,10 @@ def test_config_payload_is_sourced_by_both_consumers() -> None:
 # ---------------------------------------------------------------------------
 
 
-# The delivery run's project name, given by the environment so the workspace
-# assertions do not depend on the name the project pins.
-_DELIVERY_PROJECT = "delivery-proj"
+# The delivery run's project is the one the project pins, never what the environment says: the
+# run is given another name in PROJECT_NAME and must ignore it.
+_DELIVERY_PROJECT = repo.PROJECT_NAME
+_ENVIRONMENT_PROJECT = "named-by-the-environment"
 
 _DELIVERY_WORKSPACE = f"/workspaces/{_DELIVERY_PROJECT}"
 
@@ -1178,7 +1226,7 @@ def _run_push_secrets(
         env.pop(var, None)
     env.update(
         PATH=f"{bin_dir}:{env.get('PATH', '')}",
-        PROJECT_NAME=_DELIVERY_PROJECT,
+        PROJECT_NAME=_ENVIRONMENT_PROJECT,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
         PROFILE_MAP_SOURCE=str(tmp_path / "aws-profile-map.json"),
         REPO_SHELL_ENV=str(tmp_path / "shell.env"),
@@ -1324,6 +1372,7 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         f'export FAKE_DOCKER_LOG="{log}"\n'
         'export INSTANCE="fake-inst"\n'
         'export PROFILE="clean-profile"\n'
+        f'export WORKSPACE_VOLUME="{repo.workspace_volume("clean-profile")}"\n'
         f'export REPO_SHELL_ENV="{tmp_path / "no-shell-env"}"\n'
         f'"{_CONTAINER_SH}" clean\n'
     )
@@ -1364,10 +1413,14 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
     calls = log.read_text(encoding="utf-8").splitlines()
     assert any(
         "ps -aq" in call
-        and "devcontainer.project=clean-proj" in call
+        and f"devcontainer.project={repo.PROJECT_NAME}" in call
         and "devcontainer.profile=clean-profile" in call
         for call in calls
     ), f"the profile's container lookup must run through the stub; calls={calls!r}"
+    assert any(
+        call.startswith("volume inspect") and repo.workspace_volume("clean-profile") in call
+        for call in calls
+    ), f"the profile's own workspace volume is the one looked for; calls={calls!r}"
     assert not any("volume rm" in call for call in calls), (
         f"nothing may be removed when no container exists; calls={calls!r}"
     )

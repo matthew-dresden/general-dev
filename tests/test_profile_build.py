@@ -183,7 +183,7 @@ def test_claude_volume_is_created_with_the_persist_label_and_given_to_vscode(
         "volume create --label devcontainer.persist=claude ",
         CLAUDE_VOLUME,
     )
-    given = _index(timeline, "docker", " run ", f"{CLAUDE_VOLUME}:", f"chown {UID_GID} ")
+    given = _index(timeline, "docker", "run ", f"{CLAUDE_VOLUME}:", f"chown {UID_GID} ")
     started = _index(timeline, "devcontainer", "up ")
     assert created < given < started, (
         "the volume exists and belongs to vscode before the container that mounts it is created"

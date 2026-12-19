@@ -296,11 +296,11 @@ there is no second provider and no offline store.
   reaches the process table, where any other user on this machine can read it.
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.
 
-- `make push-creds` (run automatically by `make build`) resolves every entry on
-  the host and pushes one `<NAME>.env` fragment per credential into the
-  container under `~/.hostcreds/`, where shell startup sources it, so each
-  credential arrives as an environment variable and a value never reaches the
-  process table.
+- `make push-creds` (run by `make up` for a container that exists, and by hand
+  after `make build`) resolves every entry on the host and pushes one
+  `<NAME>.env` fragment per credential into the container under
+  `~/.hostcreds/`, where shell startup sources it, so each credential arrives as
+  an environment variable and a value never reaches the process table.
 - Git entries also seed `~/.git-credentials` and `~/.config/git/config` inside
   the container, one credential per account; the Git credentials section of
   [devcontainer.md](devcontainer.md) explains how.
@@ -1049,6 +1049,6 @@ the project id, the region, the secrets prefix and the state bucket.
   stored copy, so editing it is enough, no separate step to remember.
 - The container's **git credential** does not come from `shell.env`. It is
   copied from the credential helper already working on your machine by the git
-  half of `make push-creds`, which `make build` runs automatically, whenever the
+  half of `make push-creds`, which you run after `make build`, whenever the
   manifest names a git-source entry, one credential for each account your
   machine routes the host to.

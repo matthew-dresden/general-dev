@@ -74,8 +74,8 @@ container is read as a normal, actionable state rather than as a failure:
 
 1. `rdc_container_ids` (`container.sh:140-142`) first. On a zero exit it lists
    the docker ids carrying the `label=devcontainer.project=${PROJECT_NAME}`
-   filter (`container.sh:141`; `PROJECT_NAME` defaults to the repository
-   directory basename, `container.sh:9`) on the active context, and returns an
+   filter (`container.sh:141`; `PROJECT_NAME` is the pinned project name,
+   `rd_set_project_name` in `lib.sh`) on the active context, and returns an
    empty result rather than an error when none exist; that empty-on-zero-exit
    result is `## Invocation map`'s "no container" entry. `rdc_container_ids` is
    not itself infallible: it calls `rd_docker` (`lib.sh:333`), which translates
@@ -279,9 +279,9 @@ reruns the target on its own to try again.
 - Section 3.3: `rdc_backend`, `rdc_container_ids` and
   `rdc_require_container`, the primitives `## Diagnosis` stage 2 reads
   through rather than resolving a container a second way.
-- Section 3.1: `rd_devcontainer_up`, the wrapper `rdc_build_local` and
-  `rdc_build_remote` use to translate a devcontainer CLI failure into a
-  diagnosed remedy, which this skill relies on rather than reimplementing.
+- Section 3.1: `rd_devcontainer_up`, the wrapper `rdc_build` uses to
+  translate a devcontainer CLI failure into a diagnosed remedy, which this
+  skill relies on rather than reimplementing.
 - Section 2: G1 and G2's happy paths end at "Ready. Run: `make build`" before
   this skill exists, and at a repeatable diagnosis once it does.
 - AC-3.1 (Section 3): no primitive reinvented; `## Diagnosis` stage 2 cites

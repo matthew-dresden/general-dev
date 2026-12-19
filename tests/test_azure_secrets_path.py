@@ -22,10 +22,9 @@ The invariants under test, per entry point:
   names `az login` on failure.
 - `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for azure where ssh clears
   it, exports the azure pair the build and the container read, and the build
-  override's containerEnv patch branches on the resolved kind without
-  touching the ec2 patch's byte-identical text; the staleness probe reads
-  Key Vault's `attributes.updated` into the same comparison the ec2 arm has
-  always run.
+  hands the override command the resolved kind and the vault (the patch
+  itself is the override command's); the staleness probe reads Key Vault's
+  `attributes.updated` into the same comparison the ec2 arm has always run.
 - `postcreate-wrapper.sh` selects the Key Vault bootstrap mode on
   `DEVCONTAINER_ENGINE_KIND=azure` before the aws arm, fetches through the
   managed-identity endpoint with the same umask and remedy discipline, and
@@ -406,39 +405,20 @@ def test_container_prelude_clears_the_prefix_and_sets_the_azure_pair() -> None:
     assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
-def test_container_build_override_branches_the_container_env_patch() -> None:
-    """The ec2 patch text survives byte-identically; azure injects its own pair."""
-    text = _container_text()
-    build_arm = text[text.index("rdc_build_remote() {") :]
-    # `env_patch` is a double-quoted assignment, so each jq variable is written with an
-    # escaped dollar (a single-quoted `$` is what shellcheck refuses). The jq text the
-    # build runs is the source with the escapes undone, and that is what is pinned.
-    patch_text = build_arm.replace("\\$", "$")
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in patch_text, (
-        "the ec2 injection must keep its exact form; the merge, not a replace, is pinned"
-    )
-    assert (
-        ".containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, "
-        "DEVCONTAINER_VAULT_NAME: $vaultname})" in patch_text
-    ), "the azure arm injects the kind and the vault, which the postCreate reads"
-    assert "'\"${env_patch}\"'".replace("\\", "") in build_arm, (
-        "one patch expression is selected by the resolved kind and interpolated into "
-        "the one jq program, never a second program per kind"
-    )
-    for line in build_arm.splitlines():
-        if line.strip().startswith("env_patch="):
-            assert "| .containerEnv = " in line, (
-                "each patch carries its own pipeline segment; the interpolation site "
-                f"contributes no pipe of its own: {line.strip()}"
-            )
-    assert '--arg ssmprefix "${DEVCONTAINER_SSM_PREFIX:-}"' in build_arm, (
-        "the resolved prefix still reaches the generator, guarded as before"
-    )
-    assert '--arg enginetype "$(rd_engine_kind)"' in build_arm
-    assert '--arg vaultname "${DEVCONTAINER_VAULT_NAME:-}"' in build_arm
-    assert "make instance-deploy" in build_arm, (
-        "an unresolved vault must fail the build with the deploy that writes the record"
-    )
+def test_container_build_override_hands_the_azure_vault_to_the_override_command() -> None:
+    """The resolved kind picks what the override command is told; the patch is the command's.
+
+    What the azure patch contains, and that a missing vault is refused naming the deploy that
+    writes the record, are `tests/test_override_config.py`'s cases. Here the build is pinned to
+    hand it the engine's kind and the vault the dispatch prelude resolved, and nothing of ec2's.
+    """
+    body = _sh_function_body("rdc_write_override_config", _container_text())
+    azure_arm = body[body.index("azure)") : body.index("gcp)")]
+    assert '"DEVCONTAINER_VAULT_NAME=${DEVCONTAINER_VAULT_NAME:-}"' in azure_arm
+    assert "SSM_PREFIX" not in azure_arm, "no ec2 value is handed to an azure engine's build"
+    assert '"ENGINE_KIND=${kind}"' in body
+    assert "profile-override" in body, "the patch is made by the one override command"
+    assert "jq" not in body, "there is no second generator of the override beside the command"
 
 
 def test_container_staleness_probe_reads_the_vault_timestamp_into_the_shared_comparison() -> None:
@@ -460,7 +440,10 @@ def test_container_staleness_probe_reads_the_vault_timestamp_into_the_shared_com
         "the one python3 heredoc serves both kinds; a second copy would drift"
     )
     assert "published >= local_mtime" in body
-    assert 'PROJECT_NAME="$PROJECT_NAME" "${RD_DIR}/push-secrets.sh"' in body
+    assert '"${RD_DIR}/push-secrets.sh"' in body
+    assert "PROJECT_NAME=" not in body, (
+        "the publish pins the project name itself (rd_set_project_name), so it is not passed"
+    )
     assert "store_label" in body, "the store's name in the verdict line follows the kind"
 
 

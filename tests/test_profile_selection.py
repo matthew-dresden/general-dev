@@ -27,6 +27,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from build_support import answer_a_build, checkout, make_in
 from docker_stub import StubKit, run
 from profile_select_support import PROFILE, profile_file, profiles_repo, pushed, valid_documents
 
@@ -414,14 +415,22 @@ def test_an_instance_that_names_another_engine_than_the_profile_fails(tmp_path: 
 def test_a_build_gives_the_container_the_labels_selection_finds_it_by(tmp_path: Path) -> None:
     """The container a build creates is selected by the targets after it, so it carries the labels.
 
-    `devcontainer up` is told both id-labels. The stand-in refuses the build, which ends the run
-    before it reaches anything that reads a credential, and what it was given is what is asserted.
+    `devcontainer up` is told both id-labels. The build runs over a disposable checkout
+    (`tests/build_support.py`) and the stand-in refuses `up`, which ends the run before anything
+    after it, and what `up` was given is what is asserted.
     """
     kit = StubKit(tmp_path)
-    root = _profiles(tmp_path, PROFILE)
+    answer_a_build(kit)
     kit.devcontainer.answer("up", returncode=1, stderr="the stand-in refuses to build\n")
+    profiles = _profiles(tmp_path, PROFILE)
 
-    _make(kit, tmp_path, "build", f"PROFILE={PROFILE}", GD_PROFILES_DIR=str(root))
+    make_in(
+        kit,
+        checkout(tmp_path, "export KEPT='yes'\n"),
+        "build",
+        f"PROFILE={PROFILE}",
+        GD_PROFILES_DIR=str(profiles),
+    )
 
     (up,) = [call.argv for call in kit.devcontainer.calls() if call.argv[:1] == ("up",)]
     labels = [up[position + 1] for position, token in enumerate(up) if token == "--id-label"]

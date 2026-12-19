@@ -26,7 +26,7 @@ context switch come first and every
 later step runs against the instance's docker context. The engine's own
 kind picks the transport, so this skill carries no per-kind branching of
 its own. The container is a
-fresh clone from origin in a volume, not a bind mount of this working tree,
+fresh clone from origin in a volume, not a copy of this working tree,
 which is why the unpushed-work guard (`make check`) matters here and is
 carried forward rather than re-implemented.
 

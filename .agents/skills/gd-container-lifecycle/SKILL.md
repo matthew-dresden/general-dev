@@ -88,7 +88,7 @@ volumes a second way:
    there is nothing to destroy and stops, the same outcome a real
    `make clean` invocation reaches on its own no-container branch
    (`rdc_clean`, `container.sh:1214-1228`), which also removes an orphaned
-   workspace volume named by `rdc_workspace_volume`
+   workspace volume named by the selection's `WORKSPACE_VOLUME`
    (`container.sh:1220-1223`) if one survived a previous run, so this skill
    names that same possibility rather than only the container's own
    absence. When more than one container carries the project's label,
@@ -181,11 +181,12 @@ differently than the target it is about to run.
     checked by `rdc_check` (`container.sh:372-400`) whenever `rdc_clean` runs it
     (`container.sh:1184-1188`), for both `make clean` on its own and for
     `make rebuild`'s own leading call to `rdc_clean` (`container.sh:1235`).
-    Meaningful on the remote backend only: on local the container bind-mounts
-    the host's working tree directly rather than holding an independent clone,
-    so `rdc_check` reports "local backend, the container shares this working
-    tree, nothing to check" and returns before this guard has anything of its
-    own to check (`container.sh:403-405`). A second, host-side instance of the
+    Checked on the remote backend only for now: `rdc_check` returns early on
+    local, reporting "local backend, the container shares this working tree,
+    nothing to check" (`container.sh:403-405`), a message from when the local
+    container mounted the host's working tree. A local container holds its own
+    clone, so a local `make clean` is not guarded by it until the guard runs on
+    every engine. A second, host-side instance of the
     same underlying concern, commits on this machine's own checkout that are not
     on `origin/<branch>`, is checked separately by `rdc_build_prereqs`
     (`container.sh:450-461`) before `make rebuild`'s `build` half runs;
@@ -377,8 +378,8 @@ itself claims.
 - Section 4.4: `GATE-DESTROY`, the two-part requirement (`## Scope`) this
   skill never reaches itself, and the phase-gate rule that an agent
   reaching a gate stops, presents the evidence, and never self-approves.
-- Section 3.3: `rdc_backend`, `rdc_container_ids`, `rdc_require_container`,
-  `rdc_workspace_volume`, the primitives `## Inventory` and
+- Section 3.3: `rdc_backend`, `rdc_container_ids` and
+  `rdc_require_container`, the primitives `## Inventory` and
   `## Verification and report` reuse rather than resolving container state
   a second way.
 - Section 14.1: `FORCE=1`'s own `make help` line, "Proceed past the

@@ -19,13 +19,16 @@ RD_BOLD=$'\033[1m'
 RD_RESET=$'\033[0m'
 
 # Sets PROJECT_NAME, the name every container, volume and label is named for, to the one
-# the project pins (devcontainer_config.repo.PROJECT_NAME) and never to the name of the
-# folder a checkout sits in, unless the caller already gave one. A caller runs this
-# itself and not inside a command substitution, so the assignment reaches the script.
+# the project pins (devcontainer_config.repo.PROJECT_NAME). It is never the name of the
+# folder a checkout sits in, and never what the environment says: a build of a container
+# that something else named could not be found again by the labels that select it. It is
+# exported, so a script this one runs (push-secrets.sh, the devcontainer CLI) sees the same
+# name and never one of its own. A caller runs this itself and not inside a command
+# substitution, so the assignment reaches the script.
 rd_set_project_name() {
-  [ -z "${PROJECT_NAME:-}" ] || return 0
   PROJECT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" python3 -c 'from devcontainer_config import repo; print(repo.PROJECT_NAME)')" \
     || rd_die "the pinned project name could not be read from devcontainer_config.repo"
+  export PROJECT_NAME
 }
 
 rd_log() { printf '%s[INFO]%s %s\n' "$RD_CYAN" "$RD_RESET" "$1"; }

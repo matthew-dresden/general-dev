@@ -99,9 +99,9 @@ remote-instances/*/.terragrunt-cache/
 # a declared dependency of the module.
 provider/*/.terraform.lock.hcl
 
-# Host-side uv project environments must never live in this bind-mounted
-# workspace (see Makefile UV_PROJECT_ENVIRONMENT); ignored in case a bare
-# `uv run` creates one anyway.
+# Host-side uv project environments must never live in this workspace (see
+# Makefile UV_PROJECT_ENVIRONMENT); ignored in case a bare `uv run` creates
+# one anyway.
 .venv/
 
 # Per-instance scaffolds are local-only; promote deliberately by moving the directory into tracked scope.

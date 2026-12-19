@@ -86,12 +86,18 @@ def test_old_push_git_creds_name_is_gone_entirely() -> None:
     assert "push-git-creds" not in text
 
 
-def test_build_and_up_call_rdc_push_creds() -> None:
-    for caller in ("rdc_build", "rdc_up"):
-        body = _sh_function_body(caller)
-        assert re.search(r"^\s*rdc_push_creds\s*$", body, re.MULTILINE), (
-            f"{caller} must call rdc_push_creds"
-        )
+def test_up_pushes_creds_and_build_ends_with_the_profile_push() -> None:
+    """`up` still pushes through `rdc_push_creds`; a build ends at the profile push seam.
+
+    The seam is `rdc_push_profile`, which a build runs last and which does not take the old path
+    (`tests/test_profile_build.py` pins its place and that `rdc_push_creds` is not in the build).
+    """
+    assert re.search(r"^\s*rdc_push_creds\s*$", _sh_function_body("rdc_up"), re.MULTILINE), (
+        "rdc_up must call rdc_push_creds"
+    )
+    assert re.search(r"^\s*rdc_push_profile\s*$", _sh_function_body("rdc_build"), re.MULTILINE), (
+        "rdc_build must end with rdc_push_profile"
+    )
 
 
 def test_rdc_push_creds_resolves_fragments_on_the_host_through_the_cli() -> None:
@@ -102,7 +108,7 @@ def test_rdc_push_creds_resolves_fragments_on_the_host_through_the_cli() -> None
 
 
 def test_fragment_directory_is_removed_by_a_trap_inside_a_subshell() -> None:
-    """The trap must not replace the script-level EXIT trap rdc_build_remote
+    """The trap must not replace the script-level EXIT trap rdc_write_override_config
     arms for its override config, so the whole push runs in one subshell."""
     body = _sh_function_body("rdc_push_creds")
     assert "trap 'rm -rf \"$frag_dir\"' EXIT" in body
@@ -184,7 +190,9 @@ def test_nothing_in_container_sh_writes_the_credential_helper_key() -> None:
 def test_the_remote_clone_asks_for_the_credential_by_the_whole_url() -> None:
     """The URL carries the repository path, so the machine's per-org username rule applies."""
     assert "printf 'url=%s\\n\\n'" in _sh_function_body("rdc_git_credentials")
-    assert 'creds="$(rdc_git_credentials "$url")"' in _sh_function_body("rdc_seed_volume")
+    assert 'creds="$(rdc_git_credentials "$url")"' in _sh_function_body(
+        "rdc_seed_clone_from_origin"
+    )
 
 
 def test_verify_checks_store_and_fragment_modes() -> None:

@@ -11,7 +11,7 @@ secrets, in both local and remote mode.
 `.devcontainer/devcontainer.json`:
 
 - Built from `.devcontainer/Dockerfile`, user `vscode`, workspace at
-  `/workspaces/${localWorkspaceFolderBasename}`.
+  `/workspaces/general-dev`, the same path in every container.
   - The Dockerfile declares a `# syntax=docker/dockerfile:1` directive (required
     for the heredoc `RUN` form used below) and is
     `FROM mcr.microsoft.com/devcontainers/base:noble` plus two layers.
@@ -98,18 +98,24 @@ secrets, in both local and remote mode.
   window closes or the connection drops.
   - Applies in both modes; on the remote engine this is what makes sessions
     survive laptop shutdowns.
-- `runArgs` names the container `<repo>-${devcontainerId}` and stamps it with
-  `devcontainer.project=<repo>`.
+- `runArgs` names the container `general-dev` and stamps it with
+  `devcontainer.project=general-dev`.
+  - The file is static, and `tests/test_devcontainer_static.py` holds it to
+    that: it takes no value from the folder of the checkout or from the host,
+    so it is the same on every machine, and the project's name in it is the one
+    `devcontainer_config.repo.PROJECT_NAME` defines.
+  - It sets no `ZAI_ENABLED` or `OPENROUTER_ENABLED` either. The profile sets
+    them, so a container built without one stops provisioning and names
+    `make build PROFILE=<name>`.
   - The label is what the Makefile targets match on, so containers created by
     `make build` and by VS Code's Clone Repository in Container Volume are
     discovered identically.
-  - `${devcontainerId}` is unique per instance, so several clones of one repo
-    coexist; the generated name is long.
-  - Local `make build` also passes `devcontainer.local_folder` and
-    `devcontainer.config_file` as id-labels: any `--id-label` replaces the CLI's
-    defaults, and those two are how VS Code recognizes a folder's container, so
-    without them `make reopen` had VS Code build a second,
-    identically-configured container rather than attach to the one just built.
+  - `make build PROFILE=<name>` renames the container `general-dev-<name>` in
+    the override it lays over the file, and stamps `devcontainer.profile` and
+    `devcontainer.profile.ref` beside the project label.
+  - The build passes the project and profile labels as id-labels. Any
+    `--id-label` replaces the CLI's defaults, which name the folder, and a
+    build names no folder: a container is attached to by its name.
 - Terminals default to a `tmux` profile that attaches to a shared session
   (`terminal.integrated.profiles.linux`).
   - VS Code terminates terminal processes when the window closes, so this is
@@ -175,17 +181,15 @@ secrets, in both local and remote mode.
   extension at the device behind the workspace.
   - resmon filters by device rather than mount point and the device differs per
     host, so both the mount and its device are resolved at run time.
-  - Which mount holds the workspace differs per engine: remote mounts the
-    checkout volume at `/workspaces`; local bind-mounts only the repository
-    below it, leaving `/workspaces` itself on the container's overlay.
+  - Every engine mounts the checkout volume at `/workspaces`, so that is the
+    filesystem, not the container's overlay.
   - Unset, `RESMON_DISK_MOUNTS` therefore resolves to the shallowest mount at or
-    under `/workspaces`: `/workspaces` on one engine, `/workspaces/<repo>` on
-    the other.
+    under `/workspaces`, which is `/workspaces` itself.
   - `RESMON_WORKSPACES` moves where that is searched.
   - "Reportable" means the source names one filesystem, not that it names a
     device file: the extension keeps the filesystems whose source string appears
     in `resmon.disk.drives`.
-  - A local bind mount reports a driver name (`mac` for virtiofs on macOS) that
+  - A bind mount reports a driver name (`mac` for virtiofs on macOS) that
     matches exactly one of them, while `/tmp` is a tmpfs reporting `none` or
     `tmpfs` for several unrelated filesystems at once and would show up
     unlabelled or matching all of them.
@@ -476,7 +480,8 @@ The container holds no credential of its own until one is pushed to it.
 
 - postCreate sets `credential.helper store` and the SSH→HTTPS URL rewrite in
   `~/.gitconfig`.
-- Pushing is `make push-creds`'s job, and `make build` runs it as its last step.
+- Pushing is `make push-creds`'s job. `make up` runs it when the container
+  already exists, and `make build` leaves it to the command.
 - The push resolves every entry the hostcreds manifest names. The git half runs
   only when an entry carries `"source": "git"`.
 - The git half is `devcontainer_config.gitcreds`. It reads this machine's
@@ -708,39 +713,92 @@ same bypass.
 - Only a human, not this hook and not the agent it stopped, approves running a
   command it lists above.
 
-## Creating the container (remote)
+## Creating the container
 
-`make build` does what VS Code's Clone Repository in Container Volume does, but
-blocking and scriptable:
+`make build PROFILE=<name>` builds the container the same way on every engine,
+local or remote, and `make rebuild` is `make clean` followed by it. It runs, in
+this order:
 
-1. Clone the repo from **origin** into a named volume (`<repo>-<branch>`) on the
-   engine, using the cached base image, then chown it to the container uid.
-2. Generate an override config: the resolved `devcontainer.json` with
-   `workspaceMount` pointed at that volume.
-3. `devcontainer up --override-config …`, which blocks through the image build
+1. The checks. The profile must be saved (a profile folder with uncommitted
+   changes or unpushed commits is refused, as
+   [profiles.md](profiles.md#selecting-a-profile) says), no container of that
+   profile may already exist on the engine, and `.devcontainer` must be
+   committed. A remote engine also needs the branch on origin and no unpushed
+   commits.
+2. The seed of the workspace volume `general-dev-<name>`, from the cached base
+   image, then handed to the container's uid. A volume of that name that
+   already exists is refused, naming `make clean PROFILE=<name>`.
+   - The local engine clones this checkout, which the seed container mounts
+     read-only. A commit that is in this checkout is in the container whether
+     or not it is pushed.
+   - The clone names the real origin, and its remote-tracking refs are the ones
+     this checkout last knew of it, so a commit that is not pushed still shows
+     as not pushed from inside the container.
+   - `shell.env` is not tracked, so a clone does not carry it. The local engine
+     writes the file into the volume as it is, over the seed container's
+     standard input, so no value is on a command line.
+   - Nothing else untracked comes with the clone, so a container does not see
+     the gitignored `.devcontainer/project-setup.local.sh` or
+     `.devcontainer/aws-profile-map.json`.
+   - A remote engine cannot read this checkout, so it clones **origin**, with
+     this machine's git credential on the seed container's standard input. An
+     SSH engine is also given the transformed `shell.env` the stores would
+     hold, since it has none; the EC2, azure and gcp engines bootstrap from
+     their store at postCreate.
+3. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
+   created with the label `devcontainer.persist=claude` when it does not exist,
+   handed to `vscode` on every build, and kept when it does exist. The label
+   marks state that outlives the container, but `make clean` and `make rebuild`
+   do not read it yet: they remove it with the container's other volumes.
+4. The override config, generated by
+   `python3 -m devcontainer_config.cli profile-override`, which reads the
+   resolved `devcontainer.json` on standard input and prints the override.
+5. `devcontainer up --override-config …`, which blocks through the image build
    and postCreate and propagates its exit code.
+6. The profile push step, which is last.
 
-Facts about step 2:
+What the override holds:
 
-- The committed file is untouched, so local builds still bind-mount normally.
-- The override is written to a temp file, and the CLI resolves a config's
-  relative paths against the config it was handed, so `build.dockerfile` and
-  `build.context` are rewritten absolute against `.devcontainer` on the way
-  through.
-- Without that the build would look for the Dockerfile next to the temp file.
+- `workspaceMount` points at the workspace volume, with `workspaceFolder`
+  `/workspaces/general-dev`, and a mount of the claude volume at
+  `/home/vscode/.claude-state`, which is also the value of `CLAUDE_CONFIG_DIR`
+  (`devcontainer_config.repo.CLAUDE_STATE_DIR`, one constant for both).
+- `runArgs` carries `--name general-dev-<name>` and the labels
+  `devcontainer.project`, `devcontainer.profile` and `devcontainer.profile.ref`.
+  The VS Code server and extension volumes are the shared pair of the base
+  configuration, `vscode-server-general-dev` and
+  `vscode-extensions-cache-general-dev`, one pair for every profile on an
+  engine.
+- `containerEnv` carries the profile's opencode toggles, `ZAI_ENABLED` and
+  `OPENROUTER_ENABLED`, and what the engine's kind adds: for an EC2 engine
+  `DEVCONTAINER_SSM_PREFIX`, for azure `DEVCONTAINER_ENGINE_KIND` and
+  `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
+  `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH
+  engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
+- The committed file is untouched. The override is written to a temp file, and
+  the CLI resolves a config's relative paths against the config it was handed,
+  so `build.dockerfile` and `build.context` are rewritten absolute against
+  `.devcontainer` on the way through. Without that the build would look for the
+  Dockerfile next to the temp file.
 
-The config is read from the laptop while the checkout comes from origin, so the
-build refuses to run when `.devcontainer` has uncommitted changes, otherwise the
-container would not contain the config that built it. `FORCE=1` overrides.
+The project name is pinned to `general-dev` on every engine and cannot be
+changed from the environment. A checkout whose folder is not called
+`general-dev` therefore reads `/devcontainer/general-dev` as its Parameter Store
+prefix on an EC2 engine, where it used to read the folder's name.
 
-The build's last act is the hostcreds push the Secrets model section below
-describes, and because it is last, a credential that fails to resolve aborts the
-build with the container otherwise complete.
+The config is read from this machine while the checkout comes from commits, so
+the build refuses to run when `.devcontainer` has uncommitted changes, otherwise
+the container would not contain the config that built it. `FORCE=1` overrides.
 
-- Fix the credential (`make creds-init` names what is missing), re-run
-  `make push-creds` alone, and no rebuild is needed.
-- `make verify-container` re-checks the pushed state inside the container at any
-  time, on either engine.
+The build ends at the profile push step. That step does not push a profile's
+credentials yet: it says so and names `make push-creds PROFILE=<name>`, which
+puts them in the container (see the Secrets model section below). A credential
+that fails to resolve therefore fails that command and not the build.
+
+- Fix the credential (`make creds-init` names what is missing), and run
+  `make push-creds PROFILE=<name>`; no rebuild is needed.
+- `make verify-container PROFILE=<name>` re-checks the pushed state inside the
+  container at any time, on either engine.
 
 The image carries no asdf: Python and Node come from devcontainer features, and
 nothing else references asdf. A project that wants it must add that support
@@ -1192,9 +1250,9 @@ every fragment
 - `.devcontainer/hostcreds.map.json` names each credential and its source; the
   values themselves live only in the macOS keychain, git's own credential helper
   and the developer's AWS SSO session.
-  - The container resolves nothing: `make push-creds`, which `make build` and
-    `make up` run, resolves every entry on the host and writes one `<NAME>.env`
-    fragment per credential into the container's `~/.hostcreds/`.
+  - The container resolves nothing: `make push-creds`, which `make up` runs for
+    a container that exists, resolves every entry on the host and writes one
+    `<NAME>.env` fragment per credential into the container's `~/.hostcreds/`.
   - Any entry that cannot be resolved aborts the push, so a container never
     ships a subset of the manifest.
 - The push rides the active docker context, so it is identical on either engine:

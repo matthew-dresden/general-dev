@@ -171,8 +171,8 @@ operation and both entry points stay in step.
 
 1. Push the project repo to GitHub (must be reachable from VS Code).
 2. `./push-secrets.sh`, once per project (re-run after token rotation or
-   template changes). Use `PROJECT_NAME=<repo-basename> ./push-secrets.sh` for
-   other projects.
+   template changes). The project is `general-dev`, pinned: its name is not
+   taken from the folder of the checkout or from `PROJECT_NAME`.
 3. `make remote`, which opens the SSM port forward and activates the instance's
    docker context.
 4. VS Code → **Dev Containers: Clone Repository in Container Volume…** → pick
@@ -187,15 +187,19 @@ volume + container on the shared engine.
 
 ### Naming instances
 
-New containers are created as `<repo>-<devcontainerId>` (`runArgs` in
-`devcontainer.json`) instead of taking Docker's random names.
+A container built by `make build PROFILE=<name>` is named
+`general-dev-<name>` (`runArgs` in the override the build generates, which
+replaces the name in `devcontainer.json`) instead of taking Docker's random
+names.
 
-- The id keeps every instance distinct, so several clones of the *same* repo
-  coexist, but it is ~50 characters, which is no help in the **Attach to Running
-  Container** list.
+- The name carries the profile, so containers of different profiles coexist on
+  one engine and are easy to tell apart in the **Attach to Running Container**
+  list.
 
-Every instance of a repo carries the same `devcontainer.config_file` label, so
-targets that act on a single container select it by its profile instead:
+Every container of the project carries the label
+`devcontainer.project=general-dev`, and the profile that built it
+`devcontainer.profile=<name>`, so targets that act on a single container select
+it by its profile:
 
 - `make status` lists every container with its profile; `PROFILE=<name>`
   selects one:
@@ -430,8 +434,9 @@ the checkout in the volume.
 The clone-in-volume checkout is a working tree independent of your Mac.
 
 - What you change there is on neither the Mac nor GitHub until you push it *from
-  inside the container*, and a rebuild re-clones from `origin`, so anything
-  unpushed does not come back.
+  inside the container*, and a rebuild clones again (from `origin` on a remote
+  engine, from the Mac checkout on the local one), so anything unpushed there
+  does not come back.
 
 ```bash
 make check          # exits non-zero if the volume holds uncommitted
@@ -458,17 +463,15 @@ docker exec -u vscode <container> git -C /workspaces/<project> push
 
 ### Identify what the project owns
 
-Each clone-in-volume project owns one container, one image, and three volumes:
+Each profile owns one container, one image, and three volumes:
 
-- container: `<project>-<devcontainerId>` from `runArgs` in `devcontainer.json`;
-  carries label
-  `devcontainer.config_file=/workspaces/<project>/.devcontainer/devcontainer.json`,
-  which is shared by every instance of the project
+- container: `general-dev-<profile>`, carrying the labels
+  `devcontainer.project=general-dev`, `devcontainer.profile=<profile>` and
+  `devcontainer.profile.ref`
 - image: `vsc-<project>-<hash>-features`
-- workspace volume: `<project>-<branch>-<hash>`, also on label
-  `vsch.local.repository.volume`
-- Claude state volume: `<project>-claude`, from the `mounts` entry in
-  `devcontainer.json`
+- workspace volume: `general-dev-<profile>`
+- Claude state volume: `general-dev-<profile>-claude`, labeled
+  `devcontainer.persist=claude`
 - docker-in-docker volume: `dind-var-lib-docker-<devcontainerId>`
 
 ```bash
@@ -497,7 +500,7 @@ The equivalent by hand:
 
 ```bash
 docker rm -f <container>
-docker volume rm <project>-<branch>-<hash> <project>-claude dind-var-lib-docker-<devcontainerId>
+docker volume rm general-dev-<profile> general-dev-<profile>-claude dind-var-lib-docker-<devcontainerId>
 docker rmi <image>
 docker ps -a && docker volume ls && docker images    # confirm the engine is clean
 ```
@@ -516,24 +519,34 @@ make rebuild    # clean, then build
 
 What `build` does:
 
-1. Clones the repo from **origin** into a volume named `<repo>-<branch>` on the
-   engine, using the cached base image, then hands the tree to the container's
-   uid.
-2. Generates an override config, the resolved `devcontainer.json` with
-   `workspaceMount` pointed at that volume and `build.dockerfile` and
-   `build.context` rewritten absolute, since the override lives in a temp file
-   and the CLI resolves relative paths against it. The committed file is
-   untouched, so local builds still bind-mount normally.
-3. Runs `devcontainer up` against it.
+1. Clones the repo into a volume named `general-dev-<profile>` on the engine,
+   using the cached base image, then hands the tree to the container's uid. A
+   remote engine clones **origin**; the local engine clones this checkout, so
+   its unpushed commits are in the container.
+2. Creates the volume `general-dev-<profile>-claude` if it is not there, and
+   hands it to the container's user.
+3. Generates an override config, the resolved `devcontainer.json` with
+   `workspaceMount` pointed at the workspace volume, the profile's names,
+   labels and opencode toggles, the engine kind's environment, and
+   `build.dockerfile` and `build.context` rewritten absolute, since the override
+   lives in a temp file and the CLI resolves relative paths against it. The
+   committed file is untouched.
+4. Runs `devcontainer up` against it.
+
+The build does not push credentials yet; it ends by saying so. Push them with
+`make push-creds PROFILE=<name>`.
 
 It refuses to start, before touching anything, when:
 
-- Branch missing from `origin`, or has unpushed commits
+- Branch missing from `origin`, or has unpushed commits (a remote engine only)
   - Why: the checkout is cloned from origin
   - Override: `FORCE=1`
-- `.devcontainer` has uncommitted changes
-  - Why: config is read from your machine while the checkout comes from origin,
-    so the container would not contain the config that built it
+- `.devcontainer` has uncommitted changes (every engine)
+  - Why: config is read from your machine while the checkout comes from
+    commits, so the container would not contain the config that built it
+  - Override: `FORCE=1`
+- The profile's folder has uncommitted changes or unpushed commits
+  - Why: the container records the ref of its profile
   - Override: `FORCE=1`
 - `shell.env` newer than the copy in Parameter Store
   - Why: postCreate bootstraps it from there, so the container would come up

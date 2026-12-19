@@ -2,7 +2,7 @@
 <REPO_DIR> devcontainer control.   Backend follows the active docker context.
 
 Engines                           the two backends a target can act on:
-                          local   this machine's engine; builds bind-mount this folder
+                          local   this machine's engine; the checkout is cloned into a volume on it
                           remote  an EC2 engine; the repo is cloned into a volume on it
 
 Scope                             the second column of every row:

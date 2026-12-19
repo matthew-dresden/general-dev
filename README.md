@@ -14,9 +14,10 @@ What that buys you, and why you would use it:
   - List them across every engine at once: `make list-containers`.
   - Address each engine directly (`ENGINE=local` or `ENGINE=<instance>`), so
     parallel terminals never switch the docker context underneath each other.
-- **Work survives the laptop.** Local containers bind-mount this checkout.
-  Remote containers live on an engine reached over the network, and keep running
-  through sleeps, restarts and offline stretches.
+- **Work survives the laptop.** Every container works in its own clone of this
+  checkout, in a volume on its engine. Remote containers live on an engine
+  reached over the network, and keep running through sleeps, restarts and
+  offline stretches.
   - **EC2 engine.** Reached through an SSM port forward carrying the docker API
     under mutual TLS. No key pair and no host access, by design.
   - **SSH engine.** Reached through a managed ssh local forward.
@@ -50,8 +51,10 @@ What that buys you, and why you would use it:
 ## Quick start, local
 
 - The local engine is the laptop's own Docker (OrbStack).
-- The workspace folder is bind-mounted, so an edit is visible on both sides at
-  once.
+- The container works in a clone of this checkout, in a volume made when it is
+  built. A commit in this checkout is in it whether or not it is pushed, an
+  edit that is not committed is not, and what is done in the container reaches
+  this checkout through git.
 
 **The make route, in the order they are run:**
 
@@ -59,8 +62,9 @@ What that buys you, and why you would use it:
 make init             # create the four gitignored config files from examples
 make creds-init       # store each keychain credential the hostcreds manifest names
 make local            # point docker and VS Code at the local engine
-make build            # build the container, run postCreate, push every credential
-make exec             # a shell inside the container
+make build PROFILE=<name>        # build the container and run postCreate
+make push-creds PROFILE=<name>   # push every credential the manifest names
+make exec PROFILE=<name>         # a shell inside the container
 ```
 
 Before `make build`, replace every `<PLACEHOLDER>` in the first three files
@@ -284,10 +288,9 @@ the commands and key bindings.
 ## Working on projects
 
 ```sh
-# inside the (local or remote) devcontainer.
-# $PROJECT_NAME is this repository's own directory name, so the path is
-# correct whatever the project is called; nothing here names another project.
-cd "/workspaces/${PROJECT_NAME}/repos"
+# inside the (local or remote) devcontainer. The workspace is the same path
+# in every container, whatever the folder of the checkout is called.
+cd /workspaces/general-dev/repos
 git clone https://github.com/<org>/<your-project>
 git clone https://github.com/<org>/<another-project>
 ```

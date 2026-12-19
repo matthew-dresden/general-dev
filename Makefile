@@ -248,12 +248,12 @@ UVX ?= uvx
 AGENT ?= both
 SCOPE ?= global
 # Every `uv run` this Makefile performs (PYTEST, and the hooks that exec it)
-# must keep its virtual environment OUTSIDE the repository. The workspace
-# directory is bind-mounted into the devcontainer as-is, and a host-OS
-# `.venv` inside it is what the container's Python/Ruff extensions resolve
-# as the workspace interpreter -- its symlinks point at a macOS Python that
-# does not exist in the Linux container, so every window open logs
-# `spawn .venv/bin/python ENOENT` before falling back to the bundled tools.
+# must keep its virtual environment OUTSIDE the repository. A host-OS
+# `.venv` inside the workspace directory is what the Python/Ruff extensions
+# resolve as the workspace interpreter -- its symlinks point at a macOS Python
+# that does not exist in a Linux container, so a window that opens the
+# directory there logs `spawn .venv/bin/python ENOENT` before falling back to
+# the bundled tools.
 # Redirecting uv's project environment removes the cause instead of
 # suppressing the symptom; a developer who already exports their own
 # UV_PROJECT_ENVIRONMENT keeps it.
@@ -359,7 +359,7 @@ help:
 		printf '\n\033[1m%-34s\033[0m%s\n' "$$1" "$$2"; \
 	}; \
 	note "Engines" "the two backends a target can act on:"; \
-	row "" "local" "this machine's engine; builds bind-mount this folder"; \
+	row "" "local" "this machine's engine; the checkout is cloned into a volume on it"; \
 	row "" "remote" "an EC2 engine; the repo is cloned into a volume on it"; \
 	note "Scope" "the second column of every row:"; \
 	row "" "both" "works on either engine via the active context"; \
@@ -913,7 +913,7 @@ rebuild-no-cache:
 # own should the dependency ever move.
 local: disconnect
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,local)
-	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build" bind-mounts this folder\n'
+	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build" clones this checkout into a volume on it\n'
 
 # The guard runs before the connect prerequisite deliberately: `make remote`
 # under ENGINE must refuse before any forward is opened, and connect itself
@@ -1666,8 +1666,8 @@ lint-nested:
 lint-workspace:
 	@if [ -e .venv ]; then \
 		printf '\033[0;31m[ERROR]\033[0m .venv exists at the repository root\n' >&2; \
-		printf '        A host-OS virtual environment here is bind-mounted into the devcontainer\n' >&2; \
-		printf '        as-is, whose Python tooling resolves it as the workspace interpreter\n' >&2; \
+		printf '        A host-OS virtual environment here is what the Python tooling of a\n' >&2; \
+		printf '        container that opens this folder resolves as the workspace interpreter,\n' >&2; \
 		printf '        and fails to spawn it (ENOENT in the Ruff and Python logs).\n' >&2; \
 		printf '        Delete it, then use the make targets, which keep every uv environment\n' >&2; \
 		printf '        outside the workspace (UV_PROJECT_ENVIRONMENT):\n' >&2; \

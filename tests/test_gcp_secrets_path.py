@@ -24,8 +24,8 @@ The invariants under test, per entry point:
   on failure.
 - `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for gcp where ssh and
   azure clear it, exports the gcp trio the build and the container read,
-  the build override's containerEnv patch branches on the resolved kind
-  without touching the ec2 patch's byte-identical text, and the staleness
+  the build hands the override command the resolved kind, the project and
+  the prefix (the patch itself is the override command's), and the staleness
   probe reads Secret Manager's `createTime` into the same comparison the
   other kinds have always run.
 - `postcreate-wrapper.sh` selects the Secret Manager bootstrap mode on
@@ -525,31 +525,20 @@ def test_container_prelude_clears_the_prefix_and_sets_the_gcp_trio() -> None:
     assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
-def test_container_build_override_branches_the_container_env_patch_for_gcp() -> None:
-    """The ec2 patch text survives byte-identically; gcp injects its own trio."""
-    text = _container_text()
-    build_arm = text[text.index("rdc_build_remote() {") :]
-    # `env_patch` is a double-quoted assignment, so each jq variable is written with an
-    # escaped dollar (a single-quoted `$` is what shellcheck refuses). The jq text the
-    # build runs is the source with the escapes undone, and that is what is pinned.
-    patch_text = build_arm.replace("\\$", "$")
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in patch_text, (
-        "the ec2 injection must keep its exact form; the merge, not a replace, is pinned"
-    )
-    assert (
-        ".containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, "
-        "DEVCONTAINER_GCP_PROJECT: $gcpproject, DEVCONTAINER_SECRETS_PREFIX: $secretsprefix})"
-        in patch_text
-    ), "the gcp arm injects the kind, the project and the prefix, which the postCreate reads"
-    assert "'\"${env_patch}\"'".replace("\\", "") in build_arm, (
-        "one patch expression is selected by the resolved kind and interpolated into "
-        "the one jq program, never a second program per kind"
-    )
-    assert '--arg gcpproject "${DEVCONTAINER_GCP_PROJECT:-}"' in build_arm
-    assert '--arg secretsprefix "${DEVCONTAINER_SECRETS_PREFIX:-}"' in build_arm
-    assert "make instance-deploy" in build_arm, (
-        "an unresolved trio must fail the build with the deploy that writes the record"
-    )
+def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -> None:
+    """The resolved kind picks what the override command is told; the patch is the command's.
+
+    What the gcp patch contains, and that a missing project or prefix is refused naming the deploy
+    that writes the record, are `tests/test_override_config.py`'s cases. Here the build is pinned
+    to hand it the engine's kind, the project and the prefix the dispatch prelude resolved.
+    """
+    body = _sh_function_body("rdc_write_override_config", _container_text())
+    gcp_arm = body[body.index("gcp)") : body.index("esac")]
+    assert '"DEVCONTAINER_GCP_PROJECT=${DEVCONTAINER_GCP_PROJECT:-}"' in gcp_arm
+    assert '"DEVCONTAINER_SECRETS_PREFIX=${DEVCONTAINER_SECRETS_PREFIX:-}"' in gcp_arm
+    assert "SSM_PREFIX" not in gcp_arm, "no ec2 value is handed to a gcp engine's build"
+    assert '"ENGINE_KIND=${kind}"' in body
+    assert "profile-override" in body, "the patch is made by the one override command"
 
 
 def test_container_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> None:
@@ -567,7 +556,10 @@ def test_container_staleness_probe_reads_the_create_time_into_the_shared_compari
         "the one python3 heredoc serves every kind; a second copy would drift"
     )
     assert "published >= local_mtime" in body
-    assert 'PROJECT_NAME="$PROJECT_NAME" "${RD_DIR}/push-secrets.sh"' in body
+    assert '"${RD_DIR}/push-secrets.sh"' in body
+    assert "PROJECT_NAME=" not in body, (
+        "the publish pins the project name itself (rd_set_project_name), so it is not passed"
+    )
     assert "Secret Manager" in body, "the store's name in the verdict line follows the kind"
 
 

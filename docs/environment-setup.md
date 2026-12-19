@@ -328,17 +328,21 @@ Verify: `docker context show` prints the local context name.
 ## 8. Build the container
 
 ```sh
-make build
+make build PROFILE=<name>
+make push-creds PROFILE=<name>
 ```
 
-- Builds the image, runs postCreate, and, as its last step, pushes every
-  credential the manifest names.
+- `make build` clones this checkout into the volume `general-dev-<name>`,
+  builds the image and runs postCreate. Commits in this checkout are in the
+  container whether or not they are pushed.
+- The build does not push credentials yet: it ends by saying so and naming
+  `make push-creds`, which does.
 - The push resolves each entry on this machine, writes one `<NAME>.env` fragment
   per credential into `~/.hostcreds/` inside the container (directory mode 700,
   fragments mode 600), seeds every git account for git-source entries, and
   proves them with `git ls-remote origin` and a detached check of every stored
   account before reporting success.
-- The build refuses to start if a container for this project already exists on
+- The build refuses to start if a container for this profile already exists on
   the engine (`make rebuild` replaces one deliberately), and blocks, exit code
   and all, until the container is actually up.
 
@@ -346,7 +350,7 @@ A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
 container's own filesystem, not a volume, so a rebuilt container starts with
 none.
 
-- The build that created it has already pushed a fresh set.
+- Push a fresh set with `make push-creds PROFILE=<name>` after every build.
 - There is nothing to restore by hand, ever.
 
 Verify: the command exits 0 after printing
@@ -414,9 +418,8 @@ From step 7 on, the remote route has a lifecycle of its own, described below.
 - The per-instance deployment file's contract is
   [remote-instances/README.md](../remote-instances/README.md).
 - The credential push needs no remote variant at all: it rides whichever docker
-  context the run addresses, so the very same `make push-creds` and `make build`
-  steps deliver the same fragments to a remote engine's container, whichever
-  kind it is.
+  context the run addresses, so the very same `make push-creds` step delivers
+  the same fragments to a remote engine's container, whichever kind it is.
 
 ### The lifecycle at a glance
 
@@ -919,8 +922,8 @@ make skills-install AGENT=claude SCOPE=runtime
   - Symptom: the container's Ruff log shows the error and falls back to its
     bundled binary.
   - Cause: a host-OS virtual environment created inside the workspace. The
-    directory is bind-mounted into the Linux container as-is, and the extensions
-    resolve `.venv/bin/python`, whose symlinks point at the macOS Python.
+    extensions resolve `.venv/bin/python` in a folder they open, and its
+    symlinks point at the macOS Python.
   - The repository's Makefile already redirects uv's project environment outside
     the workspace (`UV_PROJECT_ENVIRONMENT` in the Makefile), so this only
     happens after a bare `uv run` in the repository root.

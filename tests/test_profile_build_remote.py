@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from build_support import (
     PROFILE,
+    PROFILE_COMMANDS,
     PROJECT,
     SSM_PREFIX,
     WORKSPACE_VOLUME,
@@ -28,6 +29,7 @@ from build_support import (
 )
 from docker_stub import Call, StubKit
 from profile_select_support import git, profiles_repo, pushed, valid_documents
+from python_stand_in import StandInPython
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
 
@@ -55,6 +57,7 @@ class RemoteBuild:
         self, tmp_path: Path, kind: str, *, branch_on_origin: bool = True, **env: str
     ) -> None:
         self.kit = StubKit(tmp_path)
+        self.python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=self.kit.devcontainer.log)
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, SHELL_ENV)
         self.secret = f"secret-{uuid.uuid4().hex}"
@@ -69,7 +72,7 @@ class RemoteBuild:
             f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
         )
         profiles = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
-        environment = remote_environment(tmp_path, self.kit, profiles, kind, **env)
+        environment = remote_environment(tmp_path, self.kit, profiles, kind, self.python, **env)
         self.done = container_sh(self.root, "build", environment)
 
     def runs(self) -> list[Call]:

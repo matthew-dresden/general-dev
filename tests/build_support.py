@@ -24,13 +24,14 @@ import os
 import shutil
 import subprocess
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, run
 from gitfixtures import generated_root, init_repo, rev_parse
 from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
+from python_stand_in import StandInCall, StandInPython
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -63,9 +64,16 @@ LOCAL_CONTEXT = "stub-local"
 # What `docker volume inspect` says for a volume that does not exist.
 NO_SUCH_VOLUME = "Error: No such volume\n"
 
+# The subcommands of `devcontainer_config.cli` that act on a Mac and a container, which a suite
+# about a build or a target answers with a stand-in `python3` and does not run.
+PROFILE_COMMANDS = ("profile-push", "profile-verify", "profile-diff", "creds-init")
+
 # The context a remote engine's docker answers to, and the Parameter Store prefix of an EC2 one.
 REMOTE_CONTEXT = "remote-engine-context"
 SSM_PREFIX = "/devcontainer/instance-prefix"
+
+# The container a build leaves, as the engine's stand-in names it once the build has made it.
+BUILT_CONTAINER = "built-container-id"
 
 # The profile most cases are about, and the names a build gives its volumes.
 PROFILE = "demo"
@@ -155,6 +163,11 @@ def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = No
     hands `up` is kept, since a build deletes it when it ends.
     """
     kit.docker.answer("volume", "inspect", returncode=1, stderr=NO_SUCH_VOLUME)
+    # The container exists once the build has given the Claude volume to vscode, which is the last
+    # thing it does to the engine before `devcontainer up`: a build that looks for its container
+    # afterwards finds it, and one that looks before finds none.
+    kit.docker.answer("ps", "-aq", stdout=f"{BUILT_CONTAINER}\n")
+    kit.docker.answer("ps", "-aq", until=("run", "chown"))
     kit.devcontainer.answer(
         "read-configuration",
         stdout=json.dumps(base_configuration() if configuration is None else configuration) + "\n",
@@ -185,9 +198,16 @@ def make_in(
 class Build:
     """A checkout, a profiles repository holding `names`, and the answers of a first build."""
 
-    def __init__(self, tmp_path: Path, *names: str, shell_env: str = SHELL_ENV) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *names: str,
+        shell_env: str = SHELL_ENV,
+        answered: Sequence[str] = PROFILE_COMMANDS,
+    ) -> None:
         self.tmp_path = tmp_path
         self.kit = StubKit(tmp_path)
+        self.python = StandInPython(tmp_path, answered, watching=self.kit.devcontainer.log)
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, shell_env)
         self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
@@ -195,15 +215,21 @@ class Build:
     def make(
         self, target: str, profile: str = PROFILE, **env: str
     ) -> subprocess.CompletedProcess[str]:
-        """`make <target> PROFILE=<profile>` over the checkout."""
+        """`make <target> PROFILE=<profile>` over the checkout, with the profile commands answered
+        by `self.python`."""
         return make_in(
             self.kit,
             self.root,
             target,
             f"PROFILE={profile}",
             GD_PROFILES_DIR=str(self.profiles),
+            PATH=os.pathsep.join([str(self.python.directory), self.kit.environment()["PATH"]]),
             **env,
         )
+
+    def pushes(self) -> list[StandInCall]:
+        """Every push of a profile the run asked for, which the stand-in answered."""
+        return self.python.calls("profile-push")
 
     def timeline(self) -> list[tuple[str, str]]:
         """Every call of the stand-ins, in order, as the command and the argv joined by spaces."""
@@ -265,13 +291,19 @@ def resolver_bin(tmp_path: Path, block: str) -> Path:
 
 
 def remote_environment(
-    tmp_path: Path, kit: StubKit, profiles: Path, kind: str, **env: str
+    tmp_path: Path,
+    kit: StubKit,
+    profiles: Path,
+    kind: str,
+    python: StandInPython | None = None,
+    **env: str,
 ) -> dict[str, str]:
     """The environment `make` would give `container.sh` for a profile on a remote engine of `kind`.
 
     A disposable checkout has no instance to resolve, so a stand-in resolver says the engine is an
     EC2 or an SSH one, and the selection `make` would have exported is given directly. `docker
-    context show` answers the remote context.
+    context show` answers the remote context. With `python`, its directory is first on PATH, so a
+    push of the profile is answered by the stand-in.
     """
     kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
     environment = kit.environment(
@@ -288,7 +320,10 @@ def remote_environment(
         **env,
     )
     resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))
-    environment["PATH"] = os.pathsep.join([str(kit.bin_dir), str(resolver), os.environ["PATH"]])
+    directories = [str(kit.bin_dir), str(resolver), os.environ["PATH"]]
+    if python is not None:
+        directories.insert(0, str(python.directory))
+    environment["PATH"] = os.pathsep.join(directories)
     return environment
 
 

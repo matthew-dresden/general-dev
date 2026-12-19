@@ -55,6 +55,7 @@ ACTING_TARGETS = (
     "exec",
     "push-creds",
     "verify-container",
+    "profile-diff",
     "check",
     "up",
     "vscode-server",

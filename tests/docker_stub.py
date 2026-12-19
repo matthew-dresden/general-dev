@@ -149,6 +149,11 @@ class CommandStub:
         executable.write_text(script, encoding="utf-8")
         executable.chmod(0o755)
 
+    @property
+    def log(self) -> Path:
+        """The file the stand-in appends one JSON line to for each call it records."""
+        return self._state / "calls.jsonl"
+
     def keep_file_after(self, flag: str) -> None:
         """Keep a copy of the file named after `flag`, as it is when each later call is made.
 
@@ -188,11 +193,10 @@ class CommandStub:
 
     def calls(self) -> list[Call]:
         """Every recorded call, in order."""
-        path = self._state / "calls.jsonl"
-        if not path.exists():
+        if not self.log.exists():
             return []
         recorded: list[Call] = []
-        for entry in path.read_text(encoding="utf-8").splitlines():
+        for entry in self.log.read_text(encoding="utf-8").splitlines():
             document = json.loads(entry)
             capture = document["stdin"]
             stdin = None if capture is None else (self._state / capture).read_text(encoding="utf-8")

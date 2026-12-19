@@ -84,6 +84,37 @@ def test_each_provider_template_renders_into_managed_settings(
     assert verify_profile(profile, container, templates_dir=_shipped()).ok
 
 
+# The suffix Claude Code takes to ask for a model with a one-million-token context, which the
+# opencode configuration has no spelling for.
+_LONG_CONTEXT = "[1m]"
+
+
+@pytest.mark.parametrize(
+    ("template", "opencode_provider"), [("zai", "zai-max"), ("openrouter", "openrouter")]
+)
+def test_the_models_a_template_gives_claude_are_the_ones_the_opencode_config_names(
+    template: str, opencode_provider: str
+) -> None:
+    """The templates mirror `.devcontainer/opencode.json`: the model Claude is asked to use for its
+    large and its small work is the one opencode uses, so a model renamed in one place and not the
+    other is a failure here and not a surprise in a container."""
+    path = _shipped().parent / "opencode.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    env = _template(template)["env"]
+    assert isinstance(env, dict)
+    large = str(config["model"]).partition("/")[2]
+    small = str(config["small_model"]).partition("/")[2]
+    provided = config["provider"][opencode_provider]["models"]
+
+    def model(variable: str) -> str:
+        return str(env[variable]).removesuffix(_LONG_CONTEXT)
+
+    assert model("ANTHROPIC_DEFAULT_OPUS_MODEL") == large
+    assert model("ANTHROPIC_DEFAULT_SONNET_MODEL") == small
+    assert model("ANTHROPIC_DEFAULT_HAIKU_MODEL") == small
+    assert {large, small} <= set(provided), f"{opencode_provider} does not provide {large}, {small}"
+
+
 def test_a_push_reads_the_templates_from_the_shipped_folder() -> None:
     root = find_root(Path(__file__).resolve().parent)
 

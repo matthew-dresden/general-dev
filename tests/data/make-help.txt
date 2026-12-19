@@ -17,7 +17,7 @@ START HERE
   make up                 both    Get working from any state: refreshes the tunnel (remote), builds or starts as needed, then opens VS Code. PROFILE=<name>
 
 FIRST RUN                         once per machine
-  make init               host    Create the gitignored config files (incl. the hostcreds manifest) from their examples. Never overwrites an existing one.
+  make init               host    Create the gitignored config files from their examples. Never overwrites an existing one.
   make keybindings        host    Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container.
 
 ENGINE                            pick where builds and containers live
@@ -70,9 +70,10 @@ LIFECYCLE
   make check              both    Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine.
 
 SECRETS AND CERTIFICATES
-  make push-creds         both    Resolve every hostcreds manifest entry on this machine and push it into the container. Git entries also seed ~/.git-credentials. PROFILE=<name>
-  make creds-init         host    Prompt once per missing keychain item the hostcreds manifest names and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>
-  make verify-container   both    Check the pushed credentials inside the container: fragment modes, startup block, git and aws reachability. PROFILE=<name>
+  make push-creds         both    Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>
+  make creds-init         host    Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>
+  make verify-container   both    Check each item the profile declares inside the container and name each failure, never a value. PROFILE=<name>
+  make profile-diff       both    Print what a push would add, change or remove in the container, by section and name, and change nothing. PROFILE=<name>
 
 HOST PROXY                        only needed behind a corporate proxy; remote builds force HOST_PROXY=false
   make proxy-start        local   Run tinyproxy on this machine. Local containers reach it via host.docker.internal.

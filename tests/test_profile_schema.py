@@ -1002,6 +1002,25 @@ def test_an_aws_profile_cannot_be_exported_twice(tmp_path: Path) -> None:
     )
 
 
+def test_more_than_one_exported_profile_is_refused_because_their_sessions_share_variable_names(
+    tmp_path: Path,
+) -> None:
+    """Every exported session sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN,
+    so the one sourced last would replace the others and no profile would say which."""
+    document = changed(fixture_document(), (("aws", "export"), ["example-dev", "example-prod"]))
+
+    problems = problems_of(tmp_path, document)
+
+    assert mentioning(problems, "aws.export", "AWS_ACCESS_KEY_ID", "one profile"), problems
+
+
+@pytest.mark.parametrize("exported", [[], ["example-dev"]])
+def test_none_or_one_exported_profile_is_accepted(tmp_path: Path, exported: list[str]) -> None:
+    document = changed(fixture_document(), (("aws", "export"), exported))
+
+    assert list(load(tmp_path, document).aws.export) == exported
+
+
 def test_an_exported_profile_need_not_be_one_the_container_defines(tmp_path: Path) -> None:
     """`export` names profiles on the Mac; `profiles` names those written in the container."""
     document = changed(fixture_document(), (("aws", "export"), ["a-mac-only-profile"]))

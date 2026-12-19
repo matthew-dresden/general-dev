@@ -95,7 +95,10 @@ over `devcontainer_config.profile_select`. `profile-resolve` reads `PROFILE`,
 targets pass them, and prints the keys a build needs as one `KEY=VALUE` line
 each, the way `resolve-instance` prints its block; it prints nothing to stdout
 and exits 1 on any refusal, with the operator-facing text on stderr. A profile
-that is not valid exits 1 too, listing every problem. `profile-list` merges the
+that is not valid exits 1 too, listing every problem. `--allow-unsaved` skips the
+refusal of a profile folder that has uncommitted changes or commits that are not
+pushed, which the make targets that only act on an existing container pass, and
+skips nothing else. `profile-list` merges the
 profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
 carries the `--local-context`, `--json` and per-engine degradation contracts of
 `container-list`.
@@ -225,8 +228,15 @@ _PROFILE_RESOLVE_DESCRIPTION = (
     "is not set, a name outside the grammar, a directory that is not in a git "
     "repository, an unknown or invalid profile, an ENGINE that disagrees with "
     "the profile, and a profile folder with uncommitted changes or commits that "
-    "are not pushed, unless FORCE=1. Prints nothing to stdout and exits 1 on any "
-    "refusal."
+    "are not pushed, unless FORCE=1 or --allow-unsaved. Prints nothing to stdout "
+    "and exits 1 on any refusal."
+)
+
+_PROFILE_ALLOW_UNSAVED_HELP = (
+    "Do not refuse a profile folder with uncommitted changes or commits that are "
+    "not pushed, and nothing else. For a target that acts on a container that "
+    "exists and builds or pushes nothing from the profile file; it leaves FORCE "
+    "alone, which the container script also reads."
 )
 
 _PROFILE_LIST_DESCRIPTION = (
@@ -560,6 +570,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "profile-resolve",
         help="Resolve PROFILE, GD_PROFILES_DIR and ENGINE and print the keys a build needs.",
         description=_PROFILE_RESOLVE_DESCRIPTION,
+    )
+    profile_resolve_parser.add_argument(
+        "--allow-unsaved",
+        action="store_true",
+        help=_PROFILE_ALLOW_UNSAVED_HELP,
     )
     profile_resolve_parser.set_defaults(handler=_run_profile_resolve)
 
@@ -940,8 +955,9 @@ _ENGINE_REMOVE_DESCRIPTION = """Remove one SSH engine whole.
 Refuses anything it cannot remove truthfully: the instance must be an SSH
 engine (an EC2 instance is refused, naming make instance-destroy), and no
 container carrying this project's label may still exist on the engine's
-docker context (the remedy is `make clean ENGINE=<name>`, whose own
-unpushed-work guard still applies). Then, in order: the engine's forward is
+docker context (the remedy is `make clean PROFILE=<name>` for each profile
+that has one, whose own unpushed-work guard still applies). Then, in order:
+the engine's forward is
 stopped, its docker context is removed (an absent one is reported as the
 desired state, never a failure), its certificate-material directory is
 deleted -- the forward record and log live there -- and
@@ -1232,9 +1248,9 @@ def _run_profile_resolve(args: argparse.Namespace) -> int:
     `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process environment, as
     the make targets pass them, and the decisions are `profile_select.resolve`'s. Nothing is
     printed to stdout unless every check passed, so a caller that reads the lines never reads a
-    half answer.
+    half answer. `--allow-unsaved` is for a target that builds and pushes nothing from the file.
     """
-    selection = profile_select.resolve_from_environment()
+    selection = profile_select.resolve_from_environment(allow_unsaved=args.allow_unsaved)
     print(profile_select.render(selection), end="")
     return 0
 

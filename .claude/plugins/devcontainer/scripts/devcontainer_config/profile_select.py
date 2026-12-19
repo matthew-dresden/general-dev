@@ -433,18 +433,25 @@ def resolve(
     )
 
 
-def resolve_from_environment(runner: Runner = subprocess_runner) -> Selection:
+def resolve_from_environment(
+    runner: Runner = subprocess_runner, *, allow_unsaved: bool = False
+) -> Selection:
     """`resolve` for the `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` the process holds.
 
     These are the variables a make target is given. `FORCE` skips the guard only when it is
     exactly `1`, as the shell's own test does.
+
+    `allow_unsaved` is for a target that acts on a container that exists and builds or pushes
+    nothing from the profile file: it skips the same guard, and nothing else, because such a target
+    records no ref for an edit to falsify. It leaves `FORCE` alone, which also decides what the
+    container script's own guards do.
     """
     environment = os.environ
     return resolve(
         profiles_dir=environment.get(PROFILES_DIR_ENV),
         profile=environment.get(PROFILE_ENV),
         engine=environment.get(ENGINE_ENV),
-        force=environment.get(FORCE_ENV) == FORCE_ON,
+        force=allow_unsaved or environment.get(FORCE_ENV) == FORCE_ON,
         runner=runner,
     )
 

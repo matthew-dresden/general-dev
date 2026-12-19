@@ -32,6 +32,7 @@ from profile_select_support import (
     profiles_repo,
     pushed,
     resolve,
+    run_module,
     select_module,
     select_with,
     valid_documents,
@@ -317,3 +318,83 @@ def test_a_git_command_that_fails_is_a_named_failure_with_what_git_said(
 
     for needle in needles:
         assert needle in str(raised.value), needle
+
+
+# ---------------------------------------------------------------------------
+# a target that acts on a container and builds or pushes nothing from the file
+# ---------------------------------------------------------------------------
+
+
+def _allowing_unsaved(**selection: str) -> subprocess.CompletedProcess[str]:
+    """`profile-resolve --allow-unsaved` over the selection the keyword arguments name."""
+    return run_module(["profile-resolve", "--allow-unsaved"], selection)
+
+
+def test_a_target_that_builds_nothing_resolves_an_edited_profile(tmp_path: Path) -> None:
+    """Stopping, starting or opening a container that exists reads nothing from the profile file,
+    so an edit to it that is not committed is no reason to refuse. The refusal protects the ref a
+    build records, and these targets record none."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    profile_file(root).write_text(
+        profile_file(root).read_text(encoding="utf-8") + "\n", encoding="utf-8"
+    )
+
+    refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+    allowed = _allowing_unsaved(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert refused.returncode == 1
+    assert allowed.returncode == 0, allowed.stderr
+    assert keys_of(allowed.stdout)["PROFILE"] == PROFILE
+
+
+def test_a_target_that_builds_nothing_resolves_a_profile_commit_that_is_not_pushed(
+    tmp_path: Path,
+) -> None:
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    commit_text(root, "profiles/demo/profile.json", json.dumps(fixture_document()), "an edit")
+
+    allowed = _allowing_unsaved(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_a_repository_with_no_upstream_resolves_for_a_target_that_builds_nothing(
+    tmp_path: Path,
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+
+    allowed = _allowing_unsaved(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert allowed.returncode == 0, allowed.stderr
+
+
+@pytest.mark.parametrize(
+    ("selection", "needle"),
+    [
+        pytest.param({"PROFILE": "missing"}, "no profile named 'missing'", id="unknown"),
+        pytest.param({"PROFILE": PROFILE, "ENGINE": "elsewhere"}, "'elsewhere'", id="engine"),
+        pytest.param({"PROFILE": "../x"}, "PROFILE is not usable", id="name"),
+        pytest.param({}, "PROFILE is not set", id="unset"),
+    ],
+)
+def test_allowing_unsaved_changes_relaxes_nothing_else(
+    tmp_path: Path, selection: dict[str, str], needle: str
+) -> None:
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    done = _allowing_unsaved(GD_PROFILES_DIR=str(root), **selection)
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    assert needle in done.stderr, done.stderr
+
+
+def test_allowing_unsaved_changes_still_needs_a_git_repository(tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    profile_file(plain).parent.mkdir(parents=True)
+    profile_file(plain).write_text(json.dumps(fixture_document()), encoding="utf-8")
+
+    done = _allowing_unsaved(GD_PROFILES_DIR=str(plain), PROFILE=PROFILE)
+
+    assert done.returncode == 1
+    assert "not inside a git repository" in done.stderr

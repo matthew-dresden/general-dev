@@ -587,7 +587,10 @@ refuses, in this order:
   profile does not count. A branch with no upstream, which includes a detached
   `HEAD`, has nothing to compare with, so it needs `FORCE=1` as well. A
   container records the ref of its profile, and a ref that does not describe
-  the file the build read would be a false record.
+  the file the build read would be a false record. `--allow-unsaved` skips this
+  one refusal and no other. The make targets that only act on a container that
+  exists, such as `stop` and `exec`, pass it, because they read nothing from the
+  file; the ones that build or push from it do not.
 
 `python3 -m devcontainer_config.cli profile-list --local-context <context>`
 shows every profile with the state of its container, one line each, found on

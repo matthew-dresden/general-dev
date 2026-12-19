@@ -25,10 +25,10 @@ exists for exactly this purpose.
 A container belongs to a profile. `PROFILE=<name>` names the profile whose
 container this skill acts on, and the skill passes it on every target it runs;
 the container, its volumes and its engine all follow from the profile, so this
-skill takes no `CONTAINER`, no container name and no engine of its own. A build
-clones general-dev into the profile's own volume and then pushes what the
-profile declares; `docs/devcontainer.md` describes the build, and this skill
-does not restate it.
+skill takes no container name and no engine of its own. A build clones
+general-dev into the profile's own volume and then pushes what the profile
+declares; `docs/devcontainer.md` describes the build, and this skill does not
+restate it.
 
 Diagnosis happens in two stages, in this order, because the order is what keeps
 a failure's message pointed at its real cause: building against an engine that

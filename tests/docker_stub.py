@@ -2,7 +2,7 @@
 
 `container.sh` reaches three commands that talk to an engine or to VS Code: `docker`, `devcontainer`
 and `code`. A suite that runs a make target or `container.sh` puts a stand-in for each first on
-PATH, so no run can reach a real engine, and the stand-in does three things for the case:
+PATH, so no run can reach a real engine, and the stand-in does these things for the case:
 
 - It records every call as one argv, in order, so a case asserts what was asked and in what order.
 - It answers from rules the case wrote. A rule names tokens that must appear in the argv in that
@@ -11,6 +11,10 @@ PATH, so no run can reach a real engine, and the stand-in does three things for 
   nothing.
 - It captures what a call that reads its standard input (`exec -i`, `run -i`) was given, one capture
   per call, so a case asserts that a payload travelled on stdin and not in argv.
+- It keeps a copy of a file a call names, for a flag the case registered with `keep_file_after`
+  (`--override-config`, which a build deletes when it ends), at the moment of the call.
+- It adds each call to one timeline shared by the three commands, so a case asserts that a `docker`
+  call came before a `devcontainer` one.
 
 The stand-ins are Python scripts whose shebang is the interpreter that runs the tests, with the
 state directory written into the script, so nothing depends on the environment a make target hands
@@ -50,9 +54,11 @@ STUBBED_COMMANDS = ("docker", "devcontainer", "code")
 # classifies its engine by the active context classifies it as local.
 STUB_CONTEXT = "stub-context"
 
-# The two placeholders in the stand-in's source, replaced when a stand-in is written.
+# The placeholders in the stand-in's source, replaced when a stand-in is written.
 _INTERPRETER_MARKER = "__INTERPRETER__"
 _STATE_MARKER = "__STATE_DIRECTORY__"
+_TIMELINE_MARKER = "__TIMELINE_FILE__"
+_NAME_MARKER = "__COMMAND_NAME__"
 
 _STUB_SOURCE = '''#!__INTERPRETER__
 """Stand-in: records the call and answers from the rules the test wrote."""
@@ -62,6 +68,7 @@ import sys
 from pathlib import Path
 
 STATE = Path(__STATE_DIRECTORY__)
+TIMELINE = Path(__TIMELINE_FILE__)
 argv = sys.argv[1:]
 calls = STATE / "calls.jsonl"
 number = len(calls.read_text(encoding="utf-8").splitlines()) + 1 if calls.exists() else 1
@@ -69,8 +76,16 @@ capture = None
 if "-i" in argv or "--interactive" in argv:
     capture = f"stdin-{number}"
     (STATE / capture).write_bytes(sys.stdin.buffer.read())
+kept = {}
+for flag in json.loads((STATE / "keep.json").read_text(encoding="utf-8")):
+    if flag in argv[:-1] and Path(argv[argv.index(flag) + 1]).is_file():
+        name = f"file-{number}-{len(kept)}"
+        (STATE / name).write_bytes(Path(argv[argv.index(flag) + 1]).read_bytes())
+        kept[flag] = name
 with calls.open("a", encoding="utf-8") as log:
-    log.write(json.dumps({"argv": argv, "stdin": capture}) + "\\n")
+    log.write(json.dumps({"argv": argv, "stdin": capture, "files": kept}) + "\\n")
+with TIMELINE.open("a", encoding="utf-8") as log:
+    log.write(json.dumps({"command": __COMMAND_NAME__, "number": number}) + "\\n")
 for rule in reversed(json.loads((STATE / "answers.json").read_text(encoding="utf-8"))):
     position = 0
     for token in rule["tokens"]:
@@ -87,10 +102,15 @@ sys.exit(0)
 
 @dataclass(frozen=True)
 class Call:
-    """One call the stand-in recorded: its argv, and what it read from standard input if it did."""
+    """One call the stand-in recorded.
+
+    `stdin` is what it read from standard input if it did, and `files` holds, by flag, the content
+    of each file the call named after a flag registered with `keep_file_after`.
+    """
 
     argv: tuple[str, ...]
     stdin: str | None
+    files: Mapping[str, str]
 
     @property
     def line(self) -> str:
@@ -101,17 +121,31 @@ class Call:
 class CommandStub:
     """The stand-in for one command: its rules, and what it recorded."""
 
-    def __init__(self, state: Path, name: str, executable: Path) -> None:
+    def __init__(self, state: Path, name: str, executable: Path, timeline: Path) -> None:
         self.name = name
         self.executable = executable
         self._state = state
         state.mkdir(parents=True)
         (state / "answers.json").write_text("[]", encoding="utf-8")
-        script = _STUB_SOURCE.replace(_INTERPRETER_MARKER, sys.executable).replace(
-            _STATE_MARKER, repr(str(state))
+        (state / "keep.json").write_text("[]", encoding="utf-8")
+        script = (
+            _STUB_SOURCE.replace(_INTERPRETER_MARKER, sys.executable)
+            .replace(_STATE_MARKER, repr(str(state)))
+            .replace(_TIMELINE_MARKER, repr(str(timeline)))
+            .replace(_NAME_MARKER, repr(name))
         )
         executable.write_text(script, encoding="utf-8")
         executable.chmod(0o755)
+
+    def keep_file_after(self, flag: str) -> None:
+        """Keep a copy of the file named after `flag`, as it is when each later call is made.
+
+        A build deletes the configuration it hands `devcontainer up` when it ends, so a case that
+        reads it afterward asks the stand-in to have kept it.
+        """
+        path = self._state / "keep.json"
+        flags: list[str] = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps([*flags, flag]), encoding="utf-8")
 
     def answer(self, *tokens: str, stdout: str = "", stderr: str = "", returncode: int = 0) -> None:
         """Answer every later call whose argv holds `tokens` in this order, ahead of older rules."""
@@ -132,7 +166,11 @@ class CommandStub:
             document = json.loads(entry)
             capture = document["stdin"]
             stdin = None if capture is None else (self._state / capture).read_text(encoding="utf-8")
-            recorded.append(Call(argv=tuple(document["argv"]), stdin=stdin))
+            files = {
+                flag: (self._state / name).read_text(encoding="utf-8")
+                for flag, name in document["files"].items()
+            }
+            recorded.append(Call(argv=tuple(document["argv"]), stdin=stdin, files=files))
         return recorded
 
     def lines(self) -> list[str]:
@@ -147,8 +185,11 @@ class StubKit:
         self.bin_dir = root / "stub-bin"
         self.bin_dir.mkdir()
         state = root / "stub-state"
+        state.mkdir()
+        self._timeline = state / "timeline.jsonl"
         self._stubs = {
-            name: CommandStub(state / name, name, self.bin_dir / name) for name in STUBBED_COMMANDS
+            name: CommandStub(state / name, name, self.bin_dir / name, self._timeline)
+            for name in STUBBED_COMMANDS
         }
         self.docker.answer("context", "show", stdout=f"{STUB_CONTEXT}\n")
 
@@ -163,6 +204,17 @@ class StubKit:
     @property
     def code(self) -> CommandStub:
         return self._stubs["code"]
+
+    def timeline(self) -> list[tuple[str, Call]]:
+        """Every call of the three commands in the order they were made, with the command's name."""
+        if not self._timeline.exists():
+            return []
+        done: list[tuple[str, Call]] = []
+        for entry in self._timeline.read_text(encoding="utf-8").splitlines():
+            document = json.loads(entry)
+            command: str = document["command"]
+            done.append((command, self._stubs[command].calls()[document["number"] - 1]))
+        return done
 
     def environment(self, **extra: str) -> dict[str, str]:
         """A process environment with the stand-ins first on PATH, and `extra` set.

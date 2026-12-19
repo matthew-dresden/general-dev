@@ -115,7 +115,8 @@ def test_the_token_variables_of_the_mac_are_not_passed_to_gh(
 
     env = mac.calls[0].env
     assert env is not None and env["KEPT_FOR_THE_CHILD"] == "kept"
-    assert not [name for name in env if name.endswith("_TOKEN")]
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        assert name not in env, f"{name} would answer for every account"
 
 
 def test_an_account_gh_has_no_token_for_is_named_with_the_remedy() -> None:

@@ -2,7 +2,7 @@
 
 Three files come out of a profile's `github` section, and all of them are text. The credential
 config is `~/.config/git/config`: the `store` helper and a username rule for the host and for each
-organization, in the format `devcontainer_config.gitcreds` writes today. The identity is a file,
+organization, which the profile push writes into the container. The identity is a file,
 `~/.config/git/profile-identity`, holding the default account's `[user]` and two `includeIf` blocks
 per organization, each pointing at one identity file per account. One more piece of text puts that
 identity where it wins: an `[include]` that is the last thing in `~/.gitconfig`. Git reads
@@ -61,21 +61,6 @@ def test_the_credential_config_is_the_store_helper_and_one_rule_per_route() -> N
     text = profile_module().render_credential_config(_profile())
 
     assert text == golden("git-credential-config")
-
-
-def test_the_credential_config_is_byte_for_byte_what_gitcreds_writes_for_the_same_rules() -> None:
-    from devcontainer_config import gitcreds
-
-    profile = _profile()
-    rules = [
-        gitcreds.UsernameRule("https://github.com", profile.github.default),
-        *(
-            gitcreds.UsernameRule(f"https://github.com/{route.org}", route.account)
-            for route in sorted(profile.github.orgs, key=lambda route: route.org)
-        ),
-    ]
-
-    assert profile_module().render_credential_config(profile) == gitcreds.render_config(rules)
 
 
 def test_the_host_rule_comes_first_and_the_organizations_follow_in_name_order() -> None:

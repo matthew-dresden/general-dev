@@ -63,7 +63,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from re import Pattern
 
-from gd_kit.profile import secret_entry
+from gd_kit.profile import fields, secret_entry
+from gd_kit.profile.model import Profile
 
 # The manifest and its committed example live under the repo root's
 # .devcontainer/ directory, the same private-configuration location
@@ -1285,3 +1286,111 @@ def write_fragment(output_dir: Path, name: str, fragment: str) -> None:
         ) from exc
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(fragment)
+
+
+# ---------------------------------------------------------------------------
+# A profile's credentials. `Profile.secrets` and `aws.export` name what to
+# resolve, so the specs come from the profile and no manifest is read.
+# ---------------------------------------------------------------------------
+
+# An exported AWS session is stored in `aws-export-<profile>.env`, so the profile
+# it belongs to can be read back from the file name alone, and the raw session
+# document is exported under `AWS_EXPORT_<PROFILE>`: the profile name upper-cased,
+# every character outside letters and digits an underscore. A secret's name is
+# upper case with digits and underscores (`secret_entry.SECRET_NAME_GRAMMAR`), so
+# the lower-case prefix of the file name cannot be a secret's file.
+FRAGMENT_SUFFIX = ".env"
+AWS_EXPORT_FILE_PREFIX = "aws-export-"
+AWS_EXPORT_NAME_PREFIX = "AWS_EXPORT_"
+_NOT_IN_A_VARIABLE_NAME: Pattern[str] = re.compile(r"[^A-Za-z0-9]")
+
+
+def secret_fragment_filename(name: str) -> str:
+    """The file in the store directory that holds the secret `name`: `<NAME>.env`.
+
+    Raises:
+        HostCredsError: the name does not match the rule that made it safe in a path.
+    """
+    if secret_entry.SECRET_NAME_PATTERN.fullmatch(name) is None:
+        raise HostCredsError(
+            f"ERROR: cannot name the fragment of {name!r}\n"
+            f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot be a file "
+            "name in the store directory. Correct the profile, then retry."
+        )
+    return f"{name}{FRAGMENT_SUFFIX}"
+
+
+def aws_export_fragment_filename(profile: str) -> str:
+    """The file in the store directory that holds the session of an AWS profile.
+
+    Raises:
+        HostCredsError: the name is not an AWS profile name, so it is not safe in a path.
+    """
+    if fields.aws_profile_name_problem(profile) is not None:
+        raise HostCredsError(
+            f"ERROR: cannot name the fragment of the AWS session {profile!r}\n"
+            "The profile name is not an AWS profile name, so it cannot be part of a file "
+            "name. Correct the profile, then retry."
+        )
+    return f"{AWS_EXPORT_FILE_PREFIX}{profile}{FRAGMENT_SUFFIX}"
+
+
+def fragment_filename(spec: CredentialSpec) -> str:
+    """The file in the store directory that holds the fragment of `spec`.
+
+    A keychain spec is `<NAME>.env` and an AWS export is `aws-export-<profile>.env`. The name
+    is checked against the rule that made it safe to use in a path, since a spec built by hand
+    could carry a separator.
+
+    Raises:
+        HostCredsError: the name or the profile label would not be a single file name.
+    """
+    if spec.source == SOURCE_AWS_EXPORT:
+        return aws_export_fragment_filename(_require_label(spec, AWS_PROFILE_LABEL))
+    return secret_fragment_filename(spec.name)
+
+
+def specs_from_profile(profile: Profile, project: str) -> tuple[CredentialSpec, ...]:
+    """The credential specs a profile names: its secrets, then its exported AWS sessions.
+
+    A secret with no `service` label gets the default keychain service
+    `devcontainer/<project>/<NAME>`, so two projects' items never collide unless a profile says
+    so. An exported session is named `AWS_EXPORT_<PROFILE>` (see `AWS_EXPORT_NAME_PREFIX`).
+
+    Raises:
+        HostCredsError: a secret is not from the keychain, two exported sessions would share a
+            variable name, or an exported session's variable name is a declared secret's.
+    """
+    specs: list[CredentialSpec] = []
+    taken: dict[str, str] = {}
+    for secret in profile.secrets:
+        if secret.source != SOURCE_KEYCHAIN:
+            raise HostCredsError(
+                f"ERROR: cannot read the secret {secret.name}\n"
+                f"The profile gives it the source {secret.source!r}, and only "
+                f"{SOURCE_KEYCHAIN!r} is supported. Correct the profile, then retry."
+            )
+        service = (
+            f"{KEYCHAIN_SERVICE_PREFIX}/{project}/{secret.name}"
+            if secret.service is None
+            else secret.service
+        )
+        labels = {KEYCHAIN_SERVICE_LABEL: service}
+        if secret.account is not None:
+            labels[KEYCHAIN_ACCOUNT_LABEL] = secret.account
+        specs.append(CredentialSpec(name=secret.name, source=SOURCE_KEYCHAIN, labels=labels))
+        taken[secret.name] = f"the secret {secret.name}"
+    for exported in profile.aws.export:
+        name = AWS_EXPORT_NAME_PREFIX + _NOT_IN_A_VARIABLE_NAME.sub("_", exported).upper()
+        if name in taken:
+            raise HostCredsError(
+                f"ERROR: the AWS session {exported!r} would be exported as {name}\n"
+                f"That is already the name of {taken[name]}. Rename the AWS profile or the "
+                "secret so the two differ by more than punctuation, then retry."
+            )
+        taken[name] = f"the AWS session {exported!r}"
+        spec = CredentialSpec(
+            name=name, source=SOURCE_AWS_EXPORT, labels={AWS_PROFILE_LABEL: exported}
+        )
+        specs.append(spec)
+    return tuple(specs)

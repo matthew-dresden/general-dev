@@ -1,14 +1,11 @@
-"""Every git account this machine routes a host to reaches the container, and stays there.
+"""The legacy git credential path: the accounts this machine routes a host to reach the container.
 
-`devcontainer_config.gitcreds` is the git half of `make push-creds`. It reads the
-username rules this machine's git config holds for a host
-(`credential.https://<host>[/<path>].username`), resolves one credential per account
-those rules name plus the host's default, and writes all of them into the container:
-one line per account in `~/.git-credentials`, and `credential.helper store` with the
-same username rules in `~/.config/git/config`. That file, not `~/.gitconfig`, because
-the VS Code Dev Containers extension rewrites `credential.helper` with `--replace-all`
-in `/etc/gitconfig` and `~/.gitconfig` every time a window attaches, and git reads
-`~/.config/git/config` as part of the same global scope.
+`devcontainer_config.gitcreds` reads the username rules this machine's git config holds for a
+host (`credential.https://<host>[/<path>].username`), resolves one credential per account those
+rules name plus the host's default, and writes one line per account into `~/.git-credentials` of
+the container. `~/.config/git/config` is the profile push's (`tests/test_profile_push_git.py`),
+rendered from the profile by `gd_kit.profile.render_credential_config`, which is the one spec of
+that text.
 
 Every test runs against a fake runner: no git, no docker, no network. A secret never
 reaches an argv, stdout or an error message, and these tests check each of those.
@@ -224,47 +221,30 @@ def test_the_credentials_file_has_one_line_per_account() -> None:
     )
 
 
-def test_the_config_file_sets_the_store_helper_and_copies_every_rule() -> None:
-    text = gitcreds.render_config(
-        [
-            gitcreds.UsernameRule("https://github.com", "personal-user"),
-            gitcreds.UsernameRule("https://github.com/work-org", "work_user"),
-        ]
-    )
-    assert text == (
-        "[credential]\n"
-        "\thelper = store\n"
-        '[credential "https://github.com"]\n'
-        "\tusername = personal-user\n"
-        '[credential "https://github.com/work-org"]\n'
-        "\tusername = work_user\n"
-    )
+def _expected_credentials() -> str:
+    return gitcreds.render_credentials(_HOST, [gitcreds.Account(u, s) for u, s in _SECRETS.items()])
 
 
-def _expected_documents() -> dict[str, str]:
-    return {
-        ".git-credentials": gitcreds.render_credentials(
-            _HOST, [gitcreds.Account(u, s) for u, s in _SECRETS.items()]
-        ),
-        ".config/git/config": gitcreds.render_config(gitcreds.username_rules(_HOST, _FakeGit())),
-    }
-
-
-def test_seed_writes_each_file_with_its_document_on_stdin() -> None:
+def test_seed_writes_the_credentials_file_with_its_document_on_stdin() -> None:
     fake = _FakeGit()
     result = gitcreds.seed("container-id", "vscode", _HOST, fake)
-    calls = fake.docker_calls()
-    assert [argv[-1] for argv, _stdin in calls] == [".git-credentials", ".config/git/config"]
-    for argv, stdin in calls:
-        assert argv[:8] == ["docker", "exec", "-i", "-u", "vscode", "container-id", "sh", "-c"]
-        script = argv[8]
-        assert "umask 077" in script and "chmod 600" in script and "mv -f" in script
-        assert stdin == _expected_documents()[argv[-1]]
+    ((argv, stdin),) = fake.docker_calls()
+    assert argv[-1] == ".git-credentials"
+    assert argv[:8] == ["docker", "exec", "-i", "-u", "vscode", "container-id", "sh", "-c"]
+    script = argv[8]
+    assert "umask 077" in script and "chmod 600" in script and "mv -f" in script
+    assert stdin == _expected_credentials()
     assert result == gitcreds.SeedResult(usernames=("personal-user", "work_user"), rule_count=3)
 
 
+def test_seed_leaves_the_git_config_to_the_profile_push() -> None:
+    fake = _FakeGit()
+    gitcreds.seed("container-id", "vscode", _HOST, fake)
+    assert not any(".config/git/config" in argv for argv, _stdin in fake.docker_calls())
+
+
 def test_the_payload_writes_through_a_real_shell_exactly_as_rendered(tmp_path: Path) -> None:
-    """The in-container script, run by a real sh against a temp HOME, writes both files intact."""
+    """The in-container script, run by a real sh against a temp HOME, writes the file intact."""
     fake = _FakeGit()
     gitcreds.seed("container-id", "vscode", _HOST, fake)
     (tmp_path / ".config" / "git").mkdir(parents=True)
@@ -279,10 +259,10 @@ def test_the_payload_writes_through_a_real_shell_exactly_as_rendered(tmp_path: P
             check=False,
         )
         assert done.returncode == 0, done.stderr
-    for relative, document in _expected_documents().items():
-        written = tmp_path / relative
-        assert written.read_text(encoding="utf-8") == document
-        assert written.stat().st_mode & 0o777 == 0o600
+    written = tmp_path / ".git-credentials"
+    assert written.read_text(encoding="utf-8") == _expected_credentials()
+    assert written.stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / ".config" / "git" / "config").read_text(encoding="utf-8") == "[stale]\n"
     assert not list(tmp_path.rglob("*.tmp"))
 
 
@@ -511,20 +491,7 @@ def test_seed_hands_docker_exactly_the_writer_and_the_file() -> None:
             gitcreds._WRITE_SCRIPT,
             "write",
             ".git-credentials",
-        ],
-        [
-            "docker",
-            "exec",
-            "-i",
-            "-u",
-            "vscode",
-            "cid",
-            "sh",
-            "-c",
-            gitcreds._WRITE_SCRIPT,
-            "write",
-            ".config/git/config",
-        ],
+        ]
     ]
 
 

@@ -7,7 +7,7 @@ Three things come out of the section:
 
 - the credential config, `~/.config/git/config`: the `store` helper and a `username` rule for the
   host and for each organization, so git asks the credential store for the account that reaches
-  that organization, in the format the container's credential seeding writes today;
+  that organization;
 - the identity files: `~/.config/git/profile-identity` holds the default account's `[user]` and
   two `includeIf` blocks for each organization, one per spelling of the remote URL, because
   `hasconfig:remote.*.url:` matches the URL as written and a remote may be `https` or `ssh`. Each

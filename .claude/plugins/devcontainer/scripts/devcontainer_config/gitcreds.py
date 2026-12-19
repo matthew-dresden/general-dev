@@ -1,34 +1,30 @@
-"""The git half of a creds push: every account this machine routes a host to, in the container.
+"""The Mac half of the git credentials of a container: one credential for each named account.
 
 A developer can hold more than one account on one git host, for example a personal
-GitHub account and a work account that alone can read the work organizations. Git on
-this machine tells them apart by username rules, `credential.https://<host>.username`
-for the default and `credential.https://<host>/<org>.username` per organization, and
-asks its credential helper (Git Credential Manager, the macOS keychain helper, gh) for
-the matching account. This module carries that whole arrangement into a container:
+GitHub account and a work account that alone can read the work organizations. A profile
+names its accounts (`gd_kit.profile`), so this module asks this machine for each by name:
 
-- `username_rules` reads the rules this machine holds for the host.
-- `resolve_accounts` asks the machine's helper, with `git credential fill`, for the
-  host's default account and for every account the rules name, one credential each.
-- `seed` writes them into the container in one `docker exec` whose payload rides
-  stdin: one line per account in `~/.git-credentials` (the format git's `store` helper
-  reads, mode 600), and `credential.helper store` with the same username rules in
-  `~/.config/git/config`.
+- `resolve_profile_accounts` asks the machine's helper, with `git credential fill`, for
+  each account in turn, the default included, and reads nothing from this machine's own
+  `credential.*` settings.
+- `render_credentials` is the `~/.git-credentials` document, one percent-encoded line per
+  account, in the format git's `store` helper reads.
+- `resolve_gh_token` asks `gh auth token` for the token of one account, which a push
+  hands to `gh auth login --with-token` inside the container.
 
-Why `~/.config/git/config` and not `~/.gitconfig`: the VS Code Dev Containers extension
-installs its own helper, which forwards each request to this machine's helper while a
-window is attached, by running `git config --replace-all credential.helper` in
-`/etc/gitconfig` and `~/.gitconfig` every time a window attaches. Anything this module
-wrote to `credential.helper` in `~/.gitconfig` would be removed by the next attach.
-Git reads `~/.config/git/config` as part of the same global scope, between the system
-file and `~/.gitconfig`, so the container ends with the extension's forwarding helper
-first and `store` after it. While a window is attached, the forwarding helper answers
-and git also hands the answer to `store`, which keeps the file current; once no window
-is attached the forwarding helper has nothing to forward to and `store` answers, with
-the right account for each organization because the username rules travel with it.
+What goes where in the container is `profile_push`'s. The username rules of
+`~/.config/git/config` are `gd_kit.profile.render_credential_config` of the profile, and
+`~/.config/git/config` and not `~/.gitconfig` because the VS Code Dev Containers extension
+rewrites `credential.helper` in `/etc/gitconfig` and `~/.gitconfig` every time a window
+attaches and leaves `~/.config/git/config` alone.
 
-`verify` proves that last case from outside: inside the container, with the extension's
-socket variable removed, it asks the store for every account it holds.
+The older path, `username_rules`, `resolve_accounts`, `seed` and `verify`, reads the rules
+this machine holds for a host and writes only `~/.git-credentials`. It stays until the
+commands that call it are replaced by the profile push.
+
+`verify` proves from outside that the store answers with no window attached: inside the
+container, with the extension's socket variable removed, it asks the store for every
+account it holds.
 
 No secret is placed on an argv, printed, or quoted in an error message. Every runner is
 injected (`hostcreds.Runner`), so the module is tested with no git, docker or network.
@@ -42,10 +38,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
+from gd_kit.profile.render_git import CREDENTIALS_PATH
+
 from devcontainer_config import hostcreds
 
 GIT_EXECUTABLE = "git"
+GH_EXECUTABLE = "gh"
 DOCKER_EXECUTABLE = "docker"
+
+# The variables `gh` reads in place of its own sign-in. `gh auth token` answers with the
+# value of one of them whatever account it is asked for, so none reaches it.
+_GH_TOKEN_VARIABLES = frozenset(
+    {"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"}
+)
 
 # The environment every `git credential fill` on this machine runs with: no terminal
 # prompt and no Git Credential Manager dialog, so a missing credential fails at once
@@ -67,8 +72,6 @@ _WRITE_SCRIPT = (
     'target="$HOME/$1"; mkdir -p "$(dirname "$target")"; '
     'cat > "$target.tmp"; chmod 600 "$target.tmp"; mv -f "$target.tmp" "$target"'
 )
-CREDENTIALS_FILE = ".git-credentials"
-CONFIG_FILE = ".config/git/config"
 # Prints the username of every line of the container's credentials file, nothing else.
 _USERNAMES_SCRIPT = (
     'sed -n "s#^https://\\([^:]*\\):.*#\\1#p" "$HOME/.git-credentials" 2>/dev/null || true'
@@ -186,12 +189,45 @@ def render_credentials(host: str, accounts: Sequence[Account]) -> str:
     )
 
 
-def render_config(rules: Sequence[UsernameRule]) -> str:
-    """The `~/.config/git/config` document: the store helper and every username rule."""
-    lines = ["[credential]", "\thelper = store"]
-    for rule in rules:
-        lines += [f'[credential "{rule.url}"]', f"\tusername = {rule.username}"]
-    return "\n".join(lines) + "\n"
+def resolve_profile_accounts(
+    host: str, usernames: Sequence[str], runner: hostcreds.Runner
+) -> list[Account]:
+    """One credential for each of `usernames`, in order, each asked for by name.
+
+    The default account is one of the names, so the machine's helper is never left to choose.
+    Nothing is read from this machine's own `credential.*` settings.
+    """
+    _require_host(host)
+    env = {**os.environ, **_NO_PROMPT_ENV}
+    return [_fill(host, username, runner, env) for username in usernames]
+
+
+def resolve_gh_token(host: str, username: str, runner: hostcreds.Runner) -> str:
+    """The token `gh` holds for `username` on `host`, from `gh auth token --user`.
+
+    The command runs without the variables `gh` reads in place of its own sign-in: with
+    one of them set, `gh` would answer for every account with the same token. The token
+    travels on stdout alone and is never placed in a message.
+    """
+    _require_host(host)
+    env = {name: value for name, value in os.environ.items() if name not in _GH_TOKEN_VARIABLES}
+    argv = [GH_EXECUTABLE, "auth", "token", "--hostname", host, "--user", username]
+    remedy = f"Sign {username} in to {host} on this machine with gh auth login, then retry."
+    try:
+        done = runner(argv, None, env=env)
+    except FileNotFoundError as error:
+        raise GitCredsError(
+            f"the gh binary is not on PATH, so the token of {username} on {host} cannot be read. "
+            "Install gh on this machine, then retry."
+        ) from error
+    if done.returncode != 0:
+        raise GitCredsError(
+            f"no gh token for {username} on {host}: {done.stderr.strip()}. {remedy}"
+        )
+    token = done.stdout.strip()
+    if not token:
+        raise GitCredsError(f"gh gave an empty token for {username} on {host}. {remedy}")
+    return token
 
 
 def _container_argv(container: str, user: str, *command: str) -> list[str]:
@@ -199,20 +235,17 @@ def _container_argv(container: str, user: str, *command: str) -> list[str]:
 
 
 def seed(container: str, user: str, host: str, runner: hostcreds.Runner) -> SeedResult:
-    """Resolve every account for `host` here and write them, with the rules, into the container."""
+    """Resolve every account for `host` here and write them into the container's credentials."""
     rules = username_rules(host, runner)
     accounts = resolve_accounts(host, rules, runner)
-    for relative, document in (
-        (CREDENTIALS_FILE, render_credentials(host, accounts)),
-        (CONFIG_FILE, render_config(rules)),
-    ):
-        done = runner(
-            _container_argv(container, user, "sh", "-c", _WRITE_SCRIPT, "write", relative), document
+    done = runner(
+        _container_argv(container, user, "sh", "-c", _WRITE_SCRIPT, "write", CREDENTIALS_PATH),
+        render_credentials(host, accounts),
+    )
+    if done.returncode != 0:
+        raise GitCredsError(
+            f"writing ~/{CREDENTIALS_PATH} into container {container} failed: {done.stderr.strip()}"
         )
-        if done.returncode != 0:
-            raise GitCredsError(
-                f"writing ~/{relative} into container {container} failed: {done.stderr.strip()}"
-            )
     return SeedResult(tuple(account.username for account in accounts), len(rules))
 
 

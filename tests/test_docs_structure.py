@@ -13,7 +13,10 @@ structure that is gone. This module reads every tracked Markdown file for:
   file, so the list cannot go stale itself;
 - a `## Heading` followed by the word table, and the roster called a table,
   which are the forms the converted lists were called by;
-- the `make <target>` commands the documents name, which must exist;
+- the `make <target>` commands the documents name, which must exist. The English
+  words that can follow `make` are two lists: the function words, shown by a unit
+  case each, and the words the documents use, each of which must still follow
+  `make` somewhere;
 - three pins that came out of review: the shape of the `gd-env-doctor` sample
   report, the labels of the mermaid diagrams, and what the lint section of
   `docs/devcontainer.md` says about the two scopes that are narrower than
@@ -234,16 +237,16 @@ def test_no_document_calls_a_list_a_table_or_names_a_row_column_or_cell(name: st
 # prefix or a shell prompt. A glob (`make proxy-*`) names no one target, and a word that is
 # English after the verb ("make sure") is not a target.
 _MAKE_WORD = re.compile(r"\bmake\s+([a-z][a-z0-9-]*)(?![a-z0-9*-])")
-_ENGLISH_AFTER_MAKE = frozenset(
+# The words after `make` that are English and not a target come in two kinds, and each is kept
+# honest its own way. The function words are what English puts after the verb whatever a
+# document says (the articles, the pronouns and the idiom "make sure"), so a parametrized case
+# shows the scanner leaves each alone and no document has to use it. The document words are the
+# ones this repository's own documents use ("make changes", "make impossible"), and each must
+# still follow `make` in some tracked document, so a word cannot outlive the sentence that
+# needed it.
+_FUNCTION_WORDS = frozenset({"a", "an", "the", "this", "that", "it", "them", "sure"})
+_DOCUMENT_WORDS = frozenset(
     {
-        "a",
-        "an",
-        "the",
-        "this",
-        "that",
-        "it",
-        "them",
-        "sure",
         "changes",
         "clones",
         "target",
@@ -259,6 +262,7 @@ _ENGLISH_AFTER_MAKE = frozenset(
         "speculative",
     }
 )
+_ENGLISH_AFTER_MAKE = _FUNCTION_WORDS | _DOCUMENT_WORDS
 
 
 def _named_targets(text: str) -> list[tuple[int, str]]:
@@ -317,7 +321,16 @@ def test_a_word_no_document_puts_after_make_is_reported() -> None:
 def test_every_english_word_after_make_still_follows_make_in_a_document() -> None:
     documents = {name: _read(name) for name in _tracked_markdown()}
     assert documents, "no document is tracked, so this check would pass on nothing"
-    assert stale_english_words(_ENGLISH_AFTER_MAKE, documents) == []
+    assert stale_english_words(_DOCUMENT_WORDS, documents) == []
+
+
+def test_no_english_word_is_listed_as_both_kinds() -> None:
+    assert _FUNCTION_WORDS.isdisjoint(_DOCUMENT_WORDS)
+
+
+@pytest.mark.parametrize("word", sorted(_FUNCTION_WORDS))
+def test_the_target_scanner_leaves_each_function_word_after_make_alone(word: str) -> None:
+    assert _named_targets(f"Then make {word} work.\n") == []
 
 
 def test_the_target_scanner_reads_a_target_that_wraps_onto_the_next_line() -> None:

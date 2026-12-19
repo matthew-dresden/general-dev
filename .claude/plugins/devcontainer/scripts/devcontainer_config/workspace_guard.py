@@ -1,0 +1,247 @@
+"""The unpushed-work guard: every repository under a workspace, reported by what would be lost.
+
+A workspace volume is destroyed by `make clean` and by `make rebuild`, and whatever it holds that
+exists nowhere else goes with it. This module finds that work. It walks every directory under a
+workspace that holds an entry named `.git`, a directory or a gitfile, so a linked worktree and a
+submodule count as repositories and so does every clone under `repos/`, and it reports, for each:
+
+- `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored.
+- `NO_UPSTREAM`: a local branch with no upstream, or whose upstream no longer exists. Git still
+  names the upstream of a branch whose remote branch was deleted, and there is nothing left to
+  compare the branch with.
+- `UNPUSHED`: commits that no remote ref contains, found for each local branch and for a detached
+  HEAD, whether or not the branch has an upstream. A commit that another remote ref holds is not
+  missing from the remote. Commits on a detached HEAD that a local branch holds belong to the
+  branch.
+
+A branch belongs to the repository, not to a worktree, so the branches that linked worktrees share
+are reported once, for the first of them that is walked. A finding names the repository path and
+the names that it is about, never what is in a file. Everything printed is made printable first,
+so a commit subject or a file name from a repository this module does not control cannot drive the
+terminal of the person who reads it.
+
+It runs inside the container, from its source on the standard input of `docker exec -i ...
+python3 -`, so what runs is the copy in the checkout that asked and never the one the container was
+built with. It therefore imports the standard library and nothing else, and a test pins that.
+
+The exit status says which: 0 when everything is pushed, 1 when something is not, and 2 when the
+guard could not look: no git, a folder it cannot read, a workspace with no repository in it, a
+repository git does not read as the one in its folder. A workspace that could not be looked at is
+never reported as clean.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+UNCOMMITTED = "uncommitted"
+NO_UPSTREAM = "no-upstream"
+UNPUSHED = "unpushed"
+
+EXIT_CLEAN = 0
+EXIT_FINDINGS = 1
+EXIT_ERROR = 2
+
+_GIT = "git"
+_GIT_ENTRY = ".git"
+
+
+class GuardError(Exception):
+    """A workspace or a repository that could not be inspected, named without any file content."""
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing that would be lost: where, what kind, and the names it is about."""
+
+    repository: str
+    kind: str
+    summary: str
+    details: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Report:
+    """What was walked under `workspace`, and what was found in it."""
+
+    workspace: str
+    repositories: tuple[str, ...]
+    findings: tuple[Finding, ...]
+
+
+def _git(
+    repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
+) -> subprocess.CompletedProcess[str]:
+    """`git -C <repository> <arguments>`; a status outside `accept` is a `GuardError`."""
+    try:
+        done = subprocess.run(
+            [_GIT, "-C", repository, *arguments],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+        )
+    except OSError as error:
+        raise GuardError(f"git could not be run in {repository}: {error}") from error
+    if done.returncode not in accept:
+        said = done.stderr.strip().splitlines()
+        raise GuardError(
+            f"git {arguments[0]} failed in {repository} (exit {done.returncode}): "
+            f"{said[0] if said else 'it said nothing'}"
+        )
+    return done
+
+
+def _unreadable(error: OSError) -> None:
+    """The walk's answer to a folder it cannot list: a repository in it would go unchecked."""
+    raise GuardError(f"cannot read {error.filename}: {error.strerror}")
+
+
+def find_repositories(workspace: str) -> list[str]:
+    """Every folder under `workspace`, itself included, that holds a `.git`, parents first."""
+    if not os.path.isdir(workspace):
+        raise GuardError(f"{workspace} is not a directory")
+    found: list[str] = []
+    for folder, subfolders, files in os.walk(workspace, onerror=_unreadable):
+        subfolders.sort()
+        if _GIT_ENTRY in files or _GIT_ENTRY in subfolders:
+            found.append(folder)
+        if _GIT_ENTRY in subfolders:
+            subfolders.remove(_GIT_ENTRY)
+    return found
+
+
+def _require_repository(repository: str) -> None:
+    """Fail unless git reads this folder as a repository of its own.
+
+    Git looks for a repository upward from where it is told to run. A `.git` that is not one, an
+    empty folder or a gitfile that points nowhere, would send it to the repository around it, and
+    the guard would answer for the wrong one.
+    """
+    top = _git(repository, "rev-parse", "--show-toplevel").stdout.strip()
+    if os.path.realpath(top) != os.path.realpath(repository):
+        raise GuardError(
+            f"the .git in {repository} is not a repository git reads: it answers with {top}"
+        )
+
+
+def _uncommitted(repository: str) -> list[Finding]:
+    changes = _git(repository, "status", "--porcelain").stdout.splitlines()
+    if not changes:
+        return []
+    summary = f"{len(changes)} uncommitted change(s)"
+    return [Finding(repository, UNCOMMITTED, summary, tuple(changes))]
+
+
+def _exists(repository: str, ref: str) -> bool:
+    return _git(repository, "rev-parse", "--verify", "--quiet", ref, accept=(0, 1)).returncode == 0
+
+
+def _in_no_remote_ref(repository: str, *tips: str, also_not: Sequence[str] = ()) -> list[str]:
+    """One line for each commit of `tips` that no remote ref, and no `also_not`, holds."""
+    done = _git(repository, "log", "--format=%h %s", *tips, "--not", "--remotes", *also_not)
+    return done.stdout.splitlines()
+
+
+def _branches(repository: str) -> list[Finding]:
+    fields = "%(refname)%09%(refname:short)%09%(upstream)%09%(upstream:short)"
+    rows = _git(repository, "for-each-ref", f"--format={fields}", "refs/heads").stdout.splitlines()
+    findings: list[Finding] = []
+    for row in rows:
+        ref, name, upstream, upstream_name = row.split("\t")
+        if not upstream:
+            findings.append(Finding(repository, NO_UPSTREAM, f"branch {name} has no upstream"))
+        elif not _exists(repository, upstream):
+            summary = f"branch {name} has an upstream, {upstream_name}, that no longer exists"
+            findings.append(Finding(repository, NO_UPSTREAM, summary))
+        commits = _in_no_remote_ref(repository, ref)
+        if commits:
+            summary = f"branch {name} holds {len(commits)} commit(s) that no remote ref contains"
+            findings.append(Finding(repository, UNPUSHED, summary, tuple(commits)))
+    return findings
+
+
+def _detached(repository: str) -> list[Finding]:
+    on_a_branch = _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode == 0
+    if on_a_branch:
+        return []
+    commits = _in_no_remote_ref(repository, "HEAD", also_not=("--branches",))
+    if not commits:
+        return []
+    summary = (
+        f"HEAD is detached and holds {len(commits)} commit(s) that no branch or remote ref contains"
+    )
+    return [Finding(repository, UNPUSHED, summary, tuple(commits))]
+
+
+def _shared_git_dir(repository: str) -> str:
+    """The git directory that linked worktrees of one repository share."""
+    common = _git(repository, "rev-parse", "--git-common-dir").stdout.strip()
+    return os.path.realpath(os.path.join(repository, common))
+
+
+def scan(workspace: str) -> Report:
+    """Every repository under `workspace`, and what each holds that exists nowhere else.
+
+    Raises:
+        GuardError: the workspace has no repository, or one could not be looked at.
+    """
+    repositories = find_repositories(workspace)
+    if not repositories:
+        raise GuardError(
+            f"there is no git repository under {workspace}, so nothing was checked and nothing "
+            "can be called safe"
+        )
+    branches_reported: set[str] = set()
+    findings: list[Finding] = []
+    for repository in repositories:
+        _require_repository(repository)
+        findings.extend(_uncommitted(repository))
+        shared = _shared_git_dir(repository)
+        if shared not in branches_reported:
+            branches_reported.add(shared)
+            findings.extend(_branches(repository))
+        findings.extend(_detached(repository))
+    return Report(workspace, tuple(repositories), tuple(findings))
+
+
+def _printable(text: str) -> str:
+    return "".join(char if char.isprintable() else "?" for char in text)
+
+
+def render(report: Report) -> str:
+    """The report as text: a line for each finding that starts with its repository's path."""
+    lines: list[str] = []
+    if report.findings:
+        for finding in report.findings:
+            lines.append(f"{finding.repository}: {finding.summary}")
+            lines.extend(f"    {detail}" for detail in finding.details)
+    else:
+        lines.append(
+            f"every repository under {report.workspace} is clean and pushed "
+            f"({len(report.repositories)} checked):"
+        )
+        lines.extend(f"  {path}" for path in report.repositories)
+    return "".join(f"{_printable(line)}\n" for line in lines)
+
+
+def main(arguments: Sequence[str]) -> int:
+    """Check the workspace named by the one argument; print the report, return the exit status."""
+    if len(arguments) != 1:
+        print("workspace-guard takes one argument, the workspace folder to check", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        report = scan(arguments[0])
+    except GuardError as error:
+        print(f"workspace-guard: {_printable(str(error))}", file=sys.stderr)
+        return EXIT_ERROR
+    sys.stdout.write(render(report))
+    return EXIT_FINDINGS if report.findings else EXIT_CLEAN
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

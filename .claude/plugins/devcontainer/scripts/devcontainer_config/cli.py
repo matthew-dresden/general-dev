@@ -109,6 +109,11 @@ standard input, takes `KEY=VALUE` settings (the profile file and ref, the engine
 folder, the workspaces root and the values the patch for an engine kind is made from), and prints
 the override JSON on standard output; it prints nothing to stdout and exits 1 on any refusal.
 
+`workspace-guard` runs the unpushed-work guard in a running container. It is a thin handler over
+`devcontainer_config.workspace_guard`: it sends that module's source on the standard input of
+`docker exec -i -u <user> <container> python3 - <workspace>`, so the copy in this checkout runs
+whatever the container was built with, and it ends with the status the guard ended with.
+
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
 the `make skills-install`, `make skills-remove` and `make skills-list`
@@ -133,6 +138,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import inspect
 import json
 import re
 import subprocess
@@ -154,11 +160,13 @@ from devcontainer_config import (
     instances,
     override_config,
     profile_select,
+    profile_state,
     repo,
     skills_install,
     transport,
     transport_azure,
     transport_gcp,
+    workspace_guard,
 )
 from devcontainer_config.secrets import (
     render_lint_report,
@@ -259,6 +267,20 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
 )
 
 _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
+
+_WORKSPACE_GUARD_DESCRIPTION = (
+    "Runs the unpushed-work guard inside a running container, as the user "
+    "given, from the source of devcontainer_config.workspace_guard on the "
+    "standard input of `docker exec -i ... python3 -`, so the copy in this "
+    "checkout runs whatever the container was built with. The guard walks "
+    "every repository under the workspace, worktrees, submodules and the "
+    "clones under repos/ included, and reports each uncommitted change, each "
+    "branch with no upstream and each commit that no remote ref contains. It "
+    "prints the report on stdout and names repositories and paths, never file "
+    "contents. Exits 0 when everything is pushed, 1 when something is not and "
+    "2 when the workspace could not be looked at; any other status is docker's "
+    "own."
+)
 
 _PROFILE_LIST_DESCRIPTION = (
     "One row per container and per profile that has none: every profile "
@@ -622,6 +644,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "settings", nargs="*", metavar="KEY=VALUE", help=_PROFILE_OVERRIDE_SETTINGS_HELP
     )
     profile_override_parser.set_defaults(handler=_run_profile_override)
+
+    workspace_guard_parser = subparsers.add_parser(
+        "workspace-guard",
+        help="Report work in a container's workspace that exists nowhere else.",
+        description=_WORKSPACE_GUARD_DESCRIPTION,
+    )
+    workspace_guard_parser.add_argument("--container", required=True, help="The container id.")
+    workspace_guard_parser.add_argument("--user", required=True, help="The container user.")
+    workspace_guard_parser.add_argument(
+        "--workspace", required=True, help="The workspace folder inside the container."
+    )
+    workspace_guard_parser.set_defaults(handler=_run_workspace_guard)
 
     instance_status_parser = subparsers.add_parser(
         "instance-status",
@@ -1294,6 +1328,23 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     """
     print(override_config.override_from(args.settings, sys.stdin.read()), end="")
     return 0
+
+
+def _run_workspace_guard(args: argparse.Namespace) -> int:
+    """Run the guard in `--container`, from its source on stdin, and end with its status.
+
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
+    there. What the guard printed is passed on as it came and the status is the guard's own, so
+    the caller tells a finding (1) from a workspace that could not be looked at (2) and from
+    docker failing to run it at all.
+    """
+    container = profile_state.DockerExec(
+        ("docker",), args.container, args.user, hostcreds.subprocess_runner
+    )
+    done = container(["python3", "-", args.workspace], inspect.getsource(workspace_guard))
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    return done.returncode
 
 
 def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:

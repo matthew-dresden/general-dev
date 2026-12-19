@@ -24,6 +24,7 @@ import ast
 import subprocess
 import sys
 import uuid
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -508,6 +509,55 @@ def test_a_repository_git_cannot_read_is_an_error_naming_it(
     assert code == 2, "a repository that could not be inspected is not one that is clean"
     assert str(broken) in shown.err
     assert shown.out == ""
+
+
+def test_a_dot_git_that_is_no_repository_is_not_answered_for_by_the_repository_around_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    broken = world.clone / "repos" / "broken"
+    (broken / ".git").mkdir(parents=True)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "git would have looked upward and described the clone in its place"
+    assert str(broken) in shown.err
+    assert shown.out == ""
+
+
+def test_a_container_without_git_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    empty_path = generated_root(tmp_path)
+    monkeypatch.setenv("PATH", str(empty_path))
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert "git could not be run" in shown.err
+    assert shown.out == ""
+
+
+def test_a_folder_that_cannot_be_listed_is_an_error_and_not_a_repository_left_unchecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = seeded(tmp_path)
+    denied = world.workspace / "denied"
+
+    def walk(top: str, onerror: Callable[[OSError], None]) -> Iterator[object]:
+        onerror(PermissionError(13, "Permission denied", str(denied)))
+        return iter(())
+
+    monkeypatch.setattr(guard().os, "walk", walk)
+
+    with pytest.raises(guard().GuardError) as caught:
+        guard().find_repositories(str(world.workspace))
+
+    assert str(denied) in str(caught.value)
+    assert "Permission denied" in str(caught.value)
 
 
 def test_a_repository_that_has_no_commit_yet_is_checked(tmp_path: Path) -> None:

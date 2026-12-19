@@ -11,22 +11,25 @@ container was told, and that no value of a credential or of `shell.env` is on a 
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import uuid
 from pathlib import Path
 
 import pytest
-from build_support import LOCAL_CONTEXT, PROJECT, answer_a_build, checkout, head_of
-from conftest import _synthetic_instance_id
-from docker_stub import Call, StubKit, run
-from profile_select_support import git, profile_file, profiles_repo, pushed, valid_documents
+from build_support import (
+    PROFILE,
+    PROJECT,
+    SSM_PREFIX,
+    WORKSPACE_VOLUME,
+    answer_a_build,
+    checkout,
+    container_sh,
+    head_of,
+    remote_environment,
+)
+from docker_stub import Call, StubKit
+from profile_select_support import git, profiles_repo, pushed, valid_documents
 
-PROFILE = "demo"
-WORKSPACE_VOLUME = f"{PROJECT}-{PROFILE}"
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
-REMOTE_CONTEXT = "remote-engine-context"
-SSM_PREFIX = "/devcontainer/instance-prefix"
 
 # A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,
 # the proxy and the host PATH dropped, comments and blank lines removed.
@@ -45,47 +48,6 @@ TRANSFORMED = (
 )
 
 
-def _resolver_block(kind: str, certs_dir: Path) -> str:
-    """What `resolve-instance` prints for an engine of `kind`: the address block, kind-shaped.
-
-    The certificate directory holds the EC2 instance id the instance is linked to, which a build
-    for an EC2 engine requires before it makes any docker call.
-    """
-    certs_dir.mkdir()
-    (certs_dir / "instance-id").write_text(_synthetic_instance_id(17) + "\n", encoding="utf-8")
-    common = f"INSTANCE=an-instance\nDOCKER_CONTEXT={REMOTE_CONTEXT}\nCERTS_DIR={certs_dir}\n"
-    if kind == "ssh":
-        return (
-            f"{common}KIND=ssh\nENGINE_HOST=engine.example.invalid\nENGINE_PORT=22\n"
-            "ENGINE_USER=dev\nENGINE_DOCKER_ADDR=/var/run/docker.sock\n"
-            "ENGINE_ENDPOINT=ssh://dev@engine.example.invalid:22\n"
-        )
-    return f"{common}PARAMETER_PREFIX={SSM_PREFIX}/\n"
-
-
-def _resolver_bin(tmp_path: Path, block: str) -> Path:
-    """A directory whose `python3` answers `resolve-instance` with `block`, else runs python3."""
-    real = shutil.which("python3")
-    assert real is not None, "python3 must be installed to run this suite"
-    bin_dir = tmp_path / "resolver-bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "python3"
-    fake.write_text(
-        "#!/bin/sh\n"
-        'if [ "$1" = "-m" ] && [ "$2" = "devcontainer_config.cli" ]'
-        ' && [ "$3" = "resolve-instance" ]; then\n'
-        "  cat <<'BLOCK'\n"
-        f"{block}"
-        "BLOCK\n"
-        "  exit 0\n"
-        "fi\n"
-        f'exec "{real}" "$@"\n',
-        encoding="utf-8",
-    )
-    fake.chmod(0o755)
-    return bin_dir
-
-
 class RemoteBuild:
     """A checkout with an origin this machine has a credential for, and one `build` run on it."""
 
@@ -94,7 +56,6 @@ class RemoteBuild:
     ) -> None:
         self.kit = StubKit(tmp_path)
         answer_a_build(self.kit)
-        self.kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
         self.root = checkout(tmp_path, SHELL_ENV)
         self.secret = f"secret-{uuid.uuid4().hex}"
         git(self.root, "remote", "add", "origin", ORIGIN)
@@ -108,25 +69,8 @@ class RemoteBuild:
             f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
         )
         profiles = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
-        environment = self.kit.environment(
-            LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
-            REPO_SHELL_ENV=str(tmp_path / "no-shell-env"),
-            GIT_CONFIG_GLOBAL=os.devnull,
-            GIT_CONFIG_NOSYSTEM="1",
-            PROFILE=PROFILE,
-            PROFILE_FILE=str(profile_file(profiles, PROFILE)),
-            PROFILE_REF="a-ref",
-            WORKSPACE_VOLUME=WORKSPACE_VOLUME,
-            CLAUDE_VOLUME=f"{WORKSPACE_VOLUME}-claude",
-            SKIP_SECRETS_CHECK="1",
-            **env,
-        )
-        resolver = _resolver_bin(tmp_path, _resolver_block(kind, tmp_path / "certs"))
-        environment["PATH"] = os.pathsep.join(
-            [str(self.kit.bin_dir), str(resolver), os.environ["PATH"]]
-        )
-        script = self.root / ".devcontainer" / "remote-docker" / "container.sh"
-        self.done = run(["bash", str(script), "build"], environment, cwd=self.root)
+        environment = remote_environment(tmp_path, self.kit, profiles, kind, **env)
+        self.done = container_sh(self.root, "build", environment)
 
     def runs(self) -> list[Call]:
         """Every `docker run` the build made."""

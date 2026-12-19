@@ -17,92 +17,33 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import uuid
 from pathlib import Path
 
 import pytest
 from build_support import (
+    CLAUDE_VOLUME,
     LOCAL_CONTEXT,
+    PROFILE,
     PROJECT,
+    SHELL_ENV,
+    SHELL_ENV_VALUE,
+    WORKSPACE_VOLUME,
+    Build,
     answer_a_build,
     checkout,
     head_of,
-    make_in,
 )
 from conftest import _function_body
 from docker_stub import Call, StubKit
 from gitfixtures import commit_text, hermetic_git_env
-from profile_select_support import git, profiles_repo, pushed, valid_documents
+from profile_select_support import git
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
 
-PROFILE = "demo"
-WORKSPACE_VOLUME = f"{PROJECT}-{PROFILE}"
-CLAUDE_VOLUME = f"{PROJECT}-{PROFILE}-claude"
-
 PROJECT_FILTER = f"label=devcontainer.project={PROJECT}"
 UID_GID = "1000:1000"
-
-# A shell.env as a developer keeps it: comments, a proxy, a host-specific PATH. The remote transform
-# drops every one of these lines, and the local seed is to leave all of them as they are.
-SHELL_ENV_VALUE = f"seed-sentinel-{uuid.uuid4().hex}"
-SHELL_ENV = (
-    "# the developer's own file\n"
-    "export HOST_PROXY='true'\n"
-    "export HTTP_PROXY='http://host.docker.internal:3128'\n"
-    'export PATH="$HOME/.asdf/shims:$PATH"\n'
-    f"export SEED_SENTINEL='{SHELL_ENV_VALUE}'\n"
-    "\n"
-    "export KEPT_LAST='yes'\n"
-)
-
-
-# ---------------------------------------------------------------------------
-# a build to run
-# ---------------------------------------------------------------------------
-
-
-class Build:
-    """A checkout, a profiles repository holding `names`, and the answers of a first build."""
-
-    def __init__(self, tmp_path: Path, *names: str, shell_env: str = SHELL_ENV) -> None:
-        self.tmp_path = tmp_path
-        self.kit = StubKit(tmp_path)
-        answer_a_build(self.kit)
-        self.root = checkout(tmp_path, shell_env)
-        self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
-
-    def make(
-        self, target: str, profile: str = PROFILE, **env: str
-    ) -> subprocess.CompletedProcess[str]:
-        """`make <target> PROFILE=<profile>` over the checkout."""
-        return make_in(
-            self.kit,
-            self.root,
-            target,
-            f"PROFILE={profile}",
-            GD_PROFILES_DIR=str(self.profiles),
-            **env,
-        )
-
-    def timeline(self) -> list[tuple[str, str]]:
-        """Every call of the stand-ins, in order, as the command and the argv joined by spaces."""
-        return [(command, call.line) for command, call in self.kit.timeline()]
-
-    def up(self) -> Call:
-        """The one `devcontainer up` the build ran."""
-        ups = [call for call in self.kit.devcontainer.calls() if call.argv[:1] == ("up",)]
-        assert len(ups) == 1, f"a build runs devcontainer up once: {self.timeline()!r}"
-        return ups[0]
-
-    def override(self) -> dict[str, object]:
-        """The override configuration the build handed `devcontainer up`."""
-        kept = self.up().files["--override-config"]
-        document = json.loads(kept)
-        assert isinstance(document, dict)
-        return {str(key): value for key, value in document.items()}
 
 
 def _index(timeline: list[tuple[str, str]], command: str, *fragments: str) -> int:

@@ -151,6 +151,53 @@ def test_a_flag_is_kept_for_the_command_it_was_registered_on_only(tmp_path: Path
     assert kit.docker.calls()[0].files == {}
 
 
+def test_a_rule_with_until_answers_only_before_the_call_it_names(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("ps", stdout="gone-soon\n")
+    kit.docker.answer("ps", stdout="present\n", until=("rm", "-f"))
+
+    before = _call(kit, "docker", "ps", "-aq")
+    _call(kit, "docker", "--context", "c", "rm", "-f", "box")
+    after = _call(kit, "docker", "ps", "-aq")
+
+    assert before.stdout == "present\n"
+    assert after.stdout == "gone-soon\n", "the older rule answers once the moment has passed"
+
+
+def test_until_is_read_from_the_calls_before_the_one_being_answered(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("rm", stdout="still there\n", until=("rm",))
+
+    first = _call(kit, "docker", "rm", "box")
+    second = _call(kit, "docker", "rm", "box")
+
+    assert first.stdout == "still there\n", "the call that holds the tokens is itself answered"
+    assert second.stdout == ""
+
+
+def test_until_tokens_must_appear_in_their_order_to_end_a_rule(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("ps", stdout="present\n", until=("volume", "rm", "one"))
+
+    _call(kit, "docker", "volume", "rm", "two")
+    _call(kit, "docker", "rm", "volume", "one")
+    still = _call(kit, "docker", "ps")
+    _call(kit, "docker", "volume", "rm", "one")
+    ended = _call(kit, "docker", "ps")
+
+    assert still.stdout == "present\n"
+    assert ended.stdout == ""
+
+
+def test_until_looks_at_the_calls_of_its_own_command_only(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("ps", stdout="present\n", until=("up",))
+
+    _call(kit, "devcontainer", "up")
+
+    assert _call(kit, "docker", "ps").stdout == "present\n"
+
+
 def test_the_environment_puts_the_stand_ins_first_and_carries_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

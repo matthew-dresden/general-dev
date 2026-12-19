@@ -1,0 +1,630 @@
+"""The unpushed-work guard: every repository under a workspace, on every engine.
+
+`make clean`, `make rebuild` and `make check` refuse to destroy a workspace volume that holds work
+which exists nowhere else. The decision is `devcontainer_config.workspace_guard`: it walks every
+directory that holds a `.git` (a directory or a gitfile, so worktrees and submodules count), and
+reports an uncommitted change, a branch with no upstream and a commit that no remote ref contains,
+on a branch or on a detached HEAD. It runs inside the container, from its source on the standard
+input of `docker exec -i ... python3 -`, so what runs is the copy in this checkout and never the one
+the container was built with.
+
+These cases run the module against real repositories built under `tmp_path`, with real `git`. The
+session is already free of every variable that points git at a repository (the conftest makes it
+so), so no case can act on the repository that runs the suite. The command that ships the source is
+tested with a fake runner, and the bash that calls it is tested in
+`tests/test_container_lifecycle.py`.
+
+The module is imported when a case runs, never when the file is collected, and a case fails naming
+the module while it does not exist yet.
+"""
+
+from __future__ import annotations
+
+import ast
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+from typing import Protocol
+
+import pytest
+from devcontainer_config import hostcreds
+from devcontainer_config.hostprobe import read_positive_seconds
+from gitfixtures import commit_text, generated_root, init_repo, run_cli
+from profile_push_support import module, sentinel
+from profile_select_support import completed, git
+
+_TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+class Finding(Protocol):
+    """What the module reports for one thing that would be lost."""
+
+    repository: str
+    kind: str
+    summary: str
+    details: tuple[str, ...]
+
+
+class Report(Protocol):
+    """What the module found under a workspace."""
+
+    workspace: str
+    repositories: tuple[str, ...]
+    findings: tuple[Finding, ...]
+
+
+def guard() -> ModuleType:
+    """`devcontainer_config.workspace_guard`, or an explicit failure naming it."""
+    return module("workspace_guard")
+
+
+@dataclass(frozen=True)
+class Seeded:
+    """A workspace folder holding one clone of a bare origin that holds everything the clone has."""
+
+    workspace: Path
+    origin: Path
+    clone: Path
+
+
+def bare_origin(tmp_path: Path) -> Path:
+    """A bare repository holding one commit, the way an origin that has been pushed to does."""
+    origin = tmp_path / f"origin-{uuid.uuid4().hex}.git"
+    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    source = generated_root(tmp_path)
+    init_repo(source)
+    commit_text(source, "README.md", "seed\n", "seed")
+    git(source, "remote", "add", "origin", str(origin))
+    git(source, "push", "origin", "HEAD")
+    return origin
+
+
+def clone_of(origin: Path, destination: Path) -> Path:
+    """`destination`, a clone of `origin` that can commit."""
+    subprocess.run(["git", "clone", str(origin), str(destination)], check=True, capture_output=True)
+    init_repo(destination)
+    return destination
+
+
+def seeded(tmp_path: Path) -> Seeded:
+    """A workspace with one clean, pushed clone in it: the shape of a container just built."""
+    origin = bare_origin(tmp_path)
+    workspace = generated_root(tmp_path)
+    return Seeded(workspace, origin, clone_of(origin, workspace / "general-dev"))
+
+
+def branch_of(root: Path) -> str:
+    return git(root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+
+
+def scan(root: Path) -> Report:
+    """The report of the guard over `root`."""
+    report: Report = guard().scan(str(root))
+    return report
+
+
+def render(report: Report) -> str:
+    """What the guard prints for `report`."""
+    text: str = guard().render(report)
+    return text
+
+
+def pairs(report: Report) -> list[tuple[str, str]]:
+    """Each finding as the folder name of its repository and its kind, sorted."""
+    return sorted((Path(finding.repository).name, finding.kind) for finding in report.findings)
+
+
+def source_of_module() -> str:
+    path = guard().__file__
+    assert path is not None
+    return Path(path).read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# 1. a clean, pushed repository passes
+# ---------------------------------------------------------------------------
+
+
+def test_a_clean_pushed_repository_passes(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+
+    report = scan(world.workspace)
+
+    assert report.findings == ()
+    assert report.repositories == (str(world.clone),)
+
+
+# ---------------------------------------------------------------------------
+# 2. an uncommitted change
+# ---------------------------------------------------------------------------
+
+
+def test_an_uncommitted_change_is_a_finding(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    (world.clone / "README.md").write_text("changed\n", encoding="utf-8")
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNCOMMITTED)]
+    (finding,) = report.findings
+    assert finding.summary.startswith("2 uncommitted change")
+    assert any("README.md" in line for line in finding.details)
+    assert any("notes.txt" in line for line in finding.details)
+
+
+# ---------------------------------------------------------------------------
+# 3. a branch with no upstream
+# ---------------------------------------------------------------------------
+
+
+def test_a_branch_with_no_upstream_is_a_finding(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "checkout", "-b", "feature")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)]
+    (finding,) = report.findings
+    assert "feature" in finding.summary
+
+
+def test_a_branch_whose_upstream_is_gone_is_a_finding(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "checkout", "-b", "feature")
+    git(world.clone, "push", "--set-upstream", "origin", "feature")
+    assert pairs(scan(world.workspace)) == []
+    git(world.clone, "push", "origin", "--delete", "feature")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)], (
+        "git still names an upstream for the branch, and nothing is there to compare it with"
+    )
+    (finding,) = report.findings
+    assert "feature" in finding.summary
+
+
+def test_a_branch_another_remote_ref_holds_is_a_no_upstream_finding_and_nothing_more(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "checkout", "-b", "topic")
+    git(world.clone, "push", "origin", "topic:other")
+    git(world.clone, "fetch", "origin")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)], (
+        "its commits are on origin/other, so no commit is missing from the remote"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. a commit no remote ref contains
+# ---------------------------------------------------------------------------
+
+
+def test_a_commit_no_remote_ref_contains_is_a_finding(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work in progress")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNPUSHED)]
+    (finding,) = report.findings
+    assert finding.summary.startswith("branch " + branch_of(world.clone))
+    assert "1 commit" in finding.summary
+    assert any("work in progress" in line for line in finding.details)
+
+
+def test_a_pushed_commit_is_not_a_finding(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is pushed")
+    git(world.clone, "push")
+
+    assert scan(world.workspace).findings == ()
+
+
+# ---------------------------------------------------------------------------
+# 5. a detached HEAD
+# ---------------------------------------------------------------------------
+
+
+def test_a_commit_on_a_detached_head_that_no_remote_ref_contains_is_a_finding(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "checkout", "--detach")
+    commit_text(world.clone, "work.txt", "work\n", "work on no branch")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNPUSHED)]
+    (finding,) = report.findings
+    assert "detached" in finding.summary
+    assert any("work on no branch" in line for line in finding.details)
+
+
+def test_a_detached_head_that_a_remote_ref_contains_is_clean(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "checkout", "--detach")
+
+    assert scan(world.workspace).findings == ()
+
+
+def test_a_detached_head_on_a_branchs_commits_is_reported_once_for_the_branch(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work on a branch")
+    git(world.clone, "checkout", "--detach")
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNPUSHED)]
+    (finding,) = report.findings
+    assert finding.summary.startswith("branch "), "the branch holds the commit, so it reports it"
+
+
+# ---------------------------------------------------------------------------
+# 6. repos/*
+# ---------------------------------------------------------------------------
+
+
+def test_a_repository_under_repos_is_walked(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, ".gitignore", "repos/\n", "ignore the clones")
+    git(world.clone, "push")
+    other = clone_of(world.origin, world.clone / "repos" / "other")
+    commit_text(other, "work.txt", "work\n", "work in a nested clone")
+
+    report = scan(world.workspace)
+
+    assert report.repositories == (str(world.clone), str(other))
+    assert pairs(report) == [("other", guard().UNPUSHED)], (
+        "the folder is ignored by the repository around it, and is still walked"
+    )
+    (finding,) = report.findings
+    assert finding.repository == str(other)
+
+
+# ---------------------------------------------------------------------------
+# 7. a gitfile: a worktree and a submodule
+# ---------------------------------------------------------------------------
+
+
+def test_a_gitfile_worktree_is_walked(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    linked = world.workspace / "linked"
+    git(world.clone, "worktree", "add", "-b", "linked-branch", str(linked))
+    git(
+        world.clone,
+        "branch",
+        "--set-upstream-to",
+        f"origin/{branch_of(world.clone)}",
+        "linked-branch",
+    )
+    assert (linked / ".git").is_file(), "a worktree holds a gitfile, not a directory"
+    (linked / "scratch.txt").write_text("not committed\n", encoding="utf-8")
+
+    report = scan(world.workspace)
+
+    assert report.repositories == (str(world.clone), str(linked))
+    assert pairs(report) == [("linked", guard().UNCOMMITTED)]
+
+
+def test_branches_that_worktrees_share_are_reported_once(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "worktree", "add", "-b", "linked-branch", str(world.workspace / "linked"))
+
+    report = scan(world.workspace)
+
+    assert len(report.repositories) == 2
+    assert pairs(report) == [("general-dev", guard().NO_UPSTREAM)], (
+        "one branch with no upstream is one finding, however many worktrees see it"
+    )
+
+
+def test_a_submodule_is_walked(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    library = bare_origin(tmp_path)
+    git(
+        world.clone,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        str(library),
+        "vendor/lib",
+    )
+    git(world.clone, "commit", "-m", "add the library")
+    git(world.clone, "push")
+    inside = world.clone / "vendor" / "lib"
+    assert (inside / ".git").is_file(), "a submodule holds a gitfile, not a directory"
+    init_repo(inside)
+    commit_text(inside, "patch.txt", "patch\n", "patch in the library")
+
+    report = scan(world.workspace)
+
+    assert ("lib", guard().UNPUSHED) in pairs(report)
+    assert report.repositories == (str(world.clone), str(inside))
+
+
+# ---------------------------------------------------------------------------
+# 8. what a finding says
+# ---------------------------------------------------------------------------
+
+
+def dirty_workspace(tmp_path: Path, *, contents: str = "plain\n") -> Seeded:
+    """A workspace with every kind of finding, in two repositories."""
+    world = seeded(tmp_path)
+    commit_text(world.clone, ".gitignore", "repos/\n", "ignore the clones")
+    git(world.clone, "push")
+    (world.clone / "README.md").write_text(contents, encoding="utf-8")
+    (world.clone / "untracked.txt").write_text(contents, encoding="utf-8")
+    git(world.clone, "checkout", "-b", "feature")
+    commit_text(world.clone, "committed.txt", contents, "a commit on a branch with no upstream")
+    other = clone_of(world.origin, world.clone / "repos" / "other")
+    commit_text(other, "work.txt", contents, "a commit in the other repository")
+    return world
+
+
+def test_every_finding_names_the_repository_path(tmp_path: Path) -> None:
+    world = dirty_workspace(tmp_path)
+
+    report = scan(world.workspace)
+    text = render(report)
+
+    findings = report.findings
+    assert {finding.kind for finding in findings} == {
+        guard().UNCOMMITTED,
+        guard().NO_UPSTREAM,
+        guard().UNPUSHED,
+    }
+    assert {finding.repository for finding in findings} == {
+        str(world.clone),
+        str(world.clone / "repos" / "other"),
+    }
+    headers = [line for line in text.splitlines() if not line.startswith(" ")]
+    assert len(headers) == len(findings)
+    for finding in findings:
+        assert any(header.startswith(f"{finding.repository}: ") for header in headers), (
+            f"no line of the report starts with the path of {finding.kind}"
+        )
+
+
+def test_no_finding_prints_file_contents(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = sentinel("contents")
+    world = dirty_workspace(tmp_path, contents=f"{secret}\n")
+
+    report = scan(world.workspace)
+    text = render(report)
+    code = guard().main([str(world.workspace)])
+    shown = capsys.readouterr()
+
+    assert code == 1, "the findings were reported, so the sentinel was in the repositories checked"
+    assert secret not in text
+    assert secret not in shown.out + shown.err
+    for finding in report.findings:
+        assert secret not in finding.summary + "".join(finding.details)
+
+
+def test_what_is_printed_carries_no_control_character(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work \x1b[31mred\x1b[0m")
+
+    text = render(scan(world.workspace))
+
+    assert "\x1b" not in text, "a commit subject is not allowed to drive the terminal"
+    assert "work ?[31mred?[0m" in text
+
+
+# ---------------------------------------------------------------------------
+# the command line of the module: the exit code says which
+# ---------------------------------------------------------------------------
+
+
+def test_main_exits_0_and_names_what_it_checked_when_everything_is_pushed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0
+    assert str(world.clone) in shown.out
+    assert shown.err == ""
+
+
+def test_main_exits_1_and_prints_every_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = dirty_workspace(tmp_path)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1
+    assert shown.out.count(f"{world.clone}: ") == 3
+    assert shown.out.count(f"{world.clone / 'repos' / 'other'}: ") == 1
+    assert shown.err == ""
+
+
+def test_a_workspace_with_no_repository_is_an_error_not_a_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    empty = generated_root(tmp_path)
+
+    code = guard().main([str(empty)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "nothing was checked, so nothing can be called safe"
+    assert str(empty) in shown.err
+    assert shown.out == ""
+
+
+def test_a_workspace_that_does_not_exist_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    missing = tmp_path / "missing"
+
+    code = guard().main([str(missing)])
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert str(missing) in shown.err
+
+
+@pytest.mark.parametrize("arguments", [[], ["one", "two"]])
+def test_main_wants_exactly_one_workspace(
+    arguments: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = guard().main(arguments)
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert "workspace" in shown.err
+    assert shown.out == ""
+
+
+def test_a_repository_git_cannot_read_is_an_error_naming_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    broken = world.workspace / "broken"
+    (broken / ".git").mkdir(parents=True)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a repository that could not be inspected is not one that is clean"
+    assert str(broken) in shown.err
+    assert shown.out == ""
+
+
+def test_a_repository_that_has_no_commit_yet_is_checked(tmp_path: Path) -> None:
+    root = generated_root(tmp_path)
+    init_repo(root)
+    (root / "idea.txt").write_text("not committed\n", encoding="utf-8")
+
+    report = scan(root)
+
+    assert pairs(report) == [(root.name, guard().UNCOMMITTED)]
+
+
+# ---------------------------------------------------------------------------
+# the module runs from its source on stdin, with the standard library alone
+# ---------------------------------------------------------------------------
+
+
+def test_the_module_imports_only_the_standard_library() -> None:
+    tree = ast.parse(source_of_module())
+
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "a relative import needs the package the container does not run"
+            assert node.module is not None
+            imported.add(node.module.split(".")[0])
+
+    assert imported, "the module imports something, or this check reads nothing"
+    assert imported <= set(sys.stdlib_module_names), sorted(imported - set(sys.stdlib_module_names))
+
+
+def test_the_source_runs_from_stdin_the_way_the_container_runs_it(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    clean = _run_source(world.workspace)
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+    dirty = _run_source(world.workspace)
+
+    assert clean.returncode == 0, clean.stderr
+    assert str(world.clone) in clean.stdout
+    assert dirty.returncode == 1, dirty.stderr
+    assert f"{world.clone}: " in dirty.stdout
+    assert "notes.txt" in dirty.stdout
+
+
+def _run_source(workspace: Path) -> subprocess.CompletedProcess[str]:
+    """`python3 - <workspace>`, the module's source on stdin and no path to this checkout."""
+    return subprocess.run(
+        [sys.executable, "-I", "-", str(workspace)],
+        input=source_of_module(),
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=workspace,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    )
+
+
+# ---------------------------------------------------------------------------
+# the command that ships the source
+# ---------------------------------------------------------------------------
+
+_COMMAND = [
+    "workspace-guard",
+    "--container",
+    "abc123",
+    "--user",
+    "vscode",
+    "--workspace",
+    "/workspaces/general-dev",
+]
+
+
+def test_the_command_runs_the_module_source_in_the_container_on_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[tuple[list[str], str | None]] = []
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append((list(argv), stdin))
+        return completed("the report\n", 1, "a warning\n")
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    code = run_cli(monkeypatch, tmp_path, _COMMAND)
+
+    shown = capsys.readouterr()
+    assert code == 1
+    assert shown.out == "the report\n"
+    assert shown.err == "a warning\n"
+    ((argv, stdin),) = calls
+    assert argv == [
+        "docker",
+        "exec",
+        "-i",
+        "-u",
+        "vscode",
+        "abc123",
+        "python3",
+        "-",
+        "/workspaces/general-dev",
+    ]
+    assert stdin == source_of_module(), "the container runs this checkout's copy, from stdin"
+
+
+@pytest.mark.parametrize("status", [0, 1, 3, 125])
+def test_the_command_ends_with_the_status_the_container_ended_with(
+    status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        return completed("", status, "")
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+
+    assert run_cli(monkeypatch, tmp_path, _COMMAND) == status

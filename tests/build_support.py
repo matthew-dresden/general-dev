@@ -12,7 +12,9 @@ project's.
 devcontainer CLI reads a configuration, and its `up` succeeds. A case overrides what it is about.
 
 `base_configuration` is the shape of `devcontainer read-configuration`'s answer, shared by the suite
-of the override command and the suites that run a build.
+of the override command and the suites that run a build. `Build` is a checkout, a profiles
+repository and the answers of a first build, with `make` run over it, for the suites of the targets
+that build and the ones that act on what a build made.
 """
 
 from __future__ import annotations
@@ -25,8 +27,10 @@ import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
-from docker_stub import StubKit, run
+from conftest import _synthetic_instance_id
+from docker_stub import Call, StubKit, run
 from gitfixtures import generated_root, init_repo, rev_parse
+from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -58,6 +62,28 @@ LOCAL_CONTEXT = "stub-local"
 
 # What `docker volume inspect` says for a volume that does not exist.
 NO_SUCH_VOLUME = "Error: No such volume\n"
+
+# The context a remote engine's docker answers to, and the Parameter Store prefix of an EC2 one.
+REMOTE_CONTEXT = "remote-engine-context"
+SSM_PREFIX = "/devcontainer/instance-prefix"
+
+# The profile most cases are about, and the names a build gives its volumes.
+PROFILE = "demo"
+WORKSPACE_VOLUME = f"{PROJECT}-{PROFILE}"
+CLAUDE_VOLUME = f"{PROJECT}-{PROFILE}-claude"
+
+# A shell.env as a developer keeps it: comments, a proxy, a host-specific PATH. The remote transform
+# drops every one of these lines, and the local seed is to leave all of them as they are.
+SHELL_ENV_VALUE = f"seed-sentinel-{uuid.uuid4().hex}"
+SHELL_ENV = (
+    "# the developer's own file\n"
+    "export HOST_PROXY='true'\n"
+    "export HTTP_PROXY='http://host.docker.internal:3128'\n"
+    'export PATH="$HOME/.asdf/shims:$PATH"\n'
+    f"export SEED_SENTINEL='{SHELL_ENV_VALUE}'\n"
+    "\n"
+    "export KEPT_LAST='yes'\n"
+)
 
 
 def base_configuration(**configuration: object) -> dict[str, object]:
@@ -154,3 +180,121 @@ def make_in(
         **env,
     )
     return run([make, "--no-print-directory", "-C", str(root), *arguments], environment, cwd=root)
+
+
+class Build:
+    """A checkout, a profiles repository holding `names`, and the answers of a first build."""
+
+    def __init__(self, tmp_path: Path, *names: str, shell_env: str = SHELL_ENV) -> None:
+        self.tmp_path = tmp_path
+        self.kit = StubKit(tmp_path)
+        answer_a_build(self.kit)
+        self.root = checkout(tmp_path, shell_env)
+        self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
+
+    def make(
+        self, target: str, profile: str = PROFILE, **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        """`make <target> PROFILE=<profile>` over the checkout."""
+        return make_in(
+            self.kit,
+            self.root,
+            target,
+            f"PROFILE={profile}",
+            GD_PROFILES_DIR=str(self.profiles),
+            **env,
+        )
+
+    def timeline(self) -> list[tuple[str, str]]:
+        """Every call of the stand-ins, in order, as the command and the argv joined by spaces."""
+        return [(command, call.line) for command, call in self.kit.timeline()]
+
+    def up(self) -> Call:
+        """The one `devcontainer up` the build ran."""
+        ups = [call for call in self.kit.devcontainer.calls() if call.argv[:1] == ("up",)]
+        assert len(ups) == 1, f"a build runs devcontainer up once: {self.timeline()!r}"
+        return ups[0]
+
+    def override(self) -> dict[str, object]:
+        """The override configuration the build handed `devcontainer up`."""
+        kept = self.up().files["--override-config"]
+        document = json.loads(kept)
+        assert isinstance(document, dict)
+        return {str(key): value for key, value in document.items()}
+
+
+def resolver_block(kind: str, certs_dir: Path) -> str:
+    """What `resolve-instance` prints for an engine of `kind`: the address block, kind-shaped.
+
+    The certificate directory holds the EC2 instance id the instance is linked to, which a run
+    against an EC2 engine requires before it makes any docker call.
+    """
+    certs_dir.mkdir()
+    (certs_dir / "instance-id").write_text(_synthetic_instance_id(17) + "\n", encoding="utf-8")
+    common = f"INSTANCE=an-instance\nDOCKER_CONTEXT={REMOTE_CONTEXT}\nCERTS_DIR={certs_dir}\n"
+    if kind == "ssh":
+        return (
+            f"{common}KIND=ssh\nENGINE_HOST=engine.example.invalid\nENGINE_PORT=22\n"
+            "ENGINE_USER=dev\nENGINE_DOCKER_ADDR=/var/run/docker.sock\n"
+            "ENGINE_ENDPOINT=ssh://dev@engine.example.invalid:22\n"
+        )
+    return f"{common}PARAMETER_PREFIX={SSM_PREFIX}/\n"
+
+
+def resolver_bin(tmp_path: Path, block: str) -> Path:
+    """A directory whose `python3` answers `resolve-instance` with `block`, else runs python3."""
+    real = shutil.which("python3")
+    assert real is not None, "python3 must be installed to run this suite"
+    bin_dir = tmp_path / "resolver-bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "python3"
+    fake.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "-m" ] && [ "$2" = "devcontainer_config.cli" ]'
+        ' && [ "$3" = "resolve-instance" ]; then\n'
+        "  cat <<'BLOCK'\n"
+        f"{block}"
+        "BLOCK\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    return bin_dir
+
+
+def remote_environment(
+    tmp_path: Path, kit: StubKit, profiles: Path, kind: str, **env: str
+) -> dict[str, str]:
+    """The environment `make` would give `container.sh` for a profile on a remote engine of `kind`.
+
+    A disposable checkout has no instance to resolve, so a stand-in resolver says the engine is an
+    EC2 or an SSH one, and the selection `make` would have exported is given directly. `docker
+    context show` answers the remote context.
+    """
+    kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
+    environment = kit.environment(
+        LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
+        REPO_SHELL_ENV=str(tmp_path / "no-shell-env"),
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_CONFIG_NOSYSTEM="1",
+        PROFILE=PROFILE,
+        PROFILE_FILE=str(profile_file(profiles, PROFILE)),
+        PROFILE_REF="a-ref",
+        WORKSPACE_VOLUME=WORKSPACE_VOLUME,
+        CLAUDE_VOLUME=CLAUDE_VOLUME,
+        SKIP_SECRETS_CHECK="1",
+        **env,
+    )
+    resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))
+    environment["PATH"] = os.pathsep.join([str(kit.bin_dir), str(resolver), os.environ["PATH"]])
+    return environment
+
+
+def container_sh(
+    root: Path, command: str, environment: Mapping[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """`container.sh <command>` of the checkout `root`, run as `make` would run it."""
+    script = root / ".devcontainer" / "remote-docker" / "container.sh"
+    return run(["bash", str(script), command], environment, cwd=root)

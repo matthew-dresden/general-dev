@@ -8,7 +8,8 @@ PATH, so no run can reach a real engine, and the stand-in does these things for 
 - It answers from rules the case wrote. A rule names tokens that must appear in the argv in that
   order, and says what to print and which status to exit with. The rule written last that matches
   wins, so a case overrides what the kit already answers. A call no rule matches exits 0 and prints
-  nothing.
+  nothing. A rule may also name `until` tokens: it stops applying once an earlier call of the same
+  command held them, which is how a case says that a container exists until it is removed.
 - It captures what a call that reads its standard input (`exec -i`, `run -i`) was given, one capture
   per call, so a case asserts that a payload travelled on stdin and not in argv.
 - It keeps a copy of a file a call names, for a flag the case registered with `keep_file_after`
@@ -69,9 +70,22 @@ from pathlib import Path
 
 STATE = Path(__STATE_DIRECTORY__)
 TIMELINE = Path(__TIMELINE_FILE__)
+
+
+def holds(tokens, argv):
+    position = 0
+    for token in tokens:
+        if token not in argv[position:]:
+            return False
+        position = argv.index(token, position) + 1
+    return True
+
+
 argv = sys.argv[1:]
 calls = STATE / "calls.jsonl"
-number = len(calls.read_text(encoding="utf-8").splitlines()) + 1 if calls.exists() else 1
+lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+earlier = [json.loads(line)["argv"] for line in lines]
+number = len(earlier) + 1
 capture = None
 if "-i" in argv or "--interactive" in argv:
     capture = f"stdin-{number}"
@@ -87,15 +101,13 @@ with calls.open("a", encoding="utf-8") as log:
 with TIMELINE.open("a", encoding="utf-8") as log:
     log.write(json.dumps({"command": __COMMAND_NAME__, "number": number}) + "\\n")
 for rule in reversed(json.loads((STATE / "answers.json").read_text(encoding="utf-8"))):
-    position = 0
-    for token in rule["tokens"]:
-        if token not in argv[position:]:
-            break
-        position = argv.index(token, position) + 1
-    else:
-        sys.stdout.write(rule["stdout"])
-        sys.stderr.write(rule["stderr"])
-        sys.exit(rule["returncode"])
+    if not holds(rule["tokens"], argv):
+        continue
+    if rule["until"] and any(holds(rule["until"], past) for past in earlier):
+        continue
+    sys.stdout.write(rule["stdout"])
+    sys.stderr.write(rule["stderr"])
+    sys.exit(rule["returncode"])
 sys.exit(0)
 '''
 
@@ -147,12 +159,30 @@ class CommandStub:
         flags: list[str] = json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps([*flags, flag]), encoding="utf-8")
 
-    def answer(self, *tokens: str, stdout: str = "", stderr: str = "", returncode: int = 0) -> None:
-        """Answer every later call whose argv holds `tokens` in this order, ahead of older rules."""
+    def answer(
+        self,
+        *tokens: str,
+        stdout: str = "",
+        stderr: str = "",
+        returncode: int = 0,
+        until: Sequence[str] = (),
+    ) -> None:
+        """Answer every later call whose argv holds `tokens` in this order, ahead of older rules.
+
+        With `until`, the rule stops applying once an earlier call of this command held those
+        tokens in this order, and the older rules answer from then on. A case that says "the
+        container is there until `rm -f`" writes the rule with `until=("rm", "-f")`.
+        """
         path = self._state / "answers.json"
         rules: list[object] = json.loads(path.read_text(encoding="utf-8"))
         rules.append(
-            {"tokens": list(tokens), "stdout": stdout, "stderr": stderr, "returncode": returncode}
+            {
+                "tokens": list(tokens),
+                "until": list(until),
+                "stdout": stdout,
+                "stderr": stderr,
+                "returncode": returncode,
+            }
         )
         path.write_text(json.dumps(rules), encoding="utf-8")
 

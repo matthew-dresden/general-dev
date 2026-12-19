@@ -28,6 +28,12 @@ build must not start without, in this order:
 The ref is the `profiles/<name>/vX.Y.Z` tag at HEAD, the highest when several are there, and the
 commit otherwise.
 
+`locate` is the part of that which only reads: the inputs, the clone, the file and its validity.
+A command that reads the profile and records nothing from it, `profile-validate` and the copy
+`profile-init` makes, stops there, so it sees the file as it stands whatever git says of it, and
+`resolve` is `locate` with the engine and the guard added. `name_input_problems` is the one check
+of a name that a variable holds, for `PROFILE` and for the `FROM` of `profile-init`.
+
 `known_profiles` and `profile_rows` serve the listing. The rows merge the profiles the repository
 holds with the containers the engines report, so a profile with no container is `absent` and a
 container whose profile file is gone is an `unknown profile`.
@@ -45,7 +51,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gd_kit.profile import load_profile, render_opencode_toggles
+from gd_kit.profile import Profile, load_profile, render_opencode_toggles
 from gd_kit.profile.model import ENGINE_LOCAL
 from gd_kit.profile.redaction import quoted
 from gd_kit.profile.validate import name_problems
@@ -59,6 +65,12 @@ PROFILES_DIR_ENV = "GD_PROFILES_DIR"
 PROFILE_ENV = "PROFILE"
 ENGINE_ENV = "ENGINE"
 FORCE_ENV = "FORCE"
+
+# What a profile name is asked for, which finishes the sentence "Name the profile to ..." when the
+# variable is not set: the selection acts on it, `profile-init` copies it or creates it.
+PURPOSE_ACT_ON = "act on"
+PURPOSE_COPY = "copy"
+PURPOSE_CREATE = "create"
 
 # The value of `FORCE` that means it: the shell tests `[ "${FORCE:-0}" != "1" ]`, so this does too.
 FORCE_ON = "1"
@@ -164,16 +176,20 @@ def _profiles_dir_problems(profiles_dir: str | None) -> list[str]:
     return []
 
 
-def _profile_problems(profile: str | None) -> list[str]:
-    """What is wrong with the value of `PROFILE` itself, before any path is built from it."""
-    if not profile:
-        return [
-            f"ERROR: {PROFILE_ENV} is not set\nName the profile to act on: {PROFILE_ENV}=<name>"
-        ]
+def name_input_problems(variable: str, value: str | None, purpose: str) -> list[str]:
+    """What is wrong with the value of a variable that names a profile, before a path is built.
+
+    `variable` is the one the message names, `PROFILE` or the `FROM` of `profile-init`, and
+    `purpose` finishes the sentence "Name the profile to ..." for a variable that is not set. The
+    name is checked against the one grammar `gd_kit` holds, so a name that could leave the
+    profiles folder never reaches a path.
+    """
+    if not value:
+        return [f"ERROR: {variable} is not set\nName the profile to {purpose}: {variable}=<name>"]
     return [
-        f"ERROR: {PROFILE_ENV} is not usable: {problem}\n"
+        f"ERROR: {variable} is not usable: {problem}\n"
         "A profile name is the name of its folder in the profiles repository."
-        for problem in name_problems(profile)
+        for problem in name_problems(value)
     ]
 
 
@@ -182,15 +198,17 @@ def _root_of(profiles_dir: str) -> Path:
     return Path(os.path.abspath(profiles_dir))
 
 
-def _checked_inputs(profiles_dir: str | None, profile: str | None) -> tuple[Path, str]:
-    """The absolute `GD_PROFILES_DIR` and the `PROFILE` name, once both are usable values.
+def _checked_inputs(
+    profiles_dir: str | None, profile: str | None, variable: str, purpose: str
+) -> tuple[Path, str]:
+    """The absolute `GD_PROFILES_DIR` and the profile name `variable` holds, once both are usable.
 
     Every problem with either is in the one failure, so a run says all of what is missing.
 
     Raises:
         ProfileSelectError: either value is not set or not usable.
     """
-    profile_problems = _profile_problems(profile)
+    profile_problems = name_input_problems(variable, profile, purpose)
     directory_problems = _profiles_dir_problems(profiles_dir)
     if not profile and profiles_dir and not directory_problems:
         profile_problems.append(_available(_root_of(profiles_dir)))
@@ -384,6 +402,61 @@ def _engine_disagreement(name: str, profile_engine: str, instance: str | None, e
     )
 
 
+@dataclass(frozen=True)
+class Located:
+    """A profile found in the profiles repository: the repository, the file and what it holds."""
+
+    root: Path
+    path: Path
+    profile: Profile
+
+
+def locate(
+    *,
+    profiles_dir: str | None,
+    profile: str | None,
+    variable: str = PROFILE_ENV,
+    purpose: str = PURPOSE_ACT_ON,
+    runner: Runner = subprocess_runner,
+) -> Located:
+    """The valid profile `profile` names under `GD_PROFILES_DIR`, or the failure that says why.
+
+    This is what `resolve` starts from, and it asks nothing about the state of the profile's
+    folder in git or about an engine: a caller that only reads the file, `profile-validate` and
+    the copy `profile-init` makes, sees the file as it stands. `variable` and `purpose` say which
+    variable the name came from, for the message of a name that is not set or not usable.
+
+    Raises:
+        ProfileSelectError: an input is missing or unusable, the directory is not a git
+            repository, or the profile does not exist.
+        ProfileError: the profile file is not valid; the error lists every problem.
+    """
+    root, name = _checked_inputs(profiles_dir, profile, variable, purpose)
+    _require_directory(root)
+    _require_git_repository(runner, root)
+    path = root / PROFILES_FOLDER / name / PROFILE_FILENAME
+    if not path.is_file():
+        raise _unknown_profile(root, name)
+    loaded = load_profile(path)
+    if loaded.name != name:
+        raise ProfileSelectError(
+            f"ERROR: the folder {quoted(name)} holds a profile called {quoted(loaded.name)}\n"
+            f"A profile is named by the folder that holds {PROFILE_FILENAME}, not by a link to "
+            "another folder. Name the profile by its own folder."
+        )
+    return Located(root, path, loaded)
+
+
+def locate_from_environment(runner: Runner = subprocess_runner) -> Located:
+    """`locate` for the `PROFILE` and `GD_PROFILES_DIR` the process environment holds."""
+    environment = os.environ
+    return locate(
+        profiles_dir=environment.get(PROFILES_DIR_ENV),
+        profile=environment.get(PROFILE_ENV),
+        runner=runner,
+    )
+
+
 def resolve(
     *,
     profiles_dir: str | None,
@@ -404,19 +477,9 @@ def resolve(
             git cannot answer.
         ProfileError: the profile file is not valid; the error lists every problem.
     """
-    root, name = _checked_inputs(profiles_dir, profile)
-    _require_directory(root)
-    _require_git_repository(runner, root)
-    path = root / PROFILES_FOLDER / name / PROFILE_FILENAME
-    if not path.is_file():
-        raise _unknown_profile(root, name)
-    loaded = load_profile(path)
-    if loaded.name != name:
-        raise ProfileSelectError(
-            f"ERROR: the folder {quoted(name)} holds a profile called {quoted(loaded.name)}\n"
-            f"A profile is named by the folder that holds {PROFILE_FILENAME}, not by a link to "
-            "another folder. Name the profile by its own folder."
-        )
+    located = locate(profiles_dir=profiles_dir, profile=profile, runner=runner)
+    root, path, loaded = located.root, located.path, located.profile
+    name = loaded.name
     instance = loaded.engine.instance
     profile_engine = ENGINE_LOCAL if instance is None else instance
     if engine and engine != profile_engine:

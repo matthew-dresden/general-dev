@@ -8,8 +8,9 @@ structure that is gone. This module reads every tracked Markdown file for:
 - the words row, column and cell in prose. A table line, a fenced block and an
   inline code span are not prose, and a number of columns (`80 columns`) is a
   width, not a structure. The few sentences that describe a table a command
-  prints are listed once in `_PRINTED_TABLES`, each with the command, and each
-  must still occur in its file, so the list cannot go stale itself;
+  prints, or a table the document itself keeps, are listed once in
+  `_ALLOWED_PHRASES`, each with its reason, and each must still occur in its
+  file, so the list cannot go stale itself;
 - a `## Heading` followed by the word table, and the roster called a table,
   which are the forms the converted lists were called by;
 - the `make <target>` commands the documents name, which must exist;

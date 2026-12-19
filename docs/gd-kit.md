@@ -115,8 +115,11 @@ check compares against that name. What only this repository knows stays in
 `devcontainer_config`. `plugin_release` reads the plugin name from
 `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a
 manifest that carries a `version`. `secrets` builds the two detectors that need
-this repository's data, every resolved hostcreds value and every line of
-`shell.env`, and hands them to the kit as extra detectors, so the output of
+this repository's data, the hostcreds values and every line of `shell.env`, and
+hands them to the kit as extra detectors. The hostcreds values are the keychain
+secrets of every profile under `GD_PROFILES_DIR`, an item that is not stored yet
+skipped and named ([the scanner
+section](environment-files.md#the-secrets-scanner) has the rest). The output of
 `make lint-secrets` is the kit's report with those two count lines in it, and
 the closing remedy of a range finding is this repository's: rotate the exposed
 value first, then follow [the procedure in the environment files

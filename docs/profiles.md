@@ -506,9 +506,10 @@ and no value is ever on its command line.
 
 - `make push-creds PROFILE=<name>` is `profile-push`. It prints `wrote <item>`
   and `removed <item>` for what it did, and names every failure with the item.
-  A build runs it as its last step on every engine, and `make up` runs it for a
-  container that exists. A value the keychain does not hold stops it, naming the
-  item and the command that stores it, `make creds-init PROFILE=<name>`.
+  A build runs it as its last step on every engine, and `make up PROFILE=<name>`
+  runs it for a container that exists. A value the keychain does not hold stops
+  it, naming the item and the command that stores it,
+  `make creds-init PROFILE=<name>`.
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
@@ -627,7 +628,8 @@ is not, then a count. It prints `approved: <name>` last and only when nothing is
 missing, so a profile is never called approved while this machine lacks what it
 names. The target fails when anything is missing, and when the profile is not
 valid, which it reports as `make profile-check` does and before it asks this
-machine anything. The items are named as `make verify-container` names them.
+machine anything. The items are named as `make verify-container PROFILE=<name>`
+names them.
 
 No line holds a value. The answers of the keychain, the credential helper, `gh`
 and `aws` are read in memory to see that they came, and dropped, and a message

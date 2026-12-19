@@ -517,7 +517,7 @@ def test_fragment_for_aws_export_emits_the_three_aws_variables() -> None:
     assert f"export AWS_ACCESS_KEY_ID='{document['AccessKeyId']}'" in fragment
     assert f"export AWS_SECRET_ACCESS_KEY='{document['SecretAccessKey']}'" in fragment
     assert f"export AWS_SESSION_TOKEN='{document['SessionToken']}'" in fragment
-    # A non-AWS-var manifest name also exports the raw JSON document
+    # A non-AWS-var credential name also exports the raw JSON document
     # (the only place the Expiration field travels).
     assert f"export AWS_SESSION='{json.dumps(document)}'" in fragment
 

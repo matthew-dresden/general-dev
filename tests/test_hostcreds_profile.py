@@ -2,12 +2,12 @@
 
 `specs_from_profile` turns `Profile.secrets` into keychain specs and `aws.export` into AWS export
 specs, in that order. A keychain spec keeps the `service` and `account` labels the profile gave it,
-and a secret with no `service` gets the default `devcontainer/<project>/<NAME>`, the one the
-manifest used. An exported session is a spec of its own: it is named `AWS_EXPORT_<PROFILE>`, the
-profile name upper-cased with each character outside letters and digits turned into an
-underscore, since the raw session document is exported under that name, and it is stored in
-`aws-export-<profile>.env` so that a name can be read back from the file name alone. Two exports
-that name one variable, or an export whose variable is a declared secret's, are refused.
+and a secret with no `service` gets the default `devcontainer/<project>/<NAME>`. An exported
+session is a spec of its own: it is named `AWS_EXPORT_<PROFILE>`, the profile name upper-cased
+with each character outside letters and digits turned into an underscore, since the raw session
+document is exported under that name, and it is stored in `aws-export-<profile>.env` so that a
+name can be read back from the file name alone. Two exports that name one variable, or an export
+whose variable is a declared secret's, are refused.
 """
 
 from __future__ import annotations

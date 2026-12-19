@@ -773,7 +773,7 @@ def test_shell_env_example_project_block_has_no_credential_shaped_placeholder() 
 
     Only the (possibly commented-out) `export NAME=value` lines themselves
     are checked, not the surrounding prose: the prose legitimately names
-    "credential" and "manifest" while explaining where a real one belongs,
+    "credential" while explaining where a real one belongs,
     and that explanation is not itself a credential-shaped placeholder.
     """
     export_lines = [

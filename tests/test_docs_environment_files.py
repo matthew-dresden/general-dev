@@ -244,7 +244,7 @@ def test_secrets_section_states_hostcreds_fact(fact_id: str, needle: str) -> Non
 # prescriptive claim ("The one entry this repository's committed
 # configuration expects: ZAI_API_KEY ...") is retired: it predates the
 # openrouter provider and would mislead a reader into shipping an
-# incomplete manifest. The same fact list drives the runbook's pins in
+# incomplete profile. The same fact list drives the runbook's pins in
 # `tests/test_docs_environment_setup.py`; the two documents must not drift
 # apart on which keys exist and what makes an entry necessary.
 _PROVIDER_KEY_FACTS: tuple[tuple[str, str], ...] = (

@@ -151,7 +151,7 @@ itself.
   - Remedy: Confirm the forward is open (`make connect-status INSTANCE=<name>`)
     and the listener is running, then re-probe with `hostprobe.probe_docker`
     before continuing. A 401 first means the Entra token expired: state
-    `az login`, wait, then `make connect-refresh`.
+    `az login`, wait, then `make connect-refresh INSTANCE=<name>`.
 
 ## Procedure
 

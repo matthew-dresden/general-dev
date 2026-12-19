@@ -251,8 +251,9 @@ and container:
   printing `notice: <NAME> expired; refresh with: make push-creds`, the
   host-side remedy.
 - SSO sessions age and need the chain: a fresh `aws sso login` on the host, then
-  `make push-creds` (plus a rebuild, or `make connect-refresh` for a remote
-  engine whose forward the expired session broke) restores the fragment.
+  `make push-creds` (plus a rebuild, or `make connect-refresh INSTANCE=<name>`
+  for a remote engine whose forward the expired session broke) restores the
+  fragment.
 - Static keys do not age: a keychain-stored API key or a static SSM parameter
   value resolves the same way at every spawn, with no refresh chain.
 

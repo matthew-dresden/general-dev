@@ -697,8 +697,8 @@ Troubleshooting entries specific to this kind:
     same log
     (`gcloud compute instances get-serial-port-output <vm> --zone <zone>`).
 - **An idle tunnel drop mid-session.**
-  - Symptom: a docker call hangs once and then answers, or `make connect-status`
-    shows a fresh listener.
+  - Symptom: a docker call hangs once and then answers, or
+    `make connect-status INSTANCE=<name>` shows a fresh listener.
   - Cause: IAP ends idle sessions at roughly an hour, and gcloud reestablishes
     the local listener on its own.
   - Fix: none; keep working. A call that dies exactly at a drop boundary is
@@ -1018,8 +1018,8 @@ make skills-install AGENT=claude SCOPE=runtime
   - Fix: `make connect-start INSTANCE=<name>` starts the listener first (through
     one `az vm run-command invoke`), so run that rather than retrying whatever
     call surfaced the 404.
-  - `make connect-refresh` alone re-runs a recorded command and does not start
-    the unit.
+  - `make connect-refresh INSTANCE=<name>` alone re-runs a recorded command and
+    does not start the unit.
 
 - **The azure listener refuses to start.**
   - Symptom: the run-command that `make connect-start` issues returns and the

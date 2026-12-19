@@ -307,7 +307,7 @@ which also says that a push never goes past the hook:
 
 - **Rotate the exposed value**: replace the exposed value at its real source,
   the credential's own issuer, so the leaked value stops being valid, then store
-  the replacement in the keychain through the hostcreds manifest
+  the replacement in the keychain through the secrets of the profile
   (`make creds-init`) and re-push it into the container (`make push-creds`), the
   rotation `gd-creds-setup` performs, with the rotation recorded.
 - **Rewrite history**: `git rebase -i <before>` (edit the offending commit,

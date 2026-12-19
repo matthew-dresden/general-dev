@@ -33,9 +33,9 @@ host, the Mac.
 ```mermaid
 flowchart TD
   clone["1. clone the repository"]
-  clone --> init["2. make init\n(four private files\nfrom examples)"]
+  clone --> init["2. make init\n(three private files\nfrom examples)"]
   init --> fill["3. fill the three\nconfiguration files"]
-  fill --> creds["4. author the hostcreds\nmanifest + 5. make creds-init"]
+  fill --> creds["4. declare the secrets\nin the profile + 5. make creds-init"]
   creds --> keys["6. make keybindings\n(once per machine)"]
   keys --> engine{"local or remote?"}
   engine -- "local" --> localp["7. make local"]
@@ -107,14 +107,14 @@ Two of those need one more step beyond installation:
 
 - The aws CLI needs a profile you can log into, because the `aws-export`
   credential source resolves through the host's own session:
-  `aws sso login --profile <profile>` must succeed for every profile an
-  `aws-export` manifest entry will name.
-- gh needs its login because the `git` credential source resolves through git's
-  credential helper on this machine, and `gh auth login` is one way to feed that
-  helper for github.com. Git Credential Manager and the macOS keychain helper
-  work the same way. Every account the helper holds for the host, and that your
-  `credential.<url>.username` rules route to, reaches the container; the Git
-  credentials section of [devcontainer.md](devcontainer.md) explains how.
+  `aws sso login --profile <profile>` must succeed for the profile your
+  profile's `aws.export` names.
+- gh needs its login because the git credentials of the accounts a profile names
+  resolve through git's credential helper on this machine, and `gh auth login`
+  is one way to feed that helper for github.com. Git Credential Manager and the
+  macOS keychain helper work the same way. Every account the profile names
+  reaches the container; the Git credentials section of
+  [devcontainer.md](devcontainer.md) explains how.
 
 The azure CLI entry is needed only when azure engines are in play; a machine
 that never targets one never runs it.
@@ -143,22 +143,21 @@ Verify: `git status` names the branch and reports a clean tree.
 
 ## 2. Create the private files
 
-`make init` copies four gitignored files from their committed examples, never
+`make init` copies three gitignored files from their committed examples, never
 overwriting a file that already exists:
 
 - `shell.env`
 - `devcontainer-environment-variables.json`
 - `.devcontainer/aws-profile-map.json`
-- `.devcontainer/hostcreds.map.json`
 
-The first three hold identity and configuration; the fourth is the hostcreds
-manifest, the one list of credentials this machine pushes.
+They hold identity and configuration. A credential is in none of them: your
+profile names it, in step 4.
 
-- All four are private on purpose, since they name you and your accounts.
+- All three are private on purpose, since they name you and your accounts.
 - That is why `make init` copies them from examples instead of the repository
   shipping them directly.
 
-Verify: `make init` prints `created` for each of the four, then lists the
+Verify: `make init` prints `created` for each of the three, then lists the
 placeholders still to replace.
 
 Verify: a second run prints `already exists, left untouched` for every file,
@@ -176,60 +175,58 @@ What each value does, ready-made prompts for delegating the filling to Claude,
 and the macOS / Linux / WSL differences are all in
 [environment-files.md](environment-files.md).
 
-Verify: run `make init` again. It scans all four files and ends with
+Verify: run `make init` again. It scans all three files and ends with
 `[DONE] no placeholders left`, or it lists exactly which placeholders remain,
 per file, until then.
 
-## 4. Author the hostcreds manifest
+## 4. Declare the secrets in the profile
 
-`.devcontainer/hostcreds.map.json` (created in step 2 from its example) is a
-JSON object mapping a credential name to its source.
+The credentials this machine pushes are the `secrets` of your profile, in the
+profiles repository ([profiles.md](profiles.md#secrets)), and the session its
+`aws.export` names. The profile is a JSON file that names where each value
+lives.
 
-- No value is ever written into the manifest.
-- The manifest names where each value lives, and the push resolves it.
+- No value is ever written into the profile.
+- The profile names where each value lives, and the push resolves it.
 
-The committed example shows one entry per source:
+An excerpt of a profile shows one of each:
 
 ```json
 {
-  "EXAMPLE_API_TOKEN": {
-    "source": "keychain"
+  "secrets": {
+    "EXAMPLE_API_TOKEN": {
+      "source": "keychain"
+    }
   },
-  "GIT_GITHUB": {
-    "source": "git",
-    "host": "github.com"
-  },
-  "AWS_DEFAULT": {
-    "source": "aws-export",
-    "profile": "default"
+  "aws": {
+    "export": ["example-dev"]
   }
 }
 ```
 
-What each source does:
+What each does:
 
-- `keychain`: a value stored in the macOS keychain.
+- A secret: a value stored in the macOS keychain.
   - By default the item is addressed as service `devcontainer/<project>/<NAME>`,
-    where `<project>` is the checkout directory's name, so one project's items
+    where `<project>` is the project name, `general-dev`, so one project's items
     cannot collide with another's.
   - Optional `service` and `account` labels override that default for a
     credential that already lives somewhere else.
-  - In the container the credential is exported under its manifest name.
-  - Store the item with `make creds-init` in the next step.
-- `git`: the credential git's own helper holds for the bare hostname in its
-  required `host` label, for the host's default account and for every account
-  your `credential.<url>.username` rules name for that host.
-  - Inside the container it seeds `~/.git-credentials` and
-    `~/.config/git/config` and exports no variable.
-  - Git reads it through its own helper; copying it into the environment would
-    only widen its exposure.
-- `aws-export`: the session credentials `aws configure export-credentials`
-  prints on this machine, for the optional `profile` label's profile (`default`
-  when unset).
+  - In the container the credential is exported under its secret name.
+  - Store the item with `make creds-init PROFILE=<name>` in the next step.
+- `aws.export`: the session credentials `aws configure export-credentials`
+  prints on this machine, for the one profile it names (an empty list exports
+  none).
   - In the container it becomes the three standard AWS variables, so every SDK
     and the aws CLI pick the session up.
   - It expires with the session; a fragment past expiry exports nothing and says
     so (see Troubleshooting).
+- The accounts of `github`: the credentials git's own helper holds on this
+  machine for each account the profile names.
+  - Inside the container they seed `~/.git-credentials` and
+    `~/.config/git/config` and export no variable.
+  - Git reads them through its own helper; copying them into the environment
+    would only widen their exposure.
 
 Credential naming:
 
@@ -237,46 +234,45 @@ Credential naming:
   by uppercase letters, digits or underscores, because the name becomes both a
   shell variable and a `<NAME>.env` fragment filename.
 - Reserved names are refused outright: `PATH`, `LD_PRELOAD`,
-  `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
-  `AWS_SESSION_TOKEN`, each of which would silently shadow a real variable at
-  shell startup.
+  `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `AWS_SESSION_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN`, each of which would
+  silently shadow a real variable at shell startup.
 
 The provider keys the committed configuration interpolates, both optional per
-provider: add a keychain entry for each provider you leave enabled through the
+provider: add a keychain secret for each provider you leave enabled through the
 `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles.
 
 - `ZAI_API_KEY`: the `zai-max` provider block reads it through
   `{env:ZAI_API_KEY}`.
 - `OPENROUTER_API_KEY`: the `openrouter` provider block reads it through
   `{env:OPENROUTER_API_KEY}`.
-- An enabled provider whose key entry is absent leaves opencode in the container
-  authenticating with nothing; both keys and the toggle story are in
+- An enabled provider whose key secret is absent leaves opencode in the
+  container authenticating with nothing; both keys and the toggle story are in
   [opencode.md](opencode.md).
 
 The full schema, defaults and the scanner integration are in
 [environment-files.md](environment-files.md)'s "Host credentials (hostcreds)"
 section.
 
-Verify (validates the whole manifest fail-fast, no container needed):
+Verify (validates the whole profile fail-fast, no container needed):
 
 ```sh
-PYTHONPATH=.claude/plugins/devcontainer/scripts:packages/gd-kit/src \
-  python3 -m devcontainer_config.cli creds-fragments --print-git-hosts
+make profile-check PROFILE_FILE=<path to the profile.json>
 ```
 
-Success prints the git-source hostnames, one per line, and nothing else.
+Success prints `approved: <name>` and exits 0.
 
-Verify: a malformed manifest exits non-zero listing every problem in the file at
-once, each naming its entry.
+Verify: an invalid profile exits non-zero listing every problem in the file at
+once, each naming its place in the document.
 
 ## 5. Store the keychain items
 
 ```sh
-make creds-init
+make creds-init PROFILE=<name>
 ```
 
-- Prompts once per keychain credential the manifest names whose item does not
-  exist yet, then stores it; the prompt shows the keychain service it will store
+- Prompts once per keychain secret the profile names whose item does not exist
+  yet, then stores it; the prompt shows the keychain service it will store
   under, and typed input is not echoed.
 - Items that already exist are reported as `already present` and not re-asked.
 - The value rides stdin into `security -i`, never a command-line argument,
@@ -287,7 +283,8 @@ The automation path feeds exactly one named credential from stdin, with the
 value never appearing in the command line:
 
 ```sh
-printf '%s' "$ZAI_API_KEY" | make creds-init CREDS_INIT_ARGS='--stdin ZAI_API_KEY'
+printf '%s' "$ZAI_API_KEY" |
+  make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin ZAI_API_KEY'
 ```
 
 One trailing newline is stripped; an empty value, or one containing a line
@@ -329,19 +326,18 @@ Verify: `docker context show` prints the local context name.
 
 ```sh
 make build PROFILE=<name>
-make push-creds PROFILE=<name>
 ```
 
 - `make build` clones this checkout into the volume `general-dev-<name>`,
-  builds the image and runs postCreate. Commits in this checkout are in the
-  container whether or not they are pushed.
-- The build does not push credentials yet: it ends by saying so and naming
-  `make push-creds`, which does.
-- The push resolves each entry on this machine, writes one `<NAME>.env` fragment
-  per credential into `~/.hostcreds/` inside the container (directory mode 700,
-  fragments mode 600), seeds every git account for git-source entries, and
-  proves them with `git ls-remote origin` and a detached check of every stored
-  account before reporting success.
+  builds the image, runs postCreate and pushes the profile into the container as
+  its last step. Commits in this checkout are in the container whether or not
+  they are pushed.
+- The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
+  each value on this machine, writes one `<NAME>.env` fragment per secret into
+  `~/.hostcreds/` inside the container (directory mode 700, fragments mode 600),
+  writes the git and `gh` accounts, the AWS config and the Claude settings the
+  profile declares, and checks everything it wrote before reporting success
+  ([Pushing a profile](profiles.md#pushing-a-profile)).
 - The build refuses to start if a container for this profile already exists on
   the engine (`make rebuild` replaces one deliberately), and blocks, exit code
   and all, until the container is actually up.
@@ -350,11 +346,12 @@ A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
 container's own filesystem, not a volume, so a rebuilt container starts with
 none.
 
-- Push a fresh set with `make push-creds PROFILE=<name>` after every build.
+- The build that creates the container pushes a fresh set as its last step, and
+  `make push-creds PROFILE=<name>` pushes it again after a rotation.
 - There is nothing to restore by hand, ever.
 
 Verify: the command exits 0 after printing
-`pushed <N> credential fragment(s) into ~/.hostcreds` and `container is up`.
+`the profile is in the container` and `container is up`.
 
 Verify: `make status` shows one container, running, for this project.
 
@@ -376,19 +373,22 @@ Verify: `echo $DEVCONTAINER` prints `true`.
 ## 10. Verify the container
 
 ```sh
-make verify-container
+make verify-container PROFILE=<name>
 ```
 
-Re-checks the pushed credentials inside the container, printing one PASS line
-per check.
+Checks inside the container each item the profile declares, printing one PASS
+line per check.
 
-- The checks: the store directory at mode 700; every fragment at mode 600; the
-  hostcreds startup block present in both `~/.bashrc` and `~/.zshenv`; a shell
-  startup that prints no hostcreds error; `git ls-remote` when the manifest
-  names a git-source entry; `aws sts get-caller-identity` when it names an
-  aws-export one.
-- Any FAIL names its check and the exit code is non-zero.
+- The checks: each file the push writes exists, is not empty and has its mode;
+  a file that holds no secret is exactly what the profile renders; the git store
+  answers for every account with no VS Code window attached; `gh` is signed in
+  as each account; and nothing is in the container that the profile does not
+  declare ([Verifying](profiles.md#verifying)).
+- Any FAIL names its item and the problem, never a value, and the exit code is
+  non-zero.
 - There is no check whose failure is silent.
+- `make profile-diff PROFILE=<name>` lists what a push would add, change or
+  remove, by section and name, and changes nothing.
 
 Verify: every line prints PASS and the command exits 0.
 
@@ -402,14 +402,15 @@ Day to day:
 - Pause / resume the container: `make stop`, `make start` (the checkout survives
   either)
 - Refresh pushed credentials after a rotation or an SSO re-login:
-  `make push-creds` (`make up` does it too, plus its own engine checks)
+  `make push-creds PROFILE=<name>` (`make up` does it too, plus its own engine
+  checks)
 - Rebuild from scratch: `make rebuild` (credentials re-push automatically, see
   step 8)
 
 ## Pointing at the remote engine instead
 
-Steps 1 through 6 are unchanged: the manifest, the keychain items and the
-keybinding are properties of this machine, not of either engine.
+Steps 1 through 6 are unchanged: the profile's secrets, the keychain items and
+the keybinding are properties of this machine, not of either engine.
 
 From step 7 on, the remote route has a lifecycle of its own, described below.
 
@@ -937,31 +938,41 @@ make skills-install AGENT=claude SCOPE=runtime
   - The fragment's guard exports nothing past expiry rather than exporting stale
     values.
   - Fix: re-login the host's session if it lapsed
-    (`aws sso login --profile <profile>`), then run `make push-creds`, or
-    `make up`, which pushes as part of its normal work, and open a new shell.
+    (`aws sso login --profile <profile>`), then run
+    `make push-creds PROFILE=<name>`, or `make up`, which pushes as part of its
+    normal work, and open a new shell.
 
 - **A keychain item is missing.**
   - Symptom: `make push-creds` aborts with
     `cannot resolve <NAME> from the keychain source`, naming the keychain
     service and the command that failed.
   - The container is already built, so no rebuild is needed.
-  - Fix: `make creds-init` stores the item (the error message says so), then
-    re-run `make push-creds`.
+  - Fix: `make creds-init PROFILE=<name>` stores the item (the error message
+    says so), then re-run `make push-creds PROFILE=<name>`.
   - An item that exists with an empty password counts as missing; creds-init
     stores over it.
 
 - **The scanner blocked a commit.**
   - Symptom: pre-commit (or `make lint-secrets`) fails with a finding naming a
     hostcreds credential.
-  - `make lint-secrets` compares every scanned line against the real values
-    resolved from this machine's manifest, so a pasted fragment or an
-    accidentally committed value is caught even when it matches no generic
-    pattern.
+  - `make lint-secrets` compares every scanned line against the real values of
+    the keychain secrets of every profile under `GD_PROFILES_DIR`, so a pasted
+    fragment or an accidentally committed value is caught even when it matches
+    no generic pattern.
   - The finding never prints the value.
   - Fix: remove the value from what is being committed; it already lives in the
     keychain and travels by push, so nothing needs it in git.
   - There is no ignore list and no suppression annotation: a finding is either
     real, and fixed, or a suspected false positive requiring human review.
+
+- **The scanner stops on a secret it cannot read.**
+  - Symptom: pre-commit, the push hook or `make lint-secrets` fails naming a
+    profile and a secret whose keychain item cannot be read or is blank.
+  - Cause: `GD_PROFILES_DIR` is set, so the scanner compares every line against
+    the value of each keychain secret of each profile under it, and a scan that
+    could not read what it looks for does not say it found nothing.
+  - Fix: `make creds-init PROFILE=<name>` stores the missing item, then commit
+    again.
 
 - **A deploy refuses with "this plan replaces or destroys resources".**
   - Symptom: `make instance-deploy INSTANCE=<name>` stops before applying and

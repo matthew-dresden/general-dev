@@ -59,16 +59,15 @@ What that buys you, and why you would use it:
 **The make route, in the order they are run:**
 
 ```sh
-make init             # create the four gitignored config files from examples
-make creds-init       # store each keychain credential the hostcreds manifest names
+make init             # create the three gitignored config files from examples
+make creds-init PROFILE=<name>   # store each keychain secret the profile names
 make local            # point docker and VS Code at the local engine
-make build PROFILE=<name>        # build the container and run postCreate
-make push-creds PROFILE=<name>   # push every credential the manifest names
+make build PROFILE=<name>        # build, run postCreate, push the profile
 make exec PROFILE=<name>         # a shell inside the container
 ```
 
-Before `make build`, replace every `<PLACEHOLDER>` in the first three files
-`make init` created; what each value does is in
+Before `make build`, replace every `<PLACEHOLDER>` in the files `make init`
+created; what each value does is in
 [docs/environment-files.md](docs/environment-files.md).
 
 Once per machine rather than once per container:
@@ -330,9 +329,10 @@ clones under clones visible: the Definition section of
   - Claude Code installs the released plugin instead; see
     [docs/skills.md](docs/skills.md).
   - Symlinks, never copies.
-- `make verify-container` re-checks the pushed credentials inside the container:
-  fragment modes, the startup block, silent shell startup, and git and aws
-  reachability for whichever sources the manifest names.
+- `make verify-container PROFILE=<name>` re-checks inside the container each
+  item the profile declares, naming each failure and never a value, and
+  `make profile-diff PROFILE=<name>` lists what a push would add, change or
+  remove.
 - One remote engine per project under `remote-instances/`, matching the
   quick-start list's item per cloud: `make instance-init` scaffolds,
   `make instance-deploy` converges, `make instance-stop`/`make instance-start`
@@ -365,12 +365,12 @@ clones under clones visible: the Definition section of
   postcreate wrapper carries the SSM secret bootstrap. Nothing regenerates the
   directory, so changes here stay. (Provenance and license attribution:
   `NOTICE`.)
-- Rotating a credential is `make creds-init` plus `make push-creds`, never a
-  `shell.env` edit; after any `shell.env` change, re-run `make push-secrets` so
-  the remote copies match.
+- Rotating a credential is `make creds-init` plus `make push-creds` for the
+  profile, never a `shell.env` edit; after any `shell.env` change, re-run
+  `make push-secrets` so the remote copies match.
 - Credentials live only in the macOS keychain, git's own credential helper and
-  the AWS SSO session, all named in the gitignored hostcreds manifest, plus the
-  fragments `make push-creds` writes inside the container.
+  the AWS SSO session, all named by the profile, plus the fragments
+  `make push-creds` writes inside the container.
   - Parameter Store (`/devcontainer/<project>/…`) holds the credential-free
     `shell.env` and profile map for an EC2 engine; an azure engine's copies
     publish to the instance's own Key Vault instead, one vault per instance; a
@@ -382,9 +382,6 @@ clones under clones visible: the Definition section of
 
 - `.devcontainer/`: Devcontainer definition (image + features), postcreate
   setup, shared shell functions
-- `.devcontainer/hostcreds.map.json` (+ committed `.example`): Hostcreds
-  manifest, gitignored: every credential this machine pushes into the container,
-  named with its source
 - `.devcontainer/remote-docker/`: Remote engines, EC2 and azure: the transports
   (SSM forward, relay forward), certificate and secret entry points, instance
   config, see its [README](.devcontainer/remote-docker/README.md)

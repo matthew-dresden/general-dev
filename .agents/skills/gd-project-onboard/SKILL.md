@@ -1,7 +1,7 @@
 ---
 name: gd-project-onboard
 description: >-
-  Takes a fresh clone of this repository to ready-for-setup by creating the four
+  Takes a fresh clone of this repository to ready-for-setup by creating the three
   gitignored configuration files from their committed examples with make init,
   binds Shift+Enter with make keybindings, and ends by naming the env-setup
   skill for the chosen backend; configures nothing else itself.
@@ -23,10 +23,9 @@ re-renders an existing file, and re-rendering is `gd-env-setup-local`'s and
 
 - Create the private files
   - What this skill runs: `make init`
-  - Notes: Creates `shell.env`, `devcontainer-environment-variables.json`,
-    `.devcontainer/aws-profile-map.json` and the hostcreds manifest
-    `.devcontainer/hostcreds.map.json` from their examples. Never overwrites an
-    existing file.
+  - Notes: Creates `shell.env`, `devcontainer-environment-variables.json` and
+    `.devcontainer/aws-profile-map.json` from their examples. Never overwrites
+    an existing file.
 - Bind Shift+Enter
   - What this skill runs: `make keybindings`
   - Notes: Host-only; must run on this machine, not in a container. This step is
@@ -41,15 +40,15 @@ re-renders an existing file, and re-rendering is `gd-env-setup-local`'s and
 
 ## Checks
 
-- the four private files exist after `make init`
+- the three private files exist after `make init`
   - Prevents: every later skill that reads them failing on an absent file
-  - Failure message: one of the four paths `make init` creates is missing after
+  - Failure message: one of the three paths `make init` creates is missing after
     the run
   - Remedy: Re-run `make init` and report its output verbatim; if it exits
     non-zero, stop and name the error rather than creating any file by hand.
 - no private file is tracked by git
   - Prevents: identity or credential material entering version control
-  - Failure message: `git ls-files` lists one of the four paths
+  - Failure message: `git ls-files` lists one of the three paths
   - Remedy: Untrack it (`git rm --cached <path>`) exactly as
     `make lint-private`'s own failure output names; never add it to a gitignore
     exception.
@@ -71,5 +70,5 @@ re-renders an existing file, and re-rendering is `gd-env-setup-local`'s and
 - `gd-env-setup-local`, `gd-env-setup-remote`, `gd-env-setup-azure` and
   `gd-env-setup-gcp`: the interviews this skill hands off to, one per
   backend; they own what the files contain.
-- `gd-creds-setup`: the manifest `make init` creates is the manifest that
-  skill operates on.
+- `gd-creds-setup`: the credentials of a profile, which no private file holds,
+  are what that skill operates on.

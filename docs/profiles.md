@@ -191,13 +191,13 @@ which is always `keychain`, and the optional `service` and `account` labels that
 say which keychain item holds the value. A label is a non-empty string of
 printable characters with no quote.
 
-A name follows the credential name rules of [the credentials
-manifest](environment-files.md#the-manifest-schema): its grammar, because the
-name becomes a shell variable and a file name, and the reserved names it lists,
-because a credential with one would shadow something else at shell startup. A
-profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`, which are `gh`'s own
-variables and would override the accounts the profile signs `gh` in as. The
-manifest accepts those two. The same rules, in one place, check both.
+A name follows the [credential name
+rules](environment-files.md#credential-names-and-keychain-items): its grammar,
+because the name becomes a shell variable and a file name, and the reserved
+names it lists, because a credential with one would shadow something else at
+shell startup. A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`, which
+are `gh`'s own variables and would override the accounts the profile signs `gh`
+in as. The same page says which keychain item each secret is read from.
 
 ### `aws`
 
@@ -206,9 +206,11 @@ manifest accepts those two. The same rules, in one place, check both.
   required. It may be empty.
 - `output`: The CLI output format: `json`, `yaml`, `yaml-stream`, `text` or
   `table`. Required when `profiles` is not empty, and optional otherwise.
-- `export`: A list of profile names on the Mac whose sessions are exported into
-  the container, each once. It may be empty and need not name a profile this one
-  defines.
+- `export`: A list of at most one profile name on the Mac whose session is
+  exported into the container. Every exported session sets [the same three AWS
+  variables](environment-files.md#credential-names-and-keychain-items), so a
+  second profile would replace the first. It may be empty and need not name a
+  profile this one defines.
 
 `sso_start_url` is an `https` URL with a host. `sso_region` and `region` are AWS
 region names such as `us-east-1`. `account_id` is exactly twelve digits,
@@ -493,6 +495,38 @@ and that the include is the last thing in `~/.gitconfig`. Then it compares the
 container with the desired state: what the container holds and the profile does
 not declare is a finding, and so is a toggle that needs a rebuild.
 
+### Running it from make
+
+A target acts on one profile and one container, and runs a subcommand of
+`python3 -m devcontainer_config.cli` on this machine, given the profile file the
+selection found, the container of that profile and the user it runs as. The
+subcommand reaches the container with `docker exec` against the engine the
+target is aimed at, so the same command works on a local and a remote engine,
+and no value is ever on its command line.
+
+- `make push-creds PROFILE=<name>` is `profile-push`. It prints `wrote <item>`
+  and `removed <item>` for what it did, and names every failure with the item.
+  A build runs it as its last step on every engine, and `make up` runs it for a
+  container that exists. A value the keychain does not hold stops it, naming the
+  item and the command that stores it, `make creds-init PROFILE=<name>`.
+- `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
+  and the item for each check that holds to standard output, `FAIL`, the item
+  and the problem for each that does not to standard error, and the target
+  fails when any check failed.
+- `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
+  each entry the push would add (`+`), change (`~`) or remove (`-`), with its
+  section and name and nothing else, and changes nothing. A toggle that needs a
+  rebuild says so. When the container already matches it prints `the container
+  matches the profile <name>`.
+- `make creds-init PROFILE=<name>` prompts for each keychain secret of the
+  profile whose item is missing and stores it. It reads and writes nothing of
+  the container, and
+  [Host credentials](environment-files.md#host-credentials-hostcreds) describes
+  how it stores a value.
+
+A container that is not there stops the first three with the message of the other
+container targets, naming the profile.
+
 ## Checking a profile
 
 `make profile-check PROFILE_FILE=<path>` validates one `profile.json` by running
@@ -588,9 +622,10 @@ refuses, in this order:
   `HEAD`, has nothing to compare with, so it needs `FORCE=1` as well. A
   container records the ref of its profile, and a ref that does not describe
   the file the build read would be a false record. `--allow-unsaved` skips this
-  one refusal and no other. The make targets that only act on a container that
-  exists, such as `stop` and `exec`, pass it, because they read nothing from the
-  file; the ones that build or push from it do not.
+  one refusal and no other. The make targets that act on a container that exists
+  without changing it, such as `stop`, `exec`, `verify-container` and
+  `profile-diff`, pass it, because checking an edit before it is saved is the
+  point of the last two; the ones that build or push from the file do not.
 
 `python3 -m devcontainer_config.cli profile-list --local-context <context>`
 shows every profile with the state of its container, one line each, found on

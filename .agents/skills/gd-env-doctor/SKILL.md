@@ -33,7 +33,7 @@ configuration, secrets, container state and drift.
 Unlike `gd-instance-list` and `gd-env-setup-remote`, this skill takes no
 `INSTANCE=<name>` argument and asks nothing of its own: every check below reads
 whichever backend is currently active (`rdc_backend`, `docker context show`) and
-the hostcreds manifest of the checkout the run happens in. Delegating to
+the profile the run selects. Delegating to
 `gd-instance-list` can still surface engine's own one question (which instance,
 only when Section 4.1.1 resolution is ambiguous, and only on a remote backend);
 that question belongs to `gd-instance-list`, not to this skill, so it does not
@@ -129,12 +129,13 @@ place:
     false positive by design. `shell-env-line`, the other detector
     `source_detectors` builds, is excluded too: it needs a comparison source
     this scan is not a comparison against.
-  - Remedy: Name the manifest entry the value belongs to (the `hostcreds-value`
-    finding names the credential), add it to the hostcreds manifest and store it
-    with `make creds-init` (never on a command line), then delete the offending
+  - Remedy: Name the secret the value belongs to (the `hostcreds-value`
+    finding names the credential), add it to the secrets of the profile and
+    store it with `make creds-init PROFILE=<name>` (never on a command line),
+    then delete the offending
     `export` line from `shell.env` by hand (this skill never edits it) and
     re-run `gd-env-doctor` to confirm. `gd-creds-setup` owns this step: its Add
-    item (`## Invocation map`) is the same manifest-plus-creds-init flow. The
+    item (`## Invocation map`) is the same profile-plus-creds-init flow. The
     finding names only the variable and, via
     `gd_kit.secrets_scan.render_finding`, a redacted, safe-to-paste rendering of
     the match, never the value itself.
@@ -142,41 +143,41 @@ place:
 ### Secrets
 
 The hostcreds mechanism is the only credential path this skill checks: the
-manifest the checkout declares, the keychain items it names, and the
-credentials the container actually received. Every check names an exact
+secrets the profile declares, the keychain items they name, and the credentials
+the container actually received. Every check names an exact
 remedy, never a fallback: a credential that cannot be resolved fails
 `make push-creds` outright, and this skill reports that fact rather than
 probing a second store.
 
-- The hostcreds manifest loads
-  - Source: `devcontainer_config.hostcreds.load_manifest`, exercised read-only
-    by `creds-fragments --print-git-hosts`
-    (`python3 -m devcontainer_config.cli`, PYTHONPATH set to the plugin scripts
-    directory and `packages/gd-kit/src`)
-  - Remedy: A missing manifest is created by `make init` from its committed
-    example; a malformed one fails with a `ManifestError` naming the path and
-    every problem at once. Fix the manifest, then re-run `gd-env-doctor`.
-- Every keychain credential the manifest names exists
+- The profile loads
+  - Source: `gd_kit.profile.load_profile`, exercised read-only by
+    `make profile-check PROFILE_FILE=<path>`
+  - Remedy: An invalid profile fails with one line for each problem, naming the
+    file and the place in it; a missing one is named by the selection that
+    fails. Fix the profile, then re-run `gd-env-doctor`.
+- Every keychain secret the profile names exists
   - Source: One `security find-generic-password -w -s <service>` probe per
-    keychain entry, the identical argv `hostcreds.keychain_find_argv` builds
+    keychain secret, the identical argv `hostcreds.keychain_find_argv` builds
     (`>/dev/null`: presence only, never the value)
-  - Remedy: A missing item is a prompt away: run `make creds-init`, which
+  - Remedy: A missing item is a prompt away: run
+    `make creds-init PROFILE=<name>`, which
     prompts once per missing item, stores it and re-probes; then re-run
     `gd-env-doctor`.
-- Every manifest entry resolved and reached the container
-  - Source: `make verify-container` (the container-side check `make push-creds`
-    delivers: fragment modes, startup block, git and aws reachability)
+- Every item the profile declares reached the container
+  - Source: `make verify-container PROFILE=<name>` (the container-side check
+    `make push-creds` delivers: each file's mode and content, `gh` and the git
+    store for each account)
   - Remedy: A credential that failed to resolve failed `make push-creds` naming
-    itself and its remedy (an expired SSO session for `aws-export` entries,
-    remedied by `aws sso login`, or a missing keychain item, remedied by
-    `make creds-init`); fix it, re-push, then re-run `gd-env-doctor`. A
-    container is never shipped a subset of the manifest.
-- Every manifest name is a valid environment-variable identifier
-  - Source: Every `CredentialSpec.name` cross-checked against the identifier
-    rule `hostcreds.load_manifest` itself enforces
-  - Remedy: `load_manifest` rejects an invalid name outright with a
-    `ManifestError`, so a finding here can only fail alongside the manifest-load
-    finding above; rename the entry, then re-run `gd-env-doctor`.
+    itself and its remedy (an expired SSO session for `aws.export`, remedied by
+    `aws sso login`, or a missing keychain item, remedied by
+    `make creds-init PROFILE=<name>`); fix it, re-push, then re-run
+    `gd-env-doctor`. A container is never shipped a subset of the profile.
+- Every secret name is a valid environment-variable identifier
+  - Source: Every secret name cross-checked against the identifier rule the
+    profile loader itself enforces (`gd_kit.profile.secret_entry.name_problem`)
+  - Remedy: The profile loader rejects an invalid name outright with a problem
+    naming it, so a finding here can only fail alongside the profile-load
+    finding above; rename the secret, then re-run `gd-env-doctor`.
 
 ### Container state
 
@@ -370,13 +371,13 @@ CONFIGURATION
       ok
 
 SECRETS
-  the hostcreds manifest loads
+  the profile loads
       ok
-  every keychain credential the manifest names exists
+  every keychain secret the profile names exists
       ok
-  every manifest entry resolved and reached the container
+  every item the profile declares reached the container
       ok
-  every manifest name is a valid identifier
+  every secret name is a valid identifier
       ok
 
 CONTAINER STATE
@@ -473,7 +474,7 @@ command or skill invocation that fixes the condition instead.
   reference rather than restating, and the failure-semantics table this
   document's own `## Failure semantics` list instantiates.
 - The hostcreds mechanism (`devcontainer_config.hostcreds`,
-  `docs/environment-files.md`'s "Host credentials" section): the manifest
+  `docs/environment-files.md`'s "Host credentials" section): the secrets
   contract and value discipline `## Findings`' secrets group checks
   against.
 - Section 4.5: `verify`, `hostcreds` and `certs` are the only places a fact

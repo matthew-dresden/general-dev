@@ -125,7 +125,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   (never an instance, which stays behind `GATE-DESTROY`), and ends by reporting
   what was destroyed and what survived from a fresh post-operation read
 - gd-creds-setup: `gd-creds-setup` (creds-): asks which credential, manages the
-  hostcreds manifest and the keychain items it names entirely through
+  secrets of the profile and the keychain items they name entirely through
   `make creds-init` and `make push-creds` (never a value on a command line,
   never a value rendered into the conversation), verifies every store by
   re-reading the keychain rather than trusting the command's own exit code, and

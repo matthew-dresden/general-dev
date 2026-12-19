@@ -29,16 +29,17 @@ case applies before touching anything.
   - Notes: `creds-init` only prompts for items that do not exist yet, so the old
     item must go first. The `deleted:` line is the confirmation.
 - Store the replacement
-  - What this skill runs: `make creds-init`
+  - What this skill runs: `make creds-init PROFILE=<name>`
   - Notes: Prompts via getpass; `CREDS_INIT_ARGS='--stdin <NAME>'` feeds one
     value from stdin. The value rides stdin, never argv.
 - Re-push
-  - What this skill runs: `make push-creds`
+  - What this skill runs: `make push-creds PROFILE=<name>`
   - Notes: Fails the whole push naming any credential that cannot resolve; a
-    container is never shipped a subset of the manifest.
+    container is never shipped a subset of the profile.
 - Verify in the container
-  - What this skill runs: `make verify-container`
-  - Notes: Fragment modes, the startup block, git and aws reachability.
+  - What this skill runs: `make verify-container PROFILE=<name>`
+  - Notes: Each file's mode and content, `gh` and the git store for each
+    account.
 
 ## Checks
 
@@ -55,8 +56,7 @@ case applies before touching anything.
   - Remedy: Re-run `make creds-init`; a store is never trusted from `stored:`
     output alone.
 - the container exports the rotated value
-  - Prevents: the rotation reaching the manifest and keychain but not the
-    container
+  - Prevents: the rotation reaching the keychain but not the container
   - Failure message: `make verify-container` reports the credential missing or
     unreachable
   - Remedy: Fix per that target's own output, re-push, then re-verify; report
@@ -81,7 +81,7 @@ case applies before touching anything.
 
 ## Related skills
 
-- `gd-creds-setup`: the manifest and delivery contract this skill operates
+- `gd-creds-setup`: the profile and delivery contract this skill operates
   within; its `## Value handling` applies here verbatim.
 - `gd-creds-doctor`: the read-only verification this skill's final check
   reuses.

@@ -448,7 +448,7 @@ def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds
 
     secret_entry = profile_module("secret_entry")
 
-    assert "(environment-files.md#the-manifest-schema)" in text
+    assert "(environment-files.md#credential-names-and-keychain-items)" in text
     assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
     named = sorted(name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text)
     assert named == []
@@ -457,17 +457,19 @@ def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds
 def test_the_page_links_the_name_grammar_instead_of_restating_it() -> None:
     text = _squashed(_PAGE)
     grammar = profile_module("secret_entry").SECRET_NAME_GRAMMAR
-    manifest = _squashed(Path("docs") / "environment-files.md")
+    credentials = _squashed(Path("docs") / "environment-files.md")
 
     assert grammar not in text
-    assert f"`{grammar}`" in manifest
-    assert "(environment-files.md#the-manifest-schema)" in text
+    assert f"`{grammar}`" in credentials
+    assert "(environment-files.md#credential-names-and-keychain-items)" in text
 
 
-def test_the_manifest_schema_the_page_links_to_holds_the_reserved_names() -> None:
+def test_the_credential_rules_the_page_links_to_hold_the_reserved_names() -> None:
     page = _squashed(Path("docs") / "environment-files.md")
 
-    assert "#### The manifest schema" in _text(Path("docs") / "environment-files.md")
+    assert "#### Credential names and keychain items" in _text(
+        Path("docs") / "environment-files.md"
+    )
     assert "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
 
 

@@ -217,7 +217,7 @@ _SECRETS_FACTS: tuple[tuple[str, str], ...] = (
     ("single_list_of_credentials", "no second provider"),
     ("no_offline_store", "no offline store"),
     ("no_fallback_to_local_copy", "no fallback to a local copy"),
-    ("manifest_names_the_source_not_the_value", "no value is ever"),
+    ("profile_names_the_secret_not_the_value", "names and labels and never a value"),
     ("value_never_a_command_line_argument", "never accepted as a command-line argument"),
     ("value_never_reaches_the_process_table", "never reaches the process table"),
     ("local_engine_uses_sso_session", "developer's already-valid AWS SSO session"),

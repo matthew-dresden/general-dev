@@ -374,12 +374,12 @@ secrets, in both local and remote mode.
    - `ccd` / `ccdr` aliases: `claude-code` feature
    - `claude-settings.json` merged into `~/.claude/settings.json` (GLM endpoint,
      model tiers, `apiKeyHelper` reading `ZAI_API_KEY`): `claude-code` feature +
-     `jq` + a `ZAI_API_KEY` manifest entry
+     `jq` + a `ZAI_API_KEY` secret in the profile
    - opencode installed globally, `~/.config/opencode/opencode.json` written
      from `.devcontainer/opencode.json` (GLM 5.3 flagship + GLM 5.3 Flash; the
      z.ai key is injected at run time through `{env:ZAI_API_KEY}`, supplied by
-     the hostcreds startup block from a `ZAI_API_KEY` manifest entry): the node
-     feature + `jq`
+     the hostcreds startup block from a `ZAI_API_KEY` secret of the profile):
+     the node feature + `jq`
    - `tm-*` commands sourced into both shells: `tmux`
    - `resmon-disks.py` linked into `~/.local/bin` for postAttach: `python3`,
      required
@@ -489,15 +489,13 @@ The container holds no credential of its own until one is pushed to it.
 
 - postCreate sets `credential.helper store` and the SSH→HTTPS URL rewrite in
   `~/.gitconfig`.
-- Pushing is `make push-creds`'s job. `make up` runs it when the container
-  already exists, and `make build` leaves it to the command.
-- The push resolves every entry the hostcreds manifest names. The git half runs
-  only when an entry carries `"source": "git"`.
-- The git half is `devcontainer_config.gitcreds`. It reads this machine's
-  username rules for origin's host: `credential.https://github.com.username` for
-  the default account and `credential.https://github.com/<org>.username` per
-  organization. It asks this machine's helper, through `git credential fill`,
-  for the default account and for every account the rules name.
+- Pushing is `make push-creds`'s job, a profile's push
+  ([Pushing a profile](profiles.md#pushing-a-profile)). `make build` runs it as
+  its last step and `make up` runs it when the container already exists.
+- The git half is `devcontainer_config.gitcreds`. It asks this machine's helper,
+  through `git credential fill`, for each account the profile names, by name:
+  the default account and the account each organization routes to. This
+  machine's own `credential.*` settings are never read.
 - It writes one line per account to `~/.git-credentials` (mode 600) and
   nothing else. The username rules and `credential.helper store` in
   `~/.config/git/config` are written by [the profile
@@ -506,11 +504,11 @@ The container holds no credential of its own until one is pushed to it.
   `credential.helper` in `~/.gitconfig` on every attach. Git reads
   `~/.config/git/config` as part of the global scope, after `/etc/gitconfig` and
   before `~/.gitconfig`, and the extension leaves it alone.
-- The push proves the result twice before reporting success:
-  `git ls-remote origin` inside the container, then `git credential fill` for
-  every stored account with `REMOTE_CONTAINERS_IPC` removed, which is how a
+- The push proves the result before reporting success: `git credential fill`
+  for every stored account with `REMOTE_CONTAINERS_IPC` removed, which is how a
   detached process sees git.
-- `make verify-container` repeats both checks on demand, on either engine.
+- `make verify-container` repeats that check on demand, on either engine, with
+  the rest of what the profile declares.
 - A remote engine's first clone asks this machine for the credential by the
   whole origin URL, so the username rule for origin's organization picks the
   account.
@@ -1143,7 +1141,7 @@ Two halves, deliberately separate.
 ```mermaid
 flowchart LR
   subgraph laptop["laptop (the only place credentials resolve)"]
-    manifest["hostcreds.map.json\n(names sources, holds no values)"]
+    profile["profile secrets\n(names credentials, holds no values)"]
     keychain["macOS keychain"]
     gitcred["git credential helper"]
     sso["aws SSO session\n(aws configure export-credentials)"]
@@ -1154,9 +1152,9 @@ flowchart LR
     startup["shell startup block\nexports each named variable"]
   end
 
-  manifest -- "make creds-init stores\nwhat it names" --> keychain
-  manifest --> gitcred
-  manifest --> sso
+  profile -- "make creds-init stores\nwhat it names" --> keychain
+  profile --> gitcred
+  profile --> sso
   keychain & gitcred & sso -- "`make push-creds: resolve on the laptop,
       pipe over docker stdin
       (never on a command line)`" --> frag
@@ -1239,7 +1237,7 @@ shell.env in the container volume
 The credential half (hostcreds):
 
 ```text
-hostcreds.map.json (host)
+profile secrets and accounts (host)
     │
     ▼
 keychain / git credential fill /
@@ -1252,19 +1250,20 @@ one <NAME>.env fragment per credential at mode 0600, piped over
 docker exec stdin, never on an argument
     │
     ▼
-container: ~/.hostcreds/ (mode 700), fragments at mode 600; a git
-entry also seeds ~/.git-credentials; the startup block sources
+container: ~/.hostcreds/ (mode 700), fragments at mode 600; the
+accounts also seed ~/.git-credentials; the startup block sources
 every fragment
 ```
 
-- `.devcontainer/hostcreds.map.json` names each credential and its source; the
-  values themselves live only in the macOS keychain, git's own credential helper
-  and the developer's AWS SSO session.
-  - The container resolves nothing: `make push-creds`, which `make up` runs for
-    a container that exists, resolves every entry on the host and writes one
-    `<NAME>.env` fragment per credential into the container's `~/.hostcreds/`.
-  - Any entry that cannot be resolved aborts the push, so a container never
-    ships a subset of the manifest.
+- The `secrets` of the profile name each credential; the values themselves live
+  only in the macOS keychain, git's own credential helper and the developer's
+  AWS SSO session.
+  - The container resolves nothing: `make push-creds`, which `make build` runs
+    as its last step and `make up` runs for a container that exists, resolves
+    every value on the host and writes one `<NAME>.env` fragment per credential
+    into the container's `~/.hostcreds/`.
+  - Any value that cannot be resolved aborts the push before it writes anything,
+    so a container never ships a subset of the profile.
 - The push rides the active docker context, so it is identical on either engine:
   local and remote differ only in which context is active, and the fragments,
   the mode checks and the git seeding are byte-for-byte the same either way.
@@ -1273,24 +1272,23 @@ every fragment
   (rendered by `devcontainer_config.cli shell-block`, marker-guarded, required;
   the provisioning-flow list above marks it so).
   - Every shell afterwards sources each fragment in sorted order, exporting the
-    credential under its manifest name.
-  - An `aws-export` entry exports the three standard AWS variables plus the raw
-    document under the entry's own name (see environment-files.md), and past its
-    expiry prints one notice line on stderr naming `make push-creds` and exports
-    nothing.
+    credential under its secret name.
+  - An `aws.export` session exports the three standard AWS variables plus the
+    raw document under `AWS_EXPORT_<PROFILE>` (see environment-files.md), and
+    past its expiry prints one notice line on stderr naming `make push-creds`
+    and exports nothing.
 - A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
   container's own filesystem, not a volume, so a rebuilt container starts with
   none; the build that created it has already pushed a fresh set as its last
   step.
-  - `make verify-container` re-checks the whole state inside the container
-    (store and fragment modes, the startup block in both rc files, silent shell
-    startup, and `git ls-remote` / `aws sts get-caller-identity` for whichever
-    sources the manifest names), on either engine.
+  - `make verify-container` re-checks inside the container each item the profile
+    declares, and names what the container holds that the profile does not
+    ([Verifying](profiles.md#verifying)), on either engine.
 
-The full manifest reference (sources, labels, defaults, reserved names, the
-scanner integration) is `docs/environment-files.md`'s "Host credentials
-(hostcreds)" section; the ordered setup sequence, with a verification step after
-each stage, is `docs/environment-setup.md`.
+The full reference (credential names, keychain items, the scanner integration)
+is `docs/environment-files.md`'s "Host credentials (hostcreds)" section; the
+ordered setup sequence, with a verification step after each stage, is
+`docs/environment-setup.md`.
 
 ## devcontainer file contract
 
@@ -1301,7 +1299,7 @@ each stage, is `docs/environment-setup.md`.
   files from your answers).
   - After changing either, re-run `make push-secrets` so the remote copies
     match.
-- The four secret-file entries in `.gitignore` are committed here; any new
+- The three secret-file entries in `.gitignore` are committed here; any new
   private file joins them the same way.
 
 ## Plugin and skills

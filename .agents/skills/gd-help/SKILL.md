@@ -69,7 +69,7 @@ invocation map: each family's make targets, beside its members.
    or removing an instance): the instance- family, in that order.
 3. Goal is about a container's build, run, state or destruction: the
    container- family; verification before action.
-4. Goal mentions credentials, the keychain or the manifest: the creds-
+4. Goal mentions credentials, the keychain or the secrets: the creds-
    family; `gd-creds-doctor` when the question is "is it working".
 5. Goal mentions certificates or expiry: `gd-cert-lifecycle`.
 6. Goal is a red `make validate`: `gd-quality`.

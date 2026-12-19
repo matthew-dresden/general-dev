@@ -78,14 +78,14 @@ Toggles:
 
 Keys:
 
-- Both keys ride the gitignored hostcreds manifest like every credential: add an
-  entry named after the variable to `.devcontainer/hostcreds.map.json`, run
-  `make creds-init` to store it in the keychain, and `make push-creds` delivers
-  the fragment whose startup block exports it, never committed and never in
+- Both keys are secrets of the profile like every credential: add a secret
+  named after the variable to the profile, run `make creds-init PROFILE=<name>`
+  to store it in the keychain, and `make push-creds PROFILE=<name>` delivers the
+  fragment whose startup block exports it, never committed and never in
   `shell.env`. The postcreate warns, never fatally, when a toggle is 1 and its
   key variable (`ZAI_API_KEY` or `OPENROUTER_API_KEY`) is absent from the
-  environment, naming the toggle, the manifest fragment named after that
-  variable, and the `make push-creds` remedy.
+  environment, naming the toggle, the secret the profile has to declare, and
+  the `make push-creds` remedy.
 
 Limits and modalities:
 
@@ -181,10 +181,10 @@ Two MCP servers are deliberately absent from the shipped config:
 - `stripe`: it requires a Stripe account's secret key, an account-bound
   credential no committed value or parameter path here supplies.
 - `image-gen`: it requires an image-capable provider key of its own, and no
-  manifest entry or parameter path ships for it.
+  profile secret or parameter path ships for it.
 - Adding stripe back is one entry: add one `mcp` entry to the installed config
   through the per-user jq override (`.mcp.stripe = {...}` in
-  project-setup.local.sh), and its key as a hostcreds manifest entry.
+  project-setup.local.sh), and its key as a secret of the profile.
 
 ## The agent harness
 
@@ -286,7 +286,7 @@ What the seam is for, with the examples both files carry:
   one jq line.
 - Restore the gws state: copy a backup you keep outside the repository into
   `~/.config/gws`.
-- Provider keys never appear here: they ride the hostcreds manifest, never the
+- Provider keys never appear here: they are secrets of the profile, never the
   seam.
 
 ## Credential safety
@@ -300,23 +300,20 @@ The safety properties, each enforced rather than promised:
   `{env:...}` interpolations, both shipped provider blocks must carry exactly
   the documented variable, and a violation aborts the build instead of
   installing.
-- The live hostcreds manifest is gitignored (`make init` creates it from its
-  committed example, and the lint refuses to let it be tracked), so neither a
-  key value nor the live name list is committed.
+- A key value is never in a file of this repository or of the profile: the
+  profile names the secret and the keychain holds the value.
 - Fragments ride `docker exec` stdin at mode 0600, never a command line, and
-  `make verify-container` re-checks the fragment modes, the startup block and
-  silent shell startup inside the container.
+  `make verify-container` re-checks the fragment modes inside the container.
 
 A new operator's path, six commands:
 
 ```sh
-make init             # create the four gitignored config files from examples
+make init             # create the three gitignored config files from examples
                       # (replace the placeholders; add a ZAI_API_KEY and/or an
-                      # OPENROUTER_API_KEY entry per enabled provider)
-make creds-init       # store each keychain credential the manifest names
+                      # OPENROUTER_API_KEY secret per enabled provider)
+make creds-init PROFILE=<name>   # store each keychain secret the profile names
 make local            # point docker and VS Code at the local engine
-make build PROFILE=<name>        # build the container and run postCreate
-make push-creds PROFILE=<name>   # push every credential the manifest names
+make build PROFILE=<name>        # build, run postCreate, push the profile
 make exec PROFILE=<name>         # a shell inside the container
 ocd                   # open opencode
 ```

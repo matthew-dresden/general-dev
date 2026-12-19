@@ -13,9 +13,12 @@ states of the variable:
 - not set: no profile is read, nothing is asked of the keychain, and the report says
   `0 profiles`.
 
-A profile that is present but invalid, and a declared item that cannot be read or is blank, fail the
-scan naming the profile and the secret's name: a scan that could not read what it is looking for
-must not say it found nothing. No value is in any output.
+A profile that is present but invalid, a profile whose secrets cannot be read as credentials and a
+profiles folder that cannot be read fail the scan, naming the profile or the variable: that is
+structure, as a malformed manifest was. A declared secret whose keychain item cannot be read, or is
+blank, does not fail it. It is skipped and its label `<profile>/<NAME>` is named on the report line,
+because a scan's availability must not depend on live credentials: an item not stored yet, on a
+second machine or before `make creds-init`, must not block every commit. No value is in any output.
 """
 
 from __future__ import annotations
@@ -241,7 +244,32 @@ def test_a_profile_that_is_not_valid_fails_the_scan_naming_it(
     assert mac.calls == [], "every profile is read before any value is"
 
 
-def test_a_secret_that_cannot_be_read_fails_the_scan_naming_the_profile_and_the_secret(
+def test_a_profile_whose_secrets_cannot_be_read_as_credentials_fails_the_scan_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Structure, not availability: the profile is valid, and two of its names clash."""
+    root = a_repository(tmp_path)
+    mac = with_profiles(
+        tmp_path,
+        monkeypatch,
+        demo=changed(
+            fixture_document(),
+            (("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),
+            (("opencode", "providers"), []),
+        ),
+    )
+    stage_text(root, "README.md", "nothing sensitive here\n")
+
+    code = run_cli(monkeypatch, root, ["lint-secrets"])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "demo" in captured.err and "AWS_EXPORT_EXAMPLE_DEV" in captured.err
+    assert "hostcreds values" not in captured.out
+    assert mac.calls == []
+
+
+def test_a_secret_that_cannot_be_read_is_skipped_and_named_and_the_scan_still_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     root = a_repository(tmp_path)
@@ -252,16 +280,16 @@ def test_a_secret_that_cannot_be_read_fails_the_scan_naming_the_profile_and_the_
     code = run_cli(monkeypatch, root, ["lint-secrets"])
 
     captured = capsys.readouterr()
-    assert code == 1
-    assert "demo" in captured.err and "ZAI_API_KEY" in captured.err
-    assert "make creds-init PROFILE=demo" in captured.err, "the remedy is named"
-    assert "hostcreds values" not in captured.out
+    assert code == 0, captured.err
+    assert "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)\n" in captured.out
+    assert captured.err == ""
 
 
-def test_a_secret_whose_value_is_blank_fails_the_scan_naming_the_profile_and_the_secret(
+def test_a_secret_whose_value_is_blank_is_skipped_and_named_and_the_scan_still_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A blank value would match every line, or none: either way the scan says nothing true."""
+    """A blank value would match every line, or none: it is compared against nothing, and the
+    report says it was not."""
     root = a_repository(tmp_path)
     mac = with_profiles(tmp_path, monkeypatch, demo=fixture_document())
     mac.keychain["example-service"] = " "
@@ -269,9 +297,84 @@ def test_a_secret_whose_value_is_blank_fails_the_scan_naming_the_profile_and_the
 
     code = run_cli(monkeypatch, root, ["lint-secrets"])
 
-    err = capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)\n" in captured.out
+
+
+def test_the_secrets_that_can_be_read_are_still_compared_when_another_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = a_repository(tmp_path)
+    mac = with_profiles(tmp_path, monkeypatch, demo=fixture_document())
+    leaked = value_of(mac, "devcontainer/general-dev/EXAMPLE_API_TOKEN")
+    del mac.keychain["example-service"]
+    stage_text(root, "src/config.py", f"token = '{leaked}'\n")
+
+    code = run_cli(monkeypatch, root, ["lint-secrets"])
+
+    captured = capsys.readouterr()
     assert code == 1
-    assert "demo" in err and "ZAI_API_KEY" in err
+    assert "src/config.py:1: hostcreds credential value:" in captured.out
+    assert "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)\n" in captured.out
+    assert leaked not in captured.out + captured.err
+
+
+def test_an_unavailable_secret_is_named_for_each_profile_that_declares_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The item is asked of the keychain once, and the gap is named for every profile it is in."""
+    root = a_repository(tmp_path)
+    mac = with_profiles(tmp_path, monkeypatch, alpha=fixture_document(), beta=fixture_document())
+    del mac.keychain["example-service"]
+    stage_text(root, "README.md", "nothing sensitive here\n")
+
+    code = run_cli(monkeypatch, root, ["lint-secrets"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert (
+        "  hostcreds values: 1 (2 profiles, 2 unavailable: alpha/ZAI_API_KEY, beta/ZAI_API_KEY)\n"
+        in out
+    )
+    assert len(mac.calls) == 2, "two items, each asked once however many profiles name it"
+
+
+def test_a_range_scan_names_a_secret_it_could_not_read_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = a_repository(tmp_path)
+    mac = with_profiles(tmp_path, monkeypatch, demo=fixture_document())
+    del mac.keychain["example-service"]
+    commit_text(root, "README.md", "base\n", "base commit")
+    base = rev_parse(root, "HEAD")
+    commit_text(root, "README.md", "updated\n", "second commit")
+    tip = rev_parse(root, "HEAD")
+
+    code = run_cli(monkeypatch, root, ["lint-secrets", "--range", f"{base}..{tip}"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)\n" in out
+
+
+def test_no_value_reaches_the_report_when_a_secret_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Neither the value of the secret that was read nor what the keychain answered for the one it
+    could not give is printed."""
+    root = a_repository(tmp_path)
+    mac = with_profiles(tmp_path, monkeypatch, demo=fixture_document())
+    read = value_of(mac, "devcontainer/general-dev/EXAMPLE_API_TOKEN")
+    mac.keychain["example-service"] = " "
+    stage_text(root, "README.md", "nothing sensitive here\n")
+
+    code = run_cli(monkeypatch, root, ["lint-secrets"])
+
+    captured = capsys.readouterr()
+    assert code == 0
+    assert "unavailable: demo/ZAI_API_KEY" in captured.out
+    assert read not in captured.out + captured.err
 
 
 def test_a_profiles_directory_that_is_not_there_fails_the_scan_naming_the_variable(

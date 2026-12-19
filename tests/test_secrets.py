@@ -27,7 +27,7 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, Protocol
 
 import pytest
 from devcontainer_config.repo import find_root
@@ -693,6 +693,103 @@ def test_profile_secret_values_fails_when_the_folder_cannot_be_read(tmp_path: Pa
     assert mac.calls == []
 
 
+class _SecretsRead(Protocol):
+    """The part of `ProfileSecrets` the unavailable-secret cases read."""
+
+    @property
+    def values(self) -> tuple[tuple[str, str], ...]: ...
+
+    @property
+    def profile_count(self) -> int: ...
+
+    @property
+    def unavailable_names(self) -> tuple[str, ...]: ...
+
+
+def _read_secrets(folder: str, mac: object) -> _SecretsRead:
+    """The read of `folder`, failing the case, with the reason, when the scan refuses it."""
+    secrets = _import_secrets()
+    try:
+        found: _SecretsRead = secrets.profile_secret_values(folder, mac)
+    except _import_scan().SecretScanError as exc:
+        pytest.fail(f"a secret the keychain could not give failed the scan: {exc}")
+    return found
+
+
+def test_profile_secret_values_skips_a_secret_the_keychain_cannot_give_and_names_it(
+    tmp_path: Path,
+) -> None:
+    """A scan's availability must not depend on live credentials: an item not stored yet is
+    skipped, named by its label, and the secrets that can be read are still compared."""
+    mac, values = a_mac(keychain_project="general-dev")
+    del mac.keychain["example-service"]
+
+    found = _read_secrets(_profiles(tmp_path, demo=fixture_document()), mac)
+
+    assert dict(found.values) == {"demo/EXAMPLE_API_TOKEN": values["keychain-token"]}
+    assert found.unavailable_names == ("demo/ZAI_API_KEY",)
+    assert found.profile_count == 1
+
+
+def test_profile_secret_values_skips_a_blank_secret_and_names_it(tmp_path: Path) -> None:
+    """A blank value is a substring of nearly every line, so it is resolved away here, under the
+    same skip-and-name policy as an item that cannot be read."""
+    mac, values = a_mac(keychain_project="general-dev")
+    mac.keychain["example-service"] = "  "
+
+    found = _read_secrets(_profiles(tmp_path, demo=fixture_document()), mac)
+
+    assert dict(found.values) == {"demo/EXAMPLE_API_TOKEN": values["keychain-token"]}
+    assert found.unavailable_names == ("demo/ZAI_API_KEY",)
+
+
+def test_profile_secret_values_names_an_unavailable_item_for_every_profile_that_declares_it(
+    tmp_path: Path,
+) -> None:
+    """The item is asked of the keychain once, and the gap is named in each profile it is in."""
+    mac, _ = a_mac(keychain_project="general-dev")
+    del mac.keychain["example-service"]
+    documents = {"one": fixture_document(), "two": fixture_document()}
+
+    found = _read_secrets(_profiles(tmp_path, **documents), mac)
+
+    assert found.unavailable_names == ("one/ZAI_API_KEY", "two/ZAI_API_KEY")
+    assert len(mac.calls) == 2, "two items, each asked once however many profiles name it"
+
+
+def test_profile_secret_values_never_records_a_value_among_the_names_it_could_not_check(
+    tmp_path: Path,
+) -> None:
+    """The names are labels. What the keychain held, readable or blank, is in no name."""
+    mac, values = a_mac(keychain_project="general-dev")
+    mac.keychain["example-service"] = "   "
+
+    found = _read_secrets(_profiles(tmp_path, demo=fixture_document()), mac)
+
+    assert found.unavailable_names == ("demo/ZAI_API_KEY",), "the label and nothing else"
+    assert all(value not in " ".join(found.unavailable_names) for value in values.values())
+
+
+def test_profile_secret_values_fails_when_a_resolution_fails_for_a_reason_that_is_not_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a source command that failed is skipped. Any other failure is structure, and fails
+    the scan naming the secret and the profile, never narrowing it."""
+    secrets = _import_secrets()
+    hostcreds = importlib.import_module("devcontainer_config.hostcreds")
+    mac, _ = a_mac(keychain_project="general-dev")
+
+    def malformed(*_args: object, **_kwargs: object) -> None:
+        raise hostcreds.HostCredsError("a spec built by hand")
+
+    monkeypatch.setattr(hostcreds, "resolve", malformed)
+
+    with pytest.raises(_import_scan().SecretScanError, match="demo") as raised:
+        secrets.profile_secret_values(_profiles(tmp_path, demo=fixture_document()), mac)
+
+    assert "EXAMPLE_API_TOKEN" in str(raised.value)
+
+
 def test_run_staged_scan_still_flags_a_leak_staged_as_a_comment_into_shell_env_example(
     tmp_path: Path,
 ) -> None:
@@ -777,6 +874,20 @@ def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines()
             "  hostcreds values: 3 (2 profiles)",
             id="two-profiles",
         ),
+        pytest.param(
+            {"hostcreds_unavailable_names": ("demo/ZAI_API_KEY",)},
+            "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)",
+            id="one-unavailable",
+        ),
+        pytest.param(
+            {
+                "hostcreds_profile_count": 2,
+                "hostcreds_value_count": 0,
+                "hostcreds_unavailable_names": ("one/A_TOKEN", "two/B_TOKEN"),
+            },
+            "  hostcreds values: 0 (2 profiles, 2 unavailable: one/A_TOKEN, two/B_TOKEN)",
+            id="every-secret-unavailable",
+        ),
     ],
 )
 def test_the_hostcreds_line_says_how_many_values_and_profiles_were_compared(
@@ -804,6 +915,26 @@ def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> Non
         "  commits scanned: 1",
         "  hostcreds values: 0 (0 profiles)",
     ]
+
+
+def test_the_range_report_names_what_could_not_be_checked() -> None:
+    """A secret the keychain could not give narrows a range scan, so the report says which."""
+    secrets = _import_secrets()
+    report = secrets.RangeReport(
+        revision_range="a..b",
+        range_base="a",
+        commit_count=1,
+        findings=(),
+        full_history=False,
+        hostcreds_value_count=1,
+        hostcreds_profile_count=1,
+        hostcreds_unavailable_names=("demo/ZAI_API_KEY",),
+    )
+
+    assert (
+        "  hostcreds values: 1 (1 profile, 1 unavailable: demo/ZAI_API_KEY)"
+        in secrets.render_range_report(report).splitlines()
+    )
 
 
 def test_scan_range_flags_a_shell_env_line_added_in_history(tmp_path: Path) -> None:

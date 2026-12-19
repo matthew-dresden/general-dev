@@ -18,6 +18,16 @@ RD_CYAN=$'\033[0;36m'
 RD_BOLD=$'\033[1m'
 RD_RESET=$'\033[0m'
 
+# Sets PROJECT_NAME, the name every container, volume and label is named for, to the one
+# the project pins (devcontainer_config.repo.PROJECT_NAME) and never to the name of the
+# folder a checkout sits in, unless the caller already gave one. A caller runs this
+# itself and not inside a command substitution, so the assignment reaches the script.
+rd_set_project_name() {
+  [ -z "${PROJECT_NAME:-}" ] || return 0
+  PROJECT_NAME="$(PYTHONPATH="$RD_PYTHONPATH" python3 -c 'from devcontainer_config import repo; print(repo.PROJECT_NAME)')" \
+    || rd_die "the pinned project name could not be read from devcontainer_config.repo"
+}
+
 rd_log() { printf '%s[INFO]%s %s\n' "$RD_CYAN" "$RD_RESET" "$1"; }
 rd_ok() { printf '%s[DONE]%s %s\n' "$RD_GREEN" "$RD_RESET" "$1"; }
 
@@ -508,7 +518,7 @@ rd_docker_failed() {
         "Remove that container first, then retry:" \
         "  ${RD_BOLD}docker rm -f ${holder}${RD_RESET}" \
         "" \
-        "If it belongs to this project, ${RD_BOLD}make clean${RD_RESET} removes both in the right order."
+        "If it belongs to this project, ${RD_BOLD}make clean PROFILE=${PROFILE:-<name>}${RD_RESET} removes both in the right order."
       ;;
     *'is using its referenced image'* | *'image is being used by running container'*)
       holder="$(printf '%s' "$detail" | sed -n 's/.*container \([0-9a-f]\{6,\}\) is using its referenced image.*/\1/p')"
@@ -529,10 +539,10 @@ rd_docker_failed() {
     *'is not running'*)
       rd_fail "The container is not running, so nothing can be executed in it" \
         "Start it and retry:" \
-        "  ${RD_BOLD}make start${RD_RESET}" \
+        "  ${RD_BOLD}make start PROFILE=${PROFILE:-<name>}${RD_RESET}" \
         "" \
-        "If it will not start, ${RD_BOLD}make rebuild${RD_RESET} recreates it. On the remote engine" \
-        "that re-clones from origin, so run ${RD_BOLD}make check${RD_RESET} first."
+        "If it will not start, ${RD_BOLD}make rebuild PROFILE=${PROFILE:-<name>}${RD_RESET} recreates it. On the remote engine" \
+        "that re-clones from origin, so run ${RD_BOLD}make check PROFILE=${PROFILE:-<name>}${RD_RESET} first."
       ;;
     *'No such container'* | *'no such object'* | *'No such image'*)
       rd_fail "Docker does not have the object this command names" \
@@ -663,11 +673,11 @@ rd_devcontainer_up() {
     "  ${RD_BOLD}Command failed: docker build ...${RD_RESET}" \
     "      a step in the image build failed. It is the last error in the log above." \
     "      When a cached layer has gone stale under a changed feature or base image:" \
-    "      make rebuild-no-cache" \
+    "      make rebuild-no-cache PROFILE=${PROFILE:-<name>}" \
     "" \
     "  ${RD_BOLD}a postCreate, onCreate or postStart command${RD_RESET}" \
     "      the image is fine and a command in .devcontainer exited non-zero. Its own" \
-    "      output is above, before the stack trace. Fix it, then: make rebuild" \
+    "      output is above, before the stack trace. Fix it, then: make rebuild PROFILE=${PROFILE:-<name>}" \
     "" \
     "  ${RD_BOLD}no space left on device${RD_RESET}" \
     "      the engine is full. Reclaim space with: docker system prune" \

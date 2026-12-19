@@ -68,7 +68,8 @@ def _targets_reaching_the_remote_engine() -> set[str]:
 
     Either directly, through `CONTAINER_FLEET_DISPATCH` -- the define the
     container targets' fleet forms share, whose expansion invokes
-    `$(CONTAINER_SH)` once per engine -- or by resolving in the recipe
+    `$(CONTAINER_SH)` once per engine -- or through `CONTAINER_FOR_PROFILE`,
+    the define the other container targets share, or by resolving in the recipe
     itself: a recipe that calls `rd_resolve_instance` acts on one named
     instance whatever it does next (kind-check, cli call, engine teardown),
     which is the instance-scoping this file's docstring defines. A recipe
@@ -82,6 +83,7 @@ def _targets_reaching_the_remote_engine() -> set[str]:
         if any(
             re.search(r"\$\((CONTAINER_SH|SECRETS_SH|CERTS_SH)\)", line)
             or "$(call CONTAINER_FLEET_DISPATCH," in line
+            or "$(call CONTAINER_FOR_PROFILE," in line
             or "rd_resolve_instance" in line
             for line in lines
         )
@@ -91,10 +93,11 @@ def _targets_reaching_the_remote_engine() -> set[str]:
 def _targets_accepting_instance() -> set[str]:
     """Targets whose recipe passes INSTANCE through, directly or via the dispatcher.
 
-    `CONTAINER_FLEET_DISPATCH` carries `INSTANCE="$(INSTANCE)"` into every
-    engine iteration itself, so a recipe calling it accepts an instance
-    exactly as a recipe naming `$(CONTAINER_SH)` with an explicit
-    `INSTANCE="$(INSTANCE)"` does. An in-recipe `rd_resolve_instance` call
+    `CONTAINER_FLEET_DISPATCH` and `CONTAINER_FOR_PROFILE` carry
+    `INSTANCE="$(INSTANCE)"` into every run of the script themselves, so a
+    recipe calling either accepts an instance exactly as a recipe naming
+    `$(CONTAINER_SH)` with an explicit `INSTANCE="$(INSTANCE)"` does. An
+    in-recipe `rd_resolve_instance` call
     accepts one too: the resolver reads INSTANCE from its environment.
     """
     return {
@@ -103,6 +106,7 @@ def _targets_accepting_instance() -> set[str]:
         if any(
             'INSTANCE="$(INSTANCE)"' in line
             or "$(call CONTAINER_FLEET_DISPATCH," in line
+            or "$(call CONTAINER_FOR_PROFILE," in line
             or "rd_resolve_instance" in line
             for line in lines
         )

@@ -81,7 +81,7 @@ def test_target_is_declared_phony(target: str) -> None:
 
 
 def test_exec_target_delegates_to_container_sh() -> None:
-    assert "$(CONTAINER_SH) exec" in _recipe("exec"), (
+    assert "$(call CONTAINER_FOR_PROFILE,exec," in _recipe("exec"), (
         "make exec must delegate to container.sh rather than duplicating docker exec logic"
     )
 

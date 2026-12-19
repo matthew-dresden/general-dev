@@ -6,7 +6,7 @@ engine -- the local engine plus every configured instance -- with RDC_ALL
 exported so container.sh takes every project container on that engine
 instead of refusing ambiguity. clean's fleet form is gated behind
 CONFIRM=destroy at the Makefile, mirroring instance-destroy and
-bucket-delete, and CONTAINER alongside ALL is refused everywhere, the same
+bucket-delete, and PROFILE alongside ALL is refused everywhere, the same
 one-or-the-other rule INSTANCE and ALL enforce.
 
 Also pinned here: the teardown image guard. Several containers of this
@@ -17,12 +17,14 @@ after the container's removal, so it cannot count the container being torn
 down.
 
 Static pins over the script and Makefile text, the approach
-`tests/test_named_build.py` and `tests/test_container_verify.py` take:
-no docker in this file (AC-TEST-004).
+`tests/test_container_verify.py` takes: no docker in this file (AC-TEST-004).
+The selection behavior itself runs under stand-ins in
+`tests/test_profile_selection.py`.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -51,11 +53,11 @@ def _function_body(name: str, text: str) -> str:
 
 
 def test_fleet_selection_takes_every_project_container(container_text: str) -> None:
-    """RDC_ALL widens the single-container contract; CONTAINER alongside it is refused."""
+    """RDC_ALL widens the single-container contract; PROFILE alongside it is refused."""
     body = _function_body("rdc_selected_ids", container_text)
     assert "RDC_ALL:-0" in body
     assert "rdc_container_ids" in body, "the fleet path reads the same label the single path does"
-    assert "pass CONTAINER=<name> or ALL=1, not both" in body
+    assert "pass PROFILE=<name> or ALL=1, not both" in body
 
 
 def test_every_acting_target_selects_through_the_fleet_aware_helper(
@@ -94,7 +96,7 @@ def test_every_fleet_target_dispatches_through_the_shared_define(
     """One dispatcher owns the loop; six thin recipes call it by subcommand name."""
     assert "define CONTAINER_FLEET_DISPATCH" in makefile_text
     for target in _FLEET_TARGETS:
-        assert f"$(call CONTAINER_FLEET_DISPATCH,{target})" in makefile_text, (
+        assert re.search(rf"\$\(call CONTAINER_FLEET_DISPATCH,{target}[,)]", makefile_text), (
             f"the {target} recipe must dispatch through the shared fleet define"
         )
 
@@ -115,11 +117,11 @@ def test_the_fleet_loop_covers_local_plus_every_configured_engine(
     )
 
 
-def test_the_fleet_refuses_container_alongside_all(makefile_text: str) -> None:
+def test_the_fleet_refuses_profile_alongside_all(makefile_text: str) -> None:
     start = makefile_text.index("define CONTAINER_FLEET_DISPATCH")
     end = makefile_text.index("endef", start)
     define = makefile_text[start:end]
-    assert "pass CONTAINER=<name> or ALL=1, not both" in define
+    assert "pass PROFILE=<name> or ALL=1, not both" in define
 
 
 def test_fleet_teardown_is_gated_behind_confirm_destroy(makefile_text: str) -> None:

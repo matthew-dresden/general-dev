@@ -190,14 +190,13 @@ jobs:
               ;;
           esac
 
-      # No container was ever built on the ci engine: both targets take the
+      # No container was ever built on the ci engine: status takes the
       # no-container branch and must exit 0.
-      - name: status and clean on the empty engine
+      - name: status on the empty engine
         shell: bash
         run: |
           set -euo pipefail
           make status ENGINE=ci
-          make clean ENGINE=ci
 
       - name: connect-stop
         shell: bash

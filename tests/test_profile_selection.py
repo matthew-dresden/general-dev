@@ -406,6 +406,24 @@ def test_an_instance_that_names_another_engine_than_the_profile_fails(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
+def test_a_build_gives_the_container_the_labels_selection_finds_it_by(tmp_path: Path) -> None:
+    """The container a build creates is selected by the targets after it, so it carries the labels.
+
+    `devcontainer up` is told both id-labels. The stand-in refuses the build, which ends the run
+    before it reaches anything that reads a credential, and what it was given is what is asserted.
+    """
+    kit = StubKit(tmp_path)
+    root = _profiles(tmp_path, PROFILE)
+    kit.devcontainer.answer("up", returncode=1, stderr="the stand-in refuses to build\n")
+
+    _make(kit, tmp_path, "build", f"PROFILE={PROFILE}", GD_PROFILES_DIR=str(root))
+
+    (up,) = [call.argv for call in kit.devcontainer.calls() if call.argv[:1] == ("up",)]
+    labels = [up[position + 1] for position, token in enumerate(up) if token == "--id-label"]
+    assert PROJECT_LABEL.removeprefix("label=") in labels
+    assert f"{PROFILE_LABEL_PREFIX.removeprefix('label=')}{PROFILE}" in labels
+
+
 def _one_container(kit: StubKit, state: str = "exited") -> None:
     kit.docker.answer("ps", "-aq", stdout="id-1\n")
     kit.docker.answer("inspect", "id-1", "{{.State.Status}}", stdout=f"{state}\n")
@@ -552,7 +570,7 @@ def test_all_runs_the_fleet_loop_with_rdc_all_and_no_profile(tmp_path: Path, tar
         assert seen["PROFILE"] == UNSET, "the fleet form selects no profile"
 
 
-@pytest.mark.parametrize("target", [name for name in FLEET_TARGETS if name != "status"])
+@pytest.mark.parametrize("target", FLEET_TARGETS)
 def test_all_is_refused_together_with_a_profile(tmp_path: Path, target: str) -> None:
     kit = StubKit(tmp_path)
     root = _profiles(tmp_path, PROFILE)
@@ -592,7 +610,7 @@ def test_all_selects_by_the_project_label_alone(tmp_path: Path, target: str) -> 
     kit = StubKit(tmp_path)
     _two_labeled_containers(kit)
 
-    done = _make(kit, tmp_path, target, "ALL=1", "ENGINE=local")
+    done = _make(kit, tmp_path, target, "ALL=1")
 
     assert done.returncode == 0, done.stderr
     queries = [argv for argv in _ps_calls(kit) if "-aq" in argv]

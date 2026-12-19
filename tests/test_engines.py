@@ -1095,7 +1095,7 @@ def test_engine_remove_cli_refuses_while_a_container_exists(
 
     captured = capsys.readouterr()
     assert exit_code == 1
-    assert f"make clean ENGINE={name}" in captured.err
+    assert "make clean PROFILE=<name>" in captured.err
     assert stopper.calls == []
     assert instances.engine_manifest_path(root, name).is_file()
 

@@ -487,9 +487,8 @@ The container side mirrors both shapes.
 - The lifecycle targets take `ALL=1` for the fleet form, one engine after the
   other, fail-fast on the first that cannot answer; `make clean ALL=1`
   additionally requires `CONFIRM=destroy`.
-- `make build NAME=x` (or `make up NAME=x`) names the container at creation
-  instead of leaving the `<repo>-<devcontainerId>` default for a later
-  `make rename`.
+- The targets that act on one container take `PROFILE=<name>`; `make status`
+  and `make list-containers` need none.
 
 ### The ssh engine path
 

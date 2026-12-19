@@ -94,10 +94,10 @@ volumes a second way:
    absence. When more than one container carries the project's label,
    `make status` prints one block per id it finds (`container.sh:230-240`),
    and this skill cannot name a single container, image and volume set for
-   `## Confirmation` until `CONTAINER=<name>` disambiguates which one,
-   the same requirement `rdc_require_container` (`container.sh:144-179`)
-   already enforces for `rdc_clean` itself, reused here rather than a
-   second resolution scheme (Section 3.3's own `CONTAINER=` support).
+   `## Confirmation` until `PROFILE=<name>` names the profile whose
+   container is meant, the same requirement `rdc_require_container`
+   (`container.sh:144-179`) already enforces for `rdc_clean` itself,
+   reused here rather than a second resolution scheme.
 2. **What will be destroyed.** Once a container exists, `make status`'s own
    `Container`, `Image` and `Volumes` lines are this half of the inventory
    as-is: the `Volumes` line is already the *private* volumes alone, since

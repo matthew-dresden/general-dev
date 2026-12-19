@@ -125,8 +125,8 @@ def _target_prerequisites_map(makefile_text: str) -> dict[str, set[str]]:
 def _target_names_from_column(column: str) -> list[str]:
     """Every target name a help row's first column names.
 
-    `"make start / stop"` -> `["start", "stop"]`; `"make rename NAME=x"` ->
-    `["rename"]`; a column that does not open with `"make "` (an `OPTIONS` or
+    `"make start / stop"` -> `["start", "stop"]`; `"make build PROFILE=<name>"` ->
+    `["build"]`; a column that does not open with `"make "` (an `OPTIONS` or
     `PREREQUISITES` row) -> `[]`.
     """
     if not column.startswith("make "):

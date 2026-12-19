@@ -230,10 +230,13 @@ def test_makefile_delegates_push_creds_and_verify_container_to_container_sh() ->
     text = _makefile_text()
     push = re.search(r"^push-creds:\n((?:\t.*\n)+)", text, re.MULTILINE)
     assert push is not None, "no push-creds target in the Makefile"
-    assert "$(CONTAINER_SH) push-creds" in push.group(1)
+    assert "$(call CONTAINER_FOR_PROFILE,push-creds)" in push.group(1)
     verify = re.search(r"^verify-container:\n((?:\t.*\n)+)", text, re.MULTILINE)
     assert verify is not None, "no verify-container target in the Makefile"
-    assert 'INSTANCE="$(INSTANCE)" $(CONTAINER_SH) verify' in verify.group(1)
+    assert "$(call CONTAINER_FOR_PROFILE,verify," in verify.group(1)
+    assert 'INSTANCE="$(INSTANCE)" $(3) $(CONTAINER_SH) $(1)' in text, (
+        "the define both targets call runs the script with the caller's INSTANCE"
+    )
     assert "push-git-creds" not in text, "the old target must be replaced, not kept beside"
 
 

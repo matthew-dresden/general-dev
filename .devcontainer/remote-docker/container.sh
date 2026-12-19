@@ -13,7 +13,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 rd_load_config
 
 REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
-: "${PROJECT_NAME:=$(basename "$REPO_ROOT")}"
+rd_set_project_name
 # 'vscode' is the Dev Containers extension's engine-wide server cache, mounted
 # at /vscode into containers the extension creates itself; it belongs to every
 # project on the engine, not this one.
@@ -144,43 +144,48 @@ rdc_require_docker() {
     "Fix     ${RD_BOLD}$(rd_line 2 "$diagnosis")${RD_RESET}"
 }
 
+# docker ps over this project's containers, which carry the pinned project label, narrowed to
+# the selected profile's container when PROFILE is set. Every query that selects a container
+# goes through here, so none selects a different set from the others. A profile owns one
+# container on an engine, named for it, so the narrowed set is that one.
+rdc_ps() {
+  local filters=(--filter "label=devcontainer.project=${PROJECT_NAME}")
+  [ -z "${PROFILE:-}" ] || filters+=(--filter "label=devcontainer.profile=${PROFILE}")
+  rd_docker ps "$@" "${filters[@]}"
+}
+
 rdc_container_ids() {
-  rd_docker ps -aq --filter "label=devcontainer.project=${PROJECT_NAME}"
+  rdc_ps -aq
+}
+
+# A make command that names the selected profile, for a remedy to quote: the profile this run
+# acts on when there is one, a placeholder when the run has none.
+rdc_make() {
+  printf 'make %s PROFILE=%s' "$1" "${PROFILE:-<name>}"
 }
 
 rdc_require_container() {
   local ids count context
   context="$(docker context show 2> /dev/null || printf 'unknown')"
-  if [ -n "${CONTAINER:-}" ]; then
-    docker inspect -f '{{.Id}}' "$CONTAINER" 2> /dev/null \
-      || rd_fail "There is no container named '${CONTAINER}' on context '${context}'" \
-        "CONTAINER selects an instance by name or id, and nothing here answers to that one." \
-        "" \
-        "What this engine has:  ${RD_BOLD}make status${RD_RESET}" \
-        "" \
-        "Containers built on the other engine are invisible from here; switch with" \
-        "${RD_BOLD}make local${RD_RESET} or ${RD_BOLD}make remote${RD_RESET} if you are pointed at the wrong one."
-    return 0
-  fi
   ids="$(rdc_container_ids)" || exit $?
-  [ -n "$ids" ] || rd_fail "No container for project '${PROJECT_NAME}' exists on context '${context}'" \
+  [ -n "$ids" ] || rd_fail "No container for profile '${PROFILE:-<none>}' exists on context '${context}'" \
     "Build one:" \
-    "  ${RD_BOLD}make up${RD_RESET}      builds it, starts it and opens it" \
-    "  ${RD_BOLD}make build${RD_RESET}   builds it and stops there" \
+    "  ${RD_BOLD}$(rdc_make up)${RD_RESET}      builds it, starts it and opens it" \
+    "  ${RD_BOLD}$(rdc_make build)${RD_RESET}   builds it and stops there" \
     "" \
-    "If you expected one to be here already, it may be on the other engine:" \
-    "${RD_BOLD}make local${RD_RESET} or ${RD_BOLD}make remote${RD_RESET}, then ${RD_BOLD}make status${RD_RESET}."
+    "If you expected one to be here already, it may be on another engine or built from another" \
+    "profile. Every container of this project, with its profile and engine:" \
+    "  ${RD_BOLD}make list-containers${RD_RESET}"
   count="$(printf '%s\n' "$ids" | wc -l | tr -d ' ')"
   if [ "$count" -gt 1 ]; then
-    rd_fail "${count} instances of '${PROJECT_NAME}' exist, so this cannot act on one of them" \
-      "Every instance of a repository carries the same project label, and picking for you" \
-      "could stop or destroy the wrong checkout." \
+    rd_fail "${count} containers of profile '${PROFILE:-<none>}' exist, so this cannot act on one of them" \
+      "A profile owns one container on an engine, named for it. More than one carries its labels" \
+      "when one was built by hand or by an older release, and picking for you could stop or" \
+      "destroy the wrong one." \
       "" \
-      "$(docker ps -a --filter "label=devcontainer.project=${PROJECT_NAME}" \
-        --format '{{.Names}}  [{{.State}}]  {{.CreatedAt}}')" \
+      "$(rdc_ps -a --format '{{.Names}}  [{{.State}}]  {{.CreatedAt}}')" \
       "" \
-      "Name the one you mean:" \
-      "  ${RD_BOLD}make ${RDC_COMMAND:-<target>} CONTAINER=<name>${RD_RESET}"
+      "Remove the extra ones:  ${RD_BOLD}docker rm -f <name>${RD_RESET}"
   fi
   printf '%s\n' "$ids"
 }
@@ -250,103 +255,38 @@ rdc_status() {
 
   ids="$(rdc_container_ids)"
   if [ -z "$ids" ]; then
-    printf '\033[1mContainer\033[0m      none, create with Dev Containers: Clone Repository in Container Volume...\n\n'
+    printf '\033[1mContainer\033[0m      none, create one with: %s\n\n' "$(rdc_make build)"
     return 0
   fi
-  local name state image volumes
+  local name state image volumes profile
   for id in $ids; do
     name="$(rdc_container_name "$id")"
     state="$(rdc_container_state "$id")"
     image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
+    profile="$(rd_docker inspect "$id" --format '{{index .Config.Labels "devcontainer.profile"}}')"
     volumes="$(rdc_project_volumes "$id" | tr '\n' ' ')"
     printf '\n\033[1mContainer\033[0m      %s  [%s]\n' "$name" "$state"
+    printf '\033[1mProfile\033[0m        %s\n' "${profile:-none, built before profiles}"
     printf '\033[1mImage\033[0m          %s\n' "$image"
     printf '\033[1mVolumes\033[0m        %s\n' "$volumes"
   done
   printf '\n'
 }
 
-# NAME, when set, is the name build/up/rename gives the container. Docker
-# accepts [a-zA-Z0-9][a-zA-Z0-9_.-]* and nothing else, so anything outside
-# that shape is refused here, before any build runs, rather than
-# surfacing as docker's own error after minutes of image build. A name
-# another container already answers to is refused the same way: renaming
-# onto it would steal the name the other container is running under.
-rdc_validate_requested_name() {
-  [ -n "${NAME:-}" ] || return 0
-  local filtered invalid=0
-  case "$NAME" in
-    [a-zA-Z0-9]*) ;;
-    *) invalid=1 ;;
-  esac
-  filtered="$(printf '%s' "$NAME" | tr -cd 'a-zA-Z0-9_.-')"
-  [ "$filtered" = "$NAME" ] || invalid=1
-  [ "$invalid" -eq 0 ] || rd_fail "NAME '${NAME}' is not a name docker accepts" \
-    "A container name starts with a letter or digit and continues with letters," \
-    "digits, underscores, dots or hyphens." \
-    "" \
-    "Pick a name matching that shape, or drop NAME to keep the generated" \
-    "<${PROJECT_NAME}>-<devcontainerId> name."
-  # The collision probe is plain docker, quiet, never rd_docker: an unused
-  # name -- the normal, expected answer here -- is docker exiting non-zero,
-  # and rd_docker's translator would report that as a failure and end the
-  # whole run before the build this check guards ever started. The dispatch
-  # prelude exports DOCKER_CONTEXT under ENGINE, so this probes the engine
-  # the run addresses, the same way rdc_require_container's named branch does.
-  if docker inspect -f '{{.Id}}' "$NAME" 2> /dev/null; then
-    rd_fail "A container named '${NAME}' already exists on this engine" \
-      "Two containers cannot share a name, and renaming this one onto it would" \
-      "leave the other one unaddressable." \
-      "" \
-      "What this engine has:  ${RD_BOLD}make status${RD_RESET}" \
-      "Pick another name, or make rename NAME=<other> to rename the existing one."
-  fi
-}
-
-# The NAME= half of build/up: give a just-created (or just-started) container
-# the requested name, treating already-named as success so repeated
-# 'make up NAME=x' is idempotent. Unset NAME changes nothing. Validation
-# runs only when a rename is actually needed; the collision check would
-# otherwise fire on the container that already carries the name.
-rdc_apply_requested_name() {
-  [ -n "${NAME:-}" ] || return 0
-  local id name
-  id="$(rdc_require_container)"
-  name="$(rdc_container_name "$id")"
-  [ "$name" != "$NAME" ] || { rd_ok "container is named '${NAME}'"; return 0; }
-  rdc_validate_requested_name
-  rd_docker rename "$id" "$NAME" > /dev/null
-  rd_ok "container named '${NAME}' (was '${name}')"
-}
-
-rdc_rename() {
-  local id old
-  [ -n "${NAME:-}" ] || rd_die "NAME is required, e.g.: make rename NAME=general-dev-review"
-  id="$(rdc_require_container)"
-  old="$(rdc_container_name "$id")"
-  # Before the validator's collision check, which would otherwise report the
-  # container's own name as a collision with a misleading remedy.
-  [ "$old" != "$NAME" ] || rd_die "container is already named '${NAME}'"
-  rdc_validate_requested_name
-  rd_docker rename "$id" "$NAME"
-  rd_ok "renamed ${old} -> ${NAME}"
-}
-
 # Container selection for the acting targets. The default is the
-# single-container contract rdc_require_container owns: exactly one project
-# container on this engine, CONTAINER=<name> to pick it when several clones
-# put more than one here. RDC_ALL (make's ALL=1) is the fleet form: every
-# container the project label owns on this engine, and CONTAINER alongside
-# it is refused, the same one-or-the-other rule the instance targets
-# enforce for INSTANCE and ALL.
+# single-container contract rdc_require_container owns: exactly one container
+# of this profile on this engine. RDC_ALL (make's ALL=1) is the fleet form:
+# every container the project label owns on this engine, whatever its
+# profile, and PROFILE alongside it is refused, the same one-or-the-other
+# rule the instance targets enforce for INSTANCE and ALL.
 rdc_selected_ids() {
   if [ "${RDC_ALL:-0}" != "1" ]; then
     rdc_require_container
     return 0
   fi
-  [ -z "${CONTAINER:-}" ] || rd_fail "pass CONTAINER=<name> or ALL=1, not both" \
+  [ -z "${PROFILE:-}" ] || rd_fail "pass PROFILE=<name> or ALL=1, not both" \
     "ALL=1 already acts on every container this project owns on this engine, so" \
-    "naming one alongside it would narrow a run that asked to be broad."
+    "naming a profile alongside it would narrow a run that asked to be broad."
   local ids context
   context="$(docker context show 2> /dev/null || printf 'unknown')"
   ids="$(rdc_container_ids)"
@@ -385,7 +325,7 @@ rdc_stop_one() {
   fi
   rd_log "stopping $(rdc_container_name "$id")..."
   rd_docker stop "$id" > /dev/null
-  rd_ok "$(rdc_container_name "$id") stopped, its volumes are untouched; 'make start' resumes it"
+  rd_ok "$(rdc_container_name "$id") stopped, its volumes are untouched; '$(rdc_make start)' resumes it"
 }
 
 rdc_stop() {
@@ -427,7 +367,7 @@ rdc_check_one() {
     "the container, then retry:"
     "  ${RD_BOLD}docker exec -u ${CONTAINER_USER} $(rdc_container_name "$id") git -C ${CONTAINER_WORKSPACE} push${RD_RESET}"
     ""
-    "Or destroy it deliberately:  ${RD_BOLD}make clean FORCE=1${RD_RESET}"
+    "Or destroy it deliberately:  ${RD_BOLD}$(rdc_make clean) FORCE=1${RD_RESET}"
   )
   rd_fail "The volume holds work that exists nowhere else" "${lines[@]}"
 }
@@ -453,11 +393,11 @@ rdc_branch_missing_on_origin() {
     "" \
     "${RD_BOLD}Push this branch${RD_RESET} and build from it:" \
     "    git push -u origin ${branch}" \
-    "    make up" \
+    "    $(rdc_make up)" \
     "" \
     "${RD_BOLD}Or switch to ${default_branch}${RD_RESET} and build from that instead:" \
     "    git checkout ${default_branch}" \
-    "    make up"
+    "    $(rdc_make up)"
 }
 
 rdc_workspace_volume() {
@@ -491,7 +431,7 @@ rdc_build_prereqs() {
       "Push them:" \
       "  ${RD_BOLD}git push origin ${branch}${RD_RESET}" \
       "" \
-      "Or build without them, deliberately:  ${RD_BOLD}make build FORCE=1${RD_RESET}"
+      "Or build without them, deliberately:  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
   fi
 
   local dirty_config
@@ -503,7 +443,7 @@ rdc_build_prereqs() {
       "The build reads this config from here but clones the checkout from origin, so" \
       "the container would not contain the config that built it." \
       "" \
-      "Commit and push, or build deliberately anyway:  ${RD_BOLD}make build FORCE=1${RD_RESET}"
+      "Commit and push, or build deliberately anyway:  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
   fi
 }
 
@@ -552,7 +492,7 @@ rdc_ensure_secrets_current() {
       --query attributes.updated --output tsv)" \
       || rd_fail "The shell-env secret in Key Vault '${vault}' could not be read" \
         "If az reported an authentication failure, sign in and retry:" \
-        "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make build${RD_RESET}"
+        "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
   elif [ "$(rd_engine_kind)" = "gcp" ]; then
     rd_require_cmd gcloud "Install: brew install google-cloud-sdk"
     store_label="Secret Manager"
@@ -570,7 +510,7 @@ rdc_ensure_secrets_current() {
       --format="value(createTime)")" \
       || rd_fail "The ${prefix}-shell-env secret in project '${project}' could not be read" \
         "If gcloud reported an authentication failure, sign in and retry:" \
-        "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make build${RD_RESET}"
+        "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}$(rdc_make build)${RD_RESET}"
   else
     rd_require_cmd aws "Install: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"
     store_label="Parameter Store"
@@ -665,7 +605,7 @@ PAYLOAD
 rdc_seed_volume() {
   local volume="$1" branch="$2" url="$3" host creds git_user git_secret
   if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_die "volume '${volume}' already exists. Run 'make clean' first, or 'make rebuild' to do both."
+    rd_die "volume '${volume}' already exists. Run '$(rdc_make clean)' first, or '$(rdc_make rebuild)' to do both."
   fi
 
   host="$(rdc_remote_host "$url")"
@@ -738,7 +678,7 @@ rdc_seed_git_credentials() {
     || rd_fail "The git credentials for ${host} could not be written into the container" \
       "The message above names the account and what to do. Nothing was written." \
       "" \
-      "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
+      "The container has to be running for this:  ${RD_BOLD}$(rdc_make start)${RD_RESET}"
 
   rdc_exec_probe "$id" sh -c "cd '${CONTAINER_WORKSPACE}' && GIT_TERMINAL_PROMPT=0 git ls-remote origin > /dev/null 2>&1" \
     || rd_fail "The credentials were written but ${host} rejects the one for origin" \
@@ -749,11 +689,11 @@ rdc_seed_git_credentials() {
       "  ${RD_BOLD}git ls-remote origin${RD_RESET}" \
       "" \
       "Then sign in again through this machine's credential helper and run:" \
-      "  ${RD_BOLD}make push-creds${RD_RESET}"
+      "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
   PYTHONPATH="$RD_PYTHONPATH" \
     python3 -m devcontainer_config.cli git-creds-verify --container "$id" --user "$CONTAINER_USER" --host "$host" \
     || rd_fail "The container's git store does not answer for every account on its own" \
-      "The message above names the account. Push again:  ${RD_BOLD}make push-creds${RD_RESET}"
+      "The message above names the account. Push again:  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
   rd_ok "container authenticates to ${host} on its own, for every account (ls-remote and store)"
 }
 
@@ -786,7 +726,7 @@ rdc_push_creds() {
         "The message above already names the credential that failed and its remedy." \
         "" \
         "A keychain item that is missing is created by:  ${RD_BOLD}make creds-init${RD_RESET}" \
-        "Then push again:  ${RD_BOLD}make push-creds${RD_RESET}"
+        "Then push again:  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
     fi
 
     # Idempotent: an existing store directory from an earlier push is
@@ -818,14 +758,14 @@ rdc_push_creds() {
         || rd_fail "The fragment for ${name} could not be written into the container" \
           "Nothing else inside it was changed." \
           "" \
-          "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
+          "The container has to be running for this:  ${RD_BOLD}$(rdc_make start)${RD_RESET}"
       # Trust nothing: prove the file landed with the private mode the
       # umask above gives it, rather than trusting the exec's exit status.
       rdc_exec_probe "$id" sh -c "[ \"\$(stat -c %a \"\$HOME/.hostcreds/${name}.env\")\" = 600 ]" \
         || rd_fail "the fragment ${name}.env in the container's hostcreds store is missing or not mode 600" \
           "It was written moments ago, so the container's filesystem is misbehaving." \
           "" \
-          "Re-run:  ${RD_BOLD}make push-creds${RD_RESET}"
+          "Re-run:  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
     done <<< "$names"
 
     # The git-source hosts from the same manifest, printed by the same CLI:
@@ -935,8 +875,8 @@ rdc_verify_container() {
       "Each FAIL line above names its check." \
       "" \
       "Re-push every credential, then check again:" \
-      "  ${RD_BOLD}make push-creds${RD_RESET}" \
-      "  ${RD_BOLD}make verify-container${RD_RESET}"
+      "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}" \
+      "  ${RD_BOLD}$(rdc_make verify-container)${RD_RESET}"
   fi
   rd_ok "every pushed-credential check passed in the container"
 }
@@ -963,7 +903,7 @@ rdc_vscode_commit() {
         "Check the CLI belongs to the VS Code you connect with:  ${RD_BOLD}${VSCODE_CLI} --version${RD_RESET}" \
         "" \
         "To open the window and let VS Code transfer the server itself:" \
-        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 make reopen${RD_RESET}"
+        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 $(rdc_make reopen)${RD_RESET}"
       ;;
   esac
   rm -f "$errors"
@@ -983,7 +923,7 @@ rdc_vscode_server_platform() {
         "The download service names builds per architecture, and this is not one it publishes." \
         "" \
         "To open the window and let VS Code transfer the server itself:" \
-        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 make reopen${RD_RESET}"
+        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 $(rdc_make reopen)${RD_RESET}"
       ;;
   esac
   printf 'server-%s-%s\n' "$os" "$arch"
@@ -1013,7 +953,7 @@ rdc_seed_vscode_server() {
       "Check the mounts entry in ${RD_BOLD}.devcontainer/devcontainer.json${RD_RESET} targets ${dir}." \
       "" \
       "To open the window and let VS Code transfer the server itself:" \
-      "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 make reopen${RD_RESET}"
+      "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 $(rdc_make reopen)${RD_RESET}"
 
   if rdc_exec_probe "$id" test -x "${dir}/${commit}/bin/code-server"; then
     rd_ok "server for build ${commit} is already in the volume, nothing to fetch"
@@ -1032,7 +972,7 @@ rdc_seed_vscode_server() {
         "It cannot be replaced while something uses it." \
         "" \
         "To open the window and let VS Code transfer the server itself:" \
-        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 make reopen${RD_RESET}"
+        "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 $(rdc_make reopen)${RD_RESET}"
     fi
     rd_log "removing ${dir}/${commit}, it is present but not a usable server"
     rdc_exec_probe "$id" rm -rf "${dir}/${commit}" \
@@ -1059,10 +999,10 @@ mv -n \"\$incoming\" '${dir}/${commit}'
     "what this avoids. The reason is in the output above." \
     "" \
     "Check the container can reach the download service:" \
-    "  ${RD_BOLD}make exec${RD_RESET}, then ${RD_BOLD}curl -sSI ${url}${RD_RESET}" \
+    "  ${RD_BOLD}$(rdc_make exec)${RD_RESET}, then ${RD_BOLD}curl -sSI ${url}${RD_RESET}" \
     "" \
     "To open the window and accept the slow transfer:" \
-    "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 make reopen${RD_RESET}"
+    "  ${RD_BOLD}SKIP_VSCODE_SERVER_SEED=1 $(rdc_make reopen)${RD_RESET}"
 
   rd_ok "server for build ${commit} seeded, VS Code will find it and transfer nothing"
   rdc_prune_vscode_servers "$id" "$dir" "$commit"
@@ -1134,14 +1074,11 @@ rdc_exec_shell() {
       "The container is running; the shell itself failed to start." \
       "" \
       "If the image does not ship that shell, name one it does have:" \
-      "  ${RD_BOLD}CONTAINER_SHELL=/bin/bash make exec${RD_RESET}"
+      "  ${RD_BOLD}CONTAINER_SHELL=/bin/bash $(rdc_make exec)${RD_RESET}"
 }
 
 rdc_up() {
   rd_require_cmd docker "Install the docker CLI: https://docs.docker.com/engine/install/"
-  # Same fail-fast as build's: an unusable NAME costs nothing to refuse and
-  # a full build cycle to discover.
-  rdc_validate_requested_name
 
   local backend
   backend="$(rdc_backend)"
@@ -1179,7 +1116,7 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "Reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}make up${RD_RESET}" \
+          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           ${ssh_addr_guidance[@]+"${ssh_addr_guidance[@]}"}
       rd_ok "ssh forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "azure" ]; then
@@ -1200,7 +1137,7 @@ rdc_up() {
           "  ${RD_BOLD}az login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
           "" \
           "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}make up${RD_RESET}"
+          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "azure relay forward open"
     elif [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "gcp" ]; then
       # The gcp engine's route, mirroring the azure branch's shape: the
@@ -1229,7 +1166,7 @@ rdc_up() {
           "  ${RD_BOLD}gcloud auth login${RD_RESET}, then ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}" \
           "" \
           "Otherwise reopen it from the forward's own recorded command:" \
-          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}make up${RD_RESET}"
+          "  ${RD_BOLD}make connect-refresh INSTANCE=${INSTANCE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}"
       rd_ok "gcp IAP tunnel forward open"
     elif [ "$backend" = "remote" ]; then
       # The daemonized opener, not a foreground `transport connect`: connect
@@ -1246,7 +1183,7 @@ rdc_up() {
           "The reason is in the output above." \
           "" \
           "If it is an authentication failure:" \
-          "  ${RD_BOLD}aws sso login --profile ${REMOTE_AWS_PROFILE}${RD_RESET}, then ${RD_BOLD}make up${RD_RESET}" \
+          "  ${RD_BOLD}aws sso login --profile ${REMOTE_AWS_PROFILE}${RD_RESET}, then ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
           "" \
           "If the instance is stopped, start it, then ${RD_BOLD}make connect${RD_RESET}."
       rd_ok "ssm port forward open"
@@ -1263,7 +1200,7 @@ rdc_up() {
   ids="$(rdc_container_ids)"
 
   if [ -z "$ids" ]; then
-    rd_log "no container for '${PROJECT_NAME}' on the ${backend} engine, building one"
+    rd_log "no container for profile '${PROFILE:-<none>}' on the ${backend} engine, building one"
     rdc_build
     rdc_reopen
     return 0
@@ -1284,17 +1221,17 @@ rdc_up() {
       ;;
   esac
 
-  # NAME= names the container on the up path too, idempotently, so
-  # 'make up NAME=x' on an already-named container is not an error. The
-  # no-container branch named its build through rdc_build already.
-  rdc_apply_requested_name
   rdc_push_creds
   rdc_status
   rdc_reopen
 }
 
+# What both builds add to `devcontainer up`, one flag or value per line: the image rebuilt from
+# scratch when NO_CACHE=1, and the id-label the container is later selected by, so the targets
+# that follow a build find the container it created.
 rdc_build_flags() {
   [ "${NO_CACHE:-0}" != "1" ] || printf '%s\n' --build-no-cache
+  [ -z "${PROFILE:-}" ] || printf '%s\n' --id-label "devcontainer.profile=${PROFILE}"
 }
 
 rdc_build_local() {
@@ -1406,17 +1343,14 @@ rdc_build_remote() {
 
 rdc_build() {
   rdc_build_prereqs
-  # Refuse an unusable NAME before any image builds: the check is instant,
-  # the build it would invalidate is not.
-  rdc_validate_requested_name
   local existing
   existing="$(rdc_container_ids)"
-  [ -z "$existing" ] || rd_fail "A container for '${PROJECT_NAME}' already exists on this engine" \
-    "Building a second one from the same repository is almost never what is wanted," \
-    "and both would answer to the same project label." \
+  [ -z "$existing" ] || rd_fail "A container for profile '${PROFILE:-<none>}' already exists on this engine" \
+    "A profile owns one container on an engine, so building a second one for it would" \
+    "leave two answering to the same labels." \
     "" \
-    "Replace it:            ${RD_BOLD}make rebuild${RD_RESET}" \
-    "Use the existing one:  ${RD_BOLD}make up${RD_RESET}" \
+    "Replace it:            ${RD_BOLD}$(rdc_make rebuild)${RD_RESET}" \
+    "Use the existing one:  ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
     "See what is there:     ${RD_BOLD}make status${RD_RESET}"
 
   if [ "$(rdc_backend)" = "remote" ]; then
@@ -1425,7 +1359,6 @@ rdc_build() {
     rdc_build_local
   fi
 
-  rdc_apply_requested_name
   rdc_push_creds
   rd_ok "container is up"
   rdc_status
@@ -1473,8 +1406,8 @@ rdc_clean_one() {
 rdc_clean() {
   local existing orphan id
   existing="$(rdc_container_ids)"
-  if [ -z "${CONTAINER:-}" ] && [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
-    rd_log "no container for '${PROJECT_NAME}'"
+  if [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
+    rd_log "no container for profile '${PROFILE:-<none>}'"
     orphan="$(rdc_workspace_volume)"
     if docker volume inspect "$orphan" > /dev/null 2>&1; then
       rd_log "removing orphaned workspace volume ${orphan}"
@@ -1619,7 +1552,6 @@ case "$RDC_COMMAND" in
   start) rdc_require_docker && rdc_start ;;
   stop) rdc_require_docker && rdc_stop ;;
   restart) rdc_require_docker && rdc_restart ;;
-  rename) rdc_require_docker && rdc_rename ;;
   check) rdc_require_docker && rdc_check ;;
   build) rdc_require_docker && rdc_build ;;
   reopen) rdc_require_docker && rdc_reopen ;;
@@ -1630,5 +1562,5 @@ case "$RDC_COMMAND" in
   verify) rdc_require_docker && rdc_verify_container ;;
   clean) rdc_require_docker && rdc_clean ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
-  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|rename|reopen|vscode-server|check|build|push-creds|verify|clean|rebuild>" ;;
+  *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|clean|rebuild>" ;;
 esac

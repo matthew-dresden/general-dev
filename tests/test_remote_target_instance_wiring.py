@@ -53,16 +53,32 @@ def _makefile_text() -> str:
 
 
 def _remote_recipe_lines() -> list[str]:
-    """Every recipe line invoking one of the instance-aware entry scripts."""
+    """Every line of the Makefile that invokes one of the instance-aware entry scripts.
+
+    A recipe line, or a line of a `define` a recipe expands (the container targets share
+    `CONTAINER_FLEET_DISPATCH` and `CONTAINER_FOR_PROFILE`, whose bodies hold the
+    invocation). A comment that names the script is not an invocation.
+    """
     return [
         line
         for line in _makefile_text().splitlines()
-        if line.startswith("\t") and re.search(r"\$\((CONTAINER_SH|SECRETS_SH|CERTS_SH)\)", line)
+        if not line.lstrip().startswith("#")
+        and re.search(r"\$\((CONTAINER_SH|SECRETS_SH|CERTS_SH)\)", line)
+    ]
+
+
+def _recipe_lines_calling_a_container_define() -> list[str]:
+    """Every recipe line that reaches `container.sh` through one of the two shared defines."""
+    return [
+        line
+        for line in _makefile_text().splitlines()
+        if line.startswith("\t")
+        and re.search(r"\$\(call (CONTAINER_FLEET_DISPATCH|CONTAINER_FOR_PROFILE),", line)
     ]
 
 
 def test_remote_recipes_exist_so_this_module_cannot_pass_vacuously() -> None:
-    lines = _remote_recipe_lines()
+    lines = _remote_recipe_lines() + _recipe_lines_calling_a_container_define()
     assert len(lines) >= 10, (
         f"expected many remote recipes, parsed {len(lines)}; the parser may have drifted "
         "and every assertion below would pass against an empty set"

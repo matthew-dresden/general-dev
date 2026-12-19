@@ -2706,9 +2706,9 @@ def _project_container_refusal(name: str, container_names: Sequence[str]) -> Eng
     return EngineRemoveError(
         f"ERROR: instance {name!r} still holds this project's container(s): {listed}\n"
         "Removing the engine would strand them with their volumes. Destroy them "
-        "first; make clean targets this project's containers on one engine "
-        "without touching the shared docker context:\n"
-        f"make clean ENGINE={name}\n"
+        "first, one profile at a time (make list-containers names the profile of "
+        "each container):\n"
+        "make clean PROFILE=<name>\n"
         "FORCE=1 additionally bypasses clean's unpushed-work guard.\n"
         "Then re-run: make engine-remove INSTANCE=" + name + " CONFIRM=remove"
     )
@@ -2773,8 +2773,9 @@ def engine_remove(
     anything it cannot remove truthfully: `name` must be an ssh-kind
     instance (an EC2 instance is refused, naming `make instance-destroy`),
     and no container carrying this project's label may still exist on the
-    engine's docker context (the remedy is `make clean ENGINE=<name>`, whose
-    own guards still apply). Only then, in order: the engine's forward is
+    engine's docker context (the remedy is `make clean PROFILE=<name>` for each
+    profile that has one, whose own guards still apply). Only then, in
+    order: the engine's forward is
     stopped (`forwards.stop_forward`, injected so a test supplies a fake);
     its docker context is removed, an absent one reported as the desired
     state, never a failure; its certificate-material directory is deleted --

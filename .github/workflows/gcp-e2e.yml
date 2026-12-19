@@ -164,7 +164,6 @@ jobs:
         run: |
           set -euo pipefail
           make connect-stop INSTANCE=gcp-e2e || true
-          make clean INSTANCE=gcp-e2e || true
           make instance-destroy INSTANCE=gcp-e2e
           make bucket-delete INSTANCE=gcp-e2e
 

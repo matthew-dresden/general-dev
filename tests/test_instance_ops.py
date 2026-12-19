@@ -1720,7 +1720,7 @@ def test_engine_remove_refuses_while_a_project_container_exists(tmp_path: Path) 
 
     message = str(exc_info.value)
     assert "the-project-devcontainer" in message
-    assert f"make clean ENGINE={name}" in message
+    assert "make clean PROFILE=<name>" in message
     assert "CONFIRM=remove" in message
     assert len(runner.calls) == 1, "a refusal stops at the container probe"
     assert stopper.calls == []

@@ -44,9 +44,9 @@ invocation map: each family's make targets, beside its members.
   - Members: `gd-container-local`, `gd-container-remote`, `gd-container-verify`,
     `gd-container-lifecycle`
   - Drives: `make build`, `make start`, `make restart`, `make reopen`,
-    `make status`, `make check`, `make clean`, `make rebuild`, `make rename`,
-    `make list-containers`; `NAME=` names at creation, `ALL=1` takes the fleet
-    forms
+    `make status`, `make check`, `make clean`, `make rebuild`,
+    `make list-containers`; `PROFILE=<name>` selects the container, `ALL=1`
+    takes the fleet forms
 - creds-
   - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
   - Drives: `make creds-init`, `make push-creds`, `make verify-container`

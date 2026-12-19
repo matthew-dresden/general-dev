@@ -193,20 +193,16 @@ New containers are created as `<repo>-<devcontainerId>` (`runArgs` in
 - The id keeps every instance distinct, so several clones of the *same* repo
   coexist, but it is ~50 characters, which is no help in the **Attach to Running
   Container** list.
-- Rename each instance to what it is actually for:
+
+Every instance of a repo carries the same `devcontainer.config_file` label, so
+targets that act on a single container select it by its profile instead:
+
+- `make status` lists every container with its profile; `PROFILE=<name>`
+  selects one:
 
 ```bash
-make rename NAME=general-dev-review
-```
-
-Because every instance of a repo carries the same `devcontainer.config_file`
-label, targets that act on a single container refuse to guess between them.
-
-- `make status` lists them all; `CONTAINER=<name>` selects one:
-
-```bash
-make stop CONTAINER=general-dev-review
-make clean CONTAINER=general-dev-review
+make stop PROFILE=review
+make clean PROFILE=review
 ```
 
 ## Daily workflow, connect & disconnect
@@ -464,8 +460,8 @@ docker exec -u vscode <container> git -C /workspaces/<project> push
 
 Each clone-in-volume project owns one container, one image, and three volumes:
 
-- container: `<project>-<devcontainerId>` from `runArgs` in `devcontainer.json`,
-  or whatever `make rename` set; carries label
+- container: `<project>-<devcontainerId>` from `runArgs` in `devcontainer.json`;
+  carries label
   `devcontainer.config_file=/workspaces/<project>/.devcontainer/devcontainer.json`,
   which is shared by every instance of the project
 - image: `vsc-<project>-<hash>-features`

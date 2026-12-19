@@ -20,7 +20,7 @@ rd_resolve_instance
 rd_require_remote_config
 
 REPO_ROOT="$(cd "${RD_DIR}/../.." && pwd)"
-PROJECT_NAME="${PROJECT_NAME:-$(basename "$REPO_ROOT")}"
+rd_set_project_name
 SHELL_ENV_SOURCE="${SHELL_ENV_SOURCE:-${REPO_ROOT}/shell.env}"
 PROFILE_MAP_SOURCE="${PROFILE_MAP_SOURCE:-${REPO_ROOT}/.devcontainer/aws-profile-map.json}"
 # The user every docker exec in the ssh delivery runs as, the same default
@@ -40,36 +40,21 @@ PROFILE_MAP_SOURCE="${PROFILE_MAP_SOURCE:-${REPO_ROOT}/.devcontainer/aws-profile
 # path is the same CONTAINER_WORKSPACES_ROOT + PROJECT_NAME derivation
 # container.sh uses; config-payload.sh sources the same default, so the
 # BASH_ENV rewrite inside the payload and this destination agree by
-# construction. CONTAINER=<name> selects the receiving container by name or
-# id, with the same inspect-or-refuse discipline rdc_require_container
-# applies: the multi-container refusal below names that variable, so a run
-# that answers to it has to be honored here.
+# construction. The receivers are the running containers the labels name:
+# every one this project owns on the engine, whatever its profile, because the
+# payload is the engine's and not a profile's, or the one container a profile
+# owns when PROFILE narrows the set. A container is never picked by name.
 rd_deliver_config_payload_to_container() {
-  local ids id count context workspace
+  local ids id workspace
+  local filters=(--filter "label=devcontainer.project=${PROJECT_NAME}")
   rd_require_cmd docker "Install the docker CLI: https://docs.docker.com/engine/install/"
-  if [ -n "${CONTAINER:-}" ]; then
-    context="$(docker context show 2> /dev/null || printf 'unknown')"
-    id="$(docker inspect -f '{{.Id}}' "$CONTAINER" 2> /dev/null)" \
-      || rd_fail "There is no container named '${CONTAINER}' on context '${context}'" \
-        "CONTAINER selects an instance by name or id, and nothing here answers to that one." \
-        "" \
-        "What this engine has:  ${RD_BOLD}make status${RD_RESET}"
-  else
-    ids="$(docker ps -aq --filter "label=devcontainer.project=${PROJECT_NAME}" --filter "status=running")"
-    [ -n "$ids" ] || rd_fail "No running container for project '${PROJECT_NAME}' can receive the configuration" \
-      "An SSH engine's config channel is the container itself, so one has to be running." \
-      "" \
-      "Start or build one:" \
-      "  ${RD_BOLD}make up${RD_RESET}"
-    count="$(printf '%s\n' "$ids" | wc -l | tr -d ' ')"
-    [ "$count" -eq 1 ] || rd_fail "${count} running containers for project '${PROJECT_NAME}' exist, so this cannot pick one" \
-      "Writing the configuration into the wrong one would leave the others stale." \
-      "" \
-      "Name the one you mean with ${RD_BOLD}CONTAINER=<name>${RD_RESET}, or tear the extras down first:" \
-      "  ${RD_BOLD}docker ps --filter label=devcontainer.project=${PROJECT_NAME}${RD_RESET}"
-    id="$(printf '%s\n' "$ids" | sed -n 1p)"
-  fi
-  workspace="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
+  [ -z "${PROFILE:-}" ] || filters+=(--filter "label=devcontainer.profile=${PROFILE}")
+  ids="$(docker ps -aq "${filters[@]}" --filter "status=running")"
+  [ -n "$ids" ] || rd_fail "No running container for project '${PROJECT_NAME}' can receive the configuration" \
+    "An SSH engine's config channel is the container itself, so one has to be running." \
+    "" \
+    "Start or build one:" \
+    "  ${RD_BOLD}make up PROFILE=${PROFILE:-<name>}${RD_RESET}"
 
   # The payload directory is removed by an EXIT trap, not a RETURN: rd_fail
   # exits, and a RETURN trap never runs on that path. The directory lives in
@@ -77,9 +62,21 @@ rd_deliver_config_payload_to_container() {
   # the whole script exits, after this function's scope is gone, and under
   # set -u an unbound name there turns a successful delivery into a failed
   # run, the same shape the EC2 publish's RD_PUT_DIR below already uses.
+  # Rendered once: every receiver is given the same files.
   RD_PAYLOAD_DIR="$(umask 077 && mktemp -d "${TMPDIR:-/tmp}/rd-push.XXXXXX")"
   trap 'rm -rf "$RD_PAYLOAD_DIR"' EXIT
   write_config_payload "$RD_PAYLOAD_DIR"
+
+  workspace="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
+  for id in $ids; do
+    rd_deliver_config_payload_into "$id" "$workspace"
+  done
+}
+
+# One container's share of the delivery: both files over stdin, then proof
+# that both landed. The payload is already rendered in RD_PAYLOAD_DIR.
+rd_deliver_config_payload_into() {
+  local id="$1" workspace="$2"
 
   rd_log "Writing shell.env into the running container (${workspace}/shell.env)..."
   docker exec -i -u "$CONTAINER_USER" "$id" \
@@ -88,7 +85,7 @@ rd_deliver_config_payload_to_container() {
     || rd_fail "shell.env could not be written into the container" \
       "Nothing else inside it was changed." \
       "" \
-      "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
+      "The container has to be running for this:  ${RD_BOLD}make start PROFILE=${PROFILE:-<name>}${RD_RESET}"
   rd_log "Writing aws-profile-map.json into the running container..."
   docker exec -i -u "$CONTAINER_USER" "$id" \
     sh -c "umask 077; cat > '${workspace}/.devcontainer/aws-profile-map.json'" \
@@ -96,7 +93,7 @@ rd_deliver_config_payload_to_container() {
     || rd_fail "aws-profile-map.json could not be written into the container" \
       "Nothing else inside it was changed." \
       "" \
-      "The container has to be running for this:  ${RD_BOLD}make start${RD_RESET}"
+      "The container has to be running for this:  ${RD_BOLD}make start PROFILE=${PROFILE:-<name>}${RD_RESET}"
 
   # Trust nothing: prove both files landed non-empty, rather than trusting
   # the exec's exit status.
@@ -110,7 +107,7 @@ rd_deliver_config_payload_to_container() {
 
 if [ "${KIND:-}" = "ssh" ]; then
   rd_deliver_config_payload_to_container
-  rd_ok "Configuration delivered to the running '${PROJECT_NAME}' container (SSH engine: no Parameter Store involved)."
+  rd_ok "Configuration delivered to every selected running '${PROJECT_NAME}' container (SSH engine: no Parameter Store involved)."
   exit 0
 fi
 

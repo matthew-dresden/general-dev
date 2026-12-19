@@ -10,7 +10,7 @@ What that buys you, and why you would use it:
 
 - **Many containers, five kinds of engine.** A container per clone, per branch
   under review, or per project.
-  - Name one at creation: `make build NAME=x`.
+  - One per profile: `make build PROFILE=<name>`.
   - List them across every engine at once: `make list-containers`.
   - Address each engine directly (`ENGINE=local` or `ENGINE=<instance>`), so
     parallel terminals never switch the docker context underneath each other.
@@ -262,7 +262,8 @@ Deeper on each step:
   project owns
 - `make stop` / `make start` / `make restart`: lifecycle; the checkout is
   untouched
-- `make rename NAME=…` (or `NAME=…` on `build`/`up`): readable container names
+- The targets that act on a container take `PROFILE=<name>`; `make status` and
+  `make list-containers` need none
 - `make check`: report uncommitted/unpushed work inside a remote volume
 - `make clean` / `make rebuild`: destroy / destroy and build again
 - `make exec`: a shell inside the container, the only shell available

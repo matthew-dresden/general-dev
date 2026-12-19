@@ -54,8 +54,8 @@ stand-in resolver exporting KIND=ssh, a docker stub that records every argv
 and captures `exec -i`'s stdin while refusing nothing, and real fixture
 sources, the run exits 0 with both payload files delivered into the running
 container -- the rendered transform and the verbatim profile map, as the
-defaulted or caller-pinned CONTAINER_USER -- honoring CONTAINER=<name> and
-refusing a name nothing answers to.
+defaulted or caller-pinned CONTAINER_USER. Which containers receive it is
+decided by labels alone, and is pinned in tests/test_push_secrets_selection.py.
 """
 
 from __future__ import annotations
@@ -993,10 +993,12 @@ def test_push_secrets_ssh_branch_resolves_first_and_delivers_over_stdin() -> Non
     branch_at = text.index('if [ "${KIND:-}" = "ssh" ]')
     assert resolve_at < branch_at, "the resolver runs before the ssh delivery"
 
-    delivery = _sh_function_body("rd_deliver_config_payload_to_container", text)
-    assert 'docker ps -aq --filter "label=devcontainer.project=${PROJECT_NAME}"' in delivery, (
-        "the container is found the same way container.sh finds it"
+    selection = _sh_function_body("rd_deliver_config_payload_to_container", text)
+    delivery = _sh_function_body("rd_deliver_config_payload_into", text)
+    assert "label=devcontainer.project=${PROJECT_NAME}" in selection, (
+        "the containers are found by the project label, the same way container.sh finds them"
     )
+    assert 'docker ps -aq "${filters[@]}"' in selection
     assert "docker exec -i" in delivery and "cat >" in delivery, (
         "values ride stdin, never a docker exec's argv"
     )
@@ -1005,7 +1007,7 @@ def test_push_secrets_ssh_branch_resolves_first_and_delivers_over_stdin() -> Non
     )
     assert '< "${RD_PAYLOAD_DIR}/.devcontainer/aws-profile-map.json"' in delivery
     assert "[ -s " in delivery, "the delivery verifies the files landed non-empty"
-    assert "${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}" in delivery, (
+    assert "${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}" in selection, (
         "the workspace path is the shared derivation, not a re-derived one"
     )
     assert ': "${CONTAINER_USER:=vscode}"' in text, (
@@ -1022,8 +1024,9 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
     branch_at = text.index('if [ "${KIND:-}" = "ssh" ]')
     branch_end = text.index("\nfi\n", branch_at)
     branch = text[branch_at:branch_end]
-    delivery = _sh_function_body("rd_deliver_config_payload_to_container", text)
-    for scoped in (branch, delivery):
+    selection = _sh_function_body("rd_deliver_config_payload_to_container", text)
+    delivery = _sh_function_body("rd_deliver_config_payload_into", text)
+    for scoped in (branch, selection, delivery):
         assert "put-parameter" not in scoped
         assert "rd_aws" not in scoped
         assert "rd_check_aws_auth" not in scoped
@@ -1076,9 +1079,8 @@ def test_config_payload_is_sourced_by_both_consumers() -> None:
 # ---------------------------------------------------------------------------
 
 
-# The delivery run's project name, pinned so the workspace assertions do not
-# depend on the checkout directory's own name, which is what PROJECT_NAME
-# falls back to.
+# The delivery run's project name, given by the environment so the workspace
+# assertions do not depend on the name the project pins.
 _DELIVERY_PROJECT = "delivery-proj"
 
 _DELIVERY_WORKSPACE = f"/workspaces/{_DELIVERY_PROJECT}"
@@ -1094,9 +1096,8 @@ def _fake_docker_bin(bin_dir: Path) -> None:
     Appends one line of joined argv per call to $FAKE_DOCKER_LOG, captures
     the stdin of each `exec -i` call into
     $FAKE_DOCKER_CAPTURE_DIR/stdin-exec-<n> (n counts exec calls), answers
-    `ps` and `inspect` with $FAKE_DOCKER_CONTAINER_ID, and succeeds at
-    everything, refusing nothing. FAKE_DOCKER_INSPECT_FAILS=1 turns `inspect`
-    into a failure instead, for the refused-name path.
+    `ps` with $FAKE_DOCKER_CONTAINER_ID, and succeeds at everything,
+    refusing nothing.
     """
     fake = bin_dir / "docker"
     fake.write_text(
@@ -1108,9 +1109,6 @@ def _fake_docker_bin(bin_dir: Path) -> None:
         "  printf '%s\\n' \"${FAKE_DOCKER_CONTEXT:-stub-context}\"\n"
         "  exit 0\n"
         "fi\n"
-        'if [ "$1" = inspect ] && [ "${FAKE_DOCKER_INSPECT_FAILS:-0}" = 1 ]; then\n'
-        "  exit 1\n"
-        "fi\n"
         'if [ "$1" = exec ]; then\n'
         '  n="$(grep -c \'^exec \' "$FAKE_DOCKER_LOG")"\n'
         '  for arg in "$@"; do\n'
@@ -1120,7 +1118,7 @@ def _fake_docker_bin(bin_dir: Path) -> None:
         "    fi\n"
         "  done\n"
         "fi\n"
-        'if [ "$1" = ps ] || [ "$1" = inspect ]; then\n'
+        'if [ "$1" = ps ]; then\n'
         "  printf '%s\\n' \"$FAKE_DOCKER_CONTAINER_ID\"\n"
         "fi\n"
         "exit 0\n",
@@ -1137,8 +1135,8 @@ def _fake_docker_bin(bin_dir: Path) -> None:
 # masking a delivery the resolver's ssh block gave no address for.
 _DELIVERY_RUN_UNSET = (
     "CONTAINER_USER",
-    "CONTAINER",
     "CONTAINER_WORKSPACES_ROOT",
+    "PROFILE",
     "PROJECT_NAME",
     "SHELL_ENV_SOURCE",
     "PROFILE_MAP_SOURCE",
@@ -1225,7 +1223,7 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(tmp_path: Path)
     assert result.returncode == 0, (
         f"the delivery must succeed end to end; stderr={result.stderr[:400]!r}"
     )
-    assert "Configuration delivered to the running" in result.stdout, (
+    assert "Configuration delivered to every selected running" in result.stdout, (
         f"the run must reach its own success line; stdout={result.stdout[-400:]!r}"
     )
 
@@ -1257,16 +1255,10 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(tmp_path: Path)
     )
 
 
-def test_push_secrets_ssh_delivery_honors_a_named_container_and_a_pinned_user(
-    tmp_path: Path,
-) -> None:
-    """CONTAINER=<name> selects the receiver by inspect, bypassing the label
-    scan, and a caller-pinned CONTAINER_USER wins over the default.
+def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
+    """A caller-pinned CONTAINER_USER wins over the default.
 
-    The multi-container refusal names CONTAINER=<name> as its remedy, so the
-    delivery has to honor it: this run never reaches `docker ps` (the stub's
-    log proves that), execs against the container the named one resolves to,
-    and rides `-u deployer` from the caller's environment into every exec --
+    The run rides `-u deployer` from the caller's environment into every exec,
     the `:=` default may only fill an unset variable, never clobber a pinned
     one.
     """
@@ -1274,15 +1266,10 @@ def test_push_secrets_ssh_delivery_honors_a_named_container_and_a_pinned_user(
     result, calls, capture = _run_push_secrets(
         tmp_path,
         bin_dir,
-        extra_env={"CONTAINER": "the-named-one", "CONTAINER_USER": "deployer"},
+        extra_env={"CONTAINER_USER": "deployer"},
     )
 
     assert result.returncode == 0, f"stderr={result.stderr[:400]!r}"
-    assert calls[0].startswith("context show") and calls[1].startswith("inspect -f"), calls
-    assert "the-named-one" in calls[1], "the name the caller chose is what gets inspected"
-    assert not [call for call in calls if call.startswith("ps ")], (
-        "a named container must bypass the label scan entirely"
-    )
     exec_calls = [call for call in calls if call.startswith("exec ")]
     assert len(exec_calls) == 3, f"two stdin writes and one verify expected; got {calls}"
     for call in exec_calls:
@@ -1297,32 +1284,6 @@ def test_push_secrets_ssh_delivery_honors_a_named_container_and_a_pinned_user(
     assert (capture / "stdin-exec-2").read_bytes() == (
         tmp_path / "aws-profile-map.json"
     ).read_bytes()
-
-
-def test_push_secrets_ssh_delivery_refuses_a_container_that_does_not_exist(
-    tmp_path: Path,
-) -> None:
-    """A named container must answer `docker inspect`, or the run refuses
-    with rdc_require_container's discipline before anything is delivered.
-
-    The refusal must not fall through to the label scan -- that would
-    deliver into a container the operator just ruled out -- and no exec call
-    may follow it.
-    """
-    bin_dir = _delivery_setup(tmp_path)
-    result, calls, _capture = _run_push_secrets(
-        tmp_path,
-        bin_dir,
-        extra_env={"CONTAINER": "missing-container", "FAKE_DOCKER_INSPECT_FAILS": "1"},
-    )
-
-    assert result.returncode != 0, "a name nothing answers to must refuse"
-    assert "There is no container named 'missing-container'" in result.stderr, (
-        f"the refusal must name the container and its discipline; stderr={result.stderr[-400:]!r}"
-    )
-    assert not [call for call in calls if call.startswith("exec ")], (
-        "nothing is delivered once the name is refused"
-    )
 
 
 def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) -> None:
@@ -1362,6 +1323,7 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         f'export FAKE_DOCKER_CONTEXT="{_RESOLVER_CONTEXT}"\n'
         f'export FAKE_DOCKER_LOG="{log}"\n'
         'export INSTANCE="fake-inst"\n'
+        'export PROFILE="clean-profile"\n'
         f'export REPO_SHELL_ENV="{tmp_path / "no-shell-env"}"\n'
         f'"{_CONTAINER_SH}" clean\n'
     )
@@ -1400,9 +1362,12 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
     )
     assert "nothing left to remove" in result.stdout
     calls = log.read_text(encoding="utf-8").splitlines()
-    assert any("ps -aq" in call and "devcontainer.project=clean-proj" in call for call in calls), (
-        f"the project container lookup must run through the stub; calls={calls!r}"
-    )
+    assert any(
+        "ps -aq" in call
+        and "devcontainer.project=clean-proj" in call
+        and "devcontainer.profile=clean-profile" in call
+        for call in calls
+    ), f"the profile's container lookup must run through the stub; calls={calls!r}"
     assert not any("volume rm" in call for call in calls), (
         f"nothing may be removed when no container exists; calls={calls!r}"
     )

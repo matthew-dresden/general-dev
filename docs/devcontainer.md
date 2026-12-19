@@ -104,8 +104,7 @@ secrets, in both local and remote mode.
     `make build` and by VS Code's Clone Repository in Container Volume are
     discovered identically.
   - `${devcontainerId}` is unique per instance, so several clones of one repo
-    coexist; the generated name is long, and `make rename` replaces it with
-    something readable.
+    coexist; the generated name is long.
   - Local `make build` also passes `devcontainer.local_folder` and
     `devcontainer.config_file` as id-labels: any `--id-label` replaces the CLI's
     defaults, and those two are how VS Code recognizes a folder's container, so

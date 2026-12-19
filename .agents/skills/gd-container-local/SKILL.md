@@ -94,9 +94,9 @@ container is read as a normal, actionable state rather than as a failure:
    the normal, addressable "no container yet" state into a fatal early exit
    instead of a decision.
 2. Once `rdc_container_ids` reports at least one id, `rdc_require_container`
-   (`container.sh:144-179`) resolves to exactly one, preserving `CONTAINER=`
-   selection exactly as it does for every other target today: a name that
-   matches nothing, or more than one id with `CONTAINER=` unset, is
+   (`container.sh:144-179`) resolves to exactly one, selecting by the
+   `PROFILE=<name>` label exactly as it does for every other target: a
+   profile that matches nothing, or more than one id for it, is
    `rdc_require_container`'s own failure, reported unchanged (`## Failure
    semantics`, "a step needs the operator"). On a remote backend, whichever
    instance stage 1's `gd-instance-list INSTANCE=<name>` invocation
@@ -151,11 +151,8 @@ context, the `flow: ENGINE multi-engine addressing` flow of
 `docs/skills.md`'s Flows section. Unset, every entry follows the active
 context exactly as before.
 
-`make build` and `make up` also accept `NAME=<x>`, which names the container
-at creation instead of leaving the `<repo>-<devcontainerId>` default for a
-later `make rename`; an unusable name (docker accepts
-`[a-zA-Z0-9][a-zA-Z0-9_.-]*` only) or one another container already answers
-to is refused before any image builds.
+`make build` and `make up` take `PROFILE=<name>`, the profile whose container
+they create, like every target that acts on a container.
 
 One entry per state stage 2 can observe, mutually exclusive and covering
 every combination of container present or absent and running or stopped:
@@ -244,10 +241,10 @@ reruns the target on its own to try again.
   before this skill's own diagnosis can proceed, never assumed to have
   succeeded, per Section 4.2's interaction contract quoted in this document's
   introduction. Second, `rdc_require_container` itself needs the operator when
-  more than one container matches and `CONTAINER=` is not set, or when a
-  supplied `CONTAINER=` name matches nothing (`## Diagnosis`, stage 2 step 2):
+  more than one container carries the selected profile's labels, or when the
+  `PROFILE=<name>` given matches nothing (`## Diagnosis`, stage 2 step 2):
   its own failure already states every candidate and the exact
-  `CONTAINER=<name>` invocation to disambiguate, printed unchanged, and this
+  `PROFILE=<name>` invocation to retry with, printed unchanged, and this
   skill waits for the operator to supply it and re-invoke rather than guessing.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
@@ -279,8 +276,8 @@ reruns the target on its own to try again.
   by reference in `## Diagnosis` stage 1 rather than restated.
 - Section 4.2.2: the failure-semantics table this document's own
   `## Failure semantics` list instantiates for this skill's five conditions.
-- Section 3.3: `rdc_backend`, `rdc_container_ids`, `rdc_require_container`,
-  and `CONTAINER=` support, the primitives `## Diagnosis` stage 2 reads
+- Section 3.3: `rdc_backend`, `rdc_container_ids` and
+  `rdc_require_container`, the primitives `## Diagnosis` stage 2 reads
   through rather than resolving a container a second way.
 - Section 3.1: `rd_devcontainer_up`, the wrapper `rdc_build_local` and
   `rdc_build_remote` use to translate a devcontainer CLI failure into a

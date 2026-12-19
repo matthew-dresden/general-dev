@@ -24,11 +24,11 @@ drift. This skill invokes that group's checks as its own first section and
 adds the repair loop. It is also the standing place for the
 `flow: credential expiry troubleshooting` flow of `docs/skills.md`'s Flows
 section: a credential the container reports as expired, whether the rendered
-fragment's own `notice: <NAME> expired; refresh with: make push-creds`
-line, or an SSO session a probe reports expired, is diagnosed by the
-read step and cleared by the repair step (`make creds-init` to restage a
-keychain value, `aws sso login` to refresh the session, then
-`make push-creds`), each verified by the closing re-read.
+fragment's own `notice: <NAME> expired` line, whose refresh is a push of the
+profile, or an SSO session a probe reports expired, is diagnosed by the read
+step and cleared by the repair step (`make creds-init PROFILE=<name>` to restage
+a keychain value, `aws sso login` to refresh the session, then
+`make push-creds PROFILE=<name>`), each verified by the closing re-read.
 
 ## Invocation map
 
@@ -50,7 +50,7 @@ keychain value, `aws sso login` to refresh the session, then
   - Prevents: git that works only while a window is attached, which fails the
     moment an agent or a `docker exec` runs without one, or a work-organization
     repository that fails while personal ones work
-  - Failure message: `make verify-container` reports
+  - Failure message: `make verify-container PROFILE=<name>` reports
     `FAIL git credentials of <account>: is not answered by the container's git store`
   - Remedy: `make push-creds PROFILE=<name>`. If an account fails to resolve, the
     message names it: sign that account in to this machine's credential helper,
@@ -78,9 +78,9 @@ keychain value, `aws sso login` to refresh the session, then
 - A step needs the operator (SSO, Touch ID, the value itself): State the exact
   need and wait; values are entered by the operator, never into this
   conversation.
-- An action the skill took did not verify: Re-run `make verify-container` and
-  the presence probes; report the step and the failing verification, never a
-  silent retry.
+- An action the skill took did not verify: Re-run
+  `make verify-container PROFILE=<name>` and the presence probes; report the
+  step and the failing verification, never a silent retry.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   writes no AWS resource and runs no Terragrunt command.
 - The operator aborts: Repairs already applied stay applied and are reported as

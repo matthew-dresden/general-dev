@@ -1,10 +1,10 @@
 ---
 name: gd-creds-rotate
 description: >-
-  Replaces one stored credential by deleting the old keychain item, storing the
-  replacement through make creds-init, re-pushes with make push-creds, and
-  verifies by re-reading the keychain and re-running make verify-container;
-  never accepts, renders or transmits a value on a command line.
+  Replaces one stored credential of a profile by deleting the old keychain
+  item, storing the replacement through the profile's creds-init, pushing the
+  profile again, and verifying by re-reading the keychain and verifying the
+  container; never accepts, renders or transmits a value on a command line.
 ---
 
 # gd-creds-rotate
@@ -17,10 +17,10 @@ states, unchanged: a value is never placed in a command's arguments, never
 rendered into the conversation, and a request to see one is answered with
 the exact command the operator runs in their own terminal.
 
-A `git`-source credential rotates in the host's own credential helper and an
-`aws-export` credential in the SSO session; only a `keychain`-source
-credential has a delete-and-restore path here, and this skill states which
-case applies before touching anything.
+The credential of a git account rotates in the host's own credential helper
+and an `aws.export` session in the SSO session; only a secret of the profile,
+whose source is the keychain, has a delete-and-restore path here, and this skill
+states which case applies before touching anything.
 
 ## Invocation map
 
@@ -31,7 +31,8 @@ case applies before touching anything.
 - Store the replacement
   - What this skill runs: `make creds-init PROFILE=<name>`
   - Notes: Prompts via getpass; `CREDS_INIT_ARGS='--stdin <NAME>'` feeds one
-    value from stdin. The value rides stdin, never argv.
+    value from stdin. The value rides stdin, never argv. The profile folder may
+    be unsaved, since this target reads and writes nothing of the container.
 - Re-push
   - What this skill runs: `make push-creds PROFILE=<name>`
   - Notes: Fails the whole push naming any credential that cannot resolve; a
@@ -51,14 +52,14 @@ case applies before touching anything.
     while the old item reads back.
 - the new item reads back
   - Prevents: reporting a store that did not take
-  - Failure message: the post-store re-probe `make creds-init` performs fails
-    naming the credential
-  - Remedy: Re-run `make creds-init`; a store is never trusted from `stored:`
-    output alone.
+  - Failure message: the post-store re-probe `make creds-init PROFILE=<name>`
+    performs fails naming the credential
+  - Remedy: Re-run `make creds-init PROFILE=<name>`; a store is never trusted
+    from `stored:` output alone.
 - the container exports the rotated value
   - Prevents: the rotation reaching the keychain but not the container
-  - Failure message: `make verify-container` reports the credential missing or
-    unreachable
+  - Failure message: `make verify-container PROFILE=<name>` reports the
+    credential missing or unreachable
   - Remedy: Fix per that target's own output, re-push, then re-verify; report
     the rotation incomplete until it passes.
 
@@ -77,7 +78,7 @@ case applies before touching anything.
   writes no AWS resource and runs no Terragrunt command.
 - The operator aborts: Between the delete and the store the credential is
   temporarily absent; the abort is reported as exactly that state, with
-  `make creds-init` as the resuming step.
+  `make creds-init PROFILE=<name>` as the resuming step.
 
 ## Related skills
 

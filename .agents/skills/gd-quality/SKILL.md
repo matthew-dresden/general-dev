@@ -216,7 +216,11 @@ sub-target's own author never gave it.
     or an exclusion from `SPELL_FILES` (`## Never`).
 - `lint-secrets`
   - Failure means: A credential-shaped value reached staged content or a commit
-    in the pushed range.
+    in the pushed range, including the value of a keychain secret that a profile
+    under `GD_PROFILES_DIR` declares; the scan skips and names an item that is
+    not stored yet, and [the secrets
+    scanner](../../../docs/environment-files.md#the-secrets-scanner) owns that
+    rule.
   - Root cause: Stated in full in `## Secret findings` rather than restated
     here: Section 4.6's own consequence and its two remedies apply, not a
     same-shape fix as the entries above.
@@ -307,8 +311,9 @@ which also says that a push never goes past the hook:
 - **Rotate the exposed value**: replace the exposed value at its real source,
   the credential's own issuer, so the leaked value stops being valid, then store
   the replacement in the keychain through the secrets of the profile
-  (`make creds-init`) and re-push it into the container (`make push-creds`), the
-  rotation `gd-creds-setup` performs, with the rotation recorded.
+  (`make creds-init PROFILE=<name>`) and re-push it into the container
+  (`make push-creds PROFILE=<name>`), the rotation `gd-creds-setup` performs,
+  with the rotation recorded.
 - **Rewrite history**: `git rebase -i <before>` (edit the offending commit,
   remove the value, continue), for a value that has not left the operator's own
   unpublished branch, or that the operator chooses to force-push despite having
@@ -385,7 +390,7 @@ or a fix already applied under `## Findings`.
   fix's own edit alone. A fix that run still reports failing is reported exactly
   as `## Completion` states: the sub-target, its output, and that the baseline
   is still red, and never retried silently a second time without a new, distinct
-  operator request.inct fix.
+  operator request.
 - A step needs the operator (SSO, `sudo`, a key): `## Secret findings`'s two
   remedies and `## False positives`'s approval request are this skill's own
   instances of this condition: state the exact command or the exact request,

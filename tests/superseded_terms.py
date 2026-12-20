@@ -169,6 +169,23 @@ def assigned_variable(name: str) -> str:
     return found.group(1)
 
 
+def made_target(name: str) -> str:
+    """The make target the superseded line of the term `name` runs, as its `make <target>` holds it.
+
+    A test that proves a target is gone has to run it, so it reads the target's name from the entry
+    that names it and spells nothing itself.
+
+    Raises:
+        KeyError: no entry has that name.
+        ValueError: the superseded line of the entry runs no make target.
+    """
+    term = term_named(name)
+    found = re.search(r"\bmake\s+([a-z][a-z0-9-]*)", term.superseded)
+    if found is None:
+        raise ValueError(f"the superseded line of {name} runs no make target: {term.superseded}")
+    return found.group(1)
+
+
 def hits_in(text: str, terms: Iterable[Term] | None = None) -> list[Hit]:
     """Every line of `text` that holds a term, in line order. All terms unless `terms` is given."""
     chosen = load_terms() if terms is None else tuple(terms)

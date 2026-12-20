@@ -35,6 +35,7 @@ from superseded_terms import (
     assigned_variable,
     hits_in,
     load_terms,
+    made_target,
     parse_terms,
     term_named,
 )
@@ -192,6 +193,19 @@ def test_the_variable_an_assignment_form_sets_is_read_from_its_entry() -> None:
     assert variable.isupper() and variable.isidentifier()
     with pytest.raises(ValueError, match="assigns no variable"):
         assigned_variable(next(t for t in load_terms() if t.kind == IDENTIFIER).name)
+
+
+def test_the_target_a_make_form_runs_is_read_from_its_entry() -> None:
+    term = term_named("container-selector")
+
+    target = made_target(term.name)
+
+    assert f"make {target} " in term.superseded
+    assert target.isidentifier() or target.replace("-", "_").isidentifier()
+    with pytest.raises(ValueError, match="runs no make target"):
+        made_target(next(t for t in load_terms() if t.kind == IDENTIFIER).name)
+    with pytest.raises(KeyError):
+        made_target("no-such-term")
 
 
 def test_the_scan_finds_a_reference_planted_in_a_text() -> None:

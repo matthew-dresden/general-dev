@@ -30,7 +30,7 @@ import pytest
 from build_support import answer_a_build, checkout, make_in
 from docker_stub import StubKit, run
 from profile_select_support import PROFILE, profile_file, profiles_repo, pushed, valid_documents
-from superseded_terms import hits_in
+from superseded_terms import assigned_variable, hits_in, made_target
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -548,19 +548,24 @@ def test_a_target_that_builds_or_pushes_refuses_an_unsaved_profile_unless_forced
 # ---------------------------------------------------------------------------
 
 
-def test_make_rename_has_no_rule_and_container_sh_has_no_rename_command(tmp_path: Path) -> None:
+def test_the_removed_target_has_no_rule_and_container_sh_has_no_such_command(
+    tmp_path: Path,
+) -> None:
+    """The target and the variable are read from `tests/data/superseded-references.txt`."""
     kit = StubKit(tmp_path)
+    removed = made_target("make-rename-target")
+    variable = assigned_variable("build-time-name-placeholder")
 
-    done = _make(kit, tmp_path, "rename", "NAME=general-dev-review")
+    done = _make(kit, tmp_path, removed, f"{variable}=general-dev-review")
 
     assert done.returncode != 0
     assert "No rule to make target" in done.stderr, done.stderr
     assert _never_called(kit) == []
 
     script = run(
-        ["bash", str(_CONTAINER_SH), "rename"],
+        ["bash", str(_CONTAINER_SH), removed],
         kit.environment(
-            NAME="general-dev-review",
+            **{variable: "general-dev-review"},
             LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
             REPO_SHELL_ENV=str(tmp_path / "no-shell.env"),
         ),
@@ -568,7 +573,7 @@ def test_make_rename_has_no_rule_and_container_sh_has_no_rename_command(tmp_path
     )
     assert script.returncode != 0
     assert "usage" in script.stderr, script.stderr
-    assert "rename" not in script.stderr
+    assert removed not in script.stderr
 
 
 # ---------------------------------------------------------------------------

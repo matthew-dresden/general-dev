@@ -9,6 +9,10 @@ part that is not a GitHub user name is never printed. The state holds the word `
 its place, and so does every report built from the state: the diff, the verify output and the
 state itself.
 
+Only the lines for `github.com` are read. A token of another service can fit the user-name grammar
+(a GitLab access token is 26 characters of letters, digits and one hyphen), so a line for any other
+host is never collected, and what is not collected cannot print.
+
 The container is a folder and the collector is the real script (`profile_push_support`). Every
 credential-shaped value is generated for the run, so no source file holds one.
 """
@@ -20,6 +24,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from gd_kit.profile import Profile
+from gd_kit.profile.fields import github_username_problem
 from profile_push_support import (
     FakeContainer,
     a_container,
@@ -210,3 +215,87 @@ def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
     assert state.git_accounts == {"personal-user", "work-user", "old-user", UNRECOGNIZED}
     assert first not in repr(state)
     assert second not in repr(state)
+
+
+# ---------------------------------------------------------------------------
+# a line for another host is not read
+# ---------------------------------------------------------------------------
+
+# The profile's accounts are GitHub accounts, so the collector reads `github.com` lines and no
+# other. A token of another service can fit the user-name grammar (a GitLab `glpat-` token is 26
+# characters of letters, digits and one hyphen), and a name that fits the grammar is printed, so
+# the only line that keeps such a token out of a report is one that is never read.
+OTHER_HOSTS = {
+    "gitlab": "gitlab.com",
+    "an unrelated host": "git.example.invalid",
+    "a host that starts with github.com": "github.com.example.invalid",
+    "a host that ends with github.com": "notgithub.com",
+}
+
+
+def _other_services_token() -> str:
+    """A 26-character token in the shape a GitLab access token has, generated for this run."""
+    token = _token("glpat-", 20)
+    assert github_username_problem(token) is None, "the case needs a token that fits the grammar"
+    return token
+
+
+@pytest.mark.parametrize("host", sorted(OTHER_HOSTS.values()), ids=sorted(OTHER_HOSTS))
+def test_a_token_in_a_line_for_another_host_is_in_no_output_log_or_report(
+    pushed: tuple[Profile, FakeContainer], host: str
+) -> None:
+    profile, container = pushed
+    token = _other_services_token()
+    password = sentinel("other-host-password")
+    line = f"https://{token}:{password}@{host}\n"
+    container.write(".git-credentials", container.read(".git-credentials") + line)
+
+    reports = {
+        "profile-diff": _diff_text(profile, container),
+        "verify-container": _verify_text(profile, container),
+        "state": _state_text(profile, container),
+        "the container's answers": container.output_text(),
+    }
+
+    for report, text in reports.items():
+        assert token not in text, f"{report} holds the token"
+        assert password not in text, f"{report} holds the password"
+    assert UNDECLARED_SECTION not in reports["profile-diff"]
+    assert UNDECLARED_SECTION not in reports["verify-container"]
+    assert UNRECOGNIZED not in reports["profile-diff"] + reports["verify-container"]
+
+
+def test_the_accounts_read_are_those_of_github_with_a_line_for_another_host_beside_them(
+    pushed: tuple[Profile, FakeContainer],
+) -> None:
+    profile, container = pushed
+    _with_credential_line(container, "old-user")
+    container.write(
+        ".git-credentials",
+        container.read(".git-credentials")
+        + f"https://{_other_services_token()}:{sentinel('pw')}@gitlab.com\n",
+    )
+
+    state = module("profile_state").collect(
+        profile, container, module("profile_push").settings_for(profile, TEMPLATES)
+    )
+
+    assert state.git_accounts == {"personal-user", "work-user", "old-user"}
+
+
+@pytest.mark.parametrize("path", ["", "/org/repository"], ids=["no path", "a path"])
+def test_a_github_line_is_read_with_or_without_the_path_a_helper_may_add(
+    pushed: tuple[Profile, FakeContainer], path: str
+) -> None:
+    """`credential.useHttpPath` makes git store a line for one repository, which is still an
+    account of `github.com`."""
+    profile, container = pushed
+    container.write(
+        ".git-credentials",
+        container.read(".git-credentials")
+        + f"https://old-user:{sentinel('pw')}@github.com{path}\n",
+    )
+
+    diff_text = _diff_text(profile, container)
+
+    assert f"- {UNDECLARED_SECTION} old-user" in diff_text.splitlines()

@@ -1190,8 +1190,9 @@ engine-remove:
 # and the installed marker, once present, must name the VM it was installed
 # on, so an azure instance replaced under CONFIRM=replace reinstalls its
 # daemon material onto the new VM),
-# then push-secrets. Prints the follow-on chain, which blocks on `make
-# remote` and so is printed rather than run.
+# then push-secrets. Prints the follow-on chain (a profile for the instance,
+# then `make up` for it), which opens the forward and builds and so is
+# printed rather than run.
 instance-deploy:
 	@$(call INSTANCE_OR_ALL_GUARD,instance-deploy)
 	@$(call ENGINE_FLEET_REFUSAL)

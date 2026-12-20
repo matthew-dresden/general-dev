@@ -66,7 +66,8 @@ What that buys you, and why you would use it:
 ```sh
 # create the two gitignored config files from examples
 make init
-# a new profile, written as a copy of one that exists; edit the copy
+# a new profile, written as a copy of one that exists; edit the copy,
+# then commit it in the profiles repository
 make profile-init PROFILE=<name> FROM=<existing>
 # store each keychain secret the profile names
 make creds-init PROFILE=<name>
@@ -82,9 +83,11 @@ make reopen PROFILE=<name>
   exists. A new profiles repository holds none, so its first profile is
   written by hand and committed:
   [The first profile](docs/profiles.md#the-first-profile).
-- Before `make build PROFILE=<name>`, replace every `<PLACEHOLDER>` in the files
-  `make init` created, and save the profile in the profiles repository through a
-  pull request titled `feat(<name>): add the profile`.
+- Before `make creds-init PROFILE=<name>`, commit the profile on a branch of
+  the profiles repository: a selection stops with `has no commit yet` for a
+  folder no commit has touched. Before `make build PROFILE=<name>`, replace
+  every `<PLACEHOLDER>` in the files `make init` created, and save the profile
+  through a pull request titled `feat(<name>): add the profile`.
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
 - In the container, run `claude`, then `/login`, once per container.
@@ -305,7 +308,9 @@ Deeper on each step:
 - `make clean PROFILE=<name>` / `make rebuild PROFILE=<name>`: destroy / destroy
   and build again, each behind the [unpushed-work
   guard](docs/devcontainer.md#guarding-unpushed-work); [what each removes and
-  keeps](docs/devcontainer.md#one-container-for-each-profile)
+  keeps](docs/devcontainer.md#one-container-for-each-profile), and what they do
+  when [a volume is left with no
+  container](docs/devcontainer.md#a-volume-with-no-container)
 - `make exec PROFILE=<name>`: a shell inside the container, the only shell
   available
 - `make cert-status`: client and CA expiry per instance

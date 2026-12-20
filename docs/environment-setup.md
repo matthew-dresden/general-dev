@@ -360,6 +360,12 @@ once, each naming its place in the document.
 
 ## 8. Store the keychain items
 
+Commit the new profile on a branch of your clone first. This step is the first
+to select the profile as a container target does, and the selection stops with
+`has no commit yet` for a folder that no commit has touched, with `FORCE=1` no
+help. The commit need not be pushed: the push and the pull request are step
+10.
+
 ```sh
 make creds-init PROFILE=<name>
 ```
@@ -497,8 +503,9 @@ A profile whose `claude.provider` is `anthropic-oauth` signs in once for each
 container. In a terminal of the window, run `claude`, then `/login`, and finish
 the sign-in in the browser.
 
-- The login is stored in the volume `general-dev-<name>-claude`, so a rebuild
-  keeps it and `make clean PROFILE=<name>` removes it.
+- The login is stored in the volume `general-dev-<name>-claude`, which outlives
+  the container ([what a rebuild and a clean do with
+  it](devcontainer.md#one-container-for-each-profile)).
 - The other providers need no login: they read a key the push delivered or an
   AWS session. [devcontainer.md](devcontainer.md#claude-code) says what each
   provider sets.
@@ -521,7 +528,10 @@ line per check.
   declare ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
   non-zero.
-- There is no check whose failure is silent.
+- There is no check whose failure is silent, and a `PASS` has limits: it proves
+  files, modes, text and git's answers, not that a shell exports a secret or
+  that an AWS session is unexpired ([what each check
+  proves](profiles.md#verifying)).
 
 Verify: every line prints PASS and the command exits 0.
 
@@ -535,9 +545,11 @@ A container follows its profile, and a change to a secret needs no rebuild.
 2. `make profile-diff PROFILE=<name>` lists what a push would add, change or
    remove, by section and name. It reads the container and changes nothing, so
    it also checks an edit before it is saved.
-3. `make push-creds PROFILE=<name>` makes the container match the profile. A
-   secret removed from the profile is removed from the container, and a secret
-   another profile holds is untouched.
+3. `make push-creds PROFILE=<name>` makes the container match the profile. It
+   refuses a profile with unsaved changes, which the preview in step 2
+   accepts, so save the profile first. A secret removed from the profile is
+   removed from the container, and a secret another profile holds is
+   untouched.
 
 A shell that was open before the push keeps the environment it started with, so
 open a new one to see a change. A tmux session keeps its environment the same
@@ -546,8 +558,9 @@ way.
 A change a push cannot make, such as an opencode toggle, is reported by the push
 as needing a rebuild ([Toggles that need a
 rebuild](profiles.md#toggles-that-need-a-rebuild)): run
-`make rebuild PROFILE=<name>`. It keeps the `-claude` volume, so the Claude login
-survives. Either way, commit the change to the profile through a pull request.
+`make rebuild PROFILE=<name>`; the Claude login is kept
+([why](devcontainer.md#one-container-for-each-profile)). Either way, commit the
+change to the profile through a pull request.
 
 ## Every day
 
@@ -572,7 +585,9 @@ survives. Either way, commit the change to the profile through a pull request.
   automatically, see step 11)
 - Remove a container and its volumes: `make clean PROFILE=<name>`. It runs the
   unpushed-work guard first, and refuses while the workspace holds work that
-  exists nowhere else.
+  exists nowhere else. With no container, it refuses to remove a workspace
+  volume that is left, unless `FORCE=1` says to ([a volume with no
+  container](devcontainer.md#a-volume-with-no-container)).
 
 ## Upgrading from before profiles
 

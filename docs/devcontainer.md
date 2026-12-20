@@ -29,7 +29,9 @@ a container on this machine's engine or on a remote instance's.
   guard](#guarding-unpushed-work) first, on every engine.
 - The Claude state volume holds the Claude Code login and outlives the
   container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
-  ([Claude Code](#claude-code)).
+  ([Claude Code](#claude-code)). The label `devcontainer.persist=claude` marks
+  it as state that outlives the container, and a rebuild keeps every volume
+  that carries a `devcontainer.persist` label.
 - `make reopen PROFILE=<name>` opens the container's window by the container's
   name and its engine, never from a local folder.
 - A rebuild and a clean act on one profile, so the container of another profile
@@ -238,8 +240,8 @@ a container on this machine's engine or on a remote instance's.
   there.
   - Only postCreate is run by the devcontainer CLI, which knows
     `workspaceFolder` and runs it there; `postAttachCommand` is run by VS Code,
-    and on the remote engine the workspace is a volume with no local path, so
-    the window attaches to the container by name.
+    and the workspace is a clone in a volume with no local path on every
+    engine, so the window attaches to the container by name.
   - An attached container carries no `workspaceFolder` in its metadata for the
     extension to run hooks in, so the hook runs in the home directory: a
     relative path resolved to `~/.devcontainer/resmon-disks.py`, and every
@@ -467,11 +469,11 @@ container holds nothing else about it.
 - Claude's state, its login and its history, is under `CLAUDE_CONFIG_DIR`,
   `/home/vscode/.claude-state`, which is the mount of the volume
   `general-dev-<name>-claude` (`devcontainer_config.repo.CLAUDE_STATE_DIR`, one
-  constant for both). The volume is not part of the workspace, so a rebuild
-  keeps it and `make clean PROFILE=<name>` removes it.
+  constant for both). The volume is not part of the workspace, which is why
+  [it outlives the container](#one-container-for-each-profile).
 - `anthropic-oauth` has an empty template and no secret. Sign in once from a
   shell in the container, `make exec PROFILE=<name>`, by running `claude` and
-  then `/login`. The login lives in the Claude volume, so it survives a rebuild.
+  then `/login`. The login lives in the Claude volume.
 - `anthropic-api-key` runs `printenv ANTHROPIC_API_KEY` as its `apiKeyHelper`, so
   each request takes the key from the variable the hostcreds startup block
   exports from the profile's secret.
@@ -510,29 +512,78 @@ models opencode uses.
 ## Guarding unpushed work
 
 A workspace volume holds a clone, and whatever in it exists nowhere else goes
-when the volume does. A clean and a rebuild therefore run the guard before they
-remove anything, on every engine, and stop when it finds work that is not safe.
+when the volume does. A clean and a rebuild therefore run the guard on a
+container that exists, on every engine, before they remove it, and stop when it
+finds work that is not safe. With no container there is nothing to run it in,
+and [a volume with no container](#a-volume-with-no-container) says what they do
+then.
 
 - The guard walks every directory under the workspace that holds a `.git` entry,
   a directory or a gitfile, so each clone under `repos/`, each linked worktree
-  and each submodule counts as a repository.
+  and each submodule counts as a repository. It also finds every bare
+  repository.
 - It reports `UNCOMMITTED` for a change `git status` shows, tracked or not and
-  not ignored; `NO_UPSTREAM` for a local branch with no upstream, or whose
+  not ignored. It lists every untracked file whatever `status.showUntrackedFiles`
+  says, and every change inside a submodule whatever `diff.ignoreSubmodules` and
+  `.gitmodules` say.
+- It reports `NO_UPSTREAM` for a local branch with no upstream, or whose
   upstream no longer exists; and `UNPUSHED` for commits that no remote ref
   holds, on each local branch and on a detached `HEAD`.
+- It reports `UNCHECKED` for a bare repository, since git cannot say there which
+  commits a remote holds: the repository is named by its path and never called
+  pushed.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
-  something is not, and 2 when it could not look (no git, a folder it cannot
-  read, a workspace with no repository). A workspace that could not be inspected
-  is never reported as clean.
+  something is not, an `UNCHECKED` repository included, and 2 when it could not
+  look. It cannot look when there is no git, when a folder cannot be read, when
+  the workspace holds no repository, and when a `.git` is not a repository git
+  reads as the one in its folder, as a gitfile that points into a bare clone is
+  not. A workspace that could not be inspected is never reported as clean, so a
+  clean or a rebuild refuses on 2, saying the workspace could not be inspected,
+  and goes on only with `FORCE=1`.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only.
 - `make check PROFILE=<name>` runs the guard alone, and starts a stopped
   container to do it. It behaves the same on a local and a remote engine.
-- `make clean PROFILE=<name> FORCE=1`, and a rebuild given `FORCE=1`, skip the
-  guard and say so.
+- When it refuses, the message lists the findings and offers two ways on: push
+  the work from inside the container (`make exec PROFILE=<name>`), or destroy it
+  deliberately with `FORCE=1`.
+
+### What `FORCE=1` skips
+
+`FORCE=1` is one switch, and it skips both kinds of guard these targets have:
+the check of the profile folder that a target which builds or pushes from a
+profile makes ([Selecting a profile](profiles.md#selecting-a-profile)), and the
+guards of the workspace described here. A clean or a rebuild given it skips the
+unpushed-work guard and says so; a build given it also skips the check for
+unpushed commits on a remote engine and the check of `.devcontainer`
+([Creating the container](#creating-the-container)).
+
+- It does not skip a profile folder that no commit has touched, since there is
+  no ref to record.
+- It does not remove a volume whose `devcontainer.persist` label is not the one
+  expected.
+
+### A volume with no container
+
+The guard runs inside a container, so a profile whose container is gone and
+whose volumes remain has nothing to run it in. A clean and a rebuild look at
+what is left of the profile, and every check comes before the first removal, so
+a refusal leaves both volumes as they were.
+
+- The workspace volume, `general-dev-<name>`, may hold work that exists nowhere
+  else, and nothing has looked at it, so it is not removed unasked. Both targets
+  refuse and say so, and `FORCE=1` removes it. A build refuses while it exists,
+  naming the same two commands.
+- The Claude state volume holds only the login, so a clean removes it without
+  asking. A rebuild leaves it.
+- A volume whose `devcontainer.persist` label is not the one expected is never
+  removed for the profile, even with `FORCE=1`. A workspace volume carries none
+  and the Claude state volume carries `claude`; a volume that says otherwise
+  belongs to something else, and the message names the `docker volume rm` that
+  removes it if it is yours.
 
 ## Git credentials
 
@@ -697,8 +748,8 @@ page](gd-kit.md#commands) says what a make target does with that code.
 - Running that command (or any of the other patterns the Bypass denial section
   below lists) through Claude Code's `Bash` tool is itself a denied bypass.
 
-On the remote engine the workspace is cloned into a volume, so the container has
-its own `.git` directory, one `make hooks-install` on the host never touches.
+The workspace is cloned into a volume on every engine, so the container has its
+own `.git` directory, one `make hooks-install` on the host never touches.
 
 - Without a second install, a commit made from a container terminal, where most
   work in this repository happens, would run no secret scan at all, the
@@ -799,44 +850,71 @@ same bypass.
 local or remote, and `make rebuild PROFILE=<name>` is `make clean
 PROFILE=<name>` followed by it. It runs, in this order:
 
-1. The checks. The profile must be saved (a profile folder with uncommitted
-   changes or unpushed commits is refused, as
-   [profiles.md](profiles.md#selecting-a-profile) says), no container of that
-   profile may already exist on the engine, and `.devcontainer` must be
-   committed. A remote engine also needs the branch on origin and no unpushed
-   commits.
-2. The seed of the workspace volume `general-dev-<name>`, from the cached base
-   image, then handed to the container's uid. A volume of that name that
-   already exists is refused, naming `make clean PROFILE=<name>`.
+1. The checks, which come before anything is made or removed, so a build that
+   refuses leaves nothing behind and a rebuild that refuses destroys nothing
+   ([Guarding unpushed work](#guarding-unpushed-work) says what `FORCE=1`
+   skips).
+   - The profile must be saved (a profile folder with uncommitted changes or
+     unpushed commits is refused, as
+     [profiles.md](profiles.md#selecting-a-profile) says).
+   - The tools must be installed: git, python3 and the devcontainer CLI, which
+     `make devcontainer-cli` installs.
+   - A remote engine also needs the branch on origin and no unpushed commits.
+   - `.devcontainer` must be committed. The refusal lists each path with git's
+     mark for it and offers three ways on. A path marked `??` is not tracked,
+     and one that you did not write and that no current release makes, such as a
+     file an earlier release made, is read by nothing, so delete it. A change
+     made on purpose is committed. `FORCE=1` builds with the files as they are.
+   - `shell.env` must be readable, on the local engine and on an SSH engine,
+     which seed it. The EC2, azure and gcp engines bootstrap it from their store.
+   - A remote engine also needs an `origin` remote and this machine's credential
+     for it.
+2. Then the container and the volumes: no container of that profile may already
+   exist on the engine, and no workspace volume of that name may be left
+   ([a volume with no container](#a-volume-with-no-container) says what a build
+   refuses and what clears it).
+3. The override config, generated by
+   `python3 -m devcontainer_config.cli profile-override`, which reads the
+   resolved `devcontainer.json` on standard input and prints the override.
+4. On an EC2, azure or gcp engine, `shell.env` is published to the engine's store
+   when this machine's copy is newer than the published one, so the container
+   bootstraps from the file as it is now. An SSH engine has no store.
+5. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
+   created with the label `devcontainer.persist=claude` when it does not exist,
+   handed to `vscode` on every build, and kept when it does exist. It is made
+   before the workspace volume, so a failure to prepare it leaves nothing that
+   the retry is refused for.
+6. The seed of the workspace volume `general-dev-<name>`, from the cached base
+   image, then handed to the container's uid. If the seed fails, the unfinished
+   volume is removed when the run ends, and the run says whether the removal
+   worked and, when it did not, names the `docker volume rm` that removes it.
    - The local engine clones this checkout, which the seed container mounts
-     read-only. A commit that is in this checkout is in the container whether
-     or not it is pushed.
+     read-only. Every local branch of the checkout is a branch of the clone, so a
+     commit that is in this checkout is in the container whether or not it is
+     pushed.
    - The clone names the real origin, and its remote-tracking refs are the ones
-     this checkout last knew of it, so a commit that is not pushed still shows
-     as not pushed from inside the container.
-   - `shell.env` is not tracked, so a clone does not carry it. The local engine
-     writes the file into the volume as it is, over the seed container's
-     standard input, so no value is on a command line.
+     this checkout last knew of it. A branch of the checkout that tracks a branch
+     of origin has the same upstream in the clone, so a commit that is not pushed
+     still shows as not pushed from inside the container.
+   - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
+     engines write the file into the volume as it is, over the seed container's
+     standard input, so no value is on a command line. An SSH engine is given the
+     transformed `shell.env` its store would hold, since it has none.
    - Nothing else untracked comes with the clone, so a container does not see
      the gitignored `.devcontainer/project-setup.local.sh`.
    - A remote engine cannot read this checkout, so it clones **origin**, with
-     this machine's git credential on the seed container's standard input. An
-     SSH engine is also given the transformed `shell.env` the stores would
-     hold, since it has none; the EC2, azure and gcp engines bootstrap from
-     their store at postCreate.
-3. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
-   created with the label `devcontainer.persist=claude` when it does not exist,
-   handed to `vscode` on every build, and kept when it does exist. The label
-   marks state that outlives the container: a rebuild removes the workspace
-   volume and keeps every volume that carries it, and `make clean
-   PROFILE=<name>` removes both and lists the labeled volume in what it removed.
-   Both run the [unpushed-work guard](#guarding-unpushed-work) first.
-4. The override config, generated by
-   `python3 -m devcontainer_config.cli profile-override`, which reads the
-   resolved `devcontainer.json` on standard input and prints the override.
-5. `devcontainer up --override-config …`, which blocks through the image build
+     this machine's git credential on the seed container's standard input. The
+     EC2, azure and gcp engines bootstrap `shell.env` from their store at
+     postCreate.
+7. `devcontainer up --override-config …`, which blocks through the image build
    and postCreate and propagates its exit code.
-6. The profile push step, which is last.
+8. The profile push step, which is last.
+
+A rebuild runs the checks, the override config and the store check first, so
+nothing is removed for a build that could not start. Then it tears the
+container down, which [One container for each
+profile](#one-container-for-each-profile) describes, and runs the build above
+from the top. The teardown lists the volumes it removed and the ones it kept.
 
 What the override holds:
 
@@ -869,7 +947,7 @@ prefix on an EC2 engine, whatever the folder is called.
 
 The config is read from this machine while the checkout comes from commits, so
 the build refuses to run when `.devcontainer` has uncommitted changes, otherwise
-the container would not contain the config that built it. `FORCE=1` overrides.
+the container would not contain the config that built it.
 
 The build ends at the profile push step, which puts the profile's credentials
 in the container (see the Secrets model section below) and prints `the profile
@@ -1222,7 +1300,7 @@ flowchart LR
   end
   ps["SSM Parameter Store\n(shell.env,\nno credentials)"]
   subgraph container["container"]
-    frag["~/.hostcreds/*.env\n(fragments, mode 600)"]
+    frag["~/.hostcreds/*.env\n(one fragment per credential)"]
     startup["shell startup block\nexports each named variable"]
   end
 
@@ -1255,10 +1333,13 @@ SSM Parameter Store
 shell.env in the container volume
 ```
 
-- Local mode: files exist on disk (created by `make init`); the SSM path is
-  never attempted.
-- Remote mode: a remote build clones origin into the volume, so it has no
-  gitignored files.
+- Local mode: the file exists on disk (created by `make init`), and the build
+  writes it into the workspace volume as it is, over standard input; the SSM
+  path is never attempted.
+- Remote mode: a build on an EC2 engine clones origin into the volume, which
+  carries no gitignored file, so the container fetches the file from
+  Parameter Store. The azure, gcp and SSH engines, below, differ in where the
+  file comes from.
   - The wrapper detects EC2 instance credentials via IMDSv2 (instance launched
     with hop-limit 2 so containers can reach them) and fetches
     `${DEVCONTAINER_SSM_PREFIX:-/devcontainer/<workspace-basename>}/shell.env`
@@ -1319,11 +1400,11 @@ resolved only on the host
     │
     │  make push-creds PROFILE=<name> (host)
     ▼
-one <NAME>.env fragment per credential at mode 0600, piped over
-docker exec stdin, never on an argument
+one <NAME>.env fragment per credential, piped over docker exec
+stdin, never on an argument
     │
     ▼
-container: ~/.hostcreds/ (mode 700), fragments at mode 600; the
+container: ~/.hostcreds/, with the modes a push sets; the
 accounts also seed ~/.git-credentials; the startup block sources
 every fragment
 ```
@@ -1334,7 +1415,8 @@ every fragment
   - The container resolves nothing: `make push-creds PROFILE=<name>`, which a
     build runs as its last step and `make up PROFILE=<name>` runs for a
     container that exists, resolves every value on the host and writes one
-    `<NAME>.env` fragment per credential into the container's `~/.hostcreds/`.
+    `<NAME>.env` fragment per credential into the container's `~/.hostcreds/`,
+    with the modes [What a push writes](profiles.md#what-a-push-writes) lists.
   - Any value that cannot be resolved aborts the push before it writes anything,
     so a container never ships a subset of the profile.
 - The push rides the active docker context, so it is identical on either engine:
@@ -1405,8 +1487,9 @@ that carries them.
 - Other agents read `.agents/skills/` directly; nothing copies skill bodies
   anywhere, so no surface can drift from the canonical roster.
 
-The canonical roster list lives in `docs/skills.md`: one item per skill
-directory under `.agents/skills/`, with the per-skill summaries.
+The canonical roster list lives in [skills.md](skills.md): one item per skill
+directory under `.agents/skills/`, with the per-skill summaries and the
+families they fall into.
 
 - `tests/test_skill_lint.py`'s `check_plugin` asserts that list's item set and
   the directory set are equal, so the list cannot drift from what is actually
@@ -1438,18 +1521,3 @@ directory under `.agents/skills/`, with the per-skill summaries.
     `Prevents` text is never validated.
   - Every bare `gd-<name>` reference, in any `SKILL.md`, in `docs/skills.md`, or
     in this document, names a skill present in the roster.
-
-The roster, grouped into the eight families `gd-help` maps in prose:
-
-- env-: `gd-env-setup-local`, `gd-env-setup-remote`, `gd-env-setup-azure`,
-  `gd-env-setup-gcp`, `gd-env-doctor`
-- project-: `gd-project-onboard`
-- instance-: `gd-instance-create`, `gd-instance-fleet`, `gd-instance-list`,
-  `gd-instance-destroy`
-- container-: `gd-container-local`, `gd-container-remote`,
-  `gd-container-verify`, `gd-container-lifecycle`
-- creds-: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
-- profile-: `gd-profile-create`, `gd-profile-apply`, `gd-profile-doctor`
-- cert-: `gd-cert-lifecycle`
-- skills-: `gd-skills-install`, `gd-skills-remove`, `gd-skills-scope`
-- cross-cutting: `gd-quality`, `gd-help`

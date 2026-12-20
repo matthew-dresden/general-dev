@@ -450,8 +450,12 @@ make check PROFILE=<name>   # exits non-zero if the workspace holds
   of each one it reports and never printing file contents
   ([Guarding unpushed work](../../docs/devcontainer.md#guarding-unpushed-work)).
 - `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` run this first
-  and refuse to destroy a dirty workspace; `FORCE=1` on either overrides that
-  deliberately.
+  on a container that exists, and refuse to destroy a workspace that holds work
+  nothing else has or that could not be inspected. With no container they
+  refuse to remove a workspace volume that is left, since nothing has looked in
+  it. `FORCE=1` on either overrides that deliberately, and [what else it
+  skips](../../docs/devcontainer.md#what-force1-skips) is stated once, in the
+  devcontainer internals.
 - The underlying query for the main checkout alone, if you want to run it by
   hand:
 
@@ -471,12 +475,13 @@ docker exec -u vscode <container> git -C /workspaces/general-dev push
 
 ### Identify what the project owns
 
-Each profile owns one container, one image, and three volumes:
+Each profile owns one container, the image it runs, and three volumes:
 
 - container: `general-dev-<profile>`, carrying the labels
   `devcontainer.project=general-dev`, `devcontainer.profile=<profile>` and
   `devcontainer.profile.ref`
-- image: `vsc-<project>-<hash>-features`
+- image: `vsc-<project>-<hash>-features`, which a clean keeps while another
+  container still uses it
 - workspace volume: `general-dev-<profile>`
 - Claude state volume: `general-dev-<profile>-claude`, labeled
   `devcontainer.persist=claude`
@@ -496,11 +501,16 @@ make clean PROFILE=<name>
 
 It reads the container's own mounts before removing it, so the volumes it
 deletes are the ones actually attached, not guessed from a naming convention,
-then removes the container, those volumes, and the image.
+then removes the container, those volumes, and the image unless another
+container still uses it, which the closing line says.
 
-- The Claude state volume is one of those volumes: a clean removes it and lists
-  it, with its `devcontainer.persist` label, in what it reports. A rebuild is the
-  way to keep it.
+- The Claude state volume is one of those volumes, and the report lists it with
+  its `devcontainer.persist` label
+  ([what a rebuild and a clean do with it](../../docs/devcontainer.md#one-container-for-each-profile)).
+- A profile whose container is gone but whose volumes are left is cleaned up
+  too: the Claude state volume goes without asking, and the workspace volume
+  needs `FORCE=1`, since nothing has looked at what it holds
+  ([a volume with no container](../../docs/devcontainer.md#a-volume-with-no-container)).
 
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
@@ -521,31 +531,32 @@ docker ps -a && docker volume ls && docker images    # confirm the engine is cle
 
 ```bash
 make build PROFILE=<name>      # create the container
-make rebuild PROFILE=<name>    # clean, keeping the Claude state volume, then build
+make rebuild PROFILE=<name>    # clean, then build
 ```
 
 - Both block until the container is actually up, through the image build *and*
   postCreate, and exit non-zero if either fails, so they are safe to script.
-- `rebuild` checks every prerequisite before destroying anything, so a missing
-  tool cannot leave you with neither a container nor a way to create one.
-- `rebuild` removes the workspace volume and keeps every volume labeled
-  `devcontainer.persist`, which is the Claude state volume; it says which
-  volumes it removed and which it kept.
+- `rebuild` checks everything the build needs before destroying anything: the
+  tools, `shell.env`, the configuration, the profile and the credential for
+  origin, so a missing one cannot leave you with neither a container nor a
+  way to create one.
+- `rebuild` says which volumes it removed and which it kept.
 
 What `build` does:
 
-1. Clones the repo into a volume named `general-dev-<profile>` on the engine,
-   using the cached base image, then hands the tree to the container's uid. A
-   remote engine clones **origin**; the local engine clones this checkout, so
-   its unpushed commits are in the container.
-2. Creates the volume `general-dev-<profile>-claude` if it is not there (a
-   rebuild finds the one it kept), and hands it to the container's user.
-3. Generates an override config, the resolved `devcontainer.json` with
+1. Generates an override config, the resolved `devcontainer.json` with
    `workspaceMount` pointed at the workspace volume, the profile's names,
    labels and opencode toggles, the engine kind's environment, and
    `build.dockerfile` and `build.context` rewritten absolute, since the override
    lives in a temp file and the CLI resolves relative paths against it. The
    committed file is untouched.
+2. Creates the volume `general-dev-<profile>-claude` if it is not there, and
+   hands it to the container's user.
+3. Clones the repo into a volume named `general-dev-<profile>` on the engine,
+   using the cached base image, then hands the tree to the container's uid. A
+   remote engine clones **origin**; the local engine clones this checkout, and
+   every local branch of it is a branch of the clone, so its unpushed commits
+   are in the container. A seed that fails removes the unfinished volume.
 4. Runs `devcontainer up` against it.
 5. Pushes the profile into the container, the same push as
    `make push-creds PROFILE=<name>`, and ends by saying
@@ -553,7 +564,7 @@ What `build` does:
    this step and the build exits non-zero, with the container up and the profile
    not in it.
 
-It refuses to start, before touching anything, when:
+It refuses to start, before anything is made or removed, when:
 
 - Branch missing from `origin`, or has unpushed commits (a remote engine only)
   - Why: the checkout is cloned from origin
@@ -561,14 +572,29 @@ It refuses to start, before touching anything, when:
 - `.devcontainer` has uncommitted changes (every engine)
   - Why: config is read from your machine while the checkout comes from
     commits, so the container would not contain the config that built it
-  - Override: `FORCE=1`
+  - Override: `FORCE=1`, or commit the change; a path marked `??` that no
+    current release makes is deleted
+- `shell.env` is not readable (the local engine and an SSH engine)
+  - Why: the build seeds it into the workspace volume
+  - Fix: `make init`
+- This checkout has no `origin` remote, or this machine holds no git credential
+  for it (a remote engine only)
+  - Why: the engine clones origin and cannot prompt
 - The profile's folder has uncommitted changes or unpushed commits
   - Why: the container records the ref of its profile
   - Override: `FORCE=1`
-- `shell.env` newer than the copy in Parameter Store
-  - Why: postCreate bootstraps it from there, so the container would come up
-    with stale configuration
-  - Override: `SKIP_SECRETS_CHECK=1`
+- A container for this profile already exists on the engine
+  - Fix: `make rebuild PROFILE=<name>` replaces it, `make up PROFILE=<name>`
+    uses it
+- A workspace volume of this profile is left with no container
+  - Fix: `make clean PROFILE=<name> FORCE=1`, once you have looked at what it
+    holds
+
+A build on an EC2, azure or gcp engine also publishes `shell.env` when this
+machine's copy is newer than the one in the engine's store, since postCreate
+bootstraps it from there and the container would otherwise come up with stale
+configuration. It publishes and does not refuse; `SKIP_SECRETS_CHECK=1` leaves
+the store alone.
 
 - A build blocks, reports an exit code and can be scripted. Every container of
   this project is built from a profile; the containers VS Code's own

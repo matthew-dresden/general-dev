@@ -42,6 +42,7 @@ from gd_kit.profile.render_git import CREDENTIALS_PATH, GITHUB_HOST
 from gitfixtures import run_cli
 from profile_select_support import PROFILES_VARIABLE, profiles_repo, valid_documents
 from push_wire_support import ROOT, profile_on_disk
+from test_makefile_contract import _phony_targets
 
 _MODULE = "devcontainer_config.ci_signin"
 
@@ -514,6 +515,12 @@ def test_make_refuses_outside_github_actions_and_writes_nothing(tmp_path: Path) 
     assert ACTIONS_VARIABLE in done.stderr
     assert SENTINEL not in done.stdout + done.stderr
     assert list(home.iterdir()) == []
+
+
+def test_the_target_is_phony_so_a_file_of_its_name_cannot_turn_it_into_a_no_op() -> None:
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+
+    assert "ci-git-credentials" in _phony_targets(makefile)
 
 
 def test_make_refuses_without_a_profile_and_writes_nothing(tmp_path: Path) -> None:

@@ -18,6 +18,7 @@ profile (`docs/profiles.md`):
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from devcontainer_config import repo
@@ -124,6 +125,7 @@ def test_the_profiles_document_names_each_ci_profile_and_the_job_that_builds_the
     section = document.split("\n## Building a profile in CI\n", 1)[1].split("\n## ", 1)[0]
 
     for name in _used():
-        assert f"`{name}`" in section, f"the CI section of docs/profiles.md does not name {name}"
+        item = re.compile(rf"^- `{re.escape(name)}` ", re.MULTILINE)
+        assert item.search(section), f"the CI section of docs/profiles.md has no item for {name}"
     for job in {command.job for command in make_commands(WORKFLOW)}:
         assert f"`{job}`" in section, f"the CI section of docs/profiles.md does not name {job}"

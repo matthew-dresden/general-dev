@@ -30,15 +30,25 @@ Pushing a profile sections.
   - What this skill runs: `make profile-validate PROFILE=<name>`
   - Notes: Validates the file as it stands, then lists every missing keychain
     item, account sign-in or AWS session with its fix. A profile that is not
-    valid is reported before this machine is asked anything.
+    valid is reported before this machine is asked anything. It looks a
+    keychain item up and never reads it, so an item whose password is empty
+    is ready here and a push refuses it; `make creds-init PROFILE=<name>`
+    stores over one.
 - The container against the profile
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Names each item the profile declares that the container lacks, never
-    a value.
+    a value. A `PASS` proves files, modes, text and git's answers, not that a
+    shell exports a secret or that an AWS session is unexpired
+    (`docs/profiles.md`, Verifying).
 - What a push would change
   - What this skill runs: `make profile-diff PROFILE=<name>`
-  - Notes: Prints what a push would add, change or remove, by section and name.
-    An empty result means the container already matches.
+  - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
+    or remove (`-`), with its section and name, such as
+    `+ secrets EXAMPLE_API_TOKEN` or `- secrets RETIRED_TOKEN`. When the
+    container already matches it prints the one line
+    `the container matches the profile <name>`. It accepts a profile that is
+    not saved, as `profile-validate` does, while `make push-creds
+    PROFILE=<name>` refuses one.
 - The container's state
   - What this skill runs: `make status`
   - Notes: Needs no `PROFILE`. Lists the backend and every container this
@@ -67,6 +77,16 @@ Pushing a profile sections.
     is missing
   - Remedy: Name `gd-profile-apply`, which pushes and verifies; for a single
     credential that expired, name `gd-creds-doctor`.
+- the profile is saved
+  - Prevents: diagnosing a push that every read says should work, when it is
+    refused for the state of the profile folder
+  - Failure message: `make push-creds PROFILE=<name>` says the profile folder
+    has uncommitted changes or commits that are not pushed, while
+    `make profile-validate PROFILE=<name>` and `make profile-diff
+    PROFILE=<name>` report nothing wrong
+  - Remedy: Name the cause and have the operator commit and push the profile
+    in the profiles repository; `gd-profile-apply` then pushes. The skill
+    never passes `FORCE=1`.
 - the finding is not about a container that is absent
   - Prevents: reporting every item as missing when there is no container to
     hold any

@@ -26,17 +26,18 @@ states. The profile owns the container `general-dev-<name>`, the workspace
 volume of the same name and the Claude state volume `general-dev-<name>-claude`;
 `docs/profiles.md`'s Selecting a profile section lists them, and this skill does
 not restate it. `make clean PROFILE=<name>` already refuses when the workspace
-holds unpushed work, and `make rebuild PROFILE=<name>` already refuses, before
-anything is destroyed, when the build prerequisites fail (`## Guards`); this
-skill re-implements neither refusal, since doing so would be exactly the
-duplicated primitive Section 3 forbids. What the two targets cannot do on their
-own is say why each guard exists, what `FORCE=1` gives up, and what the
-alternative costs: one push from inside the container, or one commit and push of
-`.devcontainer`, neither of which loses anything. This skill states the commits
-or the diff it found, the exact command that resolves it, and exactly what
-`FORCE=1` would discard, and it never sets `FORCE` itself: an override is a
-decision only the operator makes, in their own shell, after being told what it
-costs.
+holds unpushed work, or, with no container, when a workspace volume is left
+that nothing has looked at, and `make rebuild PROFILE=<name>` already refuses,
+before anything is destroyed, when the build prerequisites fail (`## Guards`);
+this skill re-implements none of these refusals, since doing so would be
+exactly the duplicated primitive Section 3 forbids. What the two targets
+cannot do on their own is say why each guard exists, what `FORCE=1` gives up,
+and what the alternative costs: one push from inside the container, or one
+commit and push of `.devcontainer`, neither of which loses anything. This
+skill states the commits or the diff it found, the exact command that
+resolves it, and exactly what `FORCE=1` would discard, and it never sets
+`FORCE` itself: an override is a decision only the operator makes, in their
+own shell, after being told what it costs.
 
 Scope is container-level only (`## Scope`): the two operations this skill runs
 destroy or replace a container, its private volumes and its image, never an AWS
@@ -92,13 +93,17 @@ re-deriving the container id, its image or its volumes a second way:
 1. **Does a container exist at all?** `make status` reports `Container` as
    `none, create one with: make build PROFILE=<name>` exactly when
    `rdc_container_ids` finds none for the selected profile. When it does, this
-   skill states there is nothing to destroy and stops, the same outcome a real
-   `make clean PROFILE=<name>` reaches on its own no-container branch
-   (`rdc_clean`), which also removes an orphaned workspace volume named by the
-   selection's `WORKSPACE_VOLUME` if one survived a previous run, and, for a
-   clean only, an orphaned Claude state volume named by `CLAUDE_VOLUME` (a
-   rebuild keeps that one), so this skill names those same possibilities rather
-   than only the container's own absence. A profile owns one container on an
+   skill states there is no container to destroy, and then reads what the
+   profile may have left, because a real `make clean PROFILE=<name>` goes on
+   to its own no-container branch (`rdc_remove_orphans`): it refuses to remove
+   an orphaned workspace volume, named by the selection's `WORKSPACE_VOLUME`,
+   unless `FORCE=1` is given, since the unpushed-work guard runs inside a
+   container and nothing has looked at what that volume holds, and, for a clean
+   only, it removes an orphaned Claude state volume named by `CLAUDE_VOLUME`
+   without asking (a rebuild keeps that one). This skill reads both names with
+   `docker volume ls`, states which of them exist, and treats an existing
+   workspace volume as the first guard of `## Guards` unresolved, rather than
+   reporting only the container's own absence. A profile owns one container on an
    engine, so `make status` prints one block per container of the project and
    names the `Profile` that built each; this skill cannot name a single
    container, image and volume set for `## Confirmation` until `PROFILE=<name>`
@@ -206,32 +211,49 @@ differently than the target it is about to run.
     directory or a file named `.git` as a repository, so worktrees and
     submodules count, walks every one under the workspace including `repos/*`,
     and reports each finding with the repository's path and never with file
-    contents. A workspace with no repository, or one the guard could not read,
-    is an error and never a pass.
+    contents. A bare repository is reported as `UNCHECKED`, since what it holds
+    is never called pushed. A workspace with no repository, or one the guard
+    could not read or inspect (exit status 2), is an error and never a pass:
+    the target refuses it, and only `FORCE=1` goes on.
+  - With no container: the guard runs inside a container, so a workspace
+    volume that is left is not looked at. `rdc_remove_orphans` refuses to
+    remove it for a clean or for a rebuild unless `FORCE=1` is given, and
+    `rdc_build` refuses to build while it exists. A volume whose
+    `devcontainer.persist` label is not the expected one (none on a workspace
+    volume, `claude` on the Claude state volume) is never removed, with
+    `FORCE=1` or without it. The Claude state volume holds only the login, so
+    a clean removes it without asking.
   - Satisfied properly by: Push from inside the container, from each repository
-    the finding names: `make exec PROFILE=<name>`, then `git push` there (a
-    branch with no upstream needs `git push -u origin <branch>`), the remedy
-    `rdc_check_one` states.
+    the finding names: `make exec PROFILE=<name>` (a shell as the container
+    user), then `git push` there (a branch with no upstream needs
+    `git push -u origin <branch>`), the remedy `rdc_check_one` states. With no
+    container there is nothing to push from, so the operator looks at the left
+    volume on the engine before deciding on `FORCE=1`.
   - What `FORCE=1` discards: `rdc_clean_one` never even calls `rdc_check_one`
     under `FORCE=1`, so whatever the guard would have listed is discarded
     unseen: the uncommitted changes, the branches with no upstream and the
-    commits no remote has, in every repository of the workspace.
+    commits no remote has, in every repository of the workspace, and, with no
+    container, everything in the workspace volume that is left.
 - Build prerequisites that a rebuild checks before anything is destroyed
   - Protects: The guarantee that the container's own configuration matches what
     git records, checked by `rdc_build_prereqs`, which `rdc_build` calls and
     which `rdc_rebuild` also calls directly, before `rdc_clean` ever runs, the
     same order the rebuild line of `make help` already promises:
-    "Prerequisites are checked before anything is destroyed". Every engine seeds
+    "Prerequisites are checked before anything is destroyed". Everything the
+    build then needs is read first: the tools, `shell.env` on the local and ssh
+    engines that seed it, and the override configuration. Every engine seeds
     the workspace from a clone, which carries commits and not the working tree,
     so an uncommitted edit under `.devcontainer` is read by the build from this
     machine but is not in the container's clone, and nothing on origin would
-    reproduce it. A remote engine clones origin, so its prerequisites also
-    require that this checkout's branch exists on origin and that no commit of
-    it is missing there. The selection adds one more refusal of its own: a
-    profile folder with uncommitted changes or commits that are not pushed,
-    because the container records the profile ref it was built from. Never
-    reached by a clean on its own, since `rdc_clean` never calls
-    `rdc_build_prereqs`.
+    reproduce it. The refusal lists each path, and a file marked `??` that no
+    current release makes is read by nothing, so it is deleted. A remote
+    engine clones origin, so its prerequisites also require that this
+    checkout's branch exists on origin, that no commit of it is missing there,
+    and that an origin remote and this machine's credential for it exist. The
+    selection adds one more refusal of its own: a profile folder with
+    uncommitted changes or commits that are not pushed, because the container
+    records the profile ref it was built from. Never reached by a clean on its
+    own, since `rdc_clean` never calls `rdc_build_prereqs`.
   - Satisfied properly by: Commit and push the `.devcontainer` change before
     rebuilding, push this machine's own branch (`git push origin <branch>`) for
     a remote engine, and commit and push the profile folder in the profiles
@@ -240,7 +262,9 @@ differently than the target it is about to run.
     the rebuilt container is built from `.devcontainer` content that exists only
     on this operator's own machine, without the commits of this checkout that
     origin lacks, and from a profile file whose ref does not describe it, with
-    nothing in git able to reproduce any of them.
+    nothing in git able to reproduce any of them. `FORCE=1` is one switch for
+    both guards, so it also skips the first (`docs/devcontainer.md`, What
+    `FORCE=1` skips).
 
 For a rebuild, this skill pre-flights the second guard in `## Inventory` step 4
 by invoking `make build PROFILE=<name>` against the already-existing container

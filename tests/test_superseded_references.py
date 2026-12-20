@@ -1,0 +1,215 @@
+"""No interface the profile build superseded is named in a tracked file, and none comes back.
+
+A container belongs to a profile, which holds the git identity, the AWS profiles, the secrets, the
+Claude provider and the opencode toggles that the `CONTAINER=` selector, the profile map, the
+hostcreds manifest, the identity variables and the settings file used to carry. Removing an
+interface does not keep it removed: a later change can bring a name back, in a script, a document,
+a skill or a test, and nothing then fails until someone runs the old command.
+
+This module scans every file `git ls-files` lists, and every path it lists, for each term in
+`tests/data/superseded-references.txt`, except itself and that data file. There is no carve-out:
+a test that must assert a removal reads the term through `tests/superseded_terms.py` and spells
+none of it, as `tests/test_ssh_removal.py` does with its own list.
+
+The terms are data, so adding one is an edit to the file and no edit here. An entry whose word
+survives in something else (the opencode toggles, the schema of a profile, a local variable of
+the clone credential) is a regex tied to the one superseded form, and it carries a line it must
+find and a line it must leave alone, which the cases below check for every entry, so a regex
+cannot widen to a survivor or narrow past what it names without failing here.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from functools import cache
+from pathlib import Path
+
+import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
+from superseded_terms import (
+    COMMAND,
+    IDENTIFIER,
+    PATTERN,
+    Term,
+    hits_in,
+    load_terms,
+    parse_terms,
+)
+
+_ROOT = find_root(Path(__file__).resolve().parent)
+_SELF = "tests/test_superseded_references.py"
+_DATA = "tests/data/superseded-references.txt"
+_TIMEOUT_ENV_VAR = "SUPERSEDED_REFERENCES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+
+# A scan that read next to nothing would pass on nothing, so the number of files it must have
+# read is a floor well under what the repository holds.
+_FLOOR_OF_FILES_READ = 100
+
+
+@cache
+def _tracked_paths() -> tuple[str, ...]:
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    done = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=timeout,
+    )
+    return tuple(name for name in done.stdout.split("\0") if name)
+
+
+@cache
+def _scanned_texts() -> tuple[tuple[str, str], ...]:
+    """The `(path, text)` of every tracked text file but this module and its data file.
+
+    A file that is not UTF-8 text (an image, a font) holds no name to find, and a symlink or a
+    submodule is not a file of this repository, so each is passed over.
+    """
+    texts: list[tuple[str, str]] = []
+    for name in _tracked_paths():
+        if name in {_SELF, _DATA}:
+            continue
+        path = _ROOT / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            texts.append((name, path.read_text(encoding="utf-8")))
+        except UnicodeDecodeError:
+            continue
+    return tuple(texts)
+
+
+@cache
+def _hits_by_term() -> dict[str, tuple[str, ...]]:
+    """For each term, each `path:line: term: text` of a tracked file that holds it."""
+    found: dict[str, list[str]] = {term.name: [] for term in load_terms()}
+    for name, text in _scanned_texts():
+        for hit in hits_in(text):
+            found[hit.term].append(f"{name}:{hit}")
+    return {term: tuple(lines) for term, lines in found.items()}
+
+
+@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
+def test_no_superseded_interface_remains_in_a_tracked_file(term: Term) -> None:
+    hits = _hits_by_term()[term.name]
+
+    assert not hits, (
+        f"{len(hits)} line(s) name {term.name}, an interface the profile build superseded. "
+        "Remove each reference, or reword it as what replaced it. A test that must assert the "
+        "removal reads the term from tests/data/superseded-references.txt through "
+        "tests/superseded_terms.py and does not spell it:\n" + "\n".join(hits)
+    )
+
+
+def test_no_tracked_path_names_a_superseded_interface() -> None:
+    offenders = [
+        f"{name}: {term.name}"
+        for name in _tracked_paths()
+        for term in load_terms()
+        if term.holds(name)
+    ]
+
+    assert not offenders, "a file is named for a superseded interface:\n" + "\n".join(offenders)
+
+
+def test_the_scan_reads_the_repository_and_not_nothing() -> None:
+    names = {name for name, _ in _scanned_texts()}
+
+    assert len(names) >= _FLOOR_OF_FILES_READ, f"only {len(names)} files were read"
+    assert {_SELF, _DATA} <= set(_tracked_paths()), "the scan excludes a file that is not there"
+    assert not {_SELF, _DATA} & names, "the scan reads the two files it must leave out"
+    assert ".devcontainer/remote-docker/container.sh" in names
+    assert "Makefile" in names
+
+
+# ---------------------------------------------------------------------------
+# The list, as data: each entry proves what it finds and what it leaves alone
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
+def test_an_entry_finds_the_line_it_names_and_leaves_its_replacement_alone(term: Term) -> None:
+    assert term.lines_in(term.superseded + "\n") == [(1, term.superseded.strip())], (
+        f"{term.name} does not find the line it was written for"
+    )
+    assert term.lines_in(term.current + "\n") == [], f"{term.name} finds what replaced it"
+
+
+@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
+def test_a_superseded_line_is_found_by_its_own_entry_and_by_no_other(term: Term) -> None:
+    found_by = [hit.term for hit in hits_in(term.superseded + "\n")]
+    replacement_found_by = [hit.term for hit in hits_in(term.current + "\n")]
+
+    assert found_by == [term.name]
+    assert replacement_found_by == []
+
+
+def test_every_entry_has_its_own_name_and_every_kind_is_listed() -> None:
+    names = [term.name for term in load_terms()]
+
+    assert len(names) == len(set(names))
+    assert {term.kind for term in load_terms()} == {IDENTIFIER, COMMAND, PATTERN}
+
+
+def test_a_whole_name_is_not_found_inside_a_longer_one() -> None:
+    term = next(term for term in load_terms() if term.kind == IDENTIFIER)
+    name = term.name
+
+    assert hits_in(f"x {name} y\n", [term]) != []
+    assert hits_in(f"ENGINE_{name}\n", [term]) == []
+    assert hits_in(f"{name}_FOR_THE_ENGINE\n", [term]) == []
+    assert hits_in(f"({name})\n", [term]) != []
+
+
+def test_a_command_name_is_one_word_with_its_hyphens() -> None:
+    command = next(term for term in load_terms() if term.kind == COMMAND)
+
+    assert hits_in(f"run {command.name}\n", [command]) != []
+    assert hits_in(f"run {command.name}-and-more\n", [command]) == []
+    assert hits_in(f"run more-{command.name}\n", [command]) == []
+
+
+def test_the_scan_finds_a_reference_planted_in_a_text() -> None:
+    term = load_terms()[0]
+    planted = f"fine line\n{term.superseded}\nfine line\n"
+
+    found = hits_in(planted, [term])
+
+    assert [(hit.line, hit.term) for hit in found] == [(2, term.name)]
+
+
+def test_a_term_that_reaches_across_lines_reports_the_line_it_starts_on() -> None:
+    term = next(term for term in load_terms() if term.name == "bind-mount-of-the-checkout")
+
+    found = hits_in("fine\n\nthe checkout is\nbind-mounted here\n", [term])
+
+    assert [hit.line for hit in found] == [3]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "lists no term"),
+        ("# only a comment\n\n", "lists no term"),
+        ("verb\tNAME\n", "is not one of"),
+        ("identifier\n", "has 2 tab-separated fields, found 1"),
+        ("identifier\tA\tB\n", "has 2 tab-separated fields, found 3"),
+        ("pattern\tlabel\t[\tbad\tgood\n", "does not compile"),
+        ("pattern\tlabel\tx\tonly\n", "has 5 tab-separated fields, found 4"),
+        ("identifier\tTWICE\nidentifier\tTWICE\n", "is listed twice"),
+    ],
+)
+def test_a_line_the_list_cannot_read_stops_the_scan_naming_the_line(
+    text: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        parse_terms(text, source="fixture")
+
+
+def test_an_error_names_the_line_it_is_on() -> None:
+    with pytest.raises(ValueError, match=r"fixture:3: "):
+        parse_terms("# one\nidentifier\tFINE\nverb\tNAME\n", source="fixture")

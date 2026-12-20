@@ -565,7 +565,15 @@ def test_an_orphaned_claude_volume_is_removed_without_force(tmp_path: Path) -> N
     done = build.make("clean")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert removals(build, "volume") == [CLAUDE_VOLUME], "it holds only the login"
+    assert removals(build, "volume") == [CLAUDE_VOLUME], "a clean takes the Claude volume unasked"
+    removing = [
+        line for line in done.stdout.splitlines() if "removing" in line and CLAUDE_VOLUME in line
+    ]
+    assert len(removing) == 1, done.stdout
+    assert "login" in removing[0] and "history" in removing[0], (
+        "the line the person reads while it goes says what it holds: " + removing[0]
+    )
+    assert "only the login" not in done.stdout + done.stderr
 
 
 def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None:

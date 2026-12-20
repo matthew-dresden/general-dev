@@ -5,7 +5,7 @@ happy path with one line this module produces:
 `Verified: no placeholders, BASH_ENV matches /workspaces/general-dev/shell.env`.
 Without it, `render` can write both files, report success, and leave the
 operator with a container that fails during postCreate for a reason no check
-named (the check spec Section 4.2.1 names "the three files complete and
+named (the check spec Section 4.2.1 names "the two files complete and
 consistent", which `gd-instance-list` still reports under that name).
 
 Three classes of finding, each with a distinct remedy:

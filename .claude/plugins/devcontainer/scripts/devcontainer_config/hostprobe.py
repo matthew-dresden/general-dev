@@ -4,12 +4,12 @@
 `gd-env-setup-local`, `gd-env-setup-remote`, `gd-container-local` and
 `gd-env-doctor` all reuse. Its local check list is made
 of host facts: docker CLI present and a context selected; whether a named
-context exists; the engine answering; disk headroom; the three files
+context exists; the engine answering; disk headroom; the two files
 complete and consistent; `HOST_PROXY` agreeing with a reachable proxy; and,
 for the remote path, the AWS identity behind a profile. This module answers
 the host-fact subset of that list that this task owns: operating system,
 tool presence and version, docker contexts, and AWS identity. The
-three-files-consistency check is `verify`'s. Disk headroom and `HOST_PROXY`
+two-files-consistency check is `verify`'s. Disk headroom and `HOST_PROXY`
 reachability are host facts this module does not probe, and neither is
 answered by `verify` either: no E1 unit owns them yet. None of the checks
 this module does answer are judgments -- they are questions with one

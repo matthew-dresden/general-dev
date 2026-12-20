@@ -25,6 +25,7 @@ from build_support import (
     BUILT_CONTAINER,
     CLAUDE_VOLUME,
     LOCAL_CONTEXT,
+    PERSIST_LABEL_FORMAT,
     PROFILE,
     PROJECT,
     SHELL_ENV,
@@ -33,6 +34,7 @@ from build_support import (
     Build,
     answer_a_build,
     checkout,
+    engine_changes,
     head_of,
 )
 from conftest import _function_body
@@ -164,6 +166,32 @@ def test_an_existing_claude_volume_is_kept_not_recreated(tmp_path: Path) -> None
         "the build went on to make the workspace volume"
     )
     assert build.up().argv[0] == "up", "and to create the container"
+
+
+@pytest.mark.parametrize(
+    ("label", "found"),
+    [
+        pytest.param("", "no devcontainer.persist label", id="no label"),
+        pytest.param("workspace", "devcontainer.persist=workspace", id="another label"),
+    ],
+)
+def test_a_volume_with_the_claude_volume_name_that_is_not_labeled_so_is_refused(
+    tmp_path: Path, label: str, found: str
+) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer("volume", "inspect", CLAUDE_VOLUME)
+    build.kit.docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout=label)
+
+    done = build.make("build")
+
+    assert done.returncode != 0, "a volume not marked as Claude state is not taken for it"
+    assert CLAUDE_VOLUME in done.stderr and found in done.stderr, done.stderr
+    assert "devcontainer.persist=claude" in done.stderr, "it says what the label has to be"
+    assert f"docker volume rm {CLAUDE_VOLUME}" in done.stderr, "and the command that removes it"
+    assert engine_changes(build.kit) == [], (
+        "nothing was handed to vscode, created or removed: the volume belongs to something else"
+    )
+    assert build.kit.devcontainer.calls() == [], "and the build stopped before the CLI was reached"
 
 
 # ---------------------------------------------------------------------------

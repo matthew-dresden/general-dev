@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 from build_support import (
     CLAUDE_VOLUME,
+    PERSIST_LABEL_FORMAT,
     PROFILE,
     PROJECT,
     WORKSPACE_VOLUME,
@@ -68,7 +69,6 @@ IMAGE_FORMAT = "{{.Config.Image}}"
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}{{end}}'
 )
-LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
 
 # What the guard prints when it finds nothing, and when it finds work.
 CLEAN_REPORT = f"every repository under {WORKSPACE} is clean and pushed (1 checked):\n"
@@ -107,7 +107,7 @@ def a_container(build: Build, *, guard: tuple[int, str, str] = (0, CLEAN_REPORT,
     docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
     docker.answer("volume", "inspect", WORKSPACE_VOLUME, until=("volume", "rm", WORKSPACE_VOLUME))
     docker.answer("volume", "inspect", CLAUDE_VOLUME)
-    docker.answer("volume", "inspect", LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n")
+    docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n")
     status, stdout, stderr = guard
     docker.answer("exec", "python3", stdout=stdout, stderr=stderr, returncode=status)
 
@@ -151,7 +151,9 @@ def orphan_volumes(
             continue
         removed = ("volume", "rm", volume)
         docker.answer("volume", "inspect", volume, until=removed)
-        docker.answer("volume", "inspect", LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed)
+        docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed
+        )
 
 
 def stages(build: Build) -> list[str]:
@@ -352,7 +354,7 @@ def test_rebuild_removes_the_workspace_volume_and_keeps_persist_volumes(tmp_path
 def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> None:
     build = Build(tmp_path)
     a_container(build)
-    build.kit.docker.answer("volume", "inspect", LABEL_FORMAT, CLAUDE_VOLUME, stdout="\n")
+    build.kit.docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="\n")
 
     done = build.make("rebuild")
 

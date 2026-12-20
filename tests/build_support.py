@@ -64,6 +64,9 @@ LOCAL_CONTEXT = "stub-local"
 # What `docker volume inspect` says for a volume that does not exist.
 NO_SUCH_VOLUME = "Error: No such volume\n"
 
+# The format a volume is asked its persist label with, which a case answers to say what it holds.
+PERSIST_LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
+
 # The subcommands of `devcontainer_config.cli` that act on a Mac and a container, which a suite
 # about a build or a target answers with a stand-in `python3` and does not run.
 PROFILE_COMMANDS = ("profile-push", "profile-verify", "profile-diff", "creds-init")

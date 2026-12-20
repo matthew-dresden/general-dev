@@ -12,8 +12,8 @@ container, and the rest of those files stays there.
 A user part is not always a name: a credential line a person or another tool wrote can hold a
 token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
 it is a GitHub user name and holds `UNRECOGNIZED` in the place of any other, before a diff, a
-verify report or a message can print it. The token travels from the container to this process, as
-the push's own values do, and goes no further.
+verify report or a message can print it. A token in that place is read into this process, as any
+answer of the container is, and goes no further.
 
 Two things are not a name and are compared instead of read. The Claude provider is found by
 asking the container whether the managed settings are byte for byte the render for the profile's

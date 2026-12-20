@@ -21,6 +21,7 @@ the module while it does not exist yet.
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 import sys
 import uuid
@@ -755,8 +756,9 @@ def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Pa
     assert finding.kind == guard().UNCHECKED
     advice = " ".join(finding.details).lower()
     assert advice, "the finding says what to do"
-    for removal in ("remove", "delete", "rm "):
-        assert removal not in advice, f"the advice tells the person to {removal!r} it: {advice}"
+    assert re.search(r"\b(remove|delete|rm)\b", advice) is None, (
+        f"the advice tells the person to take it away: {advice}"
+    )
     assert "by hand" in advice
     assert "force=1" in advice, "it says how the guard is skipped"
     assert "FORCE=1" in render(report), "the report a person reads carries the same text"

@@ -743,6 +743,72 @@ def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
     assert shown.out == ""
 
 
+def _bare_only_workspace(tmp_path: Path) -> tuple[Path, Path]:
+    """A workspace that holds `repos/store.git`, a bare repository, and nothing else."""
+    workspace = generated_root(tmp_path)
+    store = workspace / "repos" / "store.git"
+    store.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(store)], check=True, capture_output=True, timeout=_timeout()
+    )
+    return workspace, store
+
+
+def test_a_workspace_that_holds_only_a_bare_repository_reports_it_and_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The workspace has a repository the guard cannot check, which is a finding and not the
+    error of a workspace with no repository in it, so the exit status says work may be lost."""
+    workspace, store = _bare_only_workspace(tmp_path)
+
+    code = guard().main([str(workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert f"{store}: bare repository that cannot be checked" in shown.out
+    assert "is clean and pushed" not in shown.out
+    assert shown.err == "", "it is not the error of a workspace with no git repository"
+
+
+def test_the_report_of_a_workspace_with_only_a_bare_repository_is_one_unchecked_finding(
+    tmp_path: Path,
+) -> None:
+    workspace, store = _bare_only_workspace(tmp_path)
+
+    report = scan(workspace)
+
+    assert report.repositories == ()
+    assert [(finding.repository, finding.kind) for finding in report.findings] == [
+        (str(store), guard().UNCHECKED)
+    ]
+
+
+_NOT_A_BARE_REPOSITORY = [
+    pytest.param(("HEAD",), ("objects",), id="head-and-objects"),
+    pytest.param(("HEAD",), ("refs",), id="head-and-refs"),
+    pytest.param(("HEAD",), (), id="head-alone"),
+    pytest.param((), ("objects", "refs"), id="objects-and-refs"),
+]
+
+
+@pytest.mark.parametrize(("files", "folders"), _NOT_A_BARE_REPOSITORY)
+def test_a_folder_with_only_part_of_what_a_bare_repository_holds_is_not_one(
+    tmp_path: Path, files: tuple[str, ...], folders: tuple[str, ...]
+) -> None:
+    world = seeded(tmp_path)
+    lookalike = world.workspace / "repos" / "lookalike"
+    lookalike.mkdir(parents=True)
+    for name in files:
+        (lookalike / name).write_text("ref: refs/heads/main\n", encoding="utf-8")
+    for name in folders:
+        (lookalike / name).mkdir()
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), "a folder that is not a repository is not reported as one"
+    assert report.repositories == (str(world.clone),)
+
+
 def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Path) -> None:
     """A bare repository may be the git directory of a clone that is pushed (`git clone
     --separate-git-dir`), so the guard, which cannot look inside it, says so and sends the person

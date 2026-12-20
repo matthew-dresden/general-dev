@@ -16,14 +16,14 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from devcontainer_config import hostcreds, profile_ready
+from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
-from gitfixtures import run_cli
+from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import Edit, FakeMac, a_mac, profile_of
 from profile_select_support import PROFILES_VARIABLE, profile_file, profiles_repo, valid_documents
 from profile_support import changed, fixture_document
@@ -369,6 +369,105 @@ def test_a_profile_with_uncommitted_edits_is_checked_as_the_file_stands(
     assert code == 0, err
     assert out.splitlines()[-1] == f"approved: {PROFILE}"
     assert not [line for line in out.splitlines() if "gh sign-in" in line]
+
+
+# ---------------------------------------------------------------------------
+# the fix of a keychain item is one the selection accepts
+# ---------------------------------------------------------------------------
+
+FRESH = "fresh"
+
+
+def _unsaved_profile(root: Path, name: str) -> str:
+    """Write the valid profile `name` into `root` and leave it for git to find; its text."""
+    text = json.dumps(valid_documents(name)[name], indent=2) + "\n"
+    path = profile_file(root, name)
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def _selected_as_creds_init_selects(root: Path, name: str) -> bool:
+    """Whether the selection `make creds-init` makes lets `name` through.
+
+    The target selects with `profile-resolve --allow-unsaved`, which the selection takes as
+    `force`: it skips the guard of uncommitted and unpushed work and nothing else, so a folder that
+    no commit touched is still refused.
+    """
+    try:
+        profile_select.resolve(profiles_dir=str(root), profile=name, engine=None, force=True)
+    except profile_select.ProfileSelectError:
+        return False
+    return True
+
+
+def _fixes_of_the_secrets(err: str) -> list[str]:
+    return [
+        line.partition("Fix: ")[2] for line in err.splitlines() if line.startswith("MISSING secret")
+    ]
+
+
+def _a_repository_with_commits(tmp_path: Path) -> Path:
+    return profiles_repo(tmp_path, valid_documents(PROFILE))
+
+
+def _a_repository_with_no_commit(tmp_path: Path) -> Path:
+    """What `docs/profiles.md` ("The first profile") has just made: a clone that holds nothing."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    return root
+
+
+@pytest.mark.parametrize(
+    "make_repository",
+    [_a_repository_with_commits, _a_repository_with_no_commit],
+    ids=["a repository with commits", "a repository with no commit"],
+)
+def test_a_profile_no_commit_touched_is_told_to_be_committed_before_creds_init_is_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    make_repository: Callable[[Path], Path],
+) -> None:
+    """`make creds-init` selects the profile and refuses a folder that no commit touched, and
+    `FORCE=1` does not change that. A fix that names it for such a folder is a command that fails
+    the same way, so the fix of a keychain item says to commit the folder first, and the command
+    it names then runs."""
+    root = make_repository(tmp_path)
+    text = _unsaved_profile(root, FRESH)
+    mac, _ = _mac()
+    mac.keychain.clear()
+    assert not _selected_as_creds_init_selects(root, FRESH), "creds-init refuses this folder"
+
+    code, _, err = _validate(monkeypatch, capsys, root, mac, profile=FRESH)
+
+    assert code == 1
+    fixes = _fixes_of_the_secrets(err)
+    assert len(fixes) == 2, err
+    for fix in fixes:
+        assert fix.startswith(f"commit profiles/{FRESH}/"), fix
+        assert fix.endswith(f"make creds-init PROFILE={FRESH}"), fix
+    commit_text(root, f"profiles/{FRESH}/profile.json", text, "add fresh")
+    assert _selected_as_creds_init_selects(root, FRESH), "the first step of the fix works"
+    _, _, err = _validate(monkeypatch, capsys, root, mac, profile=FRESH)
+    assert _fixes_of_the_secrets(err) == [f"make creds-init PROFILE={FRESH}"] * 2
+
+
+def test_a_profile_a_commit_touched_is_given_the_command_alone_whatever_its_files_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The selection `make creds-init` makes accepts a committed folder that has edits since, so
+    nothing needs to come before the command."""
+    root = _a_repository_with_commits(tmp_path)
+    edited = changed(fixture_document(), (("github", "gh"), False))
+    profile_file(root, PROFILE).write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
+    mac, _ = _mac()
+    mac.keychain.clear()
+    assert _selected_as_creds_init_selects(root, PROFILE)
+
+    _, _, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert _fixes_of_the_secrets(err) == [f"make creds-init PROFILE={PROFILE}"] * 2
 
 
 def test_a_profile_that_is_not_valid_fails_with_every_problem_and_asks_nothing(

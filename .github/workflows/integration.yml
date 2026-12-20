@@ -325,8 +325,8 @@ jobs:
         shell: bash
         run: make devcontainer-cli
 
-      # A local build seeds shell.env and the environment file into the
-      # container, and neither is tracked.
+      # A local build seeds shell.env into the container, and it is not
+      # tracked.
       - name: Create the private files from their examples
         shell: bash
         run: make init

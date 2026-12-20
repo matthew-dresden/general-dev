@@ -31,6 +31,7 @@ from build_support import (
 from docker_stub import Call, StubKit
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
+from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
 
@@ -138,9 +139,9 @@ def test_an_ssh_engine_is_given_the_transformed_shell_env_and_no_profile_map(
     assert build.done.returncode == 0, build.done.stderr[-800:]
     seeds = [call for call in build.runs() if call.stdin == TRANSFORMED]
     assert len(seeds) == 1, "the remote flavor of shell.env is seeded, once, on standard input"
-    assert all("aws-profile-map" not in call.line for call in build.kit.docker.calls())
-    assert all("aws-profile-map" not in (call.stdin or "") for call in build.kit.docker.calls()), (
-        "no profile map rides in with it"
+    assert all(not hits_in(call.line) for call in build.kit.docker.calls())
+    assert all(not hits_in(call.stdin or "") for call in build.kit.docker.calls()), (
+        "no profile map, and nothing else a profile superseded, rides in with it"
     )
     assert build.container_env()["DEVCONTAINER_SSM_PREFIX"] == ""
     assert "DEVCONTAINER_ENGINE_KIND" not in build.container_env()

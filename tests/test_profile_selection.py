@@ -30,6 +30,7 @@ import pytest
 from build_support import answer_a_build, checkout, make_in
 from docker_stub import StubKit, run
 from profile_select_support import PROFILE, profile_file, profiles_repo, pushed, valid_documents
+from superseded_terms import hits_in
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -568,10 +569,6 @@ def test_make_rename_has_no_rule_and_container_sh_has_no_rename_command(tmp_path
     assert script.returncode != 0
     assert "usage" in script.stderr, script.stderr
     assert "rename" not in script.stderr
-    text = _CONTAINER_SH.read_text(encoding="utf-8")
-    assert "rdc_rename" not in text
-    assert "rdc_apply_requested_name" not in text
-    assert "rdc_validate_requested_name" not in text
 
 
 # ---------------------------------------------------------------------------
@@ -586,9 +583,7 @@ def test_help_rows_for_container_and_name_variables_are_gone(tmp_path: Path) -> 
 
     assert done.returncode == 0, done.stderr
     text = _plain(done.stdout)
-    assert "CONTAINER=<name>" not in text
-    assert "NAME=<x>" not in text
-    assert "make rename" not in text
+    assert hits_in(text) == [], "the help offers nothing a profile superseded"
     assert "PROFILE=<name>" in text, "the options say how a target is told which profile"
     assert "GD_PROFILES_DIR" in text, "and where the profiles repository is"
 

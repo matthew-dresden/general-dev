@@ -64,6 +64,10 @@ identifier	resolve_git
 identifier	resolve_accounts
 identifier	write_fragment
 identifier	rdc_push_creds
+identifier	rdc_push_git_creds
+identifier	push-git-creds
+identifier	--print-git-hosts
+pattern	per-name-credential-fragment	\.hostcreds/\$\{name\}\.env	cat .hostcreds/${name}.env	cat .hostcreds/EXAMPLE_API_TOKEN.env
 identifier	rdc_seed_git_credentials
 identifier	rdc_verify_one
 identifier	username_rules

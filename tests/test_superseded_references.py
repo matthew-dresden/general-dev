@@ -32,9 +32,11 @@ from superseded_terms import (
     IDENTIFIER,
     PATTERN,
     Term,
+    assigned_variable,
     hits_in,
     load_terms,
     parse_terms,
+    term_named,
 )
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -171,6 +173,25 @@ def test_a_command_name_is_one_word_with_its_hyphens() -> None:
     assert hits_in(f"run {command.name}\n", [command]) != []
     assert hits_in(f"run {command.name}-and-more\n", [command]) == []
     assert hits_in(f"run more-{command.name}\n", [command]) == []
+
+
+def test_a_term_is_found_by_its_name_and_a_name_that_is_not_listed_is_a_key_error() -> None:
+    first = load_terms()[0]
+
+    assert term_named(first.name) is first
+    with pytest.raises(KeyError, match="lists no term named no-such-term"):
+        term_named("no-such-term")
+
+
+def test_the_variable_an_assignment_form_sets_is_read_from_its_entry() -> None:
+    term = term_named("container-selector")
+
+    variable = assigned_variable(term.name)
+
+    assert f"{variable}=" in term.superseded
+    assert variable.isupper() and variable.isidentifier()
+    with pytest.raises(ValueError, match="assigns no variable"):
+        assigned_variable(next(t for t in load_terms() if t.kind == IDENTIFIER).name)
 
 
 def test_the_scan_finds_a_reference_planted_in_a_text() -> None:

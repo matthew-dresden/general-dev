@@ -8,25 +8,23 @@ A container belongs to a profile, so a skill that tells a reader to run `make bu
   forms that take it. The reading of a command, and the list of acting targets, are
   `acting_targets`, which the test over the other documents shares. A test over `make help` keeps
   that list true: each target in it advertises `PROFILE=<name>`, and each fleet target `ALL=1`.
-- No skill holds a term of `REMOVED_TERMS`: an interface the profile build deleted, such as the
-  `CONTAINER=` selector, the `hostcreds.map.json` manifest or the six secrets. Each term carries a
-  line that holds it and a line that the replacement may hold, so the cases below show the pattern
-  catches the first and leaves the second alone.
+- No skill holds a term of `tests/data/superseded-references.txt`: an interface the profile build
+  deleted. The terms are read through `superseded_terms`, which also proves each one finds the
+  line it was written for and leaves its replacement alone.
 
-Only the skills and the roster are read here. The repository-wide guard of removed interfaces is
-its own test.
+Only the skills and the roster are read here. The scan of every tracked file is its own test,
+`tests/test_superseded_references.py`.
 """
 
 from __future__ import annotations
 
-import re
 import textwrap
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from acting_targets import ACTING_TARGETS, FLEET_TARGETS, _position, commands, refused, unselected
 from devcontainer_config.repo import find_root
+from superseded_terms import hits_in
 from test_help_snapshot import MAKE_HELP_FIXTURE, _advertised_target_rows
 
 _SKILLS_GLOB = ".agents/skills/*/SKILL.md"
@@ -35,94 +33,6 @@ _ROSTER = "docs/skills.md"
 # makes a profile, which is still a profile argument.
 _PROFILE_ARGUMENT = "PROFILE=<"
 _FLEET_ARGUMENT = "ALL=1"
-
-
-@dataclass(frozen=True)
-class RemovedTerm:
-    """An interface the profile build removed, and the lines that prove its pattern."""
-
-    name: str
-    pattern: str
-    # A line that holds the removed form.
-    superseded: str
-    # A line the replacement may hold, which the pattern must leave alone.
-    current: str
-
-
-REMOVED_TERMS: tuple[RemovedTerm, ...] = (
-    RemovedTerm(
-        "the CONTAINER selector",
-        r"(?<![A-Za-z0-9_])CONTAINER=",
-        "make clean CONTAINER=<name>",
-        "CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>",
-    ),
-    RemovedTerm(
-        "the CONTAINER variable",
-        r"`CONTAINER`",
-        "when `CONTAINER` was unset, no volume is left",
-        "the `CONTAINER_NAME` the selection prints",
-    ),
-    RemovedTerm(
-        "the build-time NAME",
-        r"(?<![A-Za-z0-9_])NAME=",
-        "make build NAME=<name>",
-        "make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'",
-    ),
-    RemovedTerm(
-        "make rename",
-        r"make rename|rdc_rename",
-        "run make rename to change it",
-        "rename the repeated heading",
-    ),
-    RemovedTerm(
-        "the bind mount of the checkout",
-        r"(?i)bind[- ]?mount",
-        "the checkout is bind-mounted",
-        "the checkout is cloned into a volume",
-    ),
-    RemovedTerm(
-        "a branch-keyed volume",
-        r"<(?:repo|project)>-<branch>|rdc_workspace_volume|rdc_branch\b",
-        "a volume named `<repo>-<branch>`",
-        "the volume `WORKSPACE_VOLUME` names",
-    ),
-    RemovedTerm(
-        "the hostcreds manifest",
-        r"hostcreds\.map",
-        "add the key to hostcreds.map.json",
-        "add the secret to the profile",
-    ),
-    RemovedTerm(
-        "the profile map",
-        r"profile-map",
-        "publishes aws-profile-map.json beside shell.env",
-        "publishes shell.env",
-    ),
-    RemovedTerm(
-        "the git identity variables",
-        r"GIT_USER",
-        "GIT_USER_EMAIL is written into shell.env",
-        "git_provider_url is written into shell.env",
-    ),
-    RemovedTerm(
-        "the six secrets",
-        r"(?i)\bsix (?:secrets|secret vehicles|published secrets)",
-        "the six secrets of a gcp instance",
-        "the five secrets of a gcp instance",
-    ),
-    RemovedTerm(
-        "the three private files",
-        r"(?i)\bthree (?:private|gitignored|configuration) files|\bthree files\b",
-        "verify the three private files",
-        "verify the two private files",
-    ),
-    RemovedTerm(
-        "the local build function",
-        r"rdc_build_local",
-        "rdc_build_local seeds the volume",
-        "rdc_build seeds the volume",
-    ),
-)
 
 
 def _root() -> Path:
@@ -139,16 +49,6 @@ def _skill_files() -> list[Path]:
 
 def _label(path: Path) -> str:
     return path.relative_to(_root()).as_posix()
-
-
-def _removed_term_lines(text: str, term: RemovedTerm) -> list[tuple[int, str]]:
-    """The `(line number, line)` pairs of `text` that hold the removed `term`."""
-    pattern = re.compile(term.pattern)
-    return [
-        (number, line.strip())
-        for number, line in enumerate(text.splitlines(), start=1)
-        if pattern.search(line)
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -184,10 +84,9 @@ def test_no_skill_or_doc_names_a_profile_beside_the_fleet() -> None:
 
 def test_no_skill_or_doc_holds_a_removed_term() -> None:
     findings = [
-        f"{_label(path)}:{number}: {term.name}: {line}"
+        f"{_label(path)}:{hit}"
         for path in _skill_files()
-        for term in REMOVED_TERMS
-        for number, line in _removed_term_lines(path.read_text(encoding="utf-8"), term)
+        for hit in hits_in(path.read_text(encoding="utf-8"))
     ]
 
     assert not findings, (
@@ -417,33 +316,3 @@ def test_a_profile_beside_the_fleet_is_refused() -> None:
 def test_a_command_the_raw_text_does_not_hold_is_a_defect_and_not_a_skip() -> None:
     with pytest.raises(LookupError, match="make build"):
         _position("nothing here", (), "build", (), 0)
-
-
-# ---------------------------------------------------------------------------
-# The removed terms, against the line each holds and the line its replacement may hold
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("term", REMOVED_TERMS, ids=lambda term: term.name)
-def test_a_removed_term_pattern_finds_the_form_it_names(term: RemovedTerm) -> None:
-    assert _removed_term_lines(term.superseded + "\n", term) == [(1, term.superseded)]
-
-
-@pytest.mark.parametrize("term", REMOVED_TERMS, ids=lambda term: term.name)
-def test_a_removed_term_pattern_leaves_its_replacement_alone(term: RemovedTerm) -> None:
-    assert _removed_term_lines(term.current + "\n", term) == []
-
-
-@pytest.mark.parametrize("term", REMOVED_TERMS, ids=lambda term: term.name)
-def test_a_superseded_line_is_caught_by_its_own_term_and_by_no_other(term: RemovedTerm) -> None:
-    caught_by = [
-        other.name for other in REMOVED_TERMS if _removed_term_lines(term.superseded + "\n", other)
-    ]
-
-    assert caught_by == [term.name]
-
-
-def test_every_removed_term_has_its_own_name() -> None:
-    names = [term.name for term in REMOVED_TERMS]
-
-    assert len(names) == len(set(names))

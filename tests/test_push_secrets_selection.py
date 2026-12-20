@@ -1,13 +1,13 @@
 """`push-secrets.sh` on an ssh engine writes into the project's running containers, by profile.
 
 An ssh engine has no store behind it, so `make push-secrets` writes the configuration payload into
-the container itself. Containers used to be told apart by a `CONTAINER=<name>` the operator gave,
-and a second running container of the project was a refusal that asked for it. Several profiles
-now keep a container each on one engine, all labeled with the one pinned project name, and the
-payload is the same for every one of them: the engine's `shell.env` is not a profile's. So the
-script writes it into every running container of the project, and `PROFILE`, when it is set,
-narrows the set to the one container that profile owns. A container is selected by its labels and
-by nothing else.
+the container itself. Containers used to be told apart by a variable the operator gave, named for
+the container, and a second running container of the project was a refusal that asked for it.
+Several profiles now keep a container each on one engine, all labeled with the one pinned project
+name, and the payload is the same for every one of them: the engine's `shell.env` is not a
+profile's. So the script writes it into every running container of the project, and `PROFILE`,
+when it is set, narrows the set to the one container that profile owns. A container is selected by
+its labels and by nothing else.
 
 The cases run the real script against the stand-in resolver (an ssh engine) and the stand-ins in
 `tests/docker_stub.py`, which capture what each `exec -i` was given on its standard input.
@@ -22,6 +22,7 @@ import uuid
 from pathlib import Path
 
 from docker_stub import StubKit, run
+from superseded_terms import assigned_variable
 
 _ROOT = Path(__file__).resolve().parents[1]
 _PUSH_SECRETS_SH = _ROOT / ".devcontainer" / "remote-docker" / "push-secrets.sh"
@@ -143,7 +144,9 @@ def test_container_is_not_a_way_to_select_a_receiver(tmp_path: Path) -> None:
     kit = StubKit(tmp_path)
     kit.docker.answer("ps", "-aq", stdout="id-alpha\n")
 
-    done, _marker = _push(tmp_path, kit, CONTAINER="some-other-container")
+    selector = assigned_variable("container-selector")
+
+    done, _marker = _push(tmp_path, kit, **{selector: "some-other-container"})
 
     assert done.returncode == 0, done.stderr
     asked = [call.argv for call in kit.docker.calls()]

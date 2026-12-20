@@ -140,6 +140,35 @@ def commands() -> tuple[str, ...]:
     return tuple(term.name for term in terms_of(COMMAND))
 
 
+def term_named(name: str) -> Term:
+    """The term listed under `name`.
+
+    Raises:
+        KeyError: no entry has that name, so a test that asked for it names a term that is gone.
+    """
+    for term in load_terms():
+        if term.name == name:
+            return term
+    raise KeyError(f"tests/data/superseded-references.txt lists no term named {name}")
+
+
+def assigned_variable(name: str) -> str:
+    """The variable a `NAME=value` form of the term `name` assigns, as its superseded line holds it.
+
+    A test that proves a variable no longer selects anything has to set it, so it reads the
+    variable's name from the entry that names it.
+
+    Raises:
+        KeyError: no entry has that name.
+        ValueError: the superseded line of the entry assigns no variable.
+    """
+    term = term_named(name)
+    found = re.search(r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*)=", term.superseded)
+    if found is None:
+        raise ValueError(f"the superseded line of {name} assigns no variable: {term.superseded}")
+    return found.group(1)
+
+
 def hits_in(text: str, terms: Iterable[Term] | None = None) -> list[Hit]:
     """Every line of `text` that holds a term, in line order. All terms unless `terms` is given."""
     chosen = load_terms() if terms is None else tuple(terms)

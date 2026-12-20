@@ -194,10 +194,9 @@ def test_the_local_engine_uses_an_override_config_and_never_a_bind_mount(tmp_pat
 def test_what_a_local_build_was_made_of_is_gone_from_the_script() -> None:
     text = _container_text()
 
-    assert "rdc_build_local" not in text
     assert "local_folder" not in text
     assert "config_file" not in text
-    assert "dev-container+" not in _function_body("rdc_build", text=text), (
+    assert "vscode-remote://" not in _function_body("rdc_build", text=text), (
         "the build side names no VS Code folder URI (reopen is the lifecycle unit's)"
     )
 

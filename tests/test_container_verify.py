@@ -10,8 +10,8 @@ what makes the wiring safe and what keeps it from growing a second path:
   `devcontainer_config.cli` with the profile file, the container and the user, and no check, no
   write and no value is made in shell;
 - one place builds that call, so the three commands cannot address different containers;
-- the manifest path is gone entirely: its commands, its functions and its file name are not in
-  the script, and no replacement was kept beside the profile path;
+- no replacement was kept beside the profile path (that the manifest path is gone entirely is
+  pinned for every file by `tests/test_superseded_references.py`);
 - `up` and a build push through the same seam.
 """
 
@@ -121,27 +121,6 @@ def test_up_and_a_build_push_through_the_same_function() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "gone",
-    [
-        "rdc_push_creds",
-        "rdc_push_git_creds",
-        "push-git-creds",
-        "rdc_seed_git_credentials",
-        "rdc_verify_one",
-        "creds-fragments",
-        "git-creds-seed",
-        "git-creds-verify",
-        "hostcreds.map",
-        "--print-git-hosts",
-        ".hostcreds/${name}.env",
-    ],
-)
-def test_nothing_of_the_manifest_path_is_left_in_container_sh(gone: str) -> None:
-    """No caller outside this script needed an alias, so none was kept."""
-    assert gone not in _container_sh_text()
-
-
 def test_nothing_in_container_sh_writes_the_credential_helper_key() -> None:
     """A `credential.helper` write in `~/.gitconfig` is undone by the next VS Code attach."""
     assert not re.search(r"git config[^\n]*credential\.helper", _container_sh_text())
@@ -171,7 +150,6 @@ def test_makefile_delegates_each_profile_target_to_container_sh(target: str, cal
     assert 'INSTANCE="$(INSTANCE)" $(3) $(CONTAINER_SH) $(1)' in text, (
         "the define every one of them calls runs the script with the caller's INSTANCE"
     )
-    assert "push-git-creds" not in text, "the old target must be replaced, not kept beside"
 
 
 def test_makefile_creds_init_runs_the_cli_subcommand_on_the_host_for_the_selected_profile() -> None:

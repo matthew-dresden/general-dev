@@ -260,13 +260,11 @@ def test_reopen_uses_attached_container_on_every_engine(tmp_path: Path, engine: 
         "settings": {"context": context},
     }
     assert folder == WORKSPACE
-    assert "dev-container+" not in opened.line
 
 
 def test_what_the_local_branches_were_made_of_is_gone_from_the_script() -> None:
     text = _CONTAINER_SH.read_text(encoding="utf-8")
 
-    assert "dev-container+" not in text
     reopen = _function_body("rdc_reopen", text=text)
     assert "rdc_backend" not in reopen, "reopen does not branch on the engine"
     assert "REPO_ROOT" not in reopen, "the window is never opened for the folder of this checkout"

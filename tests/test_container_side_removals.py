@@ -2,17 +2,21 @@
 
 A profile decides the container's git identity, its AWS profiles, its Claude settings and its
 opencode toggles, and a push writes them (`docs/profiles.md`). So the container no longer carries a
-second way to decide each of those: the postCreate steps that merged `claude-settings.json` and
-rendered `~/.aws/config` from `aws-profile-map.json`, the `[user]` section of the global git
+second way to decide each of those: the postCreate steps that merged a Claude settings file and
+rendered `~/.aws/config` from a map of AWS profiles, the `[user]` section of the global git
 config, the profile map that every engine published and fetched, the answers and private files that
-held the identity and the AWS profiles, and the GCP `profile-map` secret.
+held the identity and the AWS profiles, and the GCP secret that held the profile map.
+
+The names of what was removed are not written here. `tests/data/superseded-references.txt` lists
+them, and `tests/test_superseded_references.py` fails on one in any tracked file. What stays here
+is what a scan of text cannot see: the settings the one shell fragment writes, the toggle check
+that a profile still depends on, the fields the interview declares, the files the render produces,
+the ids the code composes, and what survives the removal, so a later change cannot remove it
+unnoticed.
 
 These cases read the files as text, run the one shell fragment that holds a decision (the git
 settings written into the global config, and the opencode toggle check), or call a function of
-`devcontainer_config`. They enter through files and functions that exist before the removal, so
-each fails on its own assertion until the removal is done. Two survive the removal and pass before
-it: the toggle check, which a profile still depends on, and the golden file that the gd_kit AWS
-renderer tests assert. They are here so a later change cannot remove them unnoticed.
+`devcontainer_config`.
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from pathlib import Path
 import pytest
 from conftest import _function_body
 from devcontainer_config import answers, certs, render, repo
+from superseded_terms import hits_in
 
 _ROOT = repo.find_root(Path(__file__).resolve().parent)
 _DEVCONTAINER = _ROOT / ".devcontainer"
@@ -33,27 +38,6 @@ _REMOTE_DOCKER = _DEVCONTAINER / "remote-docker"
 _POSTCREATE = _DEVCONTAINER / ".devcontainer.postcreate.sh"
 _FUNCTIONS = _DEVCONTAINER / "devcontainer-functions.sh"
 _TESTS = Path(__file__).resolve().parent
-
-# The names a step that this unit removed read or wrote, gone from the script that ran it.
-_REMOVED_POSTCREATE_NAMES = (
-    "configure_claude_settings",
-    "configure_aws_profiles",
-    "CLAUDE_SETTINGS_FILE",
-    "AWS_PROFILE_MAP_FILE",
-    "AWS_CONFIG_ENABLED",
-    "AWS_DEFAULT_OUTPUT",
-)
-
-# The identity and AWS fields the interview asked for before a profile held them.
-_REMOVED_ANSWER_FIELDS = ("git_user", "git_user_email", "aws_config_enabled", "aws_profiles")
-
-# The variables `shell.env` and the environment json carried for the same reason.
-_REMOVED_VARIABLES = (
-    "GIT_USER",
-    "GIT_USER_EMAIL",
-    "AWS_CONFIG_ENABLED",
-    "AWS_DEFAULT_OUTPUT",
-)
 
 _TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
 
@@ -67,23 +51,7 @@ def _functions_text() -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. postCreate
-# ---------------------------------------------------------------------------
-
-
-def test_postcreate_main_calls_neither_claude_settings_nor_aws_profiles() -> None:
-    text = _text(_POSTCREATE)
-    main = _function_body("main")
-
-    for step in ("configure_claude_settings", "configure_aws_profiles"):
-        assert step not in main, f"main still calls {step}"
-    for name in _REMOVED_POSTCREATE_NAMES:
-        assert name not in text, f"postCreate still names {name}"
-    assert "claude-settings" not in text and "aws-profile-map" not in text
-
-
-# ---------------------------------------------------------------------------
-# 2. the global git config
+# 1. the global git config
 # ---------------------------------------------------------------------------
 
 # What the container's global git config holds once the profile's own identity files carry the
@@ -145,14 +113,13 @@ def test_configure_git_asks_the_environment_for_the_provider_url_alone() -> None
     shared = _function_body("configure_git_shared", _functions_text())
 
     assert "GIT_PROVIDER_URL" in git
-    assert "GIT_USER" not in git and "GIT_USER_EMAIL" not in git
     assert '"${2' not in shared and '"${3' not in shared, "the function takes the user only"
     assert "DEFAULT_GIT_BRANCH" in _function_body("main"), "the branch check is not an identity"
     assert "insteadOf" in _functions_text(), "the SSH to HTTPS rewrite stays"
 
 
 # ---------------------------------------------------------------------------
-# 3. the opencode toggles (survives the removal)
+# 2. the opencode toggles (survives the removal)
 # ---------------------------------------------------------------------------
 
 
@@ -213,69 +180,60 @@ def test_a_toggle_that_is_not_zero_or_one_stops_the_build_naming_the_toggle_and_
 
 
 # ---------------------------------------------------------------------------
-# 4. devcontainer.json
+# 3. devcontainer.json
 # ---------------------------------------------------------------------------
 
 
-def test_devcontainer_json_has_no_zai_or_openrouter_default_and_no_disable_login_prompt() -> None:
+def test_devcontainer_json_has_no_zai_or_openrouter_default() -> None:
     text = _text(_DEVCONTAINER / "devcontainer.json")
     document = json.loads(text)
 
     for toggle in _TOGGLES:
         assert toggle not in text, f"devcontainer.json still defaults {toggle}"
-    assert "disableLoginPrompt" not in text, "the provider decides how Claude signs in"
     assert not set(_TOGGLES) & set(document.get("containerEnv", {}))
 
 
 # ---------------------------------------------------------------------------
-# 5. the private files
+# 4. the private files
 # ---------------------------------------------------------------------------
 
 
 def test_private_files_are_shell_env_and_the_environment_json_only() -> None:
     """The Makefile and `repo` agree on the list (`test_private_files_consistency`), so each is
-    read here: the tuple, the Makefile assignment, the ignore rules and the examples."""
+    read here: the tuple, the Makefile assignment and the examples."""
     assert repo.PRIVATE_FILES == ("shell.env", "devcontainer-environment-variables.json")
 
     assignment = re.search(r"^PRIVATE_FILES \?= (.*)$", _text(_ROOT / "Makefile"), re.MULTILINE)
     assert assignment, "the Makefile no longer assigns PRIVATE_FILES with ?="
     assert assignment.group(1).split() == list(repo.PRIVATE_FILES)
 
-    ignored = _text(_ROOT / ".gitignore")
-    assert "aws-profile-map" not in ignored
     for relative in repo.PRIVATE_FILES:
         assert (_ROOT / repo.example_for(relative)).is_file(), f"{relative} has no example"
-    assert not (_DEVCONTAINER / "aws-profile-map.json.example").exists()
-    assert not hasattr(repo, "AWS_PROFILE_MAP")
 
 
-def test_the_examples_carry_no_identity_or_aws_variable_a_profile_replaced() -> None:
-    for example in ("shell.env.example", "devcontainer-environment-variables.json.example"):
-        text = _text(_ROOT / example)
-        for variable in _REMOVED_VARIABLES:
-            assert variable not in text, f"{example} still carries {variable}"
+def test_the_examples_keep_the_provider_host_and_the_branch_check() -> None:
     assert "GIT_PROVIDER_URL" in _text(_ROOT / "shell.env.example"), "the provider host stays"
     assert "DEFAULT_GIT_BRANCH" in _text(_ROOT / "shell.env.example"), "the branch check stays"
 
 
-def test_the_claude_settings_file_is_gone_with_the_step_that_merged_it() -> None:
-    assert not (_DEVCONTAINER / "claude-settings.json").exists()
+def test_the_provider_templates_the_push_renders_are_shipped() -> None:
     for provider in ("anthropic-oauth", "anthropic-api-key", "bedrock", "zai", "openrouter"):
         assert (_DEVCONTAINER / "claude-providers" / f"{provider}.json").is_file()
 
 
 # ---------------------------------------------------------------------------
-# 6. the interview
+# 5. the interview
 # ---------------------------------------------------------------------------
 
 
 def test_answers_have_no_identity_or_aws_fields() -> None:
-    declared = {field.name for field in answers.FIELDS}
-
-    assert declared.isdisjoint(_REMOVED_ANSWER_FIELDS), sorted(
-        declared & set(_REMOVED_ANSWER_FIELDS)
+    """No field of the interview is named for what a profile holds: each name, as a quoted key
+    and as a bare word, is found by no superseded term."""
+    superseded = sorted(
+        field.name for field in answers.FIELDS if hits_in(f'"{field.name}"') or hits_in(field.name)
     )
-    assert not hasattr(answers.Requiredness, "WHEN_AWS")
+
+    assert superseded == [], f"the interview still asks for what a profile holds: {superseded}"
 
 
 def _local_answers() -> dict[str, object]:
@@ -300,8 +258,7 @@ def test_render_all_writes_two_files_and_neither_carries_an_identity_or_aws_vari
 
     assert set(rendered) == {"shell.env", "devcontainer-environment-variables.json"}
     for relative, content in rendered.items():
-        for variable in _REMOVED_VARIABLES:
-            assert variable not in content, f"{relative} still carries {variable}"
+        assert hits_in(content) == [], f"{relative} still carries what a profile replaced"
     assert "GIT_PROVIDER_URL='github.com'" in rendered["shell.env"]
     assert (
         json.loads(rendered["devcontainer-environment-variables.json"])["containerEnv"][
@@ -312,23 +269,8 @@ def test_render_all_writes_two_files_and_neither_carries_an_identity_or_aws_vari
 
 
 # ---------------------------------------------------------------------------
-# 7. the profile map on every engine
+# 6. the shell.env on every engine (the profile map is gone from all of them)
 # ---------------------------------------------------------------------------
-
-_ENGINE_SCRIPTS = (
-    _REMOTE_DOCKER / "push-secrets.sh",
-    _REMOTE_DOCKER / "config-payload.sh",
-    _REMOTE_DOCKER / "container.sh",
-    _DEVCONTAINER / "postcreate-wrapper.sh",
-)
-
-
-@pytest.mark.parametrize("script", _ENGINE_SCRIPTS, ids=lambda path: path.name)
-def test_no_profile_map_is_published_or_fetched_on_any_engine(script: Path) -> None:
-    text = _text(script)
-
-    assert "profile-map" not in text, f"{script.name} still names the profile map"
-    assert "PROFILE_MAP" not in text, f"{script.name} still reads a profile map source"
 
 
 def test_the_shell_env_is_still_published_and_fetched_on_every_engine() -> None:
@@ -345,31 +287,28 @@ def test_the_shell_env_is_still_published_and_fetched_on_every_engine() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 8. the GCP platform module (decision D12)
+# 7. the GCP platform module (decision D12)
 # ---------------------------------------------------------------------------
 
 
-def test_gcp_platform_module_declares_no_profile_map_secret() -> None:
+def test_gcp_platform_module_declares_its_secrets_as_one_list_that_holds_the_shell_env() -> None:
     module = _ROOT / "provider" / "gcp" / "modules" / "platform"
     text = _text(module / "main.tf")
     leaves = re.search(r"secret_leaves = \[(.*?)\]", text, re.DOTALL)
     assert leaves, "the platform unit no longer declares its secrets as one list"
 
-    assert "profile-map" not in text
     assert '"shell-env"' in leaves.group(1), "the shell.env secret stays"
-    assert not [path for path in module.glob("*.tf") if "profile-map" in _text(path)]
 
 
-def test_the_gcp_secret_ids_the_code_composes_name_no_profile_map() -> None:
+def test_the_gcp_secret_ids_the_code_composes_are_the_secrets_that_stay() -> None:
     ids = certs.gcp_instance_secret_ids("prefix")
 
-    assert "prefix-profile-map" not in ids
     assert "prefix-shell-env" in ids
-    assert not hasattr(certs, "GCP_PROFILE_MAP_SECRET")
+    assert [secret_id for secret_id in ids if hits_in(secret_id)] == []
 
 
 # ---------------------------------------------------------------------------
-# 9. the AWS golden (survives the removal)
+# 8. the AWS golden (survives the removal)
 # ---------------------------------------------------------------------------
 
 

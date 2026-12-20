@@ -130,16 +130,18 @@ def test_the_target_installs_the_pinned_version_under_the_prefix_and_says_so(
     assert "[DONE]" in done.stdout and _pin() in done.stdout, done.stdout
 
 
-def test_the_target_needs_no_sudo() -> None:
+def test_the_target_needs_no_sudo(tmp_path: Path) -> None:
+    make = shutil.which("make")
+    assert make is not None, "make must be installed on the machine running this test suite"
     done = run(
-        [shutil.which("make") or "make", "-n", "--no-print-directory", TARGET],
-        {"PATH": os.environ["PATH"], "HOME": "/home/someone"},
+        [make, "-n", "--no-print-directory", TARGET],
+        {"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
         cwd=_root(),
     )
 
     assert done.returncode == 0, done.stderr
-    assert "sudo" not in done.stdout, done.stdout
-    assert '--prefix "/home/someone/.local"' in done.stdout, (
+    assert re.search(r"\bsudo\b", done.stdout) is None, done.stdout
+    assert f'--prefix "{tmp_path}/.local"' in done.stdout, (
         "the default prefix is a folder under the user's home: " + done.stdout
     )
 

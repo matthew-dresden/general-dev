@@ -151,6 +151,17 @@ def test_a_seed_that_fails_removes_its_volume_and_says_it_did(tmp_path: Path, st
     assert "could not be removed" not in done.stdout + done.stderr
 
 
+def test_a_build_that_finishes_removes_no_volume_when_the_script_ends(tmp_path: Path) -> None:
+    """The volume is unfinished only until the seed is done, and a finished one is the build's."""
+    build = Build(tmp_path)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _removals_of(build) == [], "the volume the build made is the container's workspace"
+    assert "was removed" not in done.stdout + done.stderr
+
+
 # ---------------------------------------------------------------------------
 # D20. a .devcontainer with changes names its paths and each remedy, whatever they are
 # ---------------------------------------------------------------------------

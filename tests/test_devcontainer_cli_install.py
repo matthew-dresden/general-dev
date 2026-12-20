@@ -199,7 +199,8 @@ def test_a_machine_without_npm_is_refused_before_anything_is_installed(tmp_path:
     done = install.make(*_target(install), with_npm=False)
 
     assert done.returncode != 0, done.stdout
-    assert "npm" in done.stderr, done.stderr
+    assert "npm is not installed" in done.stderr, done.stderr
+    assert "command not found" not in done.stderr, "the target says so, not the shell"
     assert not (install.prefix).exists()
 
 

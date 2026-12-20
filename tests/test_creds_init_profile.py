@@ -418,6 +418,44 @@ def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
     assert keychain.items[(TOKEN_SERVICE, TOKEN)] == good
 
 
+def test_a_read_that_is_refused_after_a_store_says_the_value_was_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The keychain can lock, or an access prompt be denied, between a store and the read that
+    checks it. The value is then in the keychain, and a message that says nothing was stored makes
+    a person enter it again. The run says what happened and what to do, and the command it names
+    reads the item as present."""
+    profile = profile_on_disk(tmp_path)
+    name = load_profile(profile).name
+    keychain = FakeKeychain()
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+    keychain.read_fails_after_a_store[TOKEN_SERVICE] = READ_REFUSED_STATUS
+    value = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([value]), "--profile-file", str(profile)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.err.startswith(f"ERROR: {TOKEN} was stored, but reading it back")
+    assert f"(status {READ_REFUSED_STATUS})" in captured.err
+    assert "nothing was stored" not in captured.err
+    assert "Unlock the keychain or allow the access" in captured.err
+    assert f"re-run 'make creds-init PROFILE={name}'" in captured.err
+    assert READ_REFUSED_MESSAGE not in captured.out + captured.err, "what security printed is not"
+    assert value not in captured.out + captured.err
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value, "the value is in the keychain"
+
+    keychain.read_fails_after_a_store.clear()
+    again = run_creds_init(monkeypatch, keychain, StubGetpass(), "--profile-file", str(profile))
+
+    rerun = capsys.readouterr()
+    assert again == 0, rerun.err
+    assert f"already present: {TOKEN}, {ZAI}" in rerun.out
+    assert len(keychain.stores()) == 1, "the re-run read the item as present and stored nothing"
+
+
 @pytest.mark.parametrize(
     ("held", "updates"),
     [(None, False), ("", True)],

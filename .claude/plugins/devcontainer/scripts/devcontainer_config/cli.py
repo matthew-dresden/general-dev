@@ -1737,6 +1737,24 @@ def _keychain_read_failed_message(name: str, status: int, again: str) -> str:
     )
 
 
+def _stored_but_not_read_back_message(name: str, status: int, again: str) -> str:
+    """What creds-init says when it stored a secret and the read that checks the store failed.
+
+    The value is in the keychain, so the message says so, and that the run could not confirm it.
+    Reading the item again finds it present, which is why the way on is to re-run. The status and
+    the name only, as `_keychain_read_failed_message` does.
+    """
+    return (
+        f"ERROR: {name} was stored, but reading it back from the keychain failed "
+        f"(status {status})\n"
+        "The keychain would not answer the read that checks the store (a locked keychain or an "
+        "access prompt that was denied can do that), so the value is in the keychain and the run "
+        "could not confirm it, and what security printed is not repeated here.\n"
+        f"Unlock the keychain or allow the access, then re-run '{again}': it reads {name} as "
+        "present."
+    )
+
+
 def _empty_item_under_another_account_message(spec: hostcreds.CredentialSpec, again: str) -> str:
     """What creds-init says when it stored a secret and a read still finds an empty password.
 
@@ -1855,7 +1873,8 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     The runner is `hostcreds.subprocess_runner`, read from the module at
     call time so a hermetic test substitutes a fake there. Exit 0 only when
     every keychain spec's item exists at the end: each store is followed by
-    a re-probe, and a probe that still reports missing fails the run. Only
+    a re-probe, and a probe that still reports missing fails the run, as does
+    one that cannot read (the message says the value was stored). Only
     names are ever reported -- stored and already-present -- never a value.
     A value carrying a newline or carriage return is refused before the
     `security -i` document is composed, on the --stdin path and the prompt
@@ -1928,7 +1947,14 @@ def _run_creds_init(args: argparse.Namespace) -> int:
                     file=sys.stderr,
                 )
                 return 1
-            after = _keychain_item(spec, runner)
+            try:
+                after = _keychain_item(spec, runner)
+            except _KeychainReadFailed as unconfirmed:
+                print(
+                    _stored_but_not_read_back_message(spec.name, unconfirmed.status, again),
+                    file=sys.stderr,
+                )
+                return 1
             if after is not _KeychainItem.PRESENT:
                 print(_not_readable_after_store_message(spec, after, again), file=sys.stderr)
                 return 1

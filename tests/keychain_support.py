@@ -88,6 +88,9 @@ class FakeKeychain:
         # A service in this map is one whose read fails with the status it maps to, whether or not
         # the item is there: a locked keychain, or an access prompt that was denied.
         self.read_fails: dict[str, int] = {}
+        # The same, but only once a store has run: the keychain locks, or the access prompt is
+        # denied, between a store and the read that follows it.
+        self.read_fails_after_a_store: dict[str, int] = {}
 
     def __call__(
         self,
@@ -108,10 +111,11 @@ class FakeKeychain:
 
     def _probe(self, command: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
         service = command[command.index("-s") + 1]
-        if service in self.read_fails:
-            return subprocess.CompletedProcess(
-                [], self.read_fails[service], stdout="", stderr=READ_REFUSED_MESSAGE
-            )
+        refused = self.read_fails.get(service)
+        if refused is None and self.stores():
+            refused = self.read_fails_after_a_store.get(service)
+        if refused is not None:
+            return subprocess.CompletedProcess([], refused, stdout="", stderr=READ_REFUSED_MESSAGE)
         if "-a" in command:
             value = self.items.get((service, command[command.index("-a") + 1]))
         else:

@@ -63,6 +63,7 @@ class RemoteBuild:
         *,
         branch_on_origin: bool = True,
         shell_env: bool = True,
+        seed_fails: bool = False,
         **env: str,
     ) -> None:
         self.kit = StubKit(tmp_path)
@@ -71,6 +72,8 @@ class RemoteBuild:
         self.root = checkout(tmp_path, SHELL_ENV)
         if not shell_env:
             (self.root / "shell.env").unlink()
+        if seed_fails:
+            self.kit.docker.answer("run", "sh", "-c", returncode=1, stderr="the seed failed\n")
         self.secret = f"secret-{uuid.uuid4().hex}"
         git(self.root, "remote", "add", "origin", ORIGIN)
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
@@ -218,3 +221,14 @@ def test_an_ec2_engine_build_does_not_need_shell_env(tmp_path: Path) -> None:
     build = RemoteBuild(tmp_path, "ec2", shell_env=False)
 
     assert build.done.returncode == 0, build.done.stderr[-800:]
+
+
+def test_an_ssh_engine_whose_payload_cannot_be_seeded_removes_the_volume_it_made(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", seed_fails=True)
+
+    assert build.done.returncode != 0
+    removed = [line for line in engine_changes(build.kit) if line.startswith("volume rm ")]
+    assert removed == [f"volume rm {WORKSPACE_VOLUME}"]
+    assert f"{WORKSPACE_VOLUME} was removed" in build.done.stdout + build.done.stderr

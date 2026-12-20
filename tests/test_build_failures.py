@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 
 import pytest
-from build_support import CLAUDE_VOLUME, Build, engine_changes
+from build_support import CLAUDE_VOLUME, WORKSPACE_VOLUME, Build, engine_changes
 
 
 def _up_calls(build: Build) -> list[str]:
@@ -100,3 +100,50 @@ def test_a_claude_volume_that_cannot_be_given_to_vscode_leaves_no_workspace_volu
         "the workspace volume is made only once the Claude volume is ready, so a failure to "
         "prepare it leaves no half-built workspace volume for the retry to be refused for"
     )
+
+
+# ---------------------------------------------------------------------------
+# a seed that fails removes its volume, and says whether it could
+# ---------------------------------------------------------------------------
+
+# The two docker runs of a local seed that can fail after the volume was made, by the words that
+# tell them apart: the clone reads its script from standard input, shell.env is written by `sh -c`.
+SEED_STEPS = {
+    "the clone": ("run", "sh", "-s"),
+    "the write of shell.env": ("run", "sh", "-c"),
+}
+
+
+def _removals_of(build: Build) -> list[str]:
+    """Every volume the run asked the engine to remove, in order."""
+    return [line.split()[-1] for line in engine_changes(build.kit) if line.startswith("volume rm ")]
+
+
+@pytest.mark.parametrize("step", sorted(SEED_STEPS))
+def test_a_seed_that_fails_and_cannot_remove_its_volume_says_so(tmp_path: Path, step: str) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer(*SEED_STEPS[step], returncode=1, stderr="the seed failed\n")
+    build.kit.docker.answer("volume", "rm", returncode=1, stderr="Error: engine unreachable\n")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    said = done.stdout + done.stderr
+    assert "was removed" not in said, "the volume is still there, so it is not said to be gone"
+    assert f"{WORKSPACE_VOLUME} could not be removed" in said, said
+    assert f"docker volume rm {WORKSPACE_VOLUME}" in said, "the command that removes it is named"
+    assert "engine unreachable" in said, "and so is what the engine said"
+    assert _removals_of(build) == [WORKSPACE_VOLUME], "the removal was attempted, once"
+
+
+@pytest.mark.parametrize("step", sorted(SEED_STEPS))
+def test_a_seed_that_fails_removes_its_volume_and_says_it_did(tmp_path: Path, step: str) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer(*SEED_STEPS[step], returncode=1, stderr="the seed failed\n")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert _removals_of(build) == [WORKSPACE_VOLUME]
+    assert f"{WORKSPACE_VOLUME} was removed" in done.stdout + done.stderr
+    assert "could not be removed" not in done.stdout + done.stderr

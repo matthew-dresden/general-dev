@@ -38,33 +38,55 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
-# The workspace volume a build has made and has not finished seeding, or nothing.
+# The workspace volume this build made and has not yet given a container, or nothing. From the call
+# that made it until the container that mounts it exists, the volume is a seed that nothing uses
+# and nothing has looked in, and a build that ends in that state leaves it for the retry to be
+# refused for (rdc_settle_unfinished_volume).
 RDC_UNFINISHED_VOLUME=""
 
-# Runs when the script ends, however it ends. It removes the override configuration, and the
-# workspace volume a build made and did not finish seeding, so that the retry a failure names is not
-# refused for a volume the failed build left behind. It says what became of the volume, and when the
-# removal itself failed, which command removes it: a volume still there is never reported as gone.
+# Runs when the script ends, however it ends. It removes the override configuration, and settles the
+# workspace volume a build made and did not finish.
 rdc_exit_cleanup() {
-  local status=$? volume reason
+  local status=$?
   trap - EXIT
   if [ -n "$RDC_OVERRIDE_CONFIG" ]; then
     rm -f "$RDC_OVERRIDE_CONFIG"
   fi
   if [ -n "$RDC_UNFINISHED_VOLUME" ]; then
-    volume="$RDC_UNFINISHED_VOLUME"
-    RDC_UNFINISHED_VOLUME=""
-    if reason="$(docker volume rm "$volume" 2>&1 > /dev/null)"; then
-      rd_log "volume ${volume} was removed: this build made it and did not finish seeding it, so a retry starts clean"
-    else
-      printf '%s[ERROR]%s volume %s could not be removed, so a retry is refused until it is\n' "$RD_RED" "$RD_RESET" "$volume" >&2
-      printf '        remove it on the engine this run addressed:  %sdocker volume rm %s%s\n' "$RD_BOLD" "$volume" "$RD_RESET" >&2
-      printf '        docker said:\n%s\n' "$(rd_quote "$reason")" >&2
-    fi
+    rdc_settle_unfinished_volume
   fi
   exit "$status"
 }
 trap rdc_exit_cleanup EXIT
+
+# What becomes of the workspace volume a build made and did not finish, when the script ends. A
+# container of the profile that exists mounts it, and docker does not remove a volume a container
+# mounts, so the volume is kept and the run says which command replaces both. With no container the
+# volume is a seed nothing uses, which the retry a failure names would be refused for (a build
+# refuses a volume that exists), so it is removed, so that the retry is not. When the engine cannot
+# say whether a container exists nothing is taken for gone. The run says what became of the volume,
+# and when the removal itself failed, which command removes it: a volume still there is never
+# reported as gone.
+rdc_settle_unfinished_volume() {
+  local volume="$RDC_UNFINISHED_VOLUME" holders reason
+  RDC_UNFINISHED_VOLUME=""
+  if ! holders="$(rdc_ps_via docker -aq)"; then
+    printf '%s[ERROR]%s could not tell whether a container of profile %s exists, so volume %s was left as it is\n' "$RD_RED" "$RD_RESET" "'${PROFILE:-<none>}'" "$volume" >&2
+    printf '        docker said why above. Once the engine answers:  %s%s%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
+    return 0
+  fi
+  if [ -n "$holders" ]; then
+    rd_log "volume ${volume} was kept: a container of profile '${PROFILE:-<none>}' holds it, and docker does not remove a volume a container mounts. Replace both with: $(rdc_make rebuild)"
+    return 0
+  fi
+  if reason="$(docker volume rm "$volume" 2>&1 > /dev/null)"; then
+    rd_log "volume ${volume} was removed: this build made it and no container exists for profile '${PROFILE:-<none>}', so a retry starts clean"
+  else
+    printf '%s[ERROR]%s volume %s could not be removed, so a retry is refused until it is\n' "$RD_RED" "$RD_RESET" "$volume" >&2
+    printf '        remove it on the engine this run addressed:  %sdocker volume rm %s%s\n' "$RD_BOLD" "$volume" "$RD_RESET" >&2
+    printf '        docker said:\n%s\n' "$(rd_quote "$reason")" >&2
+  fi
+}
 
 rdc_read_configuration() {
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
@@ -179,11 +201,19 @@ rdc_require_docker() {
 # docker ps over this project's containers, which carry the pinned project label, narrowed to
 # the selected profile's container when PROFILE is set. Every query that selects a container
 # goes through here, so none selects a different set from the others. A profile owns one
-# container on an engine, named for it, so the narrowed set is that one.
-rdc_ps() {
+# container on an engine, named for it, so the narrowed set is that one. $1 of the first form is
+# the command that runs the query: `rd_docker` for every query of a run, and plain `docker` for the
+# exit trap, since a failure of rd_docker ends the script and the trap has more to do.
+rdc_ps_via() {
+  local docker_command="$1"
+  shift
   local filters=(--filter "label=devcontainer.project=${PROJECT_NAME}")
   [ -z "${PROFILE:-}" ] || filters+=(--filter "label=devcontainer.profile=${PROFILE}")
-  rd_docker ps "$@" "${filters[@]}"
+  "$docker_command" ps "$@" "${filters[@]}"
+}
+
+rdc_ps() {
+  rdc_ps_via rd_docker "$@"
 }
 
 rdc_container_ids() {
@@ -687,12 +717,19 @@ rdc_origin_url() {
   git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true
 }
 
-# Makes the workspace volume of a seed. From here until the seed is done the volume is unfinished,
-# and a failure that ends the script has it removed (rdc_exit_cleanup).
+# Makes the workspace volume of a seed. A volume that exists by now is not this build's: the check
+# that there was none ran before the configuration was read and the Claude volume made, and another
+# build of the profile, or a hand, can have made it since. It is refused, and no run of this script
+# removes it. A volume this run made is unfinished from the call that made it, until its container
+# exists (rdc_settle_unfinished_volume).
 rdc_create_volume() {
-  rd_log "creating volume $1"
-  rd_docker volume create "$1" > /dev/null
-  RDC_UNFINISHED_VOLUME="$1"
+  local volume="$1"
+  if docker volume inspect "$volume" > /dev/null 2>&1; then
+    rd_die "volume '${volume}' appeared after this build checked that it did not exist, so it is not this build's to seed or to remove. Another build of profile '${PROFILE:-<none>}' may be running, or it was made by hand. To remove it and build again: '$(rdc_make rebuild) FORCE=1'."
+  fi
+  rd_log "creating volume ${volume}"
+  rd_docker volume create "$volume" > /dev/null
+  RDC_UNFINISHED_VOLUME="$volume"
 }
 
 # Writes the file `source` into the workspace of the volume as shell.env, owned by the container
@@ -727,7 +764,7 @@ rdc_seed_shell_env() {
 # directory and seeded from there. The EC2, azure and gcp engines must not do this, because their
 # containers bootstrap from the engine's store at postCreate and a seeded copy would sit stale
 # beside it. The whole run is a subshell so its EXIT trap cannot displace the script's own, which
-# removes the override configuration and a volume left half seeded (rdc_exit_cleanup).
+# removes the override configuration and settles an unfinished volume (rdc_exit_cleanup).
 rdc_seed_config_payload() {
   local volume="$1"
   (
@@ -919,7 +956,6 @@ rdc_seed_volume() {
     rdc_seed_clone_from_checkout "$volume" "$url"
   fi
   rdc_seed_environment "$volume"
-  RDC_UNFINISHED_VOLUME=""
   rd_ok "checkout seeded at ${CONTAINER_WORKSPACE}"
 }
 
@@ -1460,6 +1496,8 @@ rdc_build() {
     --workspace-folder "$REPO_ROOT" \
     --override-config "$RDC_OVERRIDE_CONFIG" \
     "${flags[@]}"
+  # The container is up, so the volume is its workspace and no longer a seed to clean up.
+  RDC_UNFINISHED_VOLUME=""
 
   rdc_push_profile
   rd_ok "container is up"

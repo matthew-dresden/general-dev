@@ -600,7 +600,14 @@ def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
     assert "RDC_UNFINISHED_VOLUME" in _sh_function_body("rdc_create_volume", container), (
         "the volume is unfinished from the moment it is made"
     )
-    assert "RDC_UNFINISHED_VOLUME" in seed, "and it is finished when its seed is"
+    assert "RDC_UNFINISHED_VOLUME" not in seed, (
+        "a finished seed does not finish the volume: no container mounts it until devcontainer up "
+        "has succeeded (tests/test_build_failures.py runs a build that stops before that)"
+    )
+    build = _sh_function_body("rdc_build", container)
+    assert build.index("rd_devcontainer_up") < build.index('RDC_UNFINISHED_VOLUME=""'), (
+        "the volume is finished once devcontainer up has succeeded, and not before"
+    )
 
 
 def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:

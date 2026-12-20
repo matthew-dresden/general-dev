@@ -31,11 +31,11 @@ folder that cannot be read fail the scan, naming the profile or the variable: th
 as a malformed manifest was. A declared secret the keychain cannot give, or gives blank, does not
 fail it. It is skipped and recorded by its label `<profile>/<NAME>` only, because a scan's
 availability must not depend on live credentials (an item not stored yet, on a second machine or
-before `make creds-init`, must not block every commit), and the report line names every label it
-could not check so the gap is visible and not silent. Every profile is read before any value is, so
-a scan that fails on a profile asks the keychain for nothing. Resolved values live in memory only:
-they reach the detector, never a report, a log line or an exception message. None of these raise
-on a caller's behalf silently: an unreadable or undecodable source of structure is a
+before `make creds-init PROFILE=<name>`, must not block every commit), and the report line names
+every label it could not check so the gap is visible and not silent. Every profile is read before
+any value is, so a scan that fails on a profile asks the keychain for nothing. Resolved values live
+in memory only: they reach the detector, never a report, a log line or an exception message. None
+of these raise on a caller's behalf silently: an unreadable or undecodable source of structure is a
 `SecretScanError`, never an empty result standing in for one.
 
 `run_staged_scan` and `scan_range` compose the loaders with the kit's scans into a `LintReport` and

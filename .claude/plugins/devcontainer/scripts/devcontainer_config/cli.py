@@ -148,7 +148,7 @@ repository-pointing symlink), this layer only prints its messages and
 maps `SkillsInstallError` to exit 1.
 
 This module exposes no console script and installs none: its CLI entry is
-`python3 -m devcontainer_config.cli` (the form `make creds-init`,
+`python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
 `make lint-secrets` and the postCreate startup-block render all invoke),
 so `pyproject.toml` declares no `[project.scripts]` and no build backend.
 """
@@ -1629,23 +1629,21 @@ def _run_resolve_instance(args: argparse.Namespace) -> int:
 
 # ---------------------------------------------------------------------------
 # hostcreds: creds-init, shell-block and the profile commands, the CLI half of
-# 'make creds-init', 'make push-creds' and the postCreate startup-block render,
-# around devcontainer_config.hostcreds (which owns the resolvers and the
+# 'make creds-init PROFILE=<name>', 'make push-creds PROFILE=<name>' and the postCreate
+# startup-block render, around devcontainer_config.hostcreds (which owns the resolvers and the
 # renderers used here) and the engine of profile_push and profile_verify.
 # ---------------------------------------------------------------------------
 
 
-def _keychain_specs(profile_file: str) -> tuple[hostcreds.CredentialSpec, ...]:
-    """The keychain secrets the profile in `profile_file` declares, as the push reads them.
+def _keychain_specs(profile: Profile) -> tuple[hostcreds.CredentialSpec, ...]:
+    """The keychain secrets `profile` declares, as the push reads them.
 
     The service of a secret is the one `hostcreds.specs_from_profile` gives it, so `creds-init`
     stores each item under the name the push looks for it by.
 
     Raises:
-        gd_kit.profile.ProfileError: the file is not a valid profile.
         hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
     """
-    profile = load_profile(profile_file)
     return tuple(
         spec
         for spec in hostcreds.specs_from_profile(profile, repo.PROJECT_NAME)
@@ -1747,7 +1745,9 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     path alike: the reader is line-oriented, so a newline would split the
     document and execute the remainder of the value as a second command.
     """
-    specs = _keychain_specs(args.profile_file)
+    profile = load_profile(args.profile_file)
+    specs = _keychain_specs(profile)
+    again = hostcreds.make_command("creds-init", profile.name)
 
     stdin_name: str | None = None
     stdin_value: str | None = None
@@ -1790,7 +1790,7 @@ def _run_creds_init(args: argparse.Namespace) -> int:
         if not value:
             print(
                 f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
-                "Re-run 'make creds-init' and enter a non-empty value, then retry.",
+                f"Re-run '{again}' and enter a non-empty value, then retry.",
                 file=sys.stderr,
             )
             return 1
@@ -1805,7 +1805,7 @@ def _run_creds_init(args: argparse.Namespace) -> int:
                 "output is not repeated here because it can echo command "
                 "tokens, value fragments included.\n"
                 "Run 'security -i' by hand to reproduce the failure, then "
-                "re-run 'make creds-init' and re-enter the value.",
+                f"re-run '{again}' and re-enter the value.",
                 file=sys.stderr,
             )
             return 1

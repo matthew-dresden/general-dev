@@ -1,11 +1,12 @@
 """Host-resolved credentials: the two host resolvers, and the text that exports what they found.
 
 A devcontainer has no access to the developer's macOS keychain or to their AWS SSO session, and
-the point of this mechanism is that it never gains any. Instead, 'make push-creds' runs on the
-host, resolves each secret and each exported AWS session a profile declares (`specs_from_profile`)
-from one of two sources, the macOS keychain or 'aws configure export-credentials', and pushes the
-resolved values into the container as one fragment per credential under ~/.hostcreds/. The
-container's shell startup sources those fragments; it never resolves anything itself.
+the point of this mechanism is that it never gains any. Instead, 'make push-creds PROFILE=<name>'
+runs on the host, resolves each secret and each exported AWS session a profile declares
+(`specs_from_profile`) from one of two sources, the macOS keychain or 'aws configure
+export-credentials', and pushes the resolved values into the container as one fragment per
+credential under ~/.hostcreds/. The container's shell startup sources those fragments; it never
+resolves anything itself.
 
 This module is the core of that mechanism: the specs a profile names, the two resolvers
 (`resolve_keychain`, `resolve_aws_export`, dispatched by `resolve`), and the two renderers
@@ -86,6 +87,25 @@ AWS_EXPIRATION_FIELD = "Expiration"
 # `_validate_store_dir_name` enforce before any interpolation happens.
 DEFAULT_STORE_DIR_NAME = ".hostcreds"
 _STORE_DIR_NAME_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+# What a message writes for the profile when the code that words it is not told which one. Every
+# acting target refuses to run without `PROFILE=<name>`, so a command in a message always has it.
+PROFILE_PLACEHOLDER = "<name>"
+
+
+def make_command(target: str, profile: str) -> str:
+    """`make <target> PROFILE=<profile>`: how a message spells a command it tells someone to run.
+
+    A message written where the profile is not known passes `PROFILE_PLACEHOLDER`, and one written
+    where it is passes the real name, so no message names an acting target without a profile.
+    """
+    return f"make {target} PROFILE={profile}"
+
+
+# The command a resolver's message tells someone to run again once the cause is fixed. A resolver
+# is handed a spec and not a profile, so the message cannot name one.
+_PUSH_AGAIN = make_command("push-creds", PROFILE_PLACEHOLDER)
 
 
 class HostCredsError(RuntimeError):
@@ -198,7 +218,7 @@ def _missing_binary_message(name: str, source: str, binary: str) -> str:
         f"The {binary!r} binary is not on PATH, so the source command could "
         f"not run at all.\n"
         f"Install {binary!r} on the host and ensure it is on PATH, then run "
-        f"'make push-creds' again."
+        f"'{_PUSH_AGAIN}' again."
     )
 
 
@@ -213,7 +233,7 @@ def _command_failed_message(
         f"The command's stdout is not repeated here: it can carry the "
         f"secret this call was made to fetch.\n"
         f"Re-run '{shlex.join(argv)}' on the host to see the failure "
-        f"directly, fix it, then run 'make push-creds' again."
+        f"directly, fix it, then run '{_PUSH_AGAIN}' again."
     )
 
 
@@ -234,7 +254,7 @@ def _malformed_output_message(name: str, source: str, argv: Sequence[str], reaso
         f"The command's stdout is not repeated here: it can carry the "
         f"secret this call was made to fetch.\n"
         f"Re-run '{shlex.join(argv)}' on the host to see the raw output, "
-        f"then run 'make push-creds' again."
+        f"then run '{_PUSH_AGAIN}' again."
     )
 
 
@@ -370,7 +390,7 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
                 spec.source,
                 argv,
                 "The keychain item exists but holds an empty password; "
-                "store a non-empty value in it, then run 'make push-creds' again.",
+                f"store a non-empty value in it, then run '{_PUSH_AGAIN}' again.",
             )
         )
     return ResolvedCredential(spec=spec, value=value, expires_at=None)
@@ -435,7 +455,7 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
                 spec.source,
                 argv,
                 f"Run 'aws sso login --profile {profile}' (or export static "
-                f"credentials for that profile), then run 'make push-creds' again.",
+                f"credentials for that profile), then run '{_PUSH_AGAIN}' again.",
             )
         )
     payload = _aws_export_payload(spec.name, argv, value)
@@ -554,10 +574,9 @@ _STORE_DIR_TOKEN = "__HOSTCREDS_STORE_DIR__"
 _BLOCK_TEMPLATE = f"""\
 {MARKER}
 # Sources every hostcreds credential fragment under "$HOME/{_STORE_DIR_TOKEN}/"
-# (written there by 'make push-creds' on the host). Each fragment exports its
-# credential's value through the export builtin, so no new process ever carries
-# a value in its argv, and records that a git-source credential was stored in
-# ~/.git-credentials instead. Fragments print their own expiry notices on
+# (written there by 'make push-creds PROFILE=<name>' on the host). Each fragment
+# exports its credential's value through the export builtin, so no new process
+# ever carries a value in its argv. Fragments print their own expiry notices on
 # stderr; this block itself never prints anything, because a missing store
 # directory, or an empty one, is the ordinary state of a checkout whose
 # credentials have not been pushed yet, and shell startup must stay silent and
@@ -634,7 +653,7 @@ def _sh_single_quote(value: str) -> str:
     return "'" + value.replace("'", "'\\''") + "'"
 
 
-def _expiry_epoch(expires_at: str, name: str) -> int:
+def _expiry_epoch(expires_at: str, name: str, profile: str) -> int:
     """The whole-second epoch `expires_at` denotes, for the expiry guard.
 
     A naive timestamp (no offset) is read as UTC, not as local time: the
@@ -646,7 +665,8 @@ def _expiry_epoch(expires_at: str, name: str) -> int:
         HostCredsError: `expires_at` is not an ISO 8601 timestamp
             `datetime.fromisoformat` can parse; the message names the
             credential whose fragment cannot be rendered (never the
-            value -- the timestamp is metadata, not the secret).
+            value -- the timestamp is metadata, not the secret) and the
+            push of `profile` that reads the expiry fresh.
     """
     try:
         moment = datetime.fromisoformat(expires_at)
@@ -655,7 +675,7 @@ def _expiry_epoch(expires_at: str, name: str) -> int:
             f"ERROR: cannot render the fragment for {name}\n"
             f"The credential's expires_at value {expires_at!r} is not an "
             f"ISO 8601 timestamp this module can parse.\n"
-            f"Re-run 'make push-creds' so the expiry is read fresh from "
+            f"Re-run '{make_command('push-creds', profile)}' so the expiry is read fresh from "
             f"the aws CLI, then retry."
         ) from exc
     if moment.tzinfo is None:
@@ -672,8 +692,8 @@ def _expiry_guarded(
     so the file's identification lines are unconditional. Inside, the
     exports run only while the wall clock is strictly below the epoch; on
     or past it, one notice line goes to stderr naming the refresh command
-    for `profile`, which `make push-creds` needs, nothing is exported, and
-    the fragment still does not abort the shell:
+    for `profile`, `make push-creds PROFILE=<profile>`, nothing is exported,
+    and the fragment still does not abort the shell:
     a failing `date` yields an empty string, the `[ ... -lt ... ]` test
     errors to status 2, the `if` takes that as false, and the notice
     branch runs instead.
@@ -688,20 +708,24 @@ def _expiry_guarded(
         *(f"  {action}" for action in actions),
         "else",
         f"  printf '%s\\n' \"notice: {name} expired; refresh with: "
-        f'make push-creds PROFILE={profile}" >&2',
+        f'{make_command("push-creds", profile)}" >&2',
         "fi",
     ]
 
 
-def _plain_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[str], list[str]]:
+def _plain_fragment_lines(
+    spec: CredentialSpec, value: str, profile: str
+) -> tuple[list[str], list[str]]:
     """The header and export lines for a directly-exported credential.
 
     Used for the keychain source: one export under the credential's own
-    name, the value single-quote-escaped, nothing else.
+    name, the value single-quote-escaped, nothing else. The header names
+    the push of `profile` that wrote the fragment.
     """
     header = [
         FRAGMENT_MARKER,
-        f"# {spec.name}: exported by the hostcreds shell-startup block. 'make push-creds'",
+        f"# {spec.name}: exported by the hostcreds shell-startup block. "
+        f"'{make_command('push-creds', profile)}'",
         f"# resolved this credential from the {spec.source} source on the host and wrote this",
         "# fragment; the value below is the only place it is ever written down, and nothing",
         "# else ever echoes, prints or logs it.",
@@ -710,7 +734,9 @@ def _plain_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[str], 
     return header, actions
 
 
-def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[str], list[str]]:
+def _aws_export_fragment_lines(
+    spec: CredentialSpec, value: str, for_profile: str
+) -> tuple[list[str], list[str]]:
     """The header and export lines for an aws-export credential.
 
     Parses `value` as the JSON document `resolve_aws_export` validated on
@@ -734,8 +760,12 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
             non-empty string AccessKeyId or SecretAccessKey -- the same
             check the resolver applies, so a store file damaged after the
             push cannot render `export AWS_ACCESS_KEY_ID=''`; this names
-            the refresh command.
+            the refresh command, the push of `for_profile`.
     """
+    refresh = (
+        f"Re-run '{make_command('push-creds', for_profile)}' so the fragment is written fresh "
+        "from a real resolution, then retry."
+    )
     try:
         payload: object = json.loads(value)
     except json.JSONDecodeError as exc:
@@ -744,8 +774,7 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
             f"The credential's value is not the JSON document "
             f"'aws configure export-credentials' prints; it may have been "
             f"damaged after the push.\n"
-            f"Re-run 'make push-creds' so the fragment is written fresh "
-            f"from a real resolution, then retry."
+            f"{refresh}"
         ) from exc
     if not isinstance(payload, dict):
         raise HostCredsError(
@@ -753,8 +782,7 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
             f"The credential's value is not the JSON object "
             f"'aws configure export-credentials' prints; it may have been "
             f"damaged after the push.\n"
-            f"Re-run 'make push-creds' so the fragment is written fresh "
-            f"from a real resolution, then retry."
+            f"{refresh}"
         )
     access_key = payload.get(AWS_ACCESS_KEY_FIELD)
     secret_key = payload.get(AWS_SECRET_KEY_FIELD)
@@ -768,14 +796,14 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
             f"ERROR: cannot render the fragment for {spec.name}\n"
             f"The credential's JSON document has no non-empty string "
             f"'{AWS_ACCESS_KEY_FIELD}' or '{AWS_SECRET_KEY_FIELD}' field.\n"
-            f"Re-run 'make push-creds' so the fragment is written fresh "
-            f"from a real resolution, then retry."
+            f"{refresh}"
         )
     profile = _require_label(spec, AWS_PROFILE_LABEL)
     header = [
         FRAGMENT_MARKER,
         f"# {spec.name}: AWS session credentials for profile {profile!r}, resolved on the",
-        "# host by 'make push-creds' from 'aws configure export-credentials' and exported",
+        f"# host by '{make_command('push-creds', for_profile)}' from 'aws configure",
+        "# export-credentials' and exported",
         "# here as the three standard AWS variables so every SDK picks them up.",
     ]
     actions = [
@@ -800,11 +828,13 @@ def _aws_export_fragment_lines(spec: CredentialSpec, value: str) -> tuple[list[s
 # source-to-renderer wiring is declared once, next to `_SOURCE_RESOLVERS`,
 # instead of once per if-chain.
 _SOURCE_FRAGMENT_RENDERERS: Mapping[
-    str, Callable[[ResolvedCredential], tuple[list[str], list[str]]]
+    str, Callable[[ResolvedCredential, str], tuple[list[str], list[str]]]
 ] = {
-    SOURCE_KEYCHAIN: lambda credential: _plain_fragment_lines(credential.spec, credential.value),
-    SOURCE_AWS_EXPORT: lambda credential: _aws_export_fragment_lines(
-        credential.spec, credential.value
+    SOURCE_KEYCHAIN: lambda credential, profile: _plain_fragment_lines(
+        credential.spec, credential.value, profile
+    ),
+    SOURCE_AWS_EXPORT: lambda credential, profile: _aws_export_fragment_lines(
+        credential.spec, credential.value, profile
     ),
 }
 
@@ -817,7 +847,7 @@ def render_env_fragment(credential: ResolvedCredential, profile: str) -> str:
     assignments, never in a comment, an echo or a printf. An `expires_at`
     wraps the fragment's exports in the expiry guard (see `_expiry_guarded`
     for the guard's own failure behavior), whose notice names `profile` in
-    the `make push-creds` command it prints. Dispatch reads
+    the `make push-creds PROFILE=<profile>` command it prints. Dispatch reads
     `_SOURCE_FRAGMENT_RENDERERS`, mirroring `resolve`, so the two
     source-to-function mappings live side by side.
 
@@ -846,11 +876,10 @@ def render_env_fragment(credential: ResolvedCredential, profile: str) -> str:
         raise HostCredsError(
             _unknown_source_message(spec.name, spec.source, "render the fragment for")
         )
-    header, actions = renderer(credential)
+    header, actions = renderer(credential, profile)
     if credential.expires_at is not None:
-        lines = _expiry_guarded(
-            header, actions, spec.name, _expiry_epoch(credential.expires_at, spec.name), profile
-        )
+        epoch = _expiry_epoch(credential.expires_at, spec.name, profile)
+        lines = _expiry_guarded(header, actions, spec.name, epoch, profile)
     else:
         lines = [*header, *actions]
     return "\n".join(lines) + "\n"

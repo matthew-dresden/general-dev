@@ -209,7 +209,8 @@ class Fragment:
     """The fragment of one credential: its value asked of the keychain or of `aws`.
 
     `profile` is the profile being pushed, which the fragment's expiry notice names in the
-    `make push-creds` command it prints.
+    `make push-creds PROFILE=<profile>` command it prints, and which a keychain item that cannot
+    be read names in the `make creds-init PROFILE=<profile>` command that stores it.
     """
 
     spec: hostcreds.CredentialSpec
@@ -220,9 +221,16 @@ class Fragment:
         return True
 
     def resolve(self, context: Context) -> str:
-        return hostcreds.render_env_fragment(
-            hostcreds.resolve(self.spec, context.mac), self.profile
-        )
+        try:
+            credential = hostcreds.resolve(self.spec, context.mac)
+        except hostcreds.ResolutionError as error:
+            if self.spec.source != hostcreds.SOURCE_KEYCHAIN:
+                raise
+            store = hostcreds.make_command("creds-init", self.profile)
+            raise hostcreds.ResolutionError(
+                f"{error}\nIf the item is not in the keychain yet, store it with: {store}"
+            ) from error
+        return hostcreds.render_env_fragment(credential, self.profile)
 
 
 @dataclass(frozen=True)

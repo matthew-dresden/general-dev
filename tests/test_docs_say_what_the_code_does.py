@@ -96,6 +96,16 @@ STALE: list[tuple[str, str, str]] = [
         "The full schema, defaults and the scanner integration",
         "the schema is profiles.md and no key has a default",
     ),
+    (
+        "README.md",
+        "Rotating a credential is `make creds-init PROFILE=<name>` plus",
+        "creds-init skips an item that exists, so the old item is deleted first",
+    ),
+    (
+        "docs/environment-setup.md",
+        "pushes it again after a rotation.",
+        "a push sends what the keychain holds, so it follows the replacement of the item",
+    ),
     ("README.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-files.md", INSTALL_LINE, INSTALL_WHY),
@@ -119,6 +129,21 @@ def test_a_sentence_that_is_false_now_is_not_in_the_document(
 # (the file that holds the section, its heading, the files that must link to it)
 REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
     ("docs/profiles.md", "The first profile", ("README.md", "docs/environment-setup.md")),
+    (
+        "docs/environment-setup.md",
+        "Upgrading from before profiles",
+        ("README.md", "docs/environment-files.md"),
+    ),
+    (
+        "docs/environment-files.md",
+        "Rotating a credential",
+        ("README.md", "docs/environment-setup.md"),
+    ),
+    (
+        "docs/environment-files.md",
+        "Credential names and keychain items",
+        ("docs/environment-setup.md", "docs/profiles.md"),
+    ),
 ]
 
 

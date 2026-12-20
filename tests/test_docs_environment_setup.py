@@ -93,6 +93,11 @@ _SAVE_SECTION_HEADING = "## 10. Save the profile"
 _BUILD_SECTION_HEADING = "## 11. Build the container"
 _TROUBLESHOOTING_SECTION_HEADING = "## Troubleshooting"
 
+# The one home of the credential name rules, which the runbook links to.
+_CREDENTIAL_RULES_RELATIVE_PATH = "docs/environment-files.md"
+_CREDENTIAL_RULES_HEADING = "#### Credential names and keychain items"
+_CREDENTIAL_RULES_LINK = "(environment-files.md#credential-names-and-keychain-items)"
+
 # Every `make <target>` the runbook names must resolve to a target in the
 # root Makefile. This floor is the parser's own self-check: if a reformat of
 # the runbook ever starves the `make <target>` extraction below, the missing
@@ -747,37 +752,68 @@ def test_keychain_abort_message_quoted_in_troubleshooting_matches_hostcreds() ->
     )
 
 
-def test_credential_name_and_reserved_name_claims_match_hostcreds() -> None:
-    """The name shape and reserved-name list the runbook states are hostcreds' own.
+def _credential_rules_text() -> str:
+    """The credential rules, from the one document that states them."""
+    match = re.search(
+        rf"^{re.escape(_CREDENTIAL_RULES_HEADING)}\n.*?(?=^#{{1,4}} |\Z)",
+        _read_repo_text(_CREDENTIAL_RULES_RELATIVE_PATH),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, (
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH} has no {_CREDENTIAL_RULES_HEADING!r} subsection."
+    )
+    return collapse(match.group(0))
 
-    The runbook teaches profile authors exactly which names are accepted
+
+def test_credential_name_and_reserved_name_claims_match_the_profile_loader() -> None:
+    """The name shape and reserved-name list the credential rules state are the loader's own.
+
+    The rules teach profile authors exactly which names are accepted
     (`[A-Z][A-Z0-9_]*`) and which are refused outright; the profile loader
     enforces both. A pattern loosened or a reserved name added on one side alone
-    means the runbook green-lights a profile the loader rejects, or vice versa.
+    means the document green-lights a profile the loader rejects, or vice versa.
+    The runbook states neither and links to them, so what it says of a credential
+    name cannot disagree with the rules.
     """
-    section = _section_text_normalized(_SECRETS_SECTION_HEADING)
-    pattern_match = re.search(r"must match `([^`]+)`", section)
+    section = _credential_rules_text()
+    pattern_match = re.search(r"A credential name matches `([^`]+)`", section)
     assert pattern_match is not None, (
-        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section no longer states "
-        "the credential name pattern with 'must match'."
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection no "
+        "longer states the credential name pattern with 'A credential name matches'."
     )
     documented_pattern = pattern_match.group(1)
     secret_entry = importlib.import_module("gd_kit.profile.secret_entry")
     enforced_pattern = secret_entry.SECRET_NAME_GRAMMAR
     assert documented_pattern == enforced_pattern, (
-        f"the runbook states the credential name pattern as {documented_pattern!r} but "
-        f"a profile enforces {enforced_pattern!r}."
+        f"the credential rules state the name pattern as {documented_pattern!r} but "
+        f"an entry enforces {enforced_pattern!r}."
     )
-    reserved_match = re.search(r"refused outright: (.*?), each of which", section)
+    reserved_match = re.search(r"Reserved names are refused however well-formed: (.*?)\.", section)
     assert reserved_match is not None, (
-        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section no longer "
-        "enumerates the reserved credential names with 'refused outright:'."
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection no longer "
+        "enumerates the reserved credential names with 'Reserved names are refused'."
     )
     documented_reserved = set(re.findall(r"`([^`]+)`", reserved_match.group(1)))
-    enforced_reserved = set(secret_entry.PROFILE_RESERVED_SECRET_NAMES)
+    enforced_reserved = set(secret_entry.RESERVED_SECRET_NAMES)
     assert documented_reserved == enforced_reserved, (
-        f"the runbook's reserved-name list {sorted(documented_reserved)!r} differs from "
-        f"the set a profile enforces {sorted(enforced_reserved)!r}."
+        f"the reserved-name list {sorted(documented_reserved)!r} differs from "
+        f"the set an entry enforces {sorted(enforced_reserved)!r}."
+    )
+
+
+def test_the_secrets_step_links_to_the_credential_rules_and_does_not_restate_them() -> None:
+    section = _section_text_normalized(_SECRETS_SECTION_HEADING)
+    assert _CREDENTIAL_RULES_LINK in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section does not link to "
+        f"{_CREDENTIAL_RULES_LINK}, where the credential name rules are."
+    )
+    enforced = importlib.import_module("gd_kit.profile.secret_entry")
+    restated = sorted(
+        name for name in enforced.PROFILE_RESERVED_SECRET_NAMES if f"`{name}`" in section
+    )
+    assert not restated, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section restates reserved "
+        f"names {restated!r}, which {_CREDENTIAL_RULES_RELATIVE_PATH} states once."
     )
 
 

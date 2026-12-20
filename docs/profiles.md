@@ -416,11 +416,13 @@ A push has four steps, and nothing in the container changes before the third.
 1. It observes the container. `collect` runs one script in the container, sent
    on standard input, and returns a `State` of names, so what it reads out of a
    credential file is a user name and never a password. It reads a line of
-   `~/.git-credentials` for `github.com` and no other host, and a line for
-   another host shows nowhere. A user part that is not a GitHub user name, which
-   a pasted token can be, is read as `(unrecognized)`, whatever it holds. A user
-   part of 39 characters or fewer that fits the user name grammar prints as a
-   name, and a GitHub token is 40 characters or more.
+   `~/.git-credentials` for `github.com` and no other host, so a line for
+   another host shows nowhere, `profile-diff` does not list it, and a push
+   removes it ([what a push writes](#what-a-push-writes)). A user part that is
+   not a GitHub user name, which a pasted token can be, is read as
+   `(unrecognized)`, whatever it holds. A user part of 39 characters or fewer
+   that fits the user name grammar prints as a name, and a GitHub token is 40
+   characters or more.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
    opencode toggles differ. It holds no value, so it can be printed.
@@ -453,6 +455,10 @@ otherwise.
 - `~/.git-credentials` has one line for each account, the default first, and
   each account is asked of the Mac's credential helper by name, so the helper
   never chooses one and the Mac's own `credential.*` settings are never read.
+  The file is written whole from the profile's accounts, so a credential line
+  for another host that the file holds in the container is removed by a push,
+  and `profile-diff` does not list that removal, since it reads `github.com`
+  lines only.
 - `~/.config/git/config`, `~/.config/git/profile-identity` and each
   `~/.config/git/identity-<account>` are what `render_credential_config` and
   `render_identity` return.

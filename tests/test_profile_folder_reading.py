@@ -277,7 +277,7 @@ def test_profile_resolve_names_the_profile_folder_when_it_cannot_be_looked_into(
     tmp_path: Path, mode: int
 ) -> None:
     """Whether `profiles/demo/profile.json` is there cannot be told when `profiles/demo` cannot be
-    searched. That is the disk's refusal and not "no such profile", which is what Python 3.13 and
+    searched. That is the disk's refusal and not "no such profile", which is what Python 3.14 and
     later said when `Path.is_file` read the refusal as "not a file"."""
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE, "gamma")))
     entry = root / _FOLDER / PROFILE
@@ -345,7 +345,7 @@ def test_is_file_raises_for_a_path_below_a_folder_that_cannot_be_searched(
     tmp_path: Path, mode: int
 ) -> None:
     """The same answer on every Python version: `Path.is_file` raises the permission error before
-    3.13 and answers no from 3.13, and the callers that report a refusal need it raised."""
+    3.14 and answers no from 3.14, and the callers that report a refusal need it raised."""
     folder = tmp_path / "locked"
     folder.mkdir()
     (folder / "profile.json").write_text("{}\n", encoding="utf-8")

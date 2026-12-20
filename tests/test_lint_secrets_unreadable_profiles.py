@@ -16,7 +16,7 @@ that need a folder the disk will not look into, which skip for such a process as
 files do. They all put the mode back so the temporary folder can be removed.
 
 The disk's refusal has to reach the scan on every Python version. `Path.is_file` raises the
-permission error before Python 3.13 and answers "no" from it, so a scan that asked it would report
+permission error before Python 3.14 and answers "no" from it, so a scan that asked it would report
 the refusal on one interpreter and go on in silence on the other.
 """
 
@@ -239,7 +239,7 @@ def test_a_profile_folder_that_cannot_be_looked_into_fails_the_scan_naming_it(
 ) -> None:
     """The profiles are listed by their names and a folder is a profile when it holds a
     `profile.json`. A folder the disk will not look into is neither one nor the other, and Python
-    3.13 and later answer "no file" for it, which left its secrets out of the scan in silence."""
+    3.14 and later answer "no file" for it, which left its secrets out of the scan in silence."""
     repository, folder = unsearchable_profile
 
     with pytest.raises(SecretScanError) as raised:

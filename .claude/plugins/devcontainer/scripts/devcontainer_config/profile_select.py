@@ -253,7 +253,7 @@ def _mode_of(path: Path) -> int | None:
 
     `Path.is_file`, `Path.is_dir` and `Path.exists` are not used for a path whose refusal has to be
     reported, because what they do with one depends on the Python version: a permission error is
-    raised before Python 3.13, so an `except OSError` around them reports it, and from 3.13 any
+    raised before Python 3.14, so an `except OSError` around them reports it, and from 3.14 any
     `OSError` is read as "not there", so the same code goes on as if the path were absent. A folder
     with no search permission holds a file that cannot be looked up, which is not the same as a
     file that is not there.

@@ -232,6 +232,21 @@ def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> No
     assert section.index("the active docker context") < section.index("`docker ps -a")
 
 
+def test_the_documents_say_a_push_removes_a_credential_line_for_another_host() -> None:
+    """The push writes `~/.git-credentials` whole from the profile's accounts and the collector
+    reads `github.com` lines only, so a line for another host is removed and never listed. The
+    behavior is run in tests/test_profile_state_names.py; this test keeps the two places that
+    state it to that one claim."""
+    writes = _section(_PROFILES, "What a push writes")
+    reading = _section(_PROFILES, "Pushing a profile")
+
+    assert "written whole from the profile's accounts" in writes
+    assert "removed by a push" in writes
+    assert "`profile-diff` does not list that removal" in writes
+    assert "a push removes it" in reading
+    assert "(#what-a-push-writes)" in reading
+
+
 def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> None:
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 

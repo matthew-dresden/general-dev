@@ -874,10 +874,10 @@ init:
 	@remaining=0; \
 	for target in $(PRIVATE_FILES); do \
 		[ -f "$$target" ] || continue; \
-		n=$$(grep -o '<[^<>]*>' "$$target" 2>/dev/null | sort -u | wc -l | tr -d ' '); \
+		n=$$(grep -v '^[[:space:]]*#' "$$target" 2>/dev/null | grep -o '<[^<>]*>' | sort -u | wc -l | tr -d ' '); \
 		if [ "$$n" -gt 0 ]; then \
 			printf '\033[1;33m[TODO]\033[0m %s has %s placeholder(s) to replace:\n' "$$target" "$$n"; \
-			grep -o '<[^<>]*>' "$$target" | sort -u | sed 's/^/          /'; \
+			grep -v '^[[:space:]]*#' "$$target" | grep -o '<[^<>]*>' | sort -u | sed 's/^/          /'; \
 			remaining=$$((remaining + n)); \
 		fi; \
 	done; \

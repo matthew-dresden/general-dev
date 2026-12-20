@@ -235,6 +235,10 @@ def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> No
     assert "the active docker context" in section
     assert "`make remote INSTANCE=<name>`" in section
     assert "`make local`" in section
+    # The container of a checkout in another folder is listed by no target, so the instance to
+    # name is the one it was built on, and the sentence says where the other source applies.
+    assert "shows under ENGINE for a container it lists" in section
+    assert "or the instance you built it on otherwise" in section
     # The sentence is stated once, where the first of the docker commands is.
     assert section.index("the active docker context") < section.index("`docker ps -a")
 

@@ -236,9 +236,15 @@ def test_it_never_overwrites_a_credential_file_that_is_already_there(tmp_path: P
         pytest.param(f"{SENTINEL}\n{SENTINEL}", id="two-lines"),
         pytest.param(f"{SENTINEL}\t", id="tab"),
         pytest.param(f"{SENTINEL}\n", id="trailing-newline-not-stripped-here"),
+        # One word to a pattern that splits on white space, and not printable: a terminal control
+        # sequence, a NUL, a zero width space (which no eye sees) and DEL.
+        pytest.param(f"{SENTINEL}\x1b[31m", id="escape-sequence"),
+        pytest.param(f"{SENTINEL}\x00", id="nul"),
+        pytest.param(f"{SENTINEL}\u200b", id="zero-width-space"),
+        pytest.param(f"{SENTINEL}\x7f", id="delete"),
     ],
 )
-def test_it_refuses_a_token_that_is_not_one_word_and_says_nothing_of_it(
+def test_it_refuses_a_token_that_is_not_one_word_of_printable_characters_and_says_nothing_of_it(
     tmp_path: Path, token: str
 ) -> None:
     signin = signin_module()
@@ -488,13 +494,11 @@ def test_make_signs_git_in_so_that_git_credential_fill_answers_with_the_token(
     assert SENTINEL not in done.stdout + done.stderr
     assert _files_holding(home, SENTINEL) == [CREDENTIALS_PATH]
     default = _usernames(profile_file)[0]
-    answered = subprocess.run(
+    answered = run(
         [_git_available(), "credential", "fill"],
-        input=f"protocol=https\nhost={GITHUB_HOST}\nusername={default}\n\n",
-        capture_output=True,
-        text=True,
-        env=_runner_environment(home, None),
-        check=False,
+        _runner_environment(home, None),
+        cwd=home,
+        stdin=f"protocol=https\nhost={GITHUB_HOST}\nusername={default}\n\n",
     )
     assert answered.returncode == 0, answered.stderr
     assert f"password={SENTINEL}" in answered.stdout.splitlines()

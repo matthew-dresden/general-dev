@@ -762,7 +762,7 @@ this order:
 - `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
 
-The one command that is not make is the install of the devcontainer CLI, which a
-build asks for and no target provides. The job has a timeout of its own, since
-the timeout of the SSH job is sized for a lifecycle probe and not for an image
-build.
+The only command that is not a make target is the install of the devcontainer
+CLI, which a build asks for and no target provides. The job has a timeout of its
+own, since the timeout of the SSH job is sized for a lifecycle probe and not for
+an image build.

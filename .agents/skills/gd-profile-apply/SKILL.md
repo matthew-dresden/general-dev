@@ -55,16 +55,16 @@ section; the skill does not restate it.
 - this machine holds everything the profile names
   - Prevents: a push that stops at the first missing item and leaves the
     container half written
-  - Failure message: `make profile-validate` prints a `MISSING` line with its
-    fix for each item, and no `approved:` line
+  - Failure message: `make profile-validate PROFILE=<name>` prints a `MISSING`
+    line with its fix for each item, and no `approved:` line
   - Remedy: Name the fix each line gives: `make creds-init PROFILE=<name>` for
     a keychain item, or `gh auth login --hostname github.com` for an account.
     Have the operator run it and re-run the check. The skill stops before the
     push until the check prints `approved: <name>`.
 - the operator has seen what will change
   - Prevents: a push that removes an account or a secret nobody expected to lose
-  - Failure message: `make profile-diff` lists a `remove` or a `change` the
-    operator did not expect
+  - Failure message: `make profile-diff PROFILE=<name>` lists a `remove` or a
+    `change` the operator did not expect
   - Remedy: Show the preview, ask whether to go on, and stop on anything but a
     yes. The skill never pushes on a silent preview.
 - the container holds what the profile declares after the push
@@ -76,7 +76,8 @@ section; the skill does not restate it.
 - a change that only a rebuild applies is not reported as applied
   - Prevents: an opencode toggle that the profile sets and the running
     container does not yet have
-  - Failure message: `make profile-diff` still lists a toggle after the push
+  - Failure message: `make profile-diff PROFILE=<name>` still lists a toggle
+    after the push
   - Remedy: Name `gd-container-lifecycle` for the rebuild, with what it
     destroys and what survives; this skill does not rebuild by itself.
 

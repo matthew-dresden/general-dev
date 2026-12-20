@@ -1,11 +1,12 @@
 ---
 name: gd-profile-create
 description: >-
-  Creates a new profile as a copy of an existing one with make profile-init,
-  interviews for what differs, edits the copy by names only, checks it with make
-  profile-validate and make profile-check, and ends at the pull request in the
-  profiles repository titled feat(<name>): add the profile; never accepts a
-  secret value and never commits or pushes for the operator.
+  Creates a new profile as a copy of an existing one with make profile-init
+  PROFILE=<new> FROM=<existing>, interviews for what differs, edits the copy by
+  names only, checks it with make profile-validate PROFILE=<name> and make
+  profile-check, and ends at the pull request in the profiles repository titled
+  feat(<name>): add the profile; never accepts a secret value and never commits
+  or pushes for the operator.
 ---
 
 # gd-profile-create
@@ -18,11 +19,12 @@ asks for, accepts or prints a value, and the one place a value is ever entered
 is `make creds-init PROFILE=<name>`, which the operator runs.
 
 The skill starts from a copy because a profile is long and most of it repeats
-from one context to the next. `make profile-init` writes the copy and nothing
-else; the skill then changes only what differs, and every other field stays as
-the source had it. The schema and its cross-field rules are `docs/profiles.md`'s
-Schema reference and Cross-field rules sections; the skill does not restate
-them, because `make profile-validate` and `make profile-check` enforce them.
+from one context to the next. `make profile-init PROFILE=<new> FROM=<existing>`
+writes the copy and nothing else; the skill then changes only what differs, and
+every other field stays as the source had it. The schema and its cross-field
+rules are `docs/profiles.md`'s Schema reference and Cross-field rules sections;
+the skill does not restate them, because `make profile-validate PROFILE=<name>`
+and `make profile-check` enforce them.
 
 ## Invocation map
 
@@ -55,15 +57,16 @@ them, because `make profile-validate` and `make profile-check` enforce them.
 - the new name is free and follows the grammar
   - Prevents: overwriting a profile that exists, or a name that cannot be a
     folder, a container name or a git ref
-  - Failure message: `make profile-init` names `PROFILE` and what is wrong with
-    it: not set, not a name, reserved, or taken
+  - Failure message: `make profile-init PROFILE=<new> FROM=<existing>` names
+    `PROFILE` and what is wrong with it: not set, not a name, reserved, or taken
   - Remedy: Run `make profile-list`, choose a name that is not there, and
     re-run. The skill never deletes or replaces an existing profile folder.
 - the copy came from the profile the operator named
   - Prevents: a new profile that carries the accounts and secrets of the wrong
     context
-  - Failure message: `make profile-init` names `FROM` and lists the profiles
-    that exist, or lists every problem of a source that is not valid
+  - Failure message: `make profile-init PROFILE=<new> FROM=<existing>` names
+    `FROM` and lists the profiles that exist, or lists every problem of a source
+    that is not valid
   - Remedy: Choose a source from the list, or repair the source with its own
     pull request first; the skill never edits a profile other than the new one.
 - the edited file holds names only
@@ -75,8 +78,8 @@ them, because `make profile-validate` and `make profile-check` enforce them.
     and have the operator store the value with `make creds-init PROFILE=<new>`.
 - this machine has what the profile names
   - Prevents: a profile merged and then failing on its first push
-  - Failure message: `make profile-validate` prints a `MISSING` line with its
-    fix for each item, and no `approved:` line
+  - Failure message: `make profile-validate PROFILE=<new>` prints a `MISSING`
+    line with its fix for each item, and no `approved:` line
   - Remedy: Name the fix the line gives, have the operator run it, and re-run
     `make profile-validate PROFILE=<new>` until it prints `approved: <new>`.
 
@@ -88,8 +91,8 @@ them, because `make profile-validate` and `make profile-check` enforce them.
   wait. The value is entered by the operator at the prompt, never into this
   conversation and never on a command line.
 - An action the skill took did not verify: Re-run `make profile-check` and
-  `make profile-validate`; report the step and the failing line, never a silent
-  retry.
+  `make profile-validate PROFILE=<new>`; report the step and the failing line,
+  never a silent retry.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   writes one file in the profiles clone and touches no AWS resource.
 - The operator aborts: The copy stays in the profiles clone as an untracked
@@ -101,10 +104,10 @@ them, because `make profile-validate` and `make profile-check` enforce them.
 A profile reaches the people who use it through the profiles repository, so the
 skill ends by stating the next step and stopping there. The operator reviews the
 diff in the profiles clone, commits it on a branch and opens a pull request
-titled `feat(<new>): add the profile`; the title is the one `make profile-init`
-prints. The skill stages, commits and pushes nothing, because the profiles
-repository has its own review. Once the profile is merged, `gd-profile-apply`
-puts it into a container.
+titled `feat(<new>): add the profile`; the title is the one
+`make profile-init PROFILE=<new> FROM=<existing>` prints. The skill stages,
+commits and pushes nothing, because the profiles repository has its own review.
+Once the profile is merged, `gd-profile-apply` puts it into a container.
 
 ## Related skills
 

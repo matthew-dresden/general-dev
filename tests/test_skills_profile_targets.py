@@ -31,7 +31,9 @@ from test_help_snapshot import MAKE_HELP_FIXTURE, _advertised_target_rows
 
 _SKILLS_GLOB = ".agents/skills/*/SKILL.md"
 _ROSTER = "docs/skills.md"
-_PROFILE_ARGUMENT = "PROFILE=<name>"
+# What `make help` says a target takes: `PROFILE=<name>`, or `PROFILE=<new>` on the target that
+# makes a profile, which is still a profile argument.
+_PROFILE_ARGUMENT = "PROFILE=<"
 _FLEET_ARGUMENT = "ALL=1"
 
 
@@ -366,7 +368,7 @@ def test_a_longer_target_name_is_never_read_as_a_shorter_one() -> None:
     [
         "`make status` and `make list-containers`",
         "`make instance-init INSTANCE=<name>` and `make cert-status`",
-        "`make profile-init PROFILE=<new> FROM=<old>`",
+        "`make profile-check PROFILE_FILE=<path>` and `make profile-list`",
         "`make <target>` stands for any of them",
         "the `build` target and the `rebuild-no-cache` target",
     ],

@@ -144,8 +144,8 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   to end by running `gd-env-doctor`'s secrets checks on demand and driving each
   finding's repair through the creds- make targets
 - gd-profile-create: `gd-profile-create` (profile-): creates a profile as a copy
-  of an existing one with `make profile-init`, interviews for what differs,
-  edits the copy by names only, checks it with
+  of an existing one with `make profile-init PROFILE=<new> FROM=<existing>`,
+  interviews for what differs, edits the copy by names only, checks it with
   `make profile-validate PROFILE=<name>` and `make profile-check`, and ends at
   the pull request in the profiles repository titled `feat(<name>): add the
   profile`, never accepting a secret value

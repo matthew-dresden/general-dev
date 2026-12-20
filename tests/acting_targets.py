@@ -28,8 +28,9 @@ from dataclasses import dataclass
 
 from markdown_blocks import blocks
 
-# Every target that acts on one profile's container. The test that reads `make help` fails when a
-# target here stops advertising `PROFILE=<name>`, so this list cannot go stale.
+# Every target that acts on one profile's container, and the three that act on a profile itself
+# (`profile-init`, `profile-validate` and `profile-diff`). The test that reads `make help` fails
+# when a target here stops advertising a `PROFILE=` argument, so this list cannot go stale.
 ACTING_TARGETS: tuple[str, ...] = (
     "build",
     "rebuild",
@@ -47,6 +48,9 @@ ACTING_TARGETS: tuple[str, ...] = (
     "build-no-cache",
     "rebuild-no-cache",
     "creds-init",
+    "profile-init",
+    "profile-validate",
+    "profile-diff",
 )
 
 # The acting targets that also take `ALL=1`, the fleet form that `PROFILE` may not accompany.

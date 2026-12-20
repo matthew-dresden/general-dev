@@ -246,9 +246,9 @@ make clean PROFILE=review
    whole time; terminals and processes inside it are exactly where you left them
    (a Claude session that lost its terminal resumes with `ccdr`).
 
-> Always reconnect with `make reopen PROFILE=<name>` or `make up
-> PROFILE=<name>`. They attach to the container by its name on its engine, so
-> the window needs no bootstrap helper and no local folder.
+> Always reconnect with `make reopen PROFILE=<name>` or
+> `make up PROFILE=<name>`. They attach to the container by its name on its
+> engine, so the window needs no bootstrap helper and no local folder.
 
 **Disconnect, there is nothing to shut down:**
 

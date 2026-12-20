@@ -49,14 +49,14 @@ Pushing a profile sections.
 
 - the profile file is valid
   - Prevents: diagnosing the machine against a profile that cannot be read
-  - Failure message: `make profile-validate` lists every problem as the file
-    and the place in it
+  - Failure message: `make profile-validate PROFILE=<name>` lists every problem
+    as the file and the place in it
   - Remedy: Name the field and have the operator edit the profile and open a pull
     request in the profiles repository; the skill never edits a profile.
 - this machine has every item the profile names
   - Prevents: a push that fails on the first item it cannot find
-  - Failure message: `make profile-validate` prints a `MISSING` line for each
-    item, and no `approved:` line
+  - Failure message: `make profile-validate PROFILE=<name>` prints a `MISSING`
+    line for each item, and no `approved:` line
   - Remedy: Name the fix on the line: `make creds-init PROFILE=<name>` for a
     keychain item, `gh auth login --hostname github.com` for an account, or
     `aws sso login --profile <aws-profile>` for a session. The operator runs it.

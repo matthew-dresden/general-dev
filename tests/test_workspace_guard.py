@@ -574,6 +574,159 @@ def test_a_repository_that_has_no_commit_yet_is_checked(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+# 9. what a repository's own configuration is told to hide
+# ---------------------------------------------------------------------------
+
+
+def test_an_untracked_file_is_a_finding_whatever_the_repository_says_to_show(
+    tmp_path: Path,
+) -> None:
+    """`status.showUntrackedFiles no` is a common setting, and the only copy of a file that git
+    was told not to show is on the volume that is about to be removed."""
+    world = seeded(tmp_path)
+    (world.clone / "precious.txt").write_text("the only copy\n", encoding="utf-8")
+    git(world.clone, "config", "status.showUntrackedFiles", "no")
+    assert git(world.clone, "status", "--porcelain") == "", "the setting hides the file from git"
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNCOMMITTED)]
+    (finding,) = report.findings
+    assert any("precious.txt" in line for line in finding.details)
+
+
+def _add_submodule_with_a_new_commit(world: Seeded, tmp_path: Path) -> Path:
+    """A clone whose submodule holds a commit that is pushed but not recorded by the clone.
+
+    The submodule is clean and pushed, so only the clone's own status can say that its recorded
+    commit is out of date: ` M vendor/lib`.
+    """
+    library = bare_origin(tmp_path)
+    git(
+        world.clone,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        str(library),
+        "vendor/lib",
+    )
+    git(world.clone, "commit", "-m", "add the library")
+    git(world.clone, "push")
+    inside = world.clone / "vendor" / "lib"
+    init_repo(inside)
+    commit_text(inside, "patch.txt", "patch\n", "patch in the library")
+    git(inside, "push", "origin", "HEAD:refs/heads/library-work")
+    return inside
+
+
+def test_a_submodule_that_moved_is_a_finding_whatever_the_repository_says_to_ignore(
+    tmp_path: Path,
+) -> None:
+    """`diff.ignoreSubmodules` is the setting `git status` reads for what to ignore in a
+    submodule; `status.ignoreSubmodules` is not a git setting, and has no effect."""
+    world = seeded(tmp_path)
+    inside = _add_submodule_with_a_new_commit(world, tmp_path)
+    assert " M vendor/lib" in git(world.clone, "status", "--porcelain")
+    git(world.clone, "config", "diff.ignoreSubmodules", "all")
+    assert git(world.clone, "status", "--porcelain") == "", "the setting hides the submodule"
+
+    report = scan(world.workspace)
+
+    assert report.repositories == (str(world.clone), str(inside))
+    assert pairs(report) == [("general-dev", guard().UNCOMMITTED)]
+    (finding,) = report.findings
+    assert any("vendor/lib" in line for line in finding.details)
+
+
+def test_a_submodule_that_moved_is_a_finding_when_gitmodules_says_to_ignore_it(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    _add_submodule_with_a_new_commit(world, tmp_path)
+    git(world.clone, "config", "-f", ".gitmodules", "submodule.vendor/lib.ignore", "all")
+    git(world.clone, "add", ".gitmodules")
+    git(world.clone, "commit", "-m", "ignore the library")
+    git(world.clone, "push")
+    assert git(world.clone, "status", "--porcelain") == "", "the committed file hides the submodule"
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNCOMMITTED)]
+    (finding,) = report.findings
+    assert any("vendor/lib" in line for line in finding.details)
+
+
+# ---------------------------------------------------------------------------
+# 10. a bare repository holds commits no remote has, and cannot be checked
+# ---------------------------------------------------------------------------
+
+
+def _bare_store(world: Seeded, tmp_path: Path) -> Path:
+    """`repos/store.git` under the workspace: a bare repository holding one commit that no
+    other repository, and no remote, holds."""
+    store = world.workspace / "repos" / "store.git"
+    store.parent.mkdir(parents=True)
+    subprocess.run(["git", "init", "--bare", str(store)], check=True, capture_output=True)
+    source = generated_root(tmp_path)
+    init_repo(source)
+    commit_text(source, "only-here.txt", "only here\n", "a commit that only the bare store holds")
+    git(source, "push", str(store), "HEAD:refs/heads/only-here")
+    return store
+
+
+def test_a_bare_repository_is_never_called_clean_and_pushed(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    store = _bare_store(world, tmp_path)
+
+    report = scan(world.workspace)
+
+    mentioning_store = [finding for finding in report.findings if finding.repository == str(store)]
+    assert len(mentioning_store) == 1, "the bare repository is reported, and by its own path"
+    assert "bare repository" in mentioning_store[0].summary
+    assert "cannot be checked" in mentioning_store[0].summary
+
+
+def test_main_exits_1_and_names_the_bare_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    store = _bare_store(world, tmp_path)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, shown.out
+    assert f"{store}: " in shown.out
+    assert "is clean and pushed" not in shown.out
+    assert shown.err == ""
+
+
+def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The layout `repos/project/.bare` with a `.git` gitfile and linked worktrees stays an
+    error: git refuses `rev-parse --show-toplevel` in the folder, so the guard cannot look, and
+    `FORCE=1` is how a person who knows it is pushed goes ahead."""
+    world = seeded(tmp_path)
+    project = world.workspace / "repos" / "project"
+    project.mkdir(parents=True)
+    subprocess.run(
+        ["git", "clone", "--bare", str(world.origin), str(project / ".bare")],
+        check=True,
+        capture_output=True,
+    )
+    (project / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert str(project) in shown.err
+    assert shown.out == ""
+
+
+# ---------------------------------------------------------------------------
 # the module runs from its source on stdin, with the standard library alone
 # ---------------------------------------------------------------------------
 

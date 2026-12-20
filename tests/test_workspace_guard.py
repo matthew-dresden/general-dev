@@ -742,6 +742,26 @@ def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
     assert shown.out == ""
 
 
+def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Path) -> None:
+    """A bare repository may be the git directory of a clone that is pushed (`git clone
+    --separate-git-dir`), so the guard, which cannot look inside it, says so and sends the person
+    to look, and does not say to remove it."""
+    world = seeded(tmp_path)
+    store = _bare_store(world, tmp_path)
+
+    report = scan(world.workspace)
+
+    (finding,) = [found for found in report.findings if found.repository == str(store)]
+    assert finding.kind == guard().UNCHECKED
+    advice = " ".join(finding.details).lower()
+    assert advice, "the finding says what to do"
+    for removal in ("remove", "delete", "rm "):
+        assert removal not in advice, f"the advice tells the person to {removal!r} it: {advice}"
+    assert "by hand" in advice
+    assert "force=1" in advice, "it says how the guard is skipped"
+    assert "FORCE=1" in render(report), "the report a person reads carries the same text"
+
+
 # ---------------------------------------------------------------------------
 # 11. a git command that fails once the repository is read is an error, never a clean workspace
 # ---------------------------------------------------------------------------

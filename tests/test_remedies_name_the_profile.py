@@ -99,3 +99,15 @@ def test_creds_init_names_the_profile_when_it_is_given_no_value(
 
     assert code == 1
     assert "make creds-init PROFILE=demo" in capsys.readouterr().err
+
+
+def test_a_push_that_cannot_get_an_aws_session_does_not_send_anyone_to_the_keychain(
+    tmp_path: Path,
+) -> None:
+    """`creds-init` stores a keychain item and cannot store an AWS session, so the line that names
+    it belongs to a failed keychain read and to no other source."""
+    message = _failed_push(tmp_path, _no_aws_session)
+
+    assert "creds-init" not in message
+    assert "keychain" not in message
+    assert "aws" in message, "the message is about the AWS session, which is what failed"

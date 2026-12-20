@@ -32,7 +32,7 @@ from gd_kit.secrets_scan import SecretScanError
 from gitfixtures import generated_root, init_repo, run_cli
 from profile_push_support import a_mac
 from profile_select_support import profiles_repo
-from profile_support import fixture_document
+from profile_support import changed, fixture_document
 
 PROFILES_DIR = "GD_PROFILES_DIR"
 
@@ -231,3 +231,35 @@ def test_a_folder_named_like_a_credential_or_with_a_line_break_is_not_printed_as
     assert "profiles/<redacted>" in message
     assert "\nERROR: planted line" not in message
     assert "work\\nERROR: planted line" in message
+
+
+def test_the_scan_that_cannot_read_the_profiles_says_how_to_go_on(
+    unreadable_profiles: Path,
+) -> None:
+    """Two ways out: point the variable at the profiles repository, or unset it, which scans
+    without profiles and says so in the report."""
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(unreadable_profiles), _nothing_is_asked)
+
+    assert str(raised.value).splitlines()[-1] == (
+        f"Point {PROFILES_DIR} at your profiles repository, or unset it to scan without profiles."
+    )
+
+
+def test_a_profile_that_is_not_valid_fails_the_scan_with_the_command_that_checks_it(
+    tmp_path: Path,
+) -> None:
+    """The error of the loader lists the problems, and the line after it names the command that
+    lists them again after an edit, with the file."""
+    document = changed(fixture_document(), (("schema",), 2))
+    repository = profiles_repo(tmp_path, {"beta": document})
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    message = str(raised.value)
+    file = repository / "profiles" / "beta" / "profile.json"
+    assert "the profile beta cannot be read, so its secrets cannot be checked for" in message
+    assert message.splitlines()[-1] == (
+        f"Fix the profile (make profile-check PROFILE_FILE={file}), then retry."
+    )

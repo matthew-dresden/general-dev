@@ -812,6 +812,32 @@ rdc_checkout_mounts() {
   esac
 }
 
+# The sh steps, for the seed container, that give the checked-out branch of the clone the upstream
+# the checkout has, or none (decision D31). `git clone` gives that branch an upstream of its own
+# name, and the seed then replaces the remote-tracking refs with the checkout's, so that upstream
+# would name a ref the clone may not hold: a branch that was never pushed would read as one that
+# lost its upstream, which it never had. The branch keeps the checkout's upstream when it is on
+# origin and the clone holds that remote-tracking ref, and has none in every other case, so the
+# guard says "has no upstream" of a branch that was never pushed. The steps read `$workspace` and
+# `$source_mount`, which the seed script sets, so no value of this machine is written into them.
+rdc_seed_upstream_steps() {
+  cat <<'STEPS'
+if branch="$(git -C "$workspace" symbolic-ref --quiet --short HEAD)"; then
+  if git -C "$workspace" config --get "branch.$branch.remote" > /dev/null; then
+    git -C "$workspace" branch --unset-upstream "$branch"
+  fi
+  if remote="$(git -c safe.directory="$source_mount" -C "$source_mount" config --get "branch.$branch.remote")" && [ "$remote" = origin ]; then
+    if merge="$(git -c safe.directory="$source_mount" -C "$source_mount" config --get "branch.$branch.merge")"; then
+      tracked="${merge#refs/heads/}"
+      if [ "$tracked" != "$merge" ] && git -C "$workspace" rev-parse --verify --quiet "refs/remotes/origin/$tracked" > /dev/null; then
+        git -C "$workspace" branch --set-upstream-to="origin/$tracked" "$branch" > /dev/null
+      fi
+    fi
+  fi
+fi
+STEPS
+}
+
 # The local engine clones the checkout, not origin: the container then holds the commits under
 # test, pushed or not, and needs no credential to be made. The clone is made from this machine, so
 # the remote it names as origin is the real one (none, when the checkout has none), and the
@@ -824,6 +850,9 @@ rdc_checkout_mounts() {
 # work that exists nowhere else, and a branch that was carried would read as that, or as a branch
 # with no upstream, in a container that never touched it: a branch that is only local, or tracks
 # another name than its own, would make `check`, `clean` and `rebuild` refuse from the first minute.
+#
+# The checked-out branch has the upstream the checkout has, or none (decision D31, see
+# rdc_seed_upstream_steps).
 rdc_seed_clone_from_checkout() {
   local volume="$1" url="$2" mounts=() mount mounts_text
   mounts_text="$(rdc_checkout_mounts)" || exit $?
@@ -841,7 +870,10 @@ rdc_seed_clone_from_checkout() {
 for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/remotes/origin); do
   git -C '${esc_workspace}' update-ref --no-deref -d \"\$ref\"
 done
-git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'"
+git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'
+workspace='${esc_workspace}'
+source_mount='${esc_source}'
+$(rdc_seed_upstream_steps)"
   else
     origin_steps="git -C '${esc_workspace}' remote remove origin"
   fi

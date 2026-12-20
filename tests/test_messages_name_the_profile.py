@@ -17,7 +17,8 @@ fails here before anyone reads it:
   further along in its description, which `tests/test_help_snapshot.py` checks, so it is not read
   here.
 - Every tracked `*.example` file, whole, comments included, because a person reads the whole of
-  what the example tells them to do.
+  what the example tells them to do, and `pyproject.toml`, whole, because its comments tell a
+  developer how the package is reached.
 
 No literal is exempt: every target in `ACTING_TARGETS` takes `PROFILE`, so there is no target that
 a message may name without one. The cases at the end plant a bare mention in each kind of text, for
@@ -46,7 +47,7 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _PACKAGE_GLOB = ".claude/plugins/devcontainer/scripts/devcontainer_config/*.py"
 _SHELL_GLOBS = (".devcontainer/*.sh", ".devcontainer/opencode/bin/*")
-_EXAMPLE_GLOB = "*.example"
+_WHOLE_GLOBS = ("*.example", "pyproject.toml")
 
 # What the text of a formatted value stands for when a message is read without running it.
 HOLE = "{}"
@@ -116,8 +117,8 @@ def makefile_text(source: str) -> str:
     )
 
 
-def example_text(source: str) -> str:
-    """An example file whole: a comment of an example is read by the person who copies it."""
+def whole_text(source: str) -> str:
+    """A file whole: a comment of an example or of the project file is read by whoever opens it."""
     return source
 
 
@@ -173,10 +174,10 @@ def test_no_makefile_message_names_an_acting_target_without_a_profile() -> None:
     assert not bare, _report("a printing line of the Makefile", bare)
 
 
-def test_no_example_file_names_an_acting_target_without_a_profile() -> None:
-    bare = _bare_in_files(_tracked(_EXAMPLE_GLOB), example_text)
+def test_no_example_or_project_file_names_an_acting_target_without_a_profile() -> None:
+    bare = _bare_in_files(_tracked(*_WHOLE_GLOBS), whole_text)
 
-    assert not bare, _report("an example file", bare)
+    assert not bare, _report("an example file or the project file", bare)
 
 
 # The cases below hold the readers to account: each plants a bare mention in a text of its kind.
@@ -213,8 +214,8 @@ def _named(target: str) -> str:
             "\t@printf '{}\\n' >&2",
         ),
         pytest.param("makefile error", lambda s: bare_in_text(makefile_text(s)), "$(error {})"),
-        pytest.param("example comment", lambda s: bare_in_text(example_text(s)), "# {}"),
-        pytest.param("example value", lambda s: bare_in_text(example_text(s)), "KEY='{}'"),
+        pytest.param("example or project comment", lambda s: bare_in_text(whole_text(s)), "# {}"),
+        pytest.param("example or project value", lambda s: bare_in_text(whole_text(s)), "KEY='{}'"),
     ],
 )
 def test_a_bare_mention_is_found_and_a_named_one_is_not(

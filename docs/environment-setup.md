@@ -42,7 +42,7 @@ flowchart TD
   subgraph mac["once on this Mac"]
     clone["1. clone this repository"] --> init["2. create the two\nprivate files"]
     init --> fill["3. fill the two\nconfiguration files"]
-    fill --> profiles["4. clone the profiles repository,\nset GD_PROFILES_DIR"]
+    fill --> profiles["4. get the profiles repository,\nset GD_PROFILES_DIR"]
     profiles --> keys["5. bind Shift+Enter"]
   end
   subgraph new["a new container"]
@@ -117,8 +117,12 @@ name and `make keybindings` all assume it.
   - Install: `brew install gh`, then `gh auth login`
   - Verify: `gh auth status` reports a login
 - devcontainer CLI
-  - Install: `npm install -g @devcontainers/cli`
-  - Verify: `devcontainer --version`
+  - Install: `make devcontainer-cli`. It needs `npm` and no `sudo`, installs
+    the version the Makefile pins as `DEVCONTAINER_CLI_VERSION` under
+    `DEVCONTAINER_CLI_PREFIX` (`~/.local`) and checks that the CLI it left
+    reports that version. On a GitHub runner it adds the folder to the path of
+    the steps that follow; anywhere else it prints the folder to put on `PATH`.
+  - Verify: `devcontainer --version` prints the pinned version
 - jq
   - Install: `brew install jq`
   - Verify: `jq --version`
@@ -193,16 +197,23 @@ What each value does, ready-made prompts for delegating the filling to Claude,
 and the macOS / Linux / WSL differences are all in
 [environment-files.md](environment-files.md).
 
-Verify: run `make init` again. It scans both files and ends with
-`[DONE] no placeholders left`, or it lists exactly which placeholders remain,
-per file, until then.
+Verify: run `make init` again. It counts the `<...>` placeholders on the lines
+of both files that are not `#` comments, and ends with
+`[DONE] no placeholders left`, or lists exactly which remain, per file, until
+then. A placeholder in a comment line is not counted, so a comment left as it
+is holds nothing back. The line it ends with suggests
+`make profile-init PROFILE=<name> FROM=<existing>`, which copies a profile
+that exists, so on a profiles repository with no profile yet follow step 6
+instead.
 
-## 4. Clone the profiles repository
+## 4. Get the profiles repository
 
 The profiles repository holds one folder for each container,
-`profiles/<name>/profile.json`, and is a git repository of your own. Clone it
-beside this checkout and point `GD_PROFILES_DIR` at the root of the clone, in
-the startup file of your shell so every terminal has it:
+`profiles/<name>/profile.json`, and is a git repository of your own. Clone the
+one you have beside this checkout. When you have none, create an empty
+repository on your git host and clone that: its first profile is step 6. Point
+`GD_PROFILES_DIR` at the root of the clone, in the startup file of your shell
+so every terminal has it:
 
 ```sh
 export GD_PROFILES_DIR=<the root of your clone of the profiles repository>
@@ -215,10 +226,9 @@ export GD_PROFILES_DIR=<the root of your clone of the profiles repository>
 - The directory must be inside a git repository, because a build reads the
   profile's saved state and its release tag from git history.
 
-Run `make init` in the profiles repository too. It installs that repository's
-own hooks.
-
-Verify: `make profile-list` prints a line for each profile in the clone.
+Verify: `git -C "$GD_PROFILES_DIR" rev-parse --show-toplevel` prints the root
+of the clone. `make profile-list` prints a line for each profile in it once
+it holds a `profiles` folder, and fails before, so it is the check of step 6.
 
 ## 5. Bind Shift+Enter (once per machine)
 
@@ -238,14 +248,18 @@ submitting the current prompt.
 
 ## 6. Create the profile
 
-Each new container starts as a copy of a profile that exists:
+The first profile of a new profiles repository is written by hand, from the
+example and with the account numbers filled in, then committed and pushed:
+[The first profile](profiles.md#the-first-profile). Each later container
+starts as a copy of a profile that exists:
 
 ```sh
 make profile-init PROFILE=<name> FROM=<existing>
 ```
 
 - It writes `$GD_PROFILES_DIR/profiles/<name>/profile.json` as a copy of the
-  profile `<existing>`, such as `demo`, and nothing else. It asks this machine
+  profile `<existing>`, such as `demo`, and nothing else. `FROM` names a
+  profile in `GD_PROFILES_DIR` and in no other folder. It asks this machine
   for nothing, and it stages and commits nothing.
 - The new name follows [the name grammar](profiles.md#schema-reference) and is
   not one that exists. A bad `PROFILE` or `FROM`, or a `GD_PROFILES_DIR` that is
@@ -309,15 +323,9 @@ What each does:
   - Git reads them through its own helper; copying them into the environment
     would only widen their exposure.
 
-Credential naming:
-
-- A credential name must match `[A-Z][A-Z0-9_]*`, an uppercase letter followed
-  by uppercase letters, digits or underscores, because the name becomes both a
-  shell variable and a `<NAME>.env` fragment filename.
-- Reserved names are refused outright: `PATH`, `LD_PRELOAD`,
-  `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-  `AWS_SESSION_TOKEN`, `GH_TOKEN` and `GITHUB_TOKEN`, each of which would
-  silently shadow a real variable at shell startup.
+A credential's name has a grammar and some names are refused:
+[Credential names and keychain
+items](environment-files.md#credential-names-and-keychain-items).
 
 The provider keys the committed configuration interpolates, both optional per
 provider: add a keychain secret for each provider the profile lists in
@@ -334,9 +342,10 @@ provider: add a keychain secret for each provider the profile lists in
 - A Claude provider that reads a key needs its secret too, which
   [profiles.md](profiles.md#cross-field-rules) lists.
 
-The full schema, defaults and the scanner integration are in
-[environment-files.md](environment-files.md)'s "Host credentials (hostcreds)"
-section.
+The schema is [profiles.md](profiles.md#schema-reference), and no key has a
+default. The scanner that compares each keychain value with what is about to be
+committed is [The secrets
+scanner](environment-files.md#the-secrets-scanner).
 
 Verify (validates the whole profile fail-fast, no container needed):
 
@@ -412,8 +421,10 @@ file it was built from
 - Open a pull request in the profiles repository titled
   `feat(<name>): add the profile`.
 - When it has merged, pull it into your clone of the profiles repository.
-- The release tag the profiles repository gives the folder,
-  `profiles/<name>/vX.Y.Z`, is the ref the container records.
+- The ref the container records is the last commit that touched the folder, or
+  the highest `profiles/<name>/vX.Y.Z` tag on that commit when it has one. A
+  tag that sits on a later commit is not the ref
+  ([Selecting a profile](profiles.md#selecting-a-profile)).
 
 Verify: `make profile-list` shows the profile with the state `absent`, and
 `git -C "$GD_PROFILES_DIR" status --short profiles/<name>` prints nothing.
@@ -429,13 +440,15 @@ make build PROFILE=<name>
   forward open first (see "Remote engines").
 - The build clones this checkout into the volume `general-dev-<name>`, builds
   the image, runs postCreate and pushes the profile into the container as its
-  last step. On this machine's engine, commits in this checkout are in the
-  container whether or not they are pushed; a remote engine clones origin.
+  last step. On this machine's engine the clone is made from this checkout and
+  every local branch of it is a branch of the clone, so a commit is in the
+  container whether or not it is pushed; a remote engine clones origin, so only
+  what is pushed is.
 - The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
   each value on this machine, writes one `<NAME>.env` fragment per secret into
-  `~/.hostcreds/` inside the container (directory mode 700, fragments mode 600),
-  writes the git and `gh` accounts, the AWS config and the Claude settings the
-  profile declares, and checks everything it wrote before reporting success
+  `~/.hostcreds/` inside the container, writes the git and `gh` accounts, the
+  AWS config and the Claude settings the profile declares, and checks
+  everything it wrote before reporting success, with the modes it sets
   ([Pushing a profile](profiles.md#pushing-a-profile)).
 - The build refuses to start if a container for this profile already exists on
   the engine (`make rebuild PROFILE=<name>` replaces one deliberately), and
@@ -446,7 +459,10 @@ container's own filesystem, not a volume, so a rebuilt container starts with
 none.
 
 - The build that creates the container pushes a fresh set as its last step, and
-  `make push-creds PROFILE=<name>` pushes it again after a rotation.
+  `make push-creds PROFILE=<name>` pushes it again, after the keychain holds a
+  rotated value ([Rotating a
+  credential](environment-files.md#rotating-a-credential)) or after an SSO
+  login.
 - There is nothing to restore by hand, ever.
 
 `make up PROFILE=<name>` gets a profile working from any state: it opens a
@@ -538,7 +554,7 @@ survives. Either way, commit the change to the profile through a pull request.
 - Every profile and the state of its container, on every engine:
   `make profile-list`
 - A container's window: `make reopen PROFILE=<name>`
-- A shell inside the container: `make exec PROFILE=<name>`
+- A shell inside the container, as the container user: `make exec PROFILE=<name>`
 - What state is anything in: `make status` (read-only, every profile's container
   on the active engine), `make list-containers` (every engine at once)
 - Pause and resume a container: `make stop PROFILE=<name>`,
@@ -547,7 +563,9 @@ survives. Either way, commit the change to the profile through a pull request.
   uncommitted change, branch with no upstream and unpushed commit in the
   container's workspace ([Guarding unpushed
   work](devcontainer.md#guarding-unpushed-work))
-- Refresh pushed credentials after a rotation or an SSO re-login:
+- Refresh pushed credentials after an SSO re-login, or once the keychain holds a
+  rotated value ([Rotating a
+  credential](environment-files.md#rotating-a-credential)):
   `make push-creds PROFILE=<name>` (`make up PROFILE=<name>` does it too, plus
   its own engine checks)
 - Rebuild from scratch: `make rebuild PROFILE=<name>` (credentials re-push
@@ -555,6 +573,43 @@ survives. Either way, commit the change to the profile through a pull request.
 - Remove a container and its volumes: `make clean PROFILE=<name>`. It runs the
   unpushed-work guard first, and refuses while the workspace holds work that
   exists nowhere else.
+
+## Upgrading from before profiles
+
+A checkout that built containers before profiles meets the following on its
+first build of this release. Each item says what is seen and what ends it, and
+none of them needs more than these steps.
+
+- A file under `.devcontainer/` that the build cannot account for. The build
+  refuses while `.devcontainer/` has uncommitted changes, and lists each path.
+  A path marked `??` is not tracked: one that you did not write, and that no
+  current release makes, is read by nothing, so delete it and build again. A
+  change you made on purpose is committed first, or `FORCE=1` builds with the
+  files as they are.
+- Two private files that an earlier release's `make init` made besides the two
+  this release makes: one listed the AWS profiles and one the host
+  credentials. A profile holds both now ([profiles.md](profiles.md)), and
+  nothing reads them, so they can be deleted.
+- A container that an earlier release built from a folder not named
+  `general-dev`. It carries the project label of that folder's name, so no
+  target lists it and no target removes it. Find it with
+  `docker ps -a --filter label=devcontainer.project`, then remove it with
+  `docker rm -f <container>` and its volumes with `docker volume rm`. Look in
+  its workspace volume for work that exists nowhere else first.
+- A volume named `general-dev-<branch>` that an earlier release made. A
+  profile of the same name has the workspace volume `general-dev-<name>`, so
+  its build refuses while the old one exists. The unpushed-work guard cannot
+  look in a volume that has no container, so look at what it holds yourself;
+  `make clean PROFILE=<name> FORCE=1` then removes it
+  ([Guarding unpushed work](devcontainer.md#guarding-unpushed-work)).
+- Keychain items stored under the old service. The default service is
+  `devcontainer/general-dev/<NAME>`, with the project name this repository
+  pins where an earlier release put the name of the folder it was cloned into,
+  so an item stored under another folder's name is not found and
+  `make profile-validate PROFILE=<name>` lists it as missing. Run
+  `make creds-init PROFILE=<name>` again to store it under the new service, or
+  give the secret the old `service` in the profile ([Credential names and
+  keychain items](environment-files.md#credential-names-and-keychain-items)).
 
 ## Remote engines
 

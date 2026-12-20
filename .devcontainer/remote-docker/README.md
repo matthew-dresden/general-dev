@@ -123,9 +123,12 @@ section that goes deeper.
 need:
 
 ```sh
-npm install -g @devcontainers/cli
+make devcontainer-cli
 brew install jq            # and python3, used to compare timestamps
 ```
+
+`make devcontainer-cli` installs the version the Makefile pins, which
+[Prerequisites](../../docs/environment-setup.md#prerequisites) describes.
 
 - Every target checks its own prerequisites and fails with the install command
   for whatever is missing.

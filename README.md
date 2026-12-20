@@ -29,8 +29,8 @@ What that buys you, and why you would use it:
   - **GCP engine.** Reached through an IAP TCP forward the gcloud CLI opens; no
     external IP, no SSH, and the only ingress rule admits Google's IAP range to
     the daemon port, by design.
-  - On every path, `make exec PROFILE=<name>` opens a shell in a container: the
-    only shell this workspace offers.
+  - On every path, `make exec PROFILE=<name>` opens a shell in a container, as
+    the container user: the only shell this workspace offers.
 - **Every operation is automated.** The whole lifecycle for engines and
   containers alike runs through make targets, one command each.
   - Engines: provisioning, certificates, secrets, power, teardown.
@@ -53,13 +53,13 @@ What that buys you, and why you would use it:
 ## Quick start, local
 
 - The local engine is the laptop's own Docker (OrbStack).
-- A container is the container of one profile. Clone your profiles repository
+- A container is the container of one profile. Get your profiles repository
   and point `GD_PROFILES_DIR` at the clone once per machine
-  ([step 4 of the runbook](docs/environment-setup.md#4-clone-the-profiles-repository)).
+  ([step 4 of the runbook](docs/environment-setup.md#4-get-the-profiles-repository)).
 - The container works in a clone of this checkout, in a volume made when it is
-  built. A commit in this checkout is in it whether or not it is pushed, an
-  edit that is not committed is not, and what is done in the container reaches
-  this checkout through git.
+  built. Every local branch of this checkout is a branch of the clone, so a
+  commit is in it whether or not it is pushed; an edit that is not committed is
+  not, and what is done in the container reaches this checkout through git.
 
 **The make route, in the order they are run:**
 
@@ -78,9 +78,15 @@ make build PROFILE=<name>
 make reopen PROFILE=<name>
 ```
 
+- `make profile-init PROFILE=<name> FROM=<existing>` copies a profile that
+  exists. A new profiles repository holds none, so its first profile is
+  written by hand and committed:
+  [The first profile](docs/profiles.md#the-first-profile).
 - Before `make build PROFILE=<name>`, replace every `<PLACEHOLDER>` in the files
   `make init` created, and save the profile in the profiles repository through a
   pull request titled `feat(<name>): add the profile`.
+- Coming from a release before profiles: [Upgrading from before
+  profiles](docs/environment-setup.md#upgrading-from-before-profiles).
 - In the container, run `claude`, then `/login`, once per container.
 
 Once per machine rather than once per container:
@@ -182,10 +188,13 @@ make exec PROFILE=<name>
 
 - `make instance-init` writes the one file a new instance needs and never
   deploys; `make instance-deploy` applies it, is safe to re-run, and prints the
-  follow-on chain above when it finishes.
+  two commands that follow when it finishes: `make profile-init PROFILE=<name>
+  FROM=<existing>`, for when no profile names the instance yet, then
+  `make up PROFILE=<name>`.
 - Common build prerequisites, on the laptop: docker CLI and git; for `build` and
-  `rebuild` additionally `npm install -g @devcontainers/cli` and `jq`. Missing
-  tools fail fast with the install command.
+  `rebuild` additionally the devcontainer CLI, which `make devcontainer-cli`
+  installs at the version the Makefile pins, and `jq`. Missing tools fail fast
+  with the install command.
 - `make reopen PROFILE=<name>` opens the window attached to the container; the
   same step is the way back after any disconnect, the container never stopped
   (`shutdownAction: "none"`).
@@ -294,8 +303,9 @@ Deeper on each step:
   branches with no upstream and unpushed commits in every repository of the
   workspace
 - `make clean PROFILE=<name>` / `make rebuild PROFILE=<name>`: destroy / destroy
-  and build again, each after the unpushed-work check; a clean removes the
-  Claude state volume and a rebuild keeps it
+  and build again, each behind the [unpushed-work
+  guard](docs/devcontainer.md#guarding-unpushed-work); [what each removes and
+  keeps](docs/devcontainer.md#one-container-for-each-profile)
 - `make exec PROFILE=<name>`: a shell inside the container, the only shell
   available
 - `make cert-status`: client and CA expiry per instance
@@ -386,9 +396,10 @@ clones under clones visible: the Definition section of
   postcreate wrapper carries the SSM secret bootstrap. Nothing regenerates the
   directory, so changes here stay. (Provenance and license attribution:
   `NOTICE`.)
-- Rotating a credential is `make creds-init PROFILE=<name>` plus
-  `make push-creds PROFILE=<name>`, never a `shell.env` edit; after any
-  `shell.env` change, re-run `make push-secrets` so the remote copies match.
+- A credential is rotated in the keychain and pushed, never by a `shell.env`
+  edit: [Rotating a credential](docs/environment-files.md#rotating-a-credential).
+  After any `shell.env` change, re-run `make push-secrets` so the remote copies
+  match.
 - Credentials live only in the macOS keychain, git's own credential helper and
   the AWS SSO session, all named by the profile, plus the fragments
   `make push-creds PROFILE=<name>` writes inside the container.

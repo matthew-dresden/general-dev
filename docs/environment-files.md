@@ -25,8 +25,10 @@ cp devcontainer-environment-variables.json.example devcontainer-environment-vari
 `make init` performs exactly these copies and never overwrites an existing file.
 
 - Then replace every `<PLACEHOLDER>` in them.
-- Nothing else is required; placeholders are the only thing standing between a
-  fresh clone and a working container.
+- These two files are not a container. A container is built from a profile in
+  a profiles repository, with the keychain items it names, which
+  [steps 4 to 9 of the runbook](environment-setup.md#4-get-the-profiles-repository)
+  set up.
 
 ## Filling them out with Claude
 
@@ -219,14 +221,15 @@ does not.
   - macOS: `brew install jq`
   - Linux / WSL: `sudo apt-get install jq`
 - devcontainer CLI
-  - macOS: `npm install -g @devcontainers/cli`
+  - macOS: `make devcontainer-cli`
   - Linux / WSL: same
 - git, python3
   - macOS: Xcode command line tools
   - Linux / WSL: usually preinstalled
 
 Every target checks its own prerequisites and fails with the install command for
-whatever is missing.
+whatever is missing. What `make devcontainer-cli` installs, and where, is in the
+runbook's [Prerequisites](environment-setup.md#prerequisites).
 
 ## Secrets
 
@@ -290,7 +293,11 @@ itself holds no AWS credential for this path.
 - The default `service` is `devcontainer/<project>/<NAME>`, where `<project>` is
   the project name this repository pins (`general-dev`) and not the name of the
   checkout folder, so one project's items cannot collide with another's without
-  the operator choosing an explicit `service` label.
+  the operator choosing an explicit `service` label. An earlier release put the
+  name of the folder there, so an item stored under another folder's name is
+  not found: [Upgrading from before
+  profiles](environment-setup.md#upgrading-from-before-profiles) says what to
+  do.
 - The account is asymmetric on purpose: storing (creds-init) always writes one,
   either the profile's or the credential's own `NAME` when it set none, because
   `add-generic-password` without `-a` fails on current macOS, while the read and
@@ -313,6 +320,26 @@ optional per provider:
   `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles; an enabled provider whose
   variable is absent leaves opencode in the container authenticating with
   nothing, and the full story is in [opencode.md](opencode.md).
+
+#### Rotating a credential
+
+`make creds-init PROFILE=<name>` asks only for an item that does not exist, and
+a push sends what the keychain holds, so a rotated value reaches the container
+in this order:
+
+1. Delete the old item: `security delete-generic-password -s <service>`, with
+   `-a <account>` added when the profile gives the secret an `account`. The
+   service is the profile's `service` label, or `devcontainer/general-dev/<NAME>`
+   when it has none.
+2. Store the new value: `make creds-init PROFILE=<name>`.
+3. Send it: `make push-creds PROFILE=<name>`, then
+   `make verify-container PROFILE=<name>`.
+
+Running only the second and third steps changes nothing, since the item is
+reported as `already present`. The credential of a git account rotates in the
+credential helper of this machine, and an `aws.export` session in the SSO
+session (`aws sso login --profile <aws-profile>`); a push sends either. The
+`gd-creds-rotate` skill does the three steps and checks each.
 
 #### AWS session expiry
 

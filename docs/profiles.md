@@ -603,6 +603,36 @@ It prints the file it wrote and the next step: edit the copy, run
 repository titled `feat(<new>): add the profile`. It stages and commits
 nothing, because a copy is a starting point and not yet the profile.
 
+### The first profile
+
+`FROM` names a profile in `GD_PROFILES_DIR`, the profiles repository, and in no
+other folder, and a profiles repository that has just been made holds none. The
+first profile is written by hand. The `fixture` profile this repository tracks
+at `tests/data/fixture-root/profiles/fixture/profile.json` is not a source for
+it, since it is not valid as tracked: it holds placeholders where a real profile
+holds account numbers.
+
+1. Make the profiles repository: an empty repository on your git host, cloned
+   to this machine. `GD_PROFILES_DIR` is the root of the clone, as
+   [Selecting a profile](#selecting-a-profile) describes.
+2. Write `profiles/<name>/profile.json` in it, starting from [the example
+   above](#example-profile). Replace each `<account-id-...>` placeholder with
+   the twelve digits of the account, or leave `aws` with no profiles to use no
+   AWS account: `"aws": {"profiles": {}, "export": []}`. The name follows [the
+   name grammar](#schema-reference).
+3. Run `make profile-validate PROFILE=<name>`. It reads the file as it stands,
+   so it needs no commit, and it lists every problem in the file and every item
+   this machine lacks ([Checking this machine](#checking-this-machine)).
+4. Commit the folder and push the branch, with `git push --set-upstream origin
+   <branch>` the first time. A target that selects a container refuses a folder
+   no commit touched, and `FORCE=1` does not change that. Without `FORCE=1` it
+   also refuses commits that are not pushed
+   ([Selecting a profile](#selecting-a-profile)).
+
+`make profile-list` then shows the profile with the state `absent`. It fails
+while the repository has no `profiles` folder, so step 2 comes before it. Every
+later profile is `make profile-init PROFILE=<new> FROM=<name>`.
+
 ## Checking this machine
 
 `make profile-validate PROFILE=<name>` checks that a profile is valid and that

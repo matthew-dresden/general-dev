@@ -67,7 +67,7 @@ rdc_exit_cleanup() {
 trap rdc_exit_cleanup EXIT
 
 rdc_read_configuration() {
-  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: npm install -g @devcontainers/cli"
+  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
 
   local config="${REPO_ROOT}/.devcontainer/devcontainer.json"
   [ -f "$config" ] || rd_fail "There is no devcontainer configuration at ${config}" \
@@ -517,7 +517,7 @@ rdc_require_branch_on_origin() {
 # commits, not the working tree). A remote engine adds the checks of an origin clone.
 rdc_build_prereqs() {
   rdc_require_build_selection
-  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: npm install -g @devcontainers/cli"
+  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 

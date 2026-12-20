@@ -26,6 +26,14 @@ SECRETS_SH := $(RD_DIR)/push-secrets.sh
 CERTS_SH := $(RD_DIR)/certs.sh
 PROXY_SH := .devcontainer/tinyproxy-daemon.sh
 KEYBINDINGS_PY := .devcontainer/vscode-keybindings-install.py
+# The one version of the devcontainer CLI every build runs, whoever runs it. A build reads its
+# configuration through the CLI, so a release of it must not change what a required check builds
+# with: the pin moves in a pull request that changes this line.
+DEVCONTAINER_CLI_VERSION := 0.93.0
+# Where `make devcontainer-cli` installs it: a folder the user owns, so the install needs no sudo
+# (a hosted runner's global npm folder is owned by root, and that is why the install a workflow
+# ran before needed it).
+DEVCONTAINER_CLI_PREFIX ?= $(HOME)/.local
 # Where devcontainer_config lives (spec Section 4.5), and where gd_kit lives. Named
 # once here so no target hardcodes either path inline. PYTHONPATH is set to both
 # through PYTHON_SRC_PATH, not the repository root, because neither package is
@@ -313,7 +321,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
 .DEFAULT_GOAL := help
 .PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container profile-diff clean rebuild push-secrets list-containers \
         lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
-        proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
+        proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server devcontainer-cli \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
@@ -363,6 +371,7 @@ help:
 	note "FIRST RUN" "once per machine"; \
 	row "make init"             "host"   "Create the gitignored config files from their examples. Never overwrites an existing one."; \
 	row "make keybindings"      "host"   "Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container."; \
+	row "make devcontainer-cli" "host"   "Install the devcontainer CLI that build and rebuild need, at the version DEVCONTAINER_CLI_VERSION pins, under DEVCONTAINER_CLI_PREFIX (~/.local) with no sudo."; \
 	note "ENGINE" "pick where builds and containers live"; \
 	row "make local"            "host"   "Point docker and VS Code at the local engine ($(LOCAL_CONTEXT)). Nothing remote is stopped. Optional: a profile names its own engine."; \
 	row "make disconnect"       "host"   "What 'make local' calls. Only changes where new commands and windows point."; \
@@ -461,7 +470,7 @@ help:
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
 	@printf '  %-23s %s\n' "container targets"     "docker"
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
-	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli"
+	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, jq, python3      make devcontainer-cli"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
 	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
@@ -886,6 +895,34 @@ init:
 	else \
 		printf '\n\033[0;36m[NEXT]\033[0m replace the placeholders above, then: make profile-init PROFILE=<name> FROM=<existing>, then make build PROFILE=<name>\n'; \
 		printf '        What each value does: docs/environment-files.md\n'; \
+	fi
+
+# Installs the devcontainer CLI at DEVCONTAINER_CLI_VERSION under DEVCONTAINER_CLI_PREFIX, checks
+# that the CLI it left reports that version, and then makes it findable: on a GitHub runner by
+# adding its folder to GITHUB_PATH for the steps that follow, anywhere else by saying which folder
+# to put on PATH. No workflow and no hint installs the CLI any other way.
+devcontainer-cli:
+	@command -v npm > /dev/null 2>&1 || { \
+		printf '\033[0;31m[ERROR]\033[0m npm is not installed, and the devcontainer CLI is an npm package\n' >&2; \
+		printf '        Install Node.js, which brings npm: https://nodejs.org/en/download\n' >&2; \
+		exit 1; \
+	}
+	@npm install --global --prefix "$(DEVCONTAINER_CLI_PREFIX)" "@devcontainers/cli@$(DEVCONTAINER_CLI_VERSION)"
+	@bin="$(DEVCONTAINER_CLI_PREFIX)/bin"; \
+	installed="$$("$$bin/devcontainer" --version)" || { \
+		printf '\033[0;31m[ERROR]\033[0m the devcontainer CLI under %s did not report its version\n' "$$bin" >&2; \
+		exit 1; \
+	}; \
+	[ "$$installed" = "$(DEVCONTAINER_CLI_VERSION)" ] || { \
+		printf '\033[0;31m[ERROR]\033[0m the devcontainer CLI under %s is %s, and this checkout pins %s\n' "$$bin" "$$installed" "$(DEVCONTAINER_CLI_VERSION)" >&2; \
+		exit 1; \
+	}; \
+	if [ -n "$${GITHUB_PATH:-}" ]; then \
+		printf '%s\n' "$$bin" >> "$$GITHUB_PATH"; \
+		printf '\033[0;32m[DONE]\033[0m devcontainer CLI %s installed, and %s is on the path of the steps that follow\n' "$$installed" "$$bin"; \
+	else \
+		printf '\033[0;32m[DONE]\033[0m devcontainer CLI %s installed in %s\n' "$$installed" "$$bin"; \
+		printf '        If it is not found yet, put it on your PATH: export PATH="%s:$$PATH"\n' "$$bin"; \
 	fi
 
 keybindings:

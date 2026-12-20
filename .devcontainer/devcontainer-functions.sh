@@ -219,5 +219,5 @@ EOF
     insteadOf = git@${provider_url}:
 EOF
 
-  log_success "Git credential helper configured, run 'make push-creds' to supply credentials"
+  log_success "Git credential helper configured, run 'make push-creds PROFILE=<name>' to supply credentials"
 }

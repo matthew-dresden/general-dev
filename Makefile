@@ -909,7 +909,7 @@ rebuild-no-cache:
 # own should the dependency ever move.
 local: disconnect
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,local)
-	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build" clones this checkout into a volume on it\n'
+	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build PROFILE=<name>" clones this checkout into a volume on it\n'
 
 # The guard runs before the connect prerequisite deliberately: `make remote`
 # under ENGINE must refuse before any forward is opened, and connect itself
@@ -924,7 +924,7 @@ local: disconnect
 remote:
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,remote)
 	@$(MAKE) --no-print-directory connect-start
-	@printf '\033[0;32m[DONE]\033[0m targeting the remote engine, the forward runs in the background, "make build" clones into a volume\n'
+	@printf '\033[0;32m[DONE]\033[0m targeting the remote engine, the forward runs in the background, "make build PROFILE=<name>" clones into a volume\n'
 
 reopen:
 	@$(call CONTAINER_FOR_PROFILE,reopen,$(UNSAVED_PROFILE_OK))
@@ -1278,9 +1278,8 @@ instance-deploy:
 		fi; \
 		make --no-print-directory push-secrets INSTANCE="$$name" || exit 1; \
 		printf '\033[0;32m[DONE]\033[0m %s converged. Next, in order:\n' "$$name"; \
-		printf '  make remote INSTANCE=%s      # opens the forward as a background daemon, points docker at the engine\n' "$$name"; \
-		printf '  make build INSTANCE=%s\n' "$$name"; \
-		printf '  make reopen INSTANCE=%s\n' "$$name"; \
+		printf '  make profile-init PROFILE=<name> FROM=<existing>   # first, when no profile names %s yet: set its engine.instance to that name\n' "$$name"; \
+		printf '  make up PROFILE=<name>      # <name> is a profile whose engine.instance is %s: opens the forward, builds, opens the container\n' "$$name"; \
 	) || exit 1; \
 	done <<< "$$names"
 

@@ -85,15 +85,17 @@ def _make_words(line: str) -> list[str]:
     return shlex.split(command)[1:]
 
 
-def test_the_chain_instance_deploy_prints_reaches_a_running_container_by_profile() -> None:
-    chain = [line for line in _printed_chain() if "make " in line]
+def test_the_chain_instance_deploy_prints_leads_to_a_running_container_by_profile() -> None:
+    text = "\n".join(line for line in _printed_chain() if "make " in line)
 
-    text = "\n".join(chain)
-    assert [c.target for c in commands(text)] == ["up"], (
-        "the chain a converged instance leads to is one `make up` for a profile: " + text
+    found = commands(text)
+
+    assert [command.target for command in found] == ["profile-init", "up"], (
+        "a converged instance leads to a profile for it, then `make up` for that profile: " + text
     )
-    assert "profile-init" in "\n".join(_printed_chain()), (
-        "a reader with no profile for this instance yet is told how to make one"
+    assert "FROM" in dict(found[0].assignments), f"{found[0].text} copies no existing profile"
+    assert "engine.instance" in text and _INSTANCE in text, (
+        "the reader is told the profile's engine.instance must name this instance: " + text
     )
 
 

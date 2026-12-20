@@ -288,7 +288,7 @@ configure_opencode() {
       0|1) ;;
       *) exit_with_error "$(printf '%s\n' \
         "${toggle} is '${value:-unset}', but only 0 (disabled) or 1 (enabled) is accepted." \
-        "A profile sets it, through the override configuration that make build lays over" \
+        "A profile sets it, through the override configuration that a profile build lays over" \
         "devcontainer.json, so a container that was built any other way has no value." \
         "Build it from a profile:  make build PROFILE=<name>")" ;;
     esac

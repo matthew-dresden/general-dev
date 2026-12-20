@@ -15,7 +15,7 @@
 #   ADO_USER       - the identity the PAT belongs to (BASIC auth user)
 set -euo pipefail
 
-: "${SSM_ORG_PREFIX:?SSM_ORG_PREFIX is not set: add the organization SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds' for remote instances}"
+: "${SSM_ORG_PREFIX:?SSM_ORG_PREFIX is not set: add the organization SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds PROFILE=<name>' for remote instances}"
 : "${AWS_REGION:?AWS_REGION is not set: add it to shell.env (the gitignored host config), then rebuild}"
 : "${ADO_ORG:?ADO_ORG is not set: add the Azure DevOps organization to shell.env (the gitignored host config), then rebuild}"
 : "${ADO_USER:?ADO_USER is not set: add the identity the Azure DevOps PAT belongs to to shell.env (the gitignored host config), then rebuild}"

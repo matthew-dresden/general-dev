@@ -230,6 +230,7 @@ OTHER_HOSTS = {
     "an unrelated host": "git.example.invalid",
     "a host that starts with github.com": "github.com.example.invalid",
     "a host that ends with github.com": "notgithub.com",
+    "a host that differs from github.com in the dot": "github-com",
 }
 
 

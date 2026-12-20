@@ -21,6 +21,8 @@ What these cases pin, one target at a time:
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -33,10 +35,14 @@ from build_support import (
     Build,
     base_configuration,
     container_sh,
+    engine_changes,
+    head_of,
     remote_environment,
 )
 from conftest import _function_body
 from docker_stub import Call
+from gitfixtures import commit_text
+from profile_select_support import git
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -125,6 +131,29 @@ def removals(build: Build, noun: str) -> list[str]:
     return names
 
 
+def orphan_volumes(
+    build: Build,
+    profile: str = PROFILE,
+    *,
+    workspace: str | None = "",
+    claude: str | None = "claude",
+) -> None:
+    """Answer as an engine does that holds the volumes of `profile` and no container of it.
+
+    `workspace` and `claude` are the `devcontainer.persist` label each volume carries (an empty
+    one is no label), or `None` for a volume the engine does not hold. A volume is there until it
+    is removed (`volume rm`).
+    """
+    docker = build.kit.docker
+    held = ((f"{PROJECT}-{profile}", workspace), (f"{PROJECT}-{profile}-claude", claude))
+    for volume, label in held:
+        if label is None:
+            continue
+        removed = ("volume", "rm", volume)
+        docker.answer("volume", "inspect", volume, until=removed)
+        docker.answer("volume", "inspect", LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed)
+
+
 def stages(build: Build) -> list[str]:
     """What the run did to the engine, in order, as the words of each call after the context."""
     return [line.removeprefix("--context stub-local ") for _, line in build.timeline()]
@@ -210,6 +239,27 @@ def test_force_is_the_only_way_past_the_guard(tmp_path: Path) -> None:
     assert guard_calls(build) == [], "FORCE=1 does not ask the guard"
     assert "skipping the unpushed-work check" in done.stdout
     assert any(line.startswith("rm -f ") for line in stages(build)), stages(build)
+
+
+# Every value of FORCE that is not the digit 1: the guard is skipped by `FORCE=1` and by no other.
+NOT_ONE = ("0", "true", "yes", "")
+NOT_ONE_IDS = ("0", "true", "yes", "empty")
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_goes_past_the_guard(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert len(guard_calls(build)) == 1, "the guard was asked, and what it found stopped the run"
+    assert engine_changes(build.kit) == [], "nothing was removed"
+    assert "skipping the unpushed-work check" not in done.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -311,17 +361,93 @@ def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> N
     assert CLAUDE_VOLUME in removals(build, "volume"), "what the label does not name is not kept"
 
 
-def test_rebuild_with_no_container_removes_the_orphaned_workspace_volume_only(
+def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volume_only(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
-    build.kit.docker.answer("volume", "inspect", WORKSPACE_VOLUME, until=("volume", "rm"))
-    build.kit.docker.answer("volume", "inspect", CLAUDE_VOLUME)
+    orphan_volumes(build)
 
-    done = build.make("rebuild")
+    done = build.make("rebuild", FORCE="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [WORKSPACE_VOLUME]
+
+
+# ---------------------------------------------------------------------------
+# D21. a rebuild checks everything a build needs before it removes anything
+# ---------------------------------------------------------------------------
+
+
+def assert_nothing_was_touched(build: Build, done: subprocess.CompletedProcess[str]) -> None:
+    """The rebuild failed, and it asked the engine to create, run in or remove nothing."""
+    assert done.returncode != 0
+    assert engine_changes(build.kit) == [], (
+        "the container, its volumes and its image are all still there"
+    )
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+
+
+def test_a_rebuild_with_no_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    shell_env = build.root / "shell.env"
+    shell_env.unlink()
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert str(shell_env) in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file, so no mode hides one")
+def test_a_rebuild_with_an_unreadable_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    (build.root / "shell.env").chmod(0)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert "shell.env" in done.stderr, done.stderr
+
+
+def test_a_rebuild_whose_configuration_cannot_be_read_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.devcontainer.answer(
+        "read-configuration", returncode=1, stderr="the configuration is broken\n"
+    )
+
+    done = build.make("rebuild")
+
+    assert_nothing_was_touched(build, done)
+    assert "could not read" in done.stderr, done.stderr
+
+
+def test_a_rebuild_of_an_unsaved_profile_is_refused_before_any_engine_call(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    commit_text(build.profiles, f"profiles/{PROFILE}/notes.txt", "unpushed\n", "a change")
+
+    done = build.make("rebuild")
+
+    assert done.returncode != 0
+    assert "not pushed" in done.stderr, done.stderr
+    assert build.timeline() == [], "the profile guard runs before the script that touches an engine"
+
+
+def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    git(build.root, "remote", "add", "origin", "https://git.example.invalid/team/general-dev.git")
+    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    git(build.root, "update-ref", f"refs/remotes/origin/{branch}", head_of(build.root))
+    environment = remote_environment(tmp_path, build.kit, build.profiles, "ec2", build.python)
+
+    done = container_sh(build.root, "rebuild", environment)
+
+    assert_nothing_was_touched(build, done)
+    assert "no git credentials" in done.stderr, done.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -344,18 +470,23 @@ def test_clean_removes_both_and_lists_the_persist_volume_in_its_inventory(tmp_pa
     assert SERVER_VOLUME not in removals(build, "volume"), "the shared server volumes stay"
 
 
-def test_clean_with_no_container_removes_the_orphaned_volumes_of_the_profile(
+def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path, "alpha", "beta")
-    for profile in ("alpha", "beta"):
-        build.kit.docker.answer("volume", "inspect", f"{PROJECT}-{profile}")
-        build.kit.docker.answer("volume", "inspect", f"{PROJECT}-{profile}-claude")
+    orphan_volumes(build, "alpha")
+    orphan_volumes(build, "beta")
 
-    done = build.make("clean", "alpha")
+    done = build.make("clean", "alpha", FORCE="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [f"{PROJECT}-alpha", f"{PROJECT}-alpha-claude"]
+    closing = [line for line in done.stdout.splitlines() if "[DONE]" in line]
+    assert len(closing) == 1, closing
+    assert {f"{PROJECT}-alpha", f"{PROJECT}-alpha-claude"} <= set(closing[0].split()), (
+        f"the closing line names what was removed, not that nothing was: {closing!r}"
+    )
+    assert f"{PROJECT}-beta" not in closing[0]
 
 
 # ---------------------------------------------------------------------------
@@ -365,16 +496,108 @@ def test_clean_with_no_container_removes_the_orphaned_volumes_of_the_profile(
 
 def test_orphan_workspace_volume_is_the_profile_volume(tmp_path: Path) -> None:
     build = Build(tmp_path, "alpha", "beta")
-    build.kit.docker.answer("volume", "inspect", f"{PROJECT}-alpha")
-    build.kit.docker.answer("volume", "inspect", f"{PROJECT}-beta")
+    orphan_volumes(build, "alpha", claude=None)
+    orphan_volumes(build, "beta", claude=None)
 
-    done = build.make("clean", "beta")
+    done = build.make("clean", "beta", FORCE="1")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert removals(build, "volume") == [f"{PROJECT}-beta"], (
         "the volume is the profile's, whatever branch the checkout is on"
     )
     assert "orphaned workspace volume" in done.stdout
+
+
+# ---------------------------------------------------------------------------
+# 14b. a volume with no container is removed only when nothing in it can be lost
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_a_workspace_volume_with_no_container_is_refused_without_force(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make(target)
+
+    assert done.returncode != 0, "the guard cannot run without a container, so nothing is removed"
+    assert engine_changes(build.kit) == [], "neither volume is removed, the Claude volume included"
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+    assert WORKSPACE_VOLUME in done.stderr, done.stderr
+    assert "no container" in done.stderr and "guard" in done.stderr, done.stderr
+    assert f"make {target} PROFILE={PROFILE} FORCE=1" in done.stderr, "the way past it is named"
+    assert "nothing left to remove" not in done.stdout
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_removes_an_orphaned_workspace_volume(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert WORKSPACE_VOLUME in done.stderr, done.stderr
+    assert engine_changes(build.kit) == [], "neither volume was removed"
+
+
+def test_force_removes_an_orphaned_workspace_volume_and_a_clean_takes_the_claude_volume_too(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make("clean", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
+
+
+def test_an_orphaned_claude_volume_is_removed_without_force(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, workspace=None)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [CLAUDE_VOLUME], "it holds only the login"
+
+
+def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert engine_changes(build.kit) == []
+    assert "nothing left to remove" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("held", "refused", "label"),
+    [
+        pytest.param({"claude": ""}, CLAUDE_VOLUME, "", id="a claude volume with no label"),
+        pytest.param({"claude": "other"}, CLAUDE_VOLUME, "other", id="a claude volume labeled so"),
+        pytest.param({"workspace": "claude"}, WORKSPACE_VOLUME, "claude", id="a labeled workspace"),
+    ],
+)
+def test_a_volume_whose_label_is_not_what_the_removal_expects_is_never_removed(
+    tmp_path: Path, held: dict[str, str], refused: str, label: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, **held)
+
+    done = build.make("clean", FORCE="1")
+
+    assert done.returncode != 0, "FORCE=1 skips the guard, and the label is not the guard"
+    assert removals(build, "volume") == [], "nothing is removed, the volume that is not refused too"
+    assert refused in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr and label in done.stderr, done.stderr
 
 
 # ---------------------------------------------------------------------------

@@ -16,7 +16,7 @@
 # (diagnostic mode; the token itself is never printed).
 set -euo pipefail
 
-: "${SSM_ORG_PREFIX:?SSM_ORG_PREFIX is not set: add the organization SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds' for remote instances}"
+: "${SSM_ORG_PREFIX:?SSM_ORG_PREFIX is not set: add the organization SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds PROFILE=<name>' for remote instances}"
 : "${AWS_REGION:?AWS_REGION is not set: add it to shell.env (the gitignored host config), then rebuild}"
 : "${GITHUB_APP_TARGET:?GITHUB_APP_TARGET is not set: add the login the GitHub App is installed under to shell.env (the gitignored host config), then rebuild}"
 

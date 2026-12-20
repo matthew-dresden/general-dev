@@ -11,6 +11,8 @@ container was told, and that no value of a credential or of `shell.env` is on a 
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -25,15 +27,29 @@ from build_support import (
     answer_a_build,
     checkout,
     container_sh,
+    engine_changes,
     head_of,
     remote_environment,
 )
-from docker_stub import Call, StubKit
+from conftest import _function_body
+from docker_stub import Call, StubKit, command_timeout
+from gitfixtures import commit_text
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
 from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
+_CONTAINER_SH = (
+    Path(__file__).resolve().parents[1] / ".devcontainer" / "remote-docker" / "container.sh"
+)
+
+# The commit a build has that origin lacks, and what no value of FORCE but 1 may skip.
+UNPUSHED_FILE = "work/unpushed.txt"
+UNPUSHED_SUBJECT = f"work not on origin {uuid.uuid4().hex}"
+FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
+
+# What a seed is asked to hand the container user, so the case shows the variable is used.
+SEED_UID_GID = "4242:4343"
 
 # A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,
 # the proxy and the host PATH dropped, comments and blank lines removed.
@@ -56,17 +72,33 @@ class RemoteBuild:
     """A checkout with an origin this machine has a credential for, and one `build` run on it."""
 
     def __init__(
-        self, tmp_path: Path, kind: str, *, branch_on_origin: bool = True, **env: str
+        self,
+        tmp_path: Path,
+        kind: str,
+        *,
+        origin: bool = True,
+        branch_on_origin: bool = True,
+        unpushed_commit: bool = False,
+        shell_env: bool = True,
+        seed_fails: bool = False,
+        **env: str,
     ) -> None:
         self.kit = StubKit(tmp_path)
         self.python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=self.kit.devcontainer.log)
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, SHELL_ENV)
+        if not shell_env:
+            (self.root / "shell.env").unlink()
+        if seed_fails:
+            self.kit.docker.answer("run", "sh", "-c", returncode=1, stderr="the seed failed\n")
         self.secret = f"secret-{uuid.uuid4().hex}"
-        git(self.root, "remote", "add", "origin", ORIGIN)
+        if origin:
+            git(self.root, "remote", "add", "origin", ORIGIN)
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
         if branch_on_origin:
             git(self.root, "update-ref", f"refs/remotes/origin/{self.branch}", head_of(self.root))
+        if unpushed_commit:
+            commit_text(self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT)
         git(
             self.root,
             "config",
@@ -190,3 +222,154 @@ def test_a_remote_build_refuses_a_branch_that_is_not_on_origin(tmp_path: Path) -
     assert f"Branch '{build.branch}' does not exist on origin" in build.done.stderr
     assert [line for line in build.kit.docker.lines() if "volume create" in line] == []
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
+
+
+def test_an_ssh_engine_build_with_no_shell_env_is_refused_before_a_volume_is_created(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", shell_env=False)
+
+    assert build.done.returncode != 0
+    assert "shell.env" in build.done.stderr, build.done.stderr
+    assert engine_changes(build.kit) == [], (
+        "the ssh engine seeds the payload it renders from shell.env, so it needs the file "
+        "before the clone makes a volume"
+    )
+
+
+def test_an_ec2_engine_build_does_not_need_shell_env(tmp_path: Path) -> None:
+    build = RemoteBuild(tmp_path, "ec2", shell_env=False)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+
+
+def test_an_ssh_engine_whose_payload_cannot_be_seeded_removes_the_volume_it_made(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", seed_fails=True)
+
+    assert build.done.returncode != 0
+    removed = [line for line in engine_changes(build.kit) if line.startswith("volume rm ")]
+    assert removed == [f"volume rm {WORKSPACE_VOLUME}"]
+    assert f"{WORKSPACE_VOLUME} was removed" in build.done.stdout + build.done.stderr
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_remote_build_refuses_commits_that_are_not_on_origin(tmp_path: Path, kind: str) -> None:
+    build = RemoteBuild(tmp_path, kind, unpushed_commit=True)
+
+    assert build.done.returncode != 0
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
+    assert UNPUSHED_SUBJECT in build.done.stderr, "the commits it would leave behind are listed"
+    assert f"git push origin {build.branch}" in build.done.stderr
+    assert f"make build PROFILE={PROFILE} FORCE=1" in build.done.stderr, "the way past it is named"
+    assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+    assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
+
+
+@pytest.mark.parametrize("force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"])
+def test_no_value_of_force_but_1_builds_without_the_commits_origin_lacks(
+    tmp_path: Path, force: str
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE=force)
+
+    assert build.done.returncode != 0, "FORCE=" + force + " is not FORCE=1"
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
+    assert engine_changes(build.kit) == []
+
+
+def test_force_1_builds_without_the_commits_origin_lacks(tmp_path: Path) -> None:
+    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE="1")
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    assert f"clone --branch '{build.branch}' '{ORIGIN}'" in clone.stdin, (
+        "the build is of origin, which is what FORCE=1 accepts"
+    )
+
+
+def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_container_user(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", CONTAINER_UID_GID=SEED_UID_GID)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    lines = clone.stdin.splitlines()
+    credential = next(n for n, line in enumerate(lines) if "/root/.git-credentials" in line)
+    cloning = next(n for n, line in enumerate(lines) if " clone " in f" {line} ")
+    assert lines[:2] == ["set -e", "umask 077"], (
+        "the credential file and the clone are made under a mask that leaves them private"
+    )
+    assert credential < cloning, "the credential is written, then the clone reads it"
+    assert lines[-1].startswith(f"chown -R {SEED_UID_GID} "), (
+        "the last step hands the clone to the container user, so it can write in it: " + lines[-1]
+    )
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_remote_build_of_a_checkout_with_no_origin_is_refused_before_a_volume_is_made(
+    tmp_path: Path, kind: str
+) -> None:
+    build = RemoteBuild(tmp_path, kind, origin=False)
+
+    assert build.done.returncode != 0
+    assert "This checkout has no origin remote" in build.done.stderr, build.done.stderr
+    assert "git remote add origin" in build.done.stderr, "the way to add one is named"
+    assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+
+
+def _git_credentials_under_errexit(
+    tmp_path: Path, git_status: int
+) -> subprocess.CompletedProcess[str]:
+    """`rdc_git_credentials` called by itself, under the options the script runs with.
+
+    A stand-in `git` answers `credential fill` with `git_status`, and with a credential when that
+    is 0. The function is called as a plain command, where a failing step ends the script, and
+    then in the command substitution `container.sh` reads it through.
+    """
+    body = _function_body("rdc_git_credentials", _CONTAINER_SH.read_text(encoding="utf-8"))
+    stand_in = tmp_path / "bin" / "git"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        "cat > /dev/null\n"
+        f"if [ {git_status} -ne 0 ]; then echo 'fatal: no credential' >&2; exit {git_status}; fi\n"
+        "printf 'username=builder\\npassword=secret\\n'\n",
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    script = (
+        "set -euo pipefail\n"
+        f"rdc_git_credentials() {{\n{body}\n}}\n"
+        "rdc_git_credentials https://git.example.invalid/team/repo.git > /dev/null\n"
+        'echo "direct call returned"\n'
+        'echo "substitution: [$(rdc_git_credentials https://git.example.invalid/x)]"\n'
+    )
+    return subprocess.run(
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(tmp_path)},
+        timeout=command_timeout(),
+    )
+
+
+def test_a_git_that_holds_no_credential_is_an_empty_answer_and_not_the_end_of_the_script(
+    tmp_path: Path,
+) -> None:
+    done = _git_credentials_under_errexit(tmp_path, git_status=128)
+
+    assert done.returncode == 0, done.stderr
+    assert "direct call returned" in done.stdout, "an empty answer is not a failure"
+    assert "substitution: []" in done.stdout
+
+
+def test_a_git_that_holds_a_credential_gives_its_user_then_its_secret(tmp_path: Path) -> None:
+    done = _git_credentials_under_errexit(tmp_path, git_status=0)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ["direct call returned", "substitution: [builder", "secret]"]

@@ -11,7 +11,7 @@
 #   AWS_REGION          - the region the SSM read runs in
 set -euo pipefail
 
-: "${SSM_CONTEXT7_PREFIX:?SSM_CONTEXT7_PREFIX is not set: add the context7 SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds' for remote instances}"
+: "${SSM_CONTEXT7_PREFIX:?SSM_CONTEXT7_PREFIX is not set: add the context7 SSM parameter base prefix to shell.env (the gitignored host config), then rebuild or rerun 'make push-creds PROFILE=<name>' for remote instances}"
 : "${AWS_REGION:?AWS_REGION is not set: add it to shell.env (the gitignored host config), then rebuild}"
 
 CONTEXT7_API_KEY="$(aws ssm get-parameter --region "$AWS_REGION" --name "${SSM_CONTEXT7_PREFIX}/api-key" --with-decryption --query Parameter.Value --output text)"

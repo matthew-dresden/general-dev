@@ -319,10 +319,11 @@ jobs:
       - uses: actions/checkout@v4
 
       # The build reads its configuration through the devcontainer CLI, which
-      # no make target installs and the runner does not ship.
+      # the runner does not ship. The target installs the version the Makefile
+      # pins, under the runner user's home, so it needs no sudo.
       - name: Install the devcontainer CLI
         shell: bash
-        run: sudo npm install -g @devcontainers/cli
+        run: make devcontainer-cli
 
       # A local build seeds shell.env and the environment file into the
       # container, and neither is tracked.

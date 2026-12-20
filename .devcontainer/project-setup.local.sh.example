@@ -53,8 +53,8 @@
 # Do NOT export a provider key here. opencode reads keys only through the
 # {env:ZAI_API_KEY} / {env:OPENROUTER_API_KEY} interpolations the shipped
 # config carries, and the values are exported automatically by the hostcreds
-# startup block -- the profile's secrets name the entry, 'make creds-init'
-# stores it in the keychain, and 'make push-creds' delivers it into the
+# startup block -- the profile's secrets name the entry, 'make creds-init PROFILE=<name>'
+# stores it in the keychain, and 'make push-creds PROFILE=<name>' delivers it into the
 # container:
 #
 #   OPENROUTER_API_KEY -> add to the secrets of the profile:
@@ -66,7 +66,7 @@
 # flow -- the block below exists only if you must re-read an exported key for
 # a non-opencode consumer in this same environment:
 #
-# : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not exported; add it to the profile's secrets and run make creds-init + make push-creds}"
+# : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not exported; add it to the profile's secrets and run make creds-init PROFILE=<name> then make push-creds PROFILE=<name>}"
 
 ########################
 # gws state restore

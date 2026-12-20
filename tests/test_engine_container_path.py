@@ -593,9 +593,14 @@ def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
     assert "umask 077" in seed_env and 'chown "$2"' in seed_env, (
         "the seeded file is private and handed to the container user"
     )
-    assert 'rdc_discard_volume "$volume"' in seed_env and "rd_fail" in seed_env, (
-        "a failed write removes the partial volume and diagnoses, like the clone failure"
+    assert "rd_fail" in seed_env and "rdc_discard_volume" not in container, (
+        "a failed write diagnoses, like the clone failure; the volume it leaves is the unfinished "
+        "one the script's exit removes (tests/test_build_failures.py runs both failures)"
     )
+    assert "RDC_UNFINISHED_VOLUME" in _sh_function_body("rdc_create_volume", container), (
+        "the volume is unfinished from the moment it is made"
+    )
+    assert "RDC_UNFINISHED_VOLUME" in seed, "and it is finished when its seed is"
 
 
 def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:

@@ -260,6 +260,15 @@ class StubKit:
         return {"PATH": path, "HOME": os.environ.get("HOME", ""), **extra}
 
 
+def command_timeout() -> float:
+    """The seconds a test waits for a process it starts, read from the environment.
+
+    The one place the shell and Makefile suites take a timeout from, so that no case holds a
+    number of its own and none starts a process that can wait for ever.
+    """
+    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+
+
 def run(
     argv: Sequence[str], env: Mapping[str, str], *, cwd: Path, stdin: str | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -276,5 +285,5 @@ def run(
         env=dict(env),
         cwd=cwd,
         check=False,
-        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=command_timeout(),
     )

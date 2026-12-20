@@ -38,9 +38,36 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
+# The workspace volume a build has made and has not finished seeding, or nothing.
+RDC_UNFINISHED_VOLUME=""
+
+# Runs when the script ends, however it ends. It removes the override configuration, and the
+# workspace volume a build made and did not finish seeding, so that the retry a failure names is not
+# refused for a volume the failed build left behind. It says what became of the volume, and when the
+# removal itself failed, which command removes it: a volume still there is never reported as gone.
+rdc_exit_cleanup() {
+  local status=$? volume reason
+  trap - EXIT
+  if [ -n "$RDC_OVERRIDE_CONFIG" ]; then
+    rm -f "$RDC_OVERRIDE_CONFIG"
+  fi
+  if [ -n "$RDC_UNFINISHED_VOLUME" ]; then
+    volume="$RDC_UNFINISHED_VOLUME"
+    RDC_UNFINISHED_VOLUME=""
+    if reason="$(docker volume rm "$volume" 2>&1 > /dev/null)"; then
+      rd_log "volume ${volume} was removed: this build made it and did not finish seeding it, so a retry starts clean"
+    else
+      printf '%s[ERROR]%s volume %s could not be removed, so a retry is refused until it is\n' "$RD_RED" "$RD_RESET" "$volume" >&2
+      printf '        remove it on the engine this run addressed:  %sdocker volume rm %s%s\n' "$RD_BOLD" "$volume" "$RD_RESET" >&2
+      printf '        docker said:\n%s\n' "$(rd_quote "$reason")" >&2
+    fi
+  fi
+  exit "$status"
+}
+trap rdc_exit_cleanup EXIT
 
 rdc_read_configuration() {
-  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: npm install -g @devcontainers/cli"
+  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
 
   local config="${REPO_ROOT}/.devcontainer/devcontainer.json"
   [ -f "$config" ] || rd_fail "There is no devcontainer configuration at ${config}" \
@@ -490,7 +517,7 @@ rdc_require_branch_on_origin() {
 # commits, not the working tree). A remote engine adds the checks of an origin clone.
 rdc_build_prereqs() {
   rdc_require_build_selection
-  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: npm install -g @devcontainers/cli"
+  rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
@@ -498,7 +525,7 @@ rdc_build_prereqs() {
     rdc_require_branch_on_origin
   fi
 
-  local dirty_config
+  local dirty_config origin
   dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
   if [ -n "$dirty_config" ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail ".devcontainer has uncommitted changes" \
@@ -507,9 +534,41 @@ rdc_build_prereqs() {
       "The build reads this config from here but the container's checkout is cloned from" \
       "commits, so the container would not contain the config that built it." \
       "" \
-      "Commit it (and push it, for a remote engine), or build deliberately anyway:" \
+      "A path marked ?? above is not tracked. A file that you did not write and that no current" \
+      "release makes, such as one an earlier release's 'make init' made, is read by nothing:" \
+      "delete it with rm and build again." \
+      "" \
+      "A change you made on purpose: commit it (and push it, for a remote engine)." \
+      "" \
+      "Or build deliberately anyway, with the config as it is:" \
       "  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
   fi
+
+  # What the build seeds, and what it clones with, is read here and not once the first volume
+  # exists: a build that finds either missing after it made a volume has a volume to clean up, and
+  # a rebuild that finds it after the removal has nothing to build from (decision D21). The
+  # engines whose container bootstraps shell.env from a store are given none.
+  if [ "$(rdc_backend)" != "remote" ] || [ "$(rd_engine_kind)" = "ssh" ]; then
+    rdc_require_shell_env
+  fi
+  if [ "$(rdc_backend)" = "remote" ]; then
+    origin="$(rdc_origin_url)"
+    [ -n "$origin" ] || rdc_refuse_no_origin
+    rdc_origin_credentials "$origin" > /dev/null
+  fi
+}
+
+# The shell.env the build seeds into the workspace volume, read before any volume is made.
+rdc_require_shell_env() {
+  if [ -f "$SHELL_ENV_SOURCE" ] && [ -r "$SHELL_ENV_SOURCE" ]; then
+    return 0
+  fi
+  rd_fail "shell.env is not readable at ${SHELL_ENV_SOURCE}" \
+    "The container starts from the copy of this file that is seeded into its workspace volume, so a" \
+    "build that cannot read it would make a volume, fill it and then stop." \
+    "" \
+    "Create it from the committed example:" \
+    "  ${RD_BOLD}make init${RD_RESET}"
 }
 
 rdc_ensure_secrets_current() {
@@ -613,8 +672,13 @@ rdc_remote_host() {
 # on its FIRST '=' only; field splitting on '=' would truncate a username or
 # password that itself carries '='.
 rdc_git_credentials() {
-  printf 'url=%s\n\n' "$1" \
-    | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null \
+  # `git credential fill` exits non-zero when no helper holds a credential and it may not prompt,
+  # which is the answer "nothing is stored" and not a failure of this function: its caller refuses
+  # with the message that says what to do. Read into a variable, a pipeline that ended on git's
+  # status would end the whole script silently instead.
+  local answer
+  answer="$(printf 'url=%s\n\n' "$1" | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null)" || return 0
+  printf '%s\n' "$answer" \
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
@@ -623,14 +687,12 @@ rdc_origin_url() {
   git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true
 }
 
+# Makes the workspace volume of a seed. From here until the seed is done the volume is unfinished,
+# and a failure that ends the script has it removed (rdc_exit_cleanup).
 rdc_create_volume() {
   rd_log "creating volume $1"
   rd_docker volume create "$1" > /dev/null
-}
-
-# Removes the volume a seed that failed left half made, so a retry starts clean.
-rdc_discard_volume() {
-  docker volume rm "$1" > /dev/null 2>&1 || true
+  RDC_UNFINISHED_VOLUME="$1"
 }
 
 # Writes the file `source` into the workspace of the volume as shell.env, owned by the container
@@ -648,7 +710,6 @@ rdc_seed_shell_env() {
   docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" \
     sh -c 'umask 077 && cat > "$1/shell.env" && chown "$2" "$1/shell.env"' seed \
     "$CONTAINER_WORKSPACE" "$CONTAINER_UID_GID" < "$source" || {
-    rdc_discard_volume "$volume"
     rd_fail "Writing shell.env into volume '${volume}' failed" \
       "The clone itself succeeded, so this is not a git or credential problem;" \
       "docker's own message is in the output above. On this engine it is one of two things:" \
@@ -657,9 +718,7 @@ rdc_seed_shell_env() {
       "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
       "" \
       "  the write into '${CONTAINER_WORKSPACE}' itself failed" \
-      "      check the volume's free space on the engine: ${RD_BOLD}docker system df${RD_RESET}" \
-      "" \
-      "The partially configured volume was removed, so a retry starts clean."
+      "      check the volume's free space on the engine: ${RD_BOLD}docker system df${RD_RESET}"
   }
 }
 
@@ -667,8 +726,8 @@ rdc_seed_shell_env() {
 # seeded volume: the shared remote transform of shell.env, rendered into a private temporary
 # directory and seeded from there. The EC2, azure and gcp engines must not do this, because their
 # containers bootstrap from the engine's store at postCreate and a seeded copy would sit stale
-# beside it. The whole run is a subshell so its EXIT trap cannot displace the override-config trap
-# rdc_write_override_config arms.
+# beside it. The whole run is a subshell so its EXIT trap cannot displace the script's own, which
+# removes the override configuration and a volume left half seeded (rdc_exit_cleanup).
 rdc_seed_config_payload() {
   local volume="$1"
   (
@@ -715,6 +774,12 @@ rdc_checkout_mounts() {
 # the remote it names as origin is the real one (none, when the checkout has none), and the
 # remote-tracking refs it starts with are what this checkout last knew of the real origin, not this
 # checkout's branches. That keeps a commit that is not pushed looking like one.
+#
+# Every local branch of the checkout is a local branch of the clone. The clone makes them
+# remote-tracking branches of its origin and checks out only the one that is out in the checkout,
+# and the real remote-tracking refs replace those, so a branch is made a local one first, or a
+# commit that is only on it would be left with no ref to hold it. A branch the checkout had an
+# upstream for, on the real origin, has the same upstream here.
 rdc_seed_clone_from_checkout() {
   local volume="$1" url="$2" mounts=() mount mounts_text
   mounts_text="$(rdc_checkout_mounts)" || exit $?
@@ -722,17 +787,29 @@ rdc_seed_clone_from_checkout() {
   rdc_create_volume "$volume"
   rd_log "cloning ${REPO_ROOT} (its commits, pushed or not) into ${volume}"
   # Values are escaped for the heredoc below: it is expanded before the seed container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the seed container.
-  local esc_source esc_workspace esc_url esc_root origin_steps
+  local esc_source esc_workspace esc_url esc_root branch_steps origin_steps
   esc_source="$(rdc_sh_escape "$CLONE_SOURCE_MOUNT")"
   esc_workspace="$(rdc_sh_escape "$CONTAINER_WORKSPACE")"
   esc_root="$(rdc_sh_escape "$CONTAINER_WORKSPACES_ROOT")"
+  branch_steps="for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/remotes/origin); do
+  branch=\"\${ref#refs/remotes/origin/}\"
+  if [ \"\$branch\" != HEAD ] && ! git -C '${esc_workspace}' show-ref --verify --quiet \"refs/heads/\$branch\"; then
+    git -C '${esc_workspace}' update-ref \"refs/heads/\$branch\" \"\$ref\"
+  fi
+done"
   if [ -n "$url" ]; then
     esc_url="$(rdc_sh_escape "$url")"
     origin_steps="git -C '${esc_workspace}' remote set-url origin '${esc_url}'
 for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/remotes/origin); do
   git -C '${esc_workspace}' update-ref --no-deref -d \"\$ref\"
 done
-git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'"
+git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'
+for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/heads); do
+  branch=\"\${ref#refs/heads/}\"
+  if git -C '${esc_workspace}' show-ref --verify --quiet \"refs/remotes/origin/\$branch\"; then
+    git -C '${esc_workspace}' branch --quiet --set-upstream-to=\"origin/\$branch\" \"\$branch\"
+  fi
+done"
   else
     origin_steps="git -C '${esc_workspace}' remote remove origin"
   fi
@@ -740,10 +817,10 @@ git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --qu
 set -e
 umask 077
 git -c safe.directory='${esc_source}' clone --no-hardlinks '${esc_source}' '${esc_workspace}'
+${branch_steps}
 ${origin_steps}
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED
-    rdc_discard_volume "$volume"
     rd_fail "Cloning ${REPO_ROOT} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of two things:" \
       "" \
@@ -751,10 +828,27 @@ SEED
       "      the engine has to be able to mount ${REPO_ROOT}: with Docker Desktop, share the folder" \
       "" \
       "  the engine cannot pull ${CLONE_IMAGE}" \
-      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
-      "" \
-      "The partially created volume was removed, so a retry starts clean."
+      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}"
   }
+}
+
+rdc_refuse_no_origin() {
+  rd_fail "This checkout has no origin remote" \
+    "A remote engine builds by cloning origin, since the machine it runs on cannot read this" \
+    "checkout, so there is nothing to clone." \
+    "" \
+    "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
+}
+
+# This machine's credential for origin, as two lines (user, then secret), for a remote engine's
+# clone. The clone runs on the engine and cannot prompt, so a credential this machine does not hold
+# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one.
+rdc_origin_credentials() {
+  local url="$1" creds
+  creds="$(rdc_git_credentials "$url")"
+  [ -n "$creds" ] || rd_die \
+    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry."
+  printf '%s\n' "$creds"
 }
 
 # A remote engine clones origin, as the machine it runs on cannot read this checkout. The clone
@@ -762,16 +856,10 @@ SEED
 # reaches the seed container as the standard input of the run, not as an argument.
 rdc_seed_clone_from_origin() {
   local volume="$1" url="$2" branch host creds git_user git_secret
-  [ -n "$url" ] || rd_fail "This checkout has no origin remote" \
-    "A remote engine builds by cloning origin, since the machine it runs on cannot read this" \
-    "checkout, so there is nothing to clone." \
-    "" \
-    "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
+  [ -n "$url" ] || rdc_refuse_no_origin
   branch="$(rdc_current_branch)"
   host="$(rdc_remote_host "$url")"
-  creds="$(rdc_git_credentials "$url")"
-  [ -n "$creds" ] || rd_die \
-    "no git credentials for ${host}. The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to ${host}), then retry."
+  creds="$(rdc_origin_credentials "$url")"
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
 
@@ -794,7 +882,6 @@ git -c credential.helper=store clone --branch '${esc_branch}' '${esc_url}' '${es
 rm -f /root/.git-credentials
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED
-    rdc_discard_volume "$volume"
     rd_fail "Cloning ${url} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of three" \
       "things:" \
@@ -806,21 +893,25 @@ SEED
       "      ${RD_BOLD}git push -u origin ${branch}${RD_RESET}" \
       "" \
       "  the engine cannot pull ${CLONE_IMAGE} or reach ${host}" \
-      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
-      "" \
-      "The partially created volume was removed, so a retry starts clean."
+      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}"
   }
+}
+
+# A workspace volume that exists is refused, as whatever it holds was not made by this build's seed.
+# It is asked before the first volume is made (decision D21). The guard cannot have looked in it: it
+# runs in a container, and a build is refused a container that exists.
+rdc_require_no_workspace_volume() {
+  local volume="$WORKSPACE_VOLUME"
+  if docker volume inspect "$volume" > /dev/null 2>&1; then
+    rd_die "volume '${volume}' already exists with no container using it, so the unpushed-work guard cannot look in it. To remove it anyway: '$(rdc_make clean) FORCE=1', or '$(rdc_make rebuild) FORCE=1' to do both."
+  fi
 }
 
 # The one seed of a workspace volume, on every engine: the checkout cloned into it from where the
 # engine can read it (this machine's checkout for the local engine, origin for a remote one), and
-# what the container is told besides (rdc_seed_environment). A volume that exists is refused, as
-# whatever it holds was not made by this seed.
+# what the container is told besides (rdc_seed_environment).
 rdc_seed_volume() {
   local volume="$1" url
-  if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_die "volume '${volume}' already exists. Run '$(rdc_make clean)' first, or '$(rdc_make rebuild)' to do both."
-  fi
   url="$(rdc_origin_url)"
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_seed_clone_from_origin "$volume" "$url"
@@ -828,6 +919,7 @@ rdc_seed_volume() {
     rdc_seed_clone_from_checkout "$volume" "$url"
   fi
   rdc_seed_environment "$volume"
+  RDC_UNFINISHED_VOLUME=""
   rd_ok "checkout seeded at ${CONTAINER_WORKSPACE}"
 }
 
@@ -871,8 +963,11 @@ rdc_override_engine_kind() {
 # What the container is built from on every engine: the configuration of this checkout, resolved
 # by the devcontainer CLI, with the profile's workspace volume, names, labels and environment laid
 # over it (devcontainer_config.override_config). It is a temporary file, removed when the script
-# ends.
+# ends. It is made once per run, before anything is created or removed: a rebuild makes it ahead of
+# its teardown and the build that follows finds it made, so a configuration that cannot be read
+# stops the run while there is still nothing to clean up (decision D21).
 rdc_write_override_config() {
+  [ -z "$RDC_OVERRIDE_CONFIG" ] || return 0
   local kind resolved
   kind="$(rdc_override_engine_kind)"
   local settings=(
@@ -895,7 +990,6 @@ rdc_write_override_config() {
 
   resolved="$(rdc_read_configuration)" || exit $?
   RDC_OVERRIDE_CONFIG="$(mktemp "${TMPDIR:-/tmp}/devcontainer-override.XXXXXX")"
-  trap 'rm -f "$RDC_OVERRIDE_CONFIG"' EXIT
   printf '%s\n' "$resolved" \
     | PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli profile-override "${settings[@]}" \
       > "$RDC_OVERRIDE_CONFIG" \
@@ -1160,7 +1254,10 @@ rdc_exec_shell() {
   # command in a container and capture its output.
   local id
   id="$(rdc_require_container)" || exit $?
-  docker exec -it "$id" "$CONTAINER_SHELL" \
+  # As the container user, as every other call into the container is (rdc_exec_probe): the image's
+  # own default user is root, whose shell would write root-owned files into volumes the container
+  # user owns, such as the Claude login this is the way to make.
+  docker exec -it -u "$CONTAINER_USER" "$id" "$CONTAINER_SHELL" \
     || rd_fail "The shell '${CONTAINER_SHELL}' could not be started in the container" \
       "The container is running; the shell itself failed to start." \
       "" \
@@ -1341,6 +1438,8 @@ rdc_build() {
     "Replace it:            ${RD_BOLD}$(rdc_make rebuild)${RD_RESET}" \
     "Use the existing one:  ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
     "See what is there:     ${RD_BOLD}make status${RD_RESET}"
+  rdc_require_no_workspace_volume
+  rdc_write_override_config
 
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
@@ -1349,9 +1448,10 @@ rdc_build() {
     rd_log "backend: local (context '$(docker context show)'), workspace cloned from ${REPO_ROOT} into volume '${WORKSPACE_VOLUME}'"
   fi
 
-  rdc_seed_volume "$WORKSPACE_VOLUME"
+  # The Claude volume first: it is kept when a build fails, so a failure to prepare it leaves
+  # nothing the retry is refused for, and the workspace volume is made only once the rest is ready.
   rdc_ensure_claude_volume
-  rdc_write_override_config
+  rdc_seed_volume "$WORKSPACE_VOLUME"
 
   rd_log "building, this runs the image build and postCreate, and will take a while"
   local flags=() flag
@@ -1425,36 +1525,103 @@ rdc_clean_one() {
   rd_ok "torn down ${name}; volumes removed:${removed:- none}; kept:${held:- none}, with the shared volumes (${SHARED_VOLUMES}) and the VS Code server cache${image_note}"
 }
 
-# Removes a volume a container no longer holds, when it exists.
-rdc_remove_orphan_volume() {
-  local volume="$1" what="$2"
-  if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_log "removing orphaned ${what} volume ${volume}"
-    rd_docker volume rm "$volume" > /dev/null
+# Refuses to go on when `volume` exists and its `devcontainer.persist` label is not `expected` (empty
+# for a volume that carries none). A volume found by a name is taken for the profile's only when it
+# says it is, so one that belongs to something else is never removed for it, whatever FORCE says.
+rdc_require_persist_label() {
+  local volume="$1" what="$2" expected="$3" label found wanted
+  docker volume inspect "$volume" > /dev/null 2>&1 || return 0
+  label="$(rdc_persist_label "$volume")"
+  if [ "$label" = "$expected" ]; then
+    return 0
+  fi
+  found="no ${PERSIST_LABEL_KEY} label"
+  [ -z "$label" ] || found="${PERSIST_LABEL_KEY}=${label}"
+  wanted="no ${PERSIST_LABEL_KEY} label"
+  [ -z "$expected" ] || wanted="${PERSIST_LABEL_KEY}=${expected}"
+  rd_fail "Volume '${volume}' is not the ${what} volume of profile '${PROFILE:-<none>}', so it is not removed" \
+    "It carries ${found}, and a ${what} volume carries ${wanted}. A volume that belongs to something" \
+    "else, another profile whose name makes the same volume name or one made by hand, is never" \
+    "removed for this profile, and FORCE=1 does not change that." \
+    "" \
+    "Look at it:  ${RD_BOLD}docker volume inspect ${volume}${RD_RESET}" \
+    "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"
+}
+
+# What a profile left behind when its container is gone: its workspace volume, and the Claude state
+# volume for a clean. $1 is `keep` or `remove`, as in rdc_clean_one, and $2 is the make target that
+# asked, which a refusal names.
+#
+# The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
+# volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
+# removed only with FORCE=1 (decision D19). The Claude volume holds only the login, so a clean takes
+# it unasked. Every check comes before the first removal, so a refusal leaves both volumes as they
+# were.
+rdc_remove_orphans() {
+  local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
+  if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
+    workspace_held=1
+  fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$CLAUDE_VOLUME" > /dev/null 2>&1; then
+    claude_held=1
+  fi
+
+  if [ "$workspace_held" -eq 1 ]; then
+    rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
+  fi
+  if [ "$claude_held" -eq 1 ]; then
+    rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+  fi
+  if [ "$workspace_held" -eq 1 ] && [ "${FORCE:-0}" != "1" ]; then
+    rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
+      "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \
+      "looked at what this volume holds. It is the clone of your checkout and whatever was committed" \
+      "or changed in it, which may exist nowhere else, so it is not removed unasked." \
+      "" \
+      "Remove it anyway, without the guard:  ${RD_BOLD}$(rdc_make "$target") FORCE=1${RD_RESET}"
+  fi
+
+  if [ "$workspace_held" -eq 1 ]; then
+    rd_log "removing orphaned workspace volume ${WORKSPACE_VOLUME}, FORCE=1 skipped the unpushed-work guard"
+    rd_docker volume rm "$WORKSPACE_VOLUME" > /dev/null
+    removed+=" ${WORKSPACE_VOLUME}"
+  fi
+  if [ "$claude_held" -eq 1 ]; then
+    rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds only the login"
+    rd_docker volume rm "$CLAUDE_VOLUME" > /dev/null
+    removed+=" ${CLAUDE_VOLUME}"
+  fi
+  if [ -z "$removed" ]; then
+    rd_ok "nothing left to remove"
+  else
+    rd_ok "removed the orphaned volumes:${removed}"
   fi
 }
 
 # The teardown of the selected container, or of the volumes it left when there is none. $1 is `keep`
 # or `remove`, as in rdc_clean_one: it decides whether the profile's Claude state volume is taken.
+# $2 is the make target that asked.
 rdc_clean() {
-  local persist="$1" existing
+  local persist="$1" target="$2" existing
   existing="$(rdc_container_ids)"
   if [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
     rd_log "no container for profile '${PROFILE:-<none>}'"
-    rdc_remove_orphan_volume "$WORKSPACE_VOLUME" workspace
-    [ "$persist" = "keep" ] || rdc_remove_orphan_volume "$CLAUDE_VOLUME" "Claude state"
-    rd_ok "nothing left to remove"
+    rdc_remove_orphans "$persist" "$target"
     return 0
   fi
   rdc_for_each_selected rdc_clean_one "$persist"
 }
 
+# Everything the build that follows needs is checked before the first thing is removed: the tools,
+# the files, the credential and the configuration (decision D21). The teardown refuses on its own
+# account too (the unpushed-work guard, an orphaned workspace volume), and does so before it removes.
 rdc_rebuild() {
   rdc_build_prereqs
+  rdc_write_override_config
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
   fi
-  rdc_clean keep
+  rdc_clean keep rebuild
   rdc_build
 }
 
@@ -1591,7 +1758,7 @@ case "$RDC_COMMAND" in
   push-creds) rdc_require_docker && rdc_push_profile ;;
   verify) rdc_require_docker && rdc_verify_container ;;
   profile-diff) rdc_require_docker && rdc_profile_diff ;;
-  clean) rdc_require_docker && rdc_clean remove ;;
+  clean) rdc_require_docker && rdc_clean remove clean ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
   *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|rebuild>" ;;
 esac

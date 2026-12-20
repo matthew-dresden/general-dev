@@ -129,9 +129,15 @@ def test_nothing_in_container_sh_writes_the_credential_helper_key() -> None:
 def test_the_remote_clone_asks_for_the_credential_by_the_whole_url() -> None:
     """The URL carries the repository path, so the machine's per-org username rule applies."""
     assert "printf 'url=%s\\n\\n'" in _sh_function_body("rdc_git_credentials")
-    assert 'creds="$(rdc_git_credentials "$url")"' in _sh_function_body(
-        "rdc_seed_clone_from_origin"
+    assert 'creds="$(rdc_git_credentials "$url")"' in _sh_function_body("rdc_origin_credentials"), (
+        "the credential is asked for in one place, by the whole URL"
     )
+    assert 'creds="$(rdc_origin_credentials "$url")"' in _sh_function_body(
+        "rdc_seed_clone_from_origin"
+    ), "the clone reads it through that one place"
+    assert 'rdc_origin_credentials "$origin" > /dev/null' in _sh_function_body(
+        "rdc_build_prereqs"
+    ), "and so does the check that comes before anything is made or removed"
 
 
 @pytest.mark.parametrize(

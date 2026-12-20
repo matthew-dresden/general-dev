@@ -226,6 +226,17 @@ def test_the_fleet_targets_are_acting_targets() -> None:
     assert set(FLEET_TARGETS) <= set(ACTING_TARGETS)
 
 
+@pytest.mark.parametrize("target", ["profile-init", "profile-validate", "profile-diff"])
+def test_a_profile_target_is_an_acting_target_the_shared_reader_reads(target: str) -> None:
+    """These three take `PROFILE=<name>` too, so the one list holds them and no file has its own."""
+    assert target in ACTING_TARGETS
+
+    (command,) = commands(f"`make {target} PROFILE=<name>`\n")
+
+    assert (command.target, command.names_a_profile) == (target, True)
+    assert [command.target for command in unselected(f"`make {target}`\n")] == [target]
+
+
 # ---------------------------------------------------------------------------
 # The reading of a command, against Markdown built here
 # ---------------------------------------------------------------------------

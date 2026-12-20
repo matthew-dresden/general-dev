@@ -36,6 +36,7 @@ from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import module, sentinel
 from profile_select_support import completed, git
+from signed_commit_support import commit_signed, show_signatures, signing_key, verify_with
 
 _TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -849,6 +850,40 @@ def test_a_commit_that_no_remote_of_any_name_holds_is_unpushed(tmp_path: Path) -
     report = scan(world.workspace)
 
     assert (world.clone.name, guard().UNPUSHED) in pairs(report)
+
+
+# ---------------------------------------------------------------------------
+# 13. a setting that makes git print more around a commit does not change what is counted
+# ---------------------------------------------------------------------------
+
+
+def _unpushed_signed_commit(world: Seeded, tmp_path: Path, *, detached: bool) -> None:
+    """A signed commit on the clone that no remote holds, with `log.showSignature` set, as a
+    container has it when VS Code copies the host's git configuration into it."""
+    key = signing_key(tmp_path / "keys")
+    verify_with(world.clone, key)
+    if detached:
+        git(world.clone, "checkout", "--detach")
+    commit_signed(world.clone, "work.txt", "work\n", "signed work not pushed", key)
+    show_signatures(world.clone)
+    shown = git(world.clone, "log", "-1", "--format=%h %s").splitlines()
+    assert len(shown) > 1, "the setting is not in effect, so this case would pass for any code"
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["branch", "detached-head"])
+def test_a_signed_commit_is_counted_once_when_git_prints_its_signature(
+    tmp_path: Path, detached: bool
+) -> None:
+    world = seeded(tmp_path)
+    _unpushed_signed_commit(world, tmp_path, detached=detached)
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNPUSHED)]
+    (finding,) = report.findings
+    assert " holds 1 commit(s) " in finding.summary, finding.summary
+    assert len(finding.details) == 1, finding.details
+    assert finding.details[0].endswith(" signed work not pushed"), finding.details
 
 
 # ---------------------------------------------------------------------------

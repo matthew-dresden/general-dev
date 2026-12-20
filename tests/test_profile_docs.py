@@ -24,6 +24,7 @@ from gd_kit.semver import NAME_GRAMMAR
 from markdown_blocks import blocks, collapse
 from profile_support import (
     FIXTURE,
+    GOLDEN,
     SOURCE,
     changed,
     fixture_document,
@@ -409,7 +410,7 @@ def test_the_fixture_the_page_shows_is_the_one_on_disk() -> None:
 def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_number() -> None:
     tracked = [
         SOURCE,
-        *sorted((SOURCE.parent.parent / "golden").iterdir()),
+        *sorted(GOLDEN.iterdir()),
         _root() / _PAGE,
     ]
 

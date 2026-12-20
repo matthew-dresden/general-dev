@@ -6,9 +6,9 @@ secret, no token, no password. The loader returns a frozen, typed `Profile`, or 
 Every field is required, no default is invented for one, and a key the schema does not know is a
 problem wherever it sits.
 
-Every case starts from the fixture profile (`tests/data/profiles/fixture/profile.json`), which is
-valid, and changes the one thing the case is about. The cases read the expected values from the
-document they changed, so no value is stated twice.
+Every case starts from the fixture profile (`tests/data/fixture-root/profiles/fixture/profile.json`
+with its account numbers swapped in), which is valid, and changes the one thing the case is about.
+The cases read the expected values from the document they changed, so no value is stated twice.
 """
 
 from __future__ import annotations

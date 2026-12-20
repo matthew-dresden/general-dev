@@ -198,6 +198,55 @@ def test_until_looks_at_the_calls_of_its_own_command_only(tmp_path: Path) -> Non
     assert _call(kit, "docker", "ps").stdout == "present\n"
 
 
+def test_a_rule_with_after_answers_only_once_a_call_of_the_named_command_exited_zero(
+    tmp_path: Path,
+) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("ps", stdout="present\n", after=("devcontainer", "up"))
+
+    before = _call(kit, "docker", "ps", "-aq")
+    _call(kit, "devcontainer", "up", "--workspace-folder", "x")
+    after = _call(kit, "docker", "ps", "-aq")
+
+    assert before.stdout == "", "no `up` has succeeded yet, so the rule does not apply"
+    assert after.stdout == "present\n"
+
+
+def test_after_does_not_count_a_call_that_failed(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.devcontainer.answer("up", returncode=1, until=("up",))
+    kit.docker.answer("ps", stdout="present\n", after=("devcontainer", "up"))
+
+    failed = _call(kit, "devcontainer", "up")
+    still_none = _call(kit, "docker", "ps")
+    succeeded = _call(kit, "devcontainer", "up")
+    now_there = _call(kit, "docker", "ps")
+
+    assert (failed.returncode, succeeded.returncode) == (1, 0)
+    assert still_none.stdout == "", "an `up` that exited 1 made no container"
+    assert now_there.stdout == "present\n"
+
+
+def test_after_tokens_must_appear_in_their_order(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+    kit.docker.answer("ps", stdout="present\n", after=("docker", "volume", "create"))
+
+    _call(kit, "docker", "create", "volume", "one")
+    wrong_order = _call(kit, "docker", "ps")
+    _call(kit, "docker", "volume", "create", "one")
+    right_order = _call(kit, "docker", "ps")
+
+    assert wrong_order.stdout == ""
+    assert right_order.stdout == "present\n", "a rule may name its own command too"
+
+
+def test_after_must_name_a_command_the_kit_stands_in_for(tmp_path: Path) -> None:
+    kit = StubKit(tmp_path)
+
+    with pytest.raises(ValueError, match="not one of"):
+        kit.docker.answer("ps", after=("kubectl", "apply"))
+
+
 def test_the_environment_puts_the_stand_ins_first_and_carries_nothing_else(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

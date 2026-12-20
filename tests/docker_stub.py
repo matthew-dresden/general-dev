@@ -9,7 +9,9 @@ PATH, so no run can reach a real engine, and the stand-in does these things for 
   order, and says what to print and which status to exit with. The rule written last that matches
   wins, so a case overrides what the kit already answers. A call no rule matches exits 0 and prints
   nothing. A rule may also name `until` tokens: it stops applying once an earlier call of the same
-  command held them, which is how a case says that a container exists until it is removed.
+  command held them, which is how a case says that a container exists until it is removed. It may
+  name `after` as well: it applies only once an earlier call of a command that exited 0 held the
+  tokens, which is how a case says that a container exists once `devcontainer up` has succeeded.
 - It captures what a call that reads its standard input (`exec -i`, `run -i`) was given, one capture
   per call, so a case asserts that a payload travelled on stdin and not in argv.
 - It keeps a copy of a file a call names, for a flag the case registered with `keep_file_after`
@@ -96,19 +98,37 @@ for flag in json.loads((STATE / "keep.json").read_text(encoding="utf-8")):
         name = f"file-{number}-{len(kept)}"
         (STATE / name).write_bytes(Path(argv[argv.index(flag) + 1]).read_bytes())
         kept[flag] = name
-with calls.open("a", encoding="utf-8") as log:
-    log.write(json.dumps({"argv": argv, "stdin": capture, "files": kept}) + "\\n")
-with TIMELINE.open("a", encoding="utf-8") as log:
-    log.write(json.dumps({"command": __COMMAND_NAME__, "number": number}) + "\\n")
+
+
+def succeeded(command, tokens):
+    path = STATE.parent / command / "calls.jsonl"
+    if not path.exists():
+        return False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        entry = json.loads(line)
+        if entry["returncode"] == 0 and holds(tokens, entry["argv"]):
+            return True
+    return False
+
+
+answer = {"stdout": "", "stderr": "", "returncode": 0}
 for rule in reversed(json.loads((STATE / "answers.json").read_text(encoding="utf-8"))):
     if not holds(rule["tokens"], argv):
         continue
     if rule["until"] and any(holds(rule["until"], past) for past in earlier):
         continue
-    sys.stdout.write(rule["stdout"])
-    sys.stderr.write(rule["stderr"])
-    sys.exit(rule["returncode"])
-sys.exit(0)
+    if rule["after"] and not succeeded(rule["after"][0], rule["after"][1:]):
+        continue
+    answer = rule
+    break
+with calls.open("a", encoding="utf-8") as log:
+    entry = {"argv": argv, "stdin": capture, "files": kept, "returncode": answer["returncode"]}
+    log.write(json.dumps(entry) + "\\n")
+with TIMELINE.open("a", encoding="utf-8") as log:
+    log.write(json.dumps({"command": __COMMAND_NAME__, "number": number}) + "\\n")
+sys.stdout.write(answer["stdout"])
+sys.stderr.write(answer["stderr"])
+sys.exit(answer["returncode"])
 '''
 
 
@@ -171,19 +191,29 @@ class CommandStub:
         stderr: str = "",
         returncode: int = 0,
         until: Sequence[str] = (),
+        after: Sequence[str] = (),
     ) -> None:
         """Answer every later call whose argv holds `tokens` in this order, ahead of older rules.
 
         With `until`, the rule stops applying once an earlier call of this command held those
         tokens in this order, and the older rules answer from then on. A case that says "the
         container is there until `rm -f`" writes the rule with `until=("rm", "-f")`.
+
+        With `after`, whose first word names a command of the kit and whose other words are
+        tokens, the rule applies only once an earlier call of that command exited 0 holding those
+        tokens in this order. A case that says "the container is there once `devcontainer up` has
+        succeeded" writes the rule with `after=("devcontainer", "up")`: an `up` that failed made
+        none, and the older rules answer.
         """
+        if after and after[0] not in STUBBED_COMMANDS:
+            raise ValueError(f"after names {after[0]!r}, which is not one of {STUBBED_COMMANDS}")
         path = self._state / "answers.json"
         rules: list[object] = json.loads(path.read_text(encoding="utf-8"))
         rules.append(
             {
                 "tokens": list(tokens),
                 "until": list(until),
+                "after": list(after),
                 "stdout": stdout,
                 "stderr": stderr,
                 "returncode": returncode,

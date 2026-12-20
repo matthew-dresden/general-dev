@@ -169,11 +169,10 @@ def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = No
     hands `up` is kept, since a build deletes it when it ends.
     """
     kit.docker.answer("volume", "inspect", returncode=1, stderr=NO_SUCH_VOLUME)
-    # The container exists once the build has given the Claude volume to vscode, which is the last
-    # thing it does to the engine before `devcontainer up`: a build that looks for its container
-    # afterwards finds it, and one that looks before finds none.
-    kit.docker.answer("ps", "-aq", stdout=f"{BUILT_CONTAINER}\n")
-    kit.docker.answer("ps", "-aq", until=("run", "chown"))
+    # The container exists once `devcontainer up` has succeeded: a build that looks for its
+    # container afterwards finds it, and one that looks before, or after an `up` that failed,
+    # finds none.
+    kit.docker.answer("ps", "-aq", stdout=f"{BUILT_CONTAINER}\n", after=("devcontainer", "up"))
     kit.devcontainer.answer(
         "read-configuration",
         stdout=json.dumps(base_configuration() if configuration is None else configuration) + "\n",

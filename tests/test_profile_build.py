@@ -86,11 +86,13 @@ def test_build_refuses_only_a_container_of_the_same_profile(tmp_path: Path) -> N
     build.kit.docker.answer(
         "ps", "-aq", PROJECT_FILTER, "label=devcontainer.profile=alpha", stdout="id-alpha\n"
     )
-    # Beta's container exists once its build has given the Claude volume to vscode, as in a first
-    # build (`answer_a_build`), so the push that ends the build finds it.
+    # Beta has no container until its `devcontainer up` has succeeded, as in a first build
+    # (`answer_a_build`), so the push that ends the build finds it.
     beta = (PROJECT_FILTER, "label=devcontainer.profile=beta")
-    build.kit.docker.answer("ps", "-aq", *beta, stdout=f"{BUILT_CONTAINER}\n")
-    build.kit.docker.answer("ps", "-aq", *beta, until=("run", "chown"))
+    build.kit.docker.answer("ps", "-aq", *beta)
+    build.kit.docker.answer(
+        "ps", "-aq", *beta, stdout=f"{BUILT_CONTAINER}\n", after=("devcontainer", "up")
+    )
 
     refused = build.make("build", "alpha")
     proceeded = build.make("build", "beta")

@@ -167,6 +167,21 @@ STALE: list[tuple[str, str, str]] = [
         "The only command that is not a make target is the install of the devcontainer",
         "make devcontainer-cli is a target, and the job runs it",
     ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "An empty result means the container already matches.",
+        "profile-diff prints one line that says the container matches the profile",
+    ),
+    (
+        ".agents/skills/gd-profile-apply/SKILL.md",
+        "lists a `remove` or a `change`",
+        "profile-diff marks its lines +, ~ and -, and never prints those words",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        "which also removes an orphaned workspace volume",
+        "an orphaned workspace volume is removed only with FORCE=1",
+    ),
     ("README.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-files.md", INSTALL_LINE, INSTALL_WHY),

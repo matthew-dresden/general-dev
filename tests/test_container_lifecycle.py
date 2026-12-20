@@ -21,6 +21,8 @@ What these cases pin, one target at a time:
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -33,10 +35,14 @@ from build_support import (
     Build,
     base_configuration,
     container_sh,
+    engine_changes,
+    head_of,
     remote_environment,
 )
 from conftest import _function_body
 from docker_stub import Call
+from gitfixtures import commit_text
+from profile_select_support import git
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -347,6 +353,83 @@ def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volu
 
 
 # ---------------------------------------------------------------------------
+# D21. a rebuild checks everything a build needs before it removes anything
+# ---------------------------------------------------------------------------
+
+
+def assert_nothing_was_touched(build: Build, done: subprocess.CompletedProcess[str]) -> None:
+    """The rebuild failed, and it asked the engine to create, run in or remove nothing."""
+    assert done.returncode != 0
+    assert engine_changes(build) == [], (
+        "the container, its volumes and its image are all still there"
+    )
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+
+
+def test_a_rebuild_with_no_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    shell_env = build.root / "shell.env"
+    shell_env.unlink()
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert str(shell_env) in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file, so no mode hides one")
+def test_a_rebuild_with_an_unreadable_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    (build.root / "shell.env").chmod(0)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert "shell.env" in done.stderr, done.stderr
+
+
+def test_a_rebuild_whose_configuration_cannot_be_read_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.devcontainer.answer(
+        "read-configuration", returncode=1, stderr="the configuration is broken\n"
+    )
+
+    done = build.make("rebuild")
+
+    assert_nothing_was_touched(build, done)
+    assert "could not read" in done.stderr, done.stderr
+
+
+def test_a_rebuild_of_an_unsaved_profile_is_refused_before_any_engine_call(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    commit_text(build.profiles, f"profiles/{PROFILE}/notes.txt", "unpushed\n", "a change")
+
+    done = build.make("rebuild")
+
+    assert done.returncode != 0
+    assert "not pushed" in done.stderr, done.stderr
+    assert build.timeline() == [], "the profile guard runs before the script that touches an engine"
+
+
+def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    git(build.root, "remote", "add", "origin", "https://git.example.invalid/team/general-dev.git")
+    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    git(build.root, "update-ref", f"refs/remotes/origin/{branch}", head_of(build.root))
+    environment = remote_environment(tmp_path, build.kit, build.profiles, "ec2", build.python)
+
+    done = container_sh(build.root, "rebuild", environment)
+
+    assert_nothing_was_touched(build, done)
+    assert "no git credentials" in done.stderr, done.stderr
+
+
+# ---------------------------------------------------------------------------
 # 12. clean removes both, and says so
 # ---------------------------------------------------------------------------
 
@@ -407,19 +490,6 @@ def test_orphan_workspace_volume_is_the_profile_volume(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # 14b. a volume with no container is removed only when nothing in it can be lost
 # ---------------------------------------------------------------------------
-
-
-def engine_changes(build: Build) -> list[str]:
-    """What the run did to the engine that creates, starts, runs in or removes anything."""
-    changes = []
-    for line in stages(build):
-        words = line.split()
-        if words[0] in {"rm", "rmi", "run", "start", "stop", "restart"} or words[:2] in (
-            ["volume", "rm"],
-            ["volume", "create"],
-        ):
-            changes.append(line)
-    return changes
 
 
 @pytest.mark.parametrize("target", ["clean", "rebuild"])

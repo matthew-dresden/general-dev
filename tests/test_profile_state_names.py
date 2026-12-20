@@ -1,0 +1,212 @@
+"""A name read out of a container is printed only when it is a GitHub user name.
+
+A line of `~/.git-credentials` is `https://<user>:<password>@<host>`, and the collector reads the
+user part as the name of an account. The push writes a real user name there, but a person or
+another tool can leave the older form that puts a token in the user part
+(`https://<token>:x-oauth-basic@github.com`), and `make profile-diff` and `make verify-container`
+run exactly then: before the first push, and against a container someone has been in. So a user
+part that is not a GitHub user name is never printed. The state holds the word `(unrecognized)` in
+its place, and so does every report built from the state: the diff, the verify output and the
+state itself.
+
+The container is a folder and the collector is the real script (`profile_push_support`). Every
+credential-shaped value is generated for the run, so no source file holds one.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Iterator
+
+import pytest
+from gd_kit.profile import Profile
+from profile_push_support import (
+    FakeContainer,
+    a_container,
+    a_mac,
+    module,
+    profile_of,
+    push_profile,
+    sentinel,
+    verify_profile,
+)
+from profile_support import TEMPLATES
+
+UNRECOGNIZED = "(unrecognized)"
+UNDECLARED_SECTION = "git.accounts"
+GITHUB_MAX_NAME = 39
+
+
+def _token(prefix: str, length: int) -> str:
+    """`prefix` and `length` more characters, generated for this run."""
+    body = ""
+    while len(body) < length:
+        body += uuid.uuid4().hex
+    return prefix + body[:length]
+
+
+def _github_pat() -> str:
+    """The shape of a fine-grained token: a prefix, 22 characters, an underscore and 59."""
+    return _token("github_pat_", 22) + "_" + _token("", 59)
+
+
+# The shapes a token takes when it is put in the user position, and the value of each.
+TOKEN_SHAPES: dict[str, Callable[[], str]] = {
+    "ghp": lambda: _token("ghp_", 36),
+    "gho": lambda: _token("gho_", 36),
+    "ghs": lambda: _token("ghs_", 36),
+    "github_pat": _github_pat,
+    "classic-hex": lambda: _token("", 40),
+}
+
+# User parts that are not a GitHub user name for a reason other than a token's shape: empty, a
+# character outside letters, digits and hyphens, a hyphen at either end or twice in a row, and one
+# character more than the longest name.
+NOT_A_NAME = {
+    "empty": "",
+    "space": "has space",
+    "tab": "has\ttab",
+    "dot": "dotted.name",
+    "leading-hyphen": "-leading",
+    "trailing-hyphen": "trailing-",
+    "double-hyphen": "double--hyphen",
+    "non-ascii": "na\u00efve",
+    "forty-characters": "a" * (GITHUB_MAX_NAME + 1),
+}
+
+# User parts that are a GitHub user name and still print: a plain one, the longest, one with
+# single hyphens, and an enterprise managed user's, which ends in an underscore and a code.
+A_NAME = {
+    "plain": "old-user",
+    "longest": "a" * GITHUB_MAX_NAME,
+    "hyphens": "a-b-c",
+    "digits": "user42",
+    "enterprise-managed": "octo-cat_acme",
+}
+
+
+@pytest.fixture(scope="module")
+def _pushed_once(tmp_path_factory: pytest.TempPathFactory) -> tuple[Profile, FakeContainer]:
+    """A container the fixture profile was pushed into, with a Mac's worth of values behind it.
+
+    One push serves the module: each case adds a line to the credentials file and the fixture
+    below puts the file back as the push wrote it.
+    """
+    profile = profile_of()
+    mac, values = a_mac()
+    container = a_container(tmp_path_factory.mktemp("container"), values)
+    push_profile(profile, container, mac)
+    return profile, container
+
+
+@pytest.fixture
+def pushed(
+    _pushed_once: tuple[Profile, FakeContainer],
+) -> Iterator[tuple[Profile, FakeContainer]]:
+    profile, container = _pushed_once
+    written = container.read(".git-credentials")
+    yield profile, container
+    container.write(".git-credentials", written)
+
+
+def _with_credential_line(container: FakeContainer, user: str) -> str:
+    """The container's credentials file with one more line for `user`, and that line's password."""
+    password = sentinel("credential-password")
+    line = f"https://{user}:{password}@github.com\n"
+    container.write(".git-credentials", container.read(".git-credentials") + line)
+    return password
+
+
+def _diff_text(profile: Profile, container: FakeContainer) -> str:
+    push = module("profile_push")
+    difference = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
+    return "\n".join(push.diff_lines(profile.name, difference))
+
+
+def _verify_text(profile: Profile, container: FakeContainer) -> str:
+    return "\n".join(verify_profile(profile, container).lines())
+
+
+def _state_text(profile: Profile, container: FakeContainer) -> str:
+    push = module("profile_push")
+    settings = push.settings_for(profile, TEMPLATES)
+    return repr(module("profile_state").collect(profile, container, settings))
+
+
+@pytest.mark.parametrize("shape", sorted(TOKEN_SHAPES))
+def test_a_token_in_the_user_position_is_in_no_report(
+    pushed: tuple[Profile, FakeContainer], shape: str
+) -> None:
+    profile, container = pushed
+    token = TOKEN_SHAPES[shape]()
+    password = _with_credential_line(container, token)
+
+    reports = {
+        "profile-diff": _diff_text(profile, container),
+        "verify-container": _verify_text(profile, container),
+        "state": _state_text(profile, container),
+    }
+
+    for report, text in reports.items():
+        assert token not in text, f"the {report} output holds the token"
+        assert password not in text, f"the {report} output holds the password"
+    assert f"- {UNDECLARED_SECTION} {UNRECOGNIZED}" in reports["profile-diff"].splitlines()
+    assert (
+        f"FAIL {UNDECLARED_SECTION} {UNRECOGNIZED}: is in the container and the profile does not "
+        "declare it"
+    ) in reports["verify-container"].splitlines()
+
+
+@pytest.mark.parametrize("label", sorted(NOT_A_NAME))
+def test_a_user_part_that_is_not_a_user_name_is_not_printed(
+    pushed: tuple[Profile, FakeContainer], label: str
+) -> None:
+    profile, container = pushed
+    user = NOT_A_NAME[label]
+    password = _with_credential_line(container, user)
+
+    diff_text = _diff_text(profile, container)
+    verify_text = _verify_text(profile, container)
+
+    assert f"- {UNDECLARED_SECTION} {UNRECOGNIZED}" in diff_text.splitlines()
+    assert f"FAIL {UNDECLARED_SECTION} {UNRECOGNIZED}: " in verify_text
+    for text in (diff_text, verify_text):
+        assert password not in text
+        if user.strip():
+            assert user not in text
+
+
+@pytest.mark.parametrize("label", sorted(A_NAME))
+def test_a_user_name_still_prints_and_its_password_does_not(
+    pushed: tuple[Profile, FakeContainer], label: str
+) -> None:
+    profile, container = pushed
+    user = A_NAME[label]
+    password = _with_credential_line(container, user)
+
+    diff_text = _diff_text(profile, container)
+    verify_text = _verify_text(profile, container)
+
+    assert f"- {UNDECLARED_SECTION} {user}" in diff_text.splitlines()
+    assert f"FAIL {UNDECLARED_SECTION} {user}: " in verify_text
+    assert UNRECOGNIZED not in diff_text + verify_text
+    assert password not in diff_text + verify_text
+
+
+def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
+    pushed: tuple[Profile, FakeContainer],
+) -> None:
+    profile, container = pushed
+    first = TOKEN_SHAPES["ghp"]()
+    second = TOKEN_SHAPES["ghs"]()
+    _with_credential_line(container, first)
+    _with_credential_line(container, second)
+    _with_credential_line(container, "old-user")
+
+    state = module("profile_state").collect(
+        profile, container, module("profile_push").settings_for(profile, TEMPLATES)
+    )
+
+    assert state.git_accounts == {"personal-user", "work-user", "old-user", UNRECOGNIZED}
+    assert first not in repr(state)
+    assert second not in repr(state)

@@ -782,6 +782,68 @@ def test_a_branch_that_a_tag_is_named_like_and_that_is_pushed_has_its_own_upstre
     assert guarded.returncode == 0, guarded.stdout + guarded.stderr
 
 
+def test_a_checkout_on_a_detached_head_is_seeded_and_the_clone_is_detached_there(
+    tmp_path: Path,
+) -> None:
+    """A pull request is checked out by `actions/checkout` as a commit on no branch, which is the
+    checkout the integration workflow builds from. The seed reads a branch from HEAD, and there is
+    none: it must carry on, and it must not give the clone a branch it never had."""
+    build = Build(tmp_path)
+    _with_origin(build)
+    git(build.root, "checkout", "-q", "--detach")
+    detached_commit = commit_text(build.root, "work/pull.txt", "a merge commit\n", "pull request")
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert head_of(cloned) == detached_commit
+    on_a_branch = subprocess.run(
+        ["git", "-C", str(cloned), "symbolic-ref", "--quiet", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=command_timeout(),
+    )
+    assert on_a_branch.returncode != 0, "the clone is on a detached HEAD, as the checkout is"
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 1, "a commit that no branch and no remote holds is work"
+    assert "HEAD is detached and holds 1 commit(s)" in guarded.stdout, guarded.stdout
+
+
+def test_a_pushed_branch_with_a_slash_in_its_name_keeps_its_upstream(tmp_path: Path) -> None:
+    """The upstream is the whole name after `refs/heads/`, slash included."""
+    build = Build(tmp_path)
+    slashed = "feature/pushed-slash"
+    git(build.root, "branch", "--move", slashed)
+    _, branch, _ = _with_origin(build)
+    assert branch == slashed
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, branch) == f"origin/{branch}", git(cloned, "branch", "-vv")
+    assert f"[origin/{branch}]" in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
+def test_a_branch_with_a_remote_and_no_merge_has_no_upstream(tmp_path: Path) -> None:
+    """`branch.<b>.remote` is origin and `branch.<b>.merge` is not set, so the checkout's branch
+    follows no branch of origin, and the clone must not invent one of its own name, although the
+    remote-tracking ref of that name is there."""
+    build = Build(tmp_path)
+    _, branch, _ = _with_origin(build)
+    git(build.root, "config", "--unset", f"branch.{branch}.merge")
+    assert git(build.root, "config", "--get", f"branch.{branch}.remote").strip() == "origin"
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert git(cloned, "rev-parse", "--verify", f"refs/remotes/origin/{branch}").strip()
+    assert _upstream_of(cloned, branch) is None, git(cloned, "branch", "-vv")
+    assert "[" not in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 1, "a branch that follows nothing is work that is nowhere else"
+    assert f"branch {branch} has no upstream" in guarded.stdout, guarded.stdout
+
+
 def _tracking_a_ref_the_clone_cannot_hold(build: Build, branch: str) -> None:
     """The checkout's branch names an upstream on origin whose remote-tracking ref is gone."""
     git(build.root, "update-ref", "-d", f"refs/remotes/origin/{branch}")

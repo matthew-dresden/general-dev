@@ -819,7 +819,7 @@ SEED
 rdc_seed_volume() {
   local volume="$1" url
   if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_die "volume '${volume}' already exists. Run '$(rdc_make clean)' first, or '$(rdc_make rebuild)' to do both."
+    rd_die "volume '${volume}' already exists with no container using it, so the unpushed-work guard cannot look in it. To remove it anyway: '$(rdc_make clean) FORCE=1', or '$(rdc_make rebuild) FORCE=1' to do both."
   fi
   url="$(rdc_origin_url)"
   if [ "$(rdc_backend)" = "remote" ]; then
@@ -1425,25 +1425,88 @@ rdc_clean_one() {
   rd_ok "torn down ${name}; volumes removed:${removed:- none}; kept:${held:- none}, with the shared volumes (${SHARED_VOLUMES}) and the VS Code server cache${image_note}"
 }
 
-# Removes a volume a container no longer holds, when it exists.
-rdc_remove_orphan_volume() {
-  local volume="$1" what="$2"
-  if docker volume inspect "$volume" > /dev/null 2>&1; then
-    rd_log "removing orphaned ${what} volume ${volume}"
-    rd_docker volume rm "$volume" > /dev/null
+# Refuses to go on when `volume` exists and its `devcontainer.persist` label is not `expected` (empty
+# for a volume that carries none). A volume found by a name is taken for the profile's only when it
+# says it is, so one that belongs to something else is never removed for it, whatever FORCE says.
+rdc_require_persist_label() {
+  local volume="$1" what="$2" expected="$3" label found wanted
+  docker volume inspect "$volume" > /dev/null 2>&1 || return 0
+  label="$(rdc_persist_label "$volume")"
+  if [ "$label" = "$expected" ]; then
+    return 0
+  fi
+  found="no ${PERSIST_LABEL_KEY} label"
+  [ -z "$label" ] || found="${PERSIST_LABEL_KEY}=${label}"
+  wanted="no ${PERSIST_LABEL_KEY} label"
+  [ -z "$expected" ] || wanted="${PERSIST_LABEL_KEY}=${expected}"
+  rd_fail "Volume '${volume}' is not the ${what} volume of profile '${PROFILE:-<none>}', so it is not removed" \
+    "It carries ${found}, and a ${what} volume carries ${wanted}. A volume that belongs to something" \
+    "else, another profile whose name makes the same volume name or one made by hand, is never" \
+    "removed for this profile, and FORCE=1 does not change that." \
+    "" \
+    "Look at it:  ${RD_BOLD}docker volume inspect ${volume}${RD_RESET}" \
+    "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"
+}
+
+# What a profile left behind when its container is gone: its workspace volume, and the Claude state
+# volume for a clean. $1 is `keep` or `remove`, as in rdc_clean_one, and $2 is the make target that
+# asked, which a refusal names.
+#
+# The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
+# volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
+# removed only with FORCE=1 (decision D19). The Claude volume holds only the login, so a clean takes
+# it unasked. Every check comes before the first removal, so a refusal leaves both volumes as they
+# were.
+rdc_remove_orphans() {
+  local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
+  if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
+    workspace_held=1
+  fi
+  if [ "$persist" = "remove" ] && docker volume inspect "$CLAUDE_VOLUME" > /dev/null 2>&1; then
+    claude_held=1
+  fi
+
+  if [ "$workspace_held" -eq 1 ]; then
+    rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
+  fi
+  if [ "$claude_held" -eq 1 ]; then
+    rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+  fi
+  if [ "$workspace_held" -eq 1 ] && [ "${FORCE:-0}" != "1" ]; then
+    rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
+      "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \
+      "looked at what this volume holds. It is the clone of your checkout and whatever was committed" \
+      "or changed in it, which may exist nowhere else, so it is not removed unasked." \
+      "" \
+      "Remove it anyway, without the guard:  ${RD_BOLD}$(rdc_make "$target") FORCE=1${RD_RESET}"
+  fi
+
+  if [ "$workspace_held" -eq 1 ]; then
+    rd_log "removing orphaned workspace volume ${WORKSPACE_VOLUME}, FORCE=1 skipped the unpushed-work guard"
+    rd_docker volume rm "$WORKSPACE_VOLUME" > /dev/null
+    removed+=" ${WORKSPACE_VOLUME}"
+  fi
+  if [ "$claude_held" -eq 1 ]; then
+    rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds only the login"
+    rd_docker volume rm "$CLAUDE_VOLUME" > /dev/null
+    removed+=" ${CLAUDE_VOLUME}"
+  fi
+  if [ -z "$removed" ]; then
+    rd_ok "nothing left to remove"
+  else
+    rd_ok "removed the orphaned volumes:${removed}"
   fi
 }
 
 # The teardown of the selected container, or of the volumes it left when there is none. $1 is `keep`
 # or `remove`, as in rdc_clean_one: it decides whether the profile's Claude state volume is taken.
+# $2 is the make target that asked.
 rdc_clean() {
-  local persist="$1" existing
+  local persist="$1" target="$2" existing
   existing="$(rdc_container_ids)"
   if [ "${RDC_ALL:-0}" != "1" ] && [ -z "$existing" ]; then
     rd_log "no container for profile '${PROFILE:-<none>}'"
-    rdc_remove_orphan_volume "$WORKSPACE_VOLUME" workspace
-    [ "$persist" = "keep" ] || rdc_remove_orphan_volume "$CLAUDE_VOLUME" "Claude state"
-    rd_ok "nothing left to remove"
+    rdc_remove_orphans "$persist" "$target"
     return 0
   fi
   rdc_for_each_selected rdc_clean_one "$persist"
@@ -1454,7 +1517,7 @@ rdc_rebuild() {
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
   fi
-  rdc_clean keep
+  rdc_clean keep rebuild
   rdc_build
 }
 
@@ -1591,7 +1654,7 @@ case "$RDC_COMMAND" in
   push-creds) rdc_require_docker && rdc_push_profile ;;
   verify) rdc_require_docker && rdc_verify_container ;;
   profile-diff) rdc_require_docker && rdc_profile_diff ;;
-  clean) rdc_require_docker && rdc_clean remove ;;
+  clean) rdc_require_docker && rdc_clean remove clean ;;
   rebuild) rdc_require_docker && rdc_rebuild ;;
   *) rd_die "usage: $(basename "$0") <up|exec|status|start|stop|restart|reopen|vscode-server|check|build|push-creds|verify|profile-diff|clean|rebuild>" ;;
 esac

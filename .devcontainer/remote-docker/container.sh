@@ -498,7 +498,7 @@ rdc_build_prereqs() {
     rdc_require_branch_on_origin
   fi
 
-  local dirty_config
+  local dirty_config origin
   dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
   if [ -n "$dirty_config" ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail ".devcontainer has uncommitted changes" \
@@ -510,6 +510,32 @@ rdc_build_prereqs() {
       "Commit it (and push it, for a remote engine), or build deliberately anyway:" \
       "  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
   fi
+
+  # What the build seeds, and what it clones with, is read here and not once the first volume
+  # exists: a build that finds either missing after it made a volume has a volume to clean up, and
+  # a rebuild that finds it after the removal has nothing to build from (decision D21). The
+  # engines whose container bootstraps shell.env from a store are given none.
+  if [ "$(rdc_backend)" != "remote" ] || [ "$(rd_engine_kind)" = "ssh" ]; then
+    rdc_require_shell_env
+  fi
+  if [ "$(rdc_backend)" = "remote" ]; then
+    origin="$(rdc_origin_url)"
+    [ -n "$origin" ] || rdc_refuse_no_origin
+    rdc_origin_credentials "$origin" > /dev/null
+  fi
+}
+
+# The shell.env the build seeds into the workspace volume, read before any volume is made.
+rdc_require_shell_env() {
+  if [ -f "$SHELL_ENV_SOURCE" ] && [ -r "$SHELL_ENV_SOURCE" ]; then
+    return 0
+  fi
+  rd_fail "shell.env is not readable at ${SHELL_ENV_SOURCE}" \
+    "The container starts from the copy of this file that is seeded into its workspace volume, so a" \
+    "build that cannot read it would make a volume, fill it and then stop." \
+    "" \
+    "Create it from the committed example:" \
+    "  ${RD_BOLD}make init${RD_RESET}"
 }
 
 rdc_ensure_secrets_current() {
@@ -613,8 +639,13 @@ rdc_remote_host() {
 # on its FIRST '=' only; field splitting on '=' would truncate a username or
 # password that itself carries '='.
 rdc_git_credentials() {
-  printf 'url=%s\n\n' "$1" \
-    | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null \
+  # `git credential fill` exits non-zero when no helper holds a credential and it may not prompt,
+  # which is the answer "nothing is stored" and not a failure of this function: its caller refuses
+  # with the message that says what to do. Read into a variable, a pipeline that ended on git's
+  # status would end the whole script silently instead.
+  local answer
+  answer="$(printf 'url=%s\n\n' "$1" | GIT_TERMINAL_PROMPT=0 git credential fill 2> /dev/null)" || return 0
+  printf '%s\n' "$answer" \
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
@@ -757,21 +788,34 @@ SEED
   }
 }
 
+rdc_refuse_no_origin() {
+  rd_fail "This checkout has no origin remote" \
+    "A remote engine builds by cloning origin, since the machine it runs on cannot read this" \
+    "checkout, so there is nothing to clone." \
+    "" \
+    "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
+}
+
+# This machine's credential for origin, as two lines (user, then secret), for a remote engine's
+# clone. The clone runs on the engine and cannot prompt, so a credential this machine does not hold
+# is a refusal, and it is asked for before a build makes a volume or a rebuild removes one.
+rdc_origin_credentials() {
+  local url="$1" creds
+  creds="$(rdc_git_credentials "$url")"
+  [ -n "$creds" ] || rd_die \
+    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry."
+  printf '%s\n' "$creds"
+}
+
 # A remote engine clones origin, as the machine it runs on cannot read this checkout. The clone
 # runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
 # reaches the seed container as the standard input of the run, not as an argument.
 rdc_seed_clone_from_origin() {
   local volume="$1" url="$2" branch host creds git_user git_secret
-  [ -n "$url" ] || rd_fail "This checkout has no origin remote" \
-    "A remote engine builds by cloning origin, since the machine it runs on cannot read this" \
-    "checkout, so there is nothing to clone." \
-    "" \
-    "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
+  [ -n "$url" ] || rdc_refuse_no_origin
   branch="$(rdc_current_branch)"
   host="$(rdc_remote_host "$url")"
-  creds="$(rdc_git_credentials "$url")"
-  [ -n "$creds" ] || rd_die \
-    "no git credentials for ${host}. The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to ${host}), then retry."
+  creds="$(rdc_origin_credentials "$url")"
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
 
@@ -812,15 +856,21 @@ SEED
   }
 }
 
-# The one seed of a workspace volume, on every engine: the checkout cloned into it from where the
-# engine can read it (this machine's checkout for the local engine, origin for a remote one), and
-# what the container is told besides (rdc_seed_environment). A volume that exists is refused, as
-# whatever it holds was not made by this seed.
-rdc_seed_volume() {
-  local volume="$1" url
+# A workspace volume that exists is refused, as whatever it holds was not made by this build's seed.
+# It is asked before the first volume is made (decision D21). The guard cannot have looked in it: it
+# runs in a container, and a build is refused a container that exists.
+rdc_require_no_workspace_volume() {
+  local volume="$WORKSPACE_VOLUME"
   if docker volume inspect "$volume" > /dev/null 2>&1; then
     rd_die "volume '${volume}' already exists with no container using it, so the unpushed-work guard cannot look in it. To remove it anyway: '$(rdc_make clean) FORCE=1', or '$(rdc_make rebuild) FORCE=1' to do both."
   fi
+}
+
+# The one seed of a workspace volume, on every engine: the checkout cloned into it from where the
+# engine can read it (this machine's checkout for the local engine, origin for a remote one), and
+# what the container is told besides (rdc_seed_environment).
+rdc_seed_volume() {
+  local volume="$1" url
   url="$(rdc_origin_url)"
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_seed_clone_from_origin "$volume" "$url"
@@ -871,8 +921,11 @@ rdc_override_engine_kind() {
 # What the container is built from on every engine: the configuration of this checkout, resolved
 # by the devcontainer CLI, with the profile's workspace volume, names, labels and environment laid
 # over it (devcontainer_config.override_config). It is a temporary file, removed when the script
-# ends.
+# ends. It is made once per run, before anything is created or removed: a rebuild makes it ahead of
+# its teardown and the build that follows finds it made, so a configuration that cannot be read
+# stops the run while there is still nothing to clean up (decision D21).
 rdc_write_override_config() {
+  [ -z "$RDC_OVERRIDE_CONFIG" ] || return 0
   local kind resolved
   kind="$(rdc_override_engine_kind)"
   local settings=(
@@ -1341,6 +1394,8 @@ rdc_build() {
     "Replace it:            ${RD_BOLD}$(rdc_make rebuild)${RD_RESET}" \
     "Use the existing one:  ${RD_BOLD}$(rdc_make up)${RD_RESET}" \
     "See what is there:     ${RD_BOLD}make status${RD_RESET}"
+  rdc_require_no_workspace_volume
+  rdc_write_override_config
 
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
@@ -1349,9 +1404,10 @@ rdc_build() {
     rd_log "backend: local (context '$(docker context show)'), workspace cloned from ${REPO_ROOT} into volume '${WORKSPACE_VOLUME}'"
   fi
 
-  rdc_seed_volume "$WORKSPACE_VOLUME"
+  # The Claude volume first: it is kept when a build fails, so a failure to prepare it leaves
+  # nothing the retry is refused for, and the workspace volume is made only once the rest is ready.
   rdc_ensure_claude_volume
-  rdc_write_override_config
+  rdc_seed_volume "$WORKSPACE_VOLUME"
 
   rd_log "building, this runs the image build and postCreate, and will take a while"
   local flags=() flag
@@ -1512,8 +1568,12 @@ rdc_clean() {
   rdc_for_each_selected rdc_clean_one "$persist"
 }
 
+# Everything the build that follows needs is checked before the first thing is removed: the tools,
+# the files, the credential and the configuration (decision D21). The teardown refuses on its own
+# account too (the unpushed-work guard, an orphaned workspace volume), and does so before it removes.
 rdc_rebuild() {
   rdc_build_prereqs
+  rdc_write_override_config
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
   fi

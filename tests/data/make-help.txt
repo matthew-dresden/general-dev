@@ -130,7 +130,8 @@ PREREQUISITES
 TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
-  build and rebuild       devcontainer CLI, git, jq, python3      make devcontainer-cli
+  build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
+  up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
   lint                    uv                                      brew install uv
   test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
 

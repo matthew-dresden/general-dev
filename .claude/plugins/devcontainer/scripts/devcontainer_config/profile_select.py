@@ -95,6 +95,12 @@ UNREACHABLE = "unreachable"
 # The names a commit is printed as: SHA-1 or SHA-256, in lower-case hexadecimal.
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
+# What `git log` is told so that the settings of the person who runs it do not change what it
+# prints: the verdict on a signed commit (`log.showSignature`), the names that point at a commit
+# (`log.decorate`) and color (`color.ui`). The command line outranks the configuration. A command
+# that only names a commit is plumbing (`rev-list`), which reads none of them.
+_PLAIN_LOG = ("--no-show-signature", "--no-decorate", "--no-color")
+
 
 class ProfileSelectError(RuntimeError):
     """The selection cannot be used. The message says what is wrong and how to fix it."""
@@ -423,7 +429,7 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
             + way_out
         )
     _refuse_a_file_that_is_not_the_committed_one(runner, root, name)
-    ahead = _git(runner, root, "log", "--oneline", "@{upstream}..HEAD", "--", pathspec)
+    ahead = _git(runner, root, "log", "--oneline", *_PLAIN_LOG, "@{upstream}..HEAD", "--", pathspec)
     if ahead.returncode != 0:
         raise ProfileSelectError(
             f"ERROR: cannot tell whether the commits of {pathspec} are pushed\n"
@@ -449,7 +455,7 @@ def _profile_commit(runner: Runner, root: Path, name: str) -> str:
         ProfileSelectError: git cannot answer, or no commit touched the folder.
     """
     pathspec = f"{PROFILES_FOLDER}/{name}/"
-    last = _git(runner, root, "log", "-1", "--format=%H", "--", pathspec)
+    last = _git(runner, root, "rev-list", "-1", "HEAD", "--", pathspec)
     commit = last.stdout.strip()
     if last.returncode != 0:
         raise ProfileSelectError(

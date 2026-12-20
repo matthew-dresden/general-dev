@@ -243,10 +243,10 @@ class FakeGit:
 
     Each command is `git -C <profiles dir> <words>`. The answer is chosen by the first word, and
     for `rev-parse` and `log` by the second, so a case sets only what it is about: `ahead` is the
-    `log` of the commits that are not pushed, and `commit` the `log -1` that names the last commit
-    of the profile's folder. A command with no answer, or one that does not start `git -C`, is a
-    test-authoring bug and fails the case instead of being answered with a default. `calls` holds
-    the words after the directory, in order.
+    `log` of the commits that are not pushed, and `commit` the `rev-list -1` that names the last
+    commit of the profile's folder. A command with no answer, or one that does not start
+    `git -C`, is a test-authoring bug and fails the case instead of being answered with a
+    default. `calls` holds the words after the directory, in order.
     """
 
     def __init__(
@@ -269,7 +269,7 @@ class FakeGit:
             "hash-object": held or completed(BLOB),
             "status": status or completed(""),
             "log --oneline": ahead or completed(""),
-            "log -1": commit or completed(f"{'a' * 40}\n"),
+            "rev-list": commit or completed(f"{'a' * 40}\n"),
             "tag": tags or completed(""),
             "symbolic-ref": branch or completed("refs/heads/main\n"),
         }

@@ -179,8 +179,22 @@ def _exists(repository: str, ref: str) -> bool:
 
 
 def _in_no_remote_ref(repository: str, *tips: str, also_not: Sequence[str] = ()) -> list[str]:
-    """One line for each commit of `tips` that no remote ref, and no `also_not`, holds."""
-    done = _git(repository, "log", "--format=%h %s", *tips, "--not", "--remotes", *also_not)
+    """One line for each commit of `tips` that no remote ref, and no `also_not`, holds.
+
+    The lines are counted, so `--no-show-signature` is on the command line: a repository whose
+    `log.showSignature` is set, as VS Code copies it from the host into a container, would
+    otherwise print the verdict on each signed commit as lines of its own.
+    """
+    done = _git(
+        repository,
+        "log",
+        "--no-show-signature",
+        "--format=%h %s",
+        *tips,
+        "--not",
+        "--remotes",
+        *also_not,
+    )
     return done.stdout.splitlines()
 
 

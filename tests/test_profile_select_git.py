@@ -77,8 +77,10 @@ def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) ->
     assert COMMIT in command, "the tags asked for are the ones on the profile's commit"
     assert "HEAD" not in command
     assert "profiles/demo/v*" in command
-    (last,) = tagged.ran("log")
-    assert last[-2:] == ("--", "profiles/demo/"), "the commit is the folder's last, not HEAD"
+    (last,) = tagged.ran("rev-list")
+    assert last == ("rev-list", "-1", "HEAD", "--", "profiles/demo/"), (
+        "the commit is the folder's last, named by plumbing that no setting changes"
+    )
     assert tagged.directories == [str(root)] * len(tagged.calls)
 
 

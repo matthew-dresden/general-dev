@@ -552,7 +552,9 @@ and no value is ever on its command line.
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
-  fails when any check failed.
+  fails when any check failed. A credential file whose user part is not a
+  GitHub user name fails as `git.accounts (unrecognized)`, since the container
+  holds an account the profile does not declare.
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
   section and name and nothing else, and changes nothing. A toggle that needs a

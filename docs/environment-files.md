@@ -115,7 +115,8 @@ provisioning if wrong:
 - `BASH_ENV` points at the **in-container** path
   (`/workspaces/general-dev/shell.env`, the same path in every container), not
   a host path; the same file is at a different location depending on which side
-  reads it.
+  reads it. `shell.env.example` already holds that literal, whatever the
+  checkout's folder is called, so there is nothing to fill in.
 
 ## Host differences
 

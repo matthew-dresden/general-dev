@@ -20,11 +20,13 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
 from devcontainer_config import hostcreds, secrets
+from gd_kit.profile.redaction import credential_kind
 from gd_kit.profile.validate import name_problems
 from gd_kit.secrets_scan import SecretScanError
 from gitfixtures import generated_root, init_repo, run_cli
@@ -118,7 +120,7 @@ def test_a_folder_whose_name_a_profile_cannot_have_fails_the_scan_naming_it_and_
     message = str(raised.value)
     assert f"profiles/{folder}" in message
     assert name_problems(folder)[0] in message
-    assert "Rename the folder" in message
+    assert "Rename each folder to a name a profile can have, or move it out of profiles/" in message
 
 
 def test_every_such_folder_is_named_in_the_one_failure(tmp_path: Path) -> None:
@@ -209,3 +211,23 @@ def test_a_folder_that_cannot_be_looked_into_fails_the_scan_naming_it(
     assert "profiles/Mixed" in message
     assert "cannot be read" in message
     assert PROFILES_DIR in message
+
+
+def test_a_folder_named_like_a_credential_or_with_a_line_break_is_not_printed_as_it_is(
+    tmp_path: Path,
+) -> None:
+    """The folder name is a person's choice, and the report goes to a terminal and a CI log: a name
+    that looks like a token is withheld, and one with a line break cannot add a line to it."""
+    token = "ghp_" + uuid.uuid4().hex[:32] + uuid.uuid4().hex[:4]
+    assert credential_kind(token) is not None, "the case needs a name that looks like a token"
+    planted = "work\nERROR: planted line"
+    repository = _repository_with(tmp_path, token, planted)
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    message = str(raised.value)
+    assert token not in message
+    assert "profiles/<redacted>" in message
+    assert "\nERROR: planted line" not in message
+    assert "work\\nERROR: planted line" in message

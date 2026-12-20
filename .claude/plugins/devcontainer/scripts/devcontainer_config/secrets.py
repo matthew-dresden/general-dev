@@ -26,9 +26,10 @@ the developer's gitignored `shell.env` from disk. `profile_secret_values` reads 
 `GD_PROFILES_DIR` and resolves the keychain secrets each declares live from this machine, on the
 machine the scan runs on, each item once however many profiles declare it. When the variable is not
 set no profile is read, nothing is asked of the keychain, and the report says `0 profiles`. A
-profile that is not valid, a profile whose secrets cannot be read as credentials, and a profiles
-folder that cannot be read fail the scan, naming the profile or the variable: those are structure,
-as a malformed manifest was. A declared secret the keychain cannot give, or gives blank, does not
+profile that is not valid, a profile whose secrets cannot be read as credentials, a folder that
+holds a `profile.json` under a name the schema refuses, and a profiles folder that cannot be read
+fail the scan, naming the profile, the folder or the variable: those are structure, as a malformed
+manifest was. A declared secret the keychain cannot give, or gives blank, does not
 fail it. It is skipped and recorded by its label `<profile>/<NAME>` only, because a scan's
 availability must not depend on live credentials (an item not stored yet, on a second machine or
 before `make creds-init PROFILE=<name>`, must not block every commit), and the report line names
@@ -48,11 +49,14 @@ counts and its findings.
 from __future__ import annotations
 
 import os
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
 from gd_kit.gitcmd import run_git
 from gd_kit.profile import Profile, ProfileError, load_profile
+from gd_kit.profile.redaction import credential_kind, quoted
+from gd_kit.profile.validate import name_problems
 from gd_kit.secrets_scan import (
     Detector,
     RangeScan,
@@ -458,12 +462,54 @@ class ProfileSecrets:
     unavailable_names: tuple[str, ...]
 
 
+def _folder_label(name: str) -> str:
+    """`profiles/<name>`, with a name that holds a character that does not print, or that looks
+    like a credential, quoted or withheld as every message of a profile quotes one."""
+    shown = name if name.isprintable() and credential_kind(name) is None else quoted(name)
+    return f"{profile_select.PROFILES_FOLDER}/{shown}"
+
+
+def _folders_a_profile_cannot_be(root: Path, usable: Collection[str]) -> list[str]:
+    """One message for each folder of `root`'s `profiles` that holds a `profile.json` and is not
+    one of the `usable` profiles: the folders `known_profiles` leaves out for their names.
+
+    A folder with such a name was listed and scanned before the schema refused it, and one with an
+    upper-case letter never was, so a secret only that profile declares is not compared and the
+    report says nothing of it. The message says what the schema says of the name.
+
+    Raises:
+        SecretScanError: a folder cannot be looked into, so whether it holds a profile is unknown.
+    """
+    folder = root / profile_select.PROFILES_FOLDER
+    refused: list[str] = []
+    for name in sorted(entry.name for entry in folder.iterdir()):
+        if name in usable:
+            continue
+        try:
+            holds_a_profile = (folder / name / profile_select.PROFILE_FILENAME).is_file()
+        except OSError as exc:
+            raise SecretScanError(
+                f"ERROR: {_folder_label(name)} cannot be read, so the scan cannot tell whether it "
+                f"holds a profile: {exc.strerror or type(exc).__name__}\n"
+                "Make the folder readable, or move it out of the repository "
+                f"{profile_select.PROFILES_DIR_ENV} names, then retry."
+            ) from exc
+        if holds_a_profile:
+            problems = "\n".join(name_problems(name))
+            refused.append(
+                f"ERROR: {_folder_label(name)} holds a {profile_select.PROFILE_FILENAME}, but its "
+                f"name cannot be a profile's, so its secrets cannot be checked for\n{problems}"
+            )
+    return refused
+
+
 def _profiles_under(profiles_dir: str) -> list[Profile]:
     """Every profile `profiles_dir` holds, each loaded and valid.
 
     Raises:
-        SecretScanError: the folder cannot be read as a profiles repository, or a profile in it is
-            not valid, naming the variable or the profile.
+        SecretScanError: the folder cannot be read as a profiles repository, a folder holds a
+            profile under a name the schema refuses, or a profile in it is not valid, naming the
+            variable, the folder or the profile.
     """
     try:
         names = profile_select.known_profiles(profiles_dir)
@@ -475,6 +521,12 @@ def _profiles_under(profiles_dir: str) -> list[Profile]:
             "to scan without profiles."
         ) from exc
     root = Path(profiles_dir)
+    refused = _folders_a_profile_cannot_be(root, names)
+    if refused:
+        raise SecretScanError(
+            "\n".join(refused) + "\nRename each folder to a name a profile can have, or move it "
+            f"out of {profile_select.PROFILES_FOLDER}/, then retry."
+        )
     profiles: list[Profile] = []
     for name in names:
         file = root / profile_select.PROFILES_FOLDER / name / profile_select.PROFILE_FILENAME

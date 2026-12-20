@@ -3,7 +3,7 @@
 The file is the declaration `make github-verify` compares the live settings against and
 `make github-apply` writes. These cases pin what it must say: squash merge only, with the pull
 request title as the subject and a blank body; auto-merge on and merged branches deleted; and the
-`main-protection` ruleset keeping its existing rules while requiring the four checks. The last
+`main-protection` ruleset keeping its existing rules while requiring the checks. The last
 group ties the required checks to the workflows: a job that runs on `pull_request` and is not
 required would let a red check merge, and a required check no job reports would block every merge
 forever, so a failing correspondence names the job or the check at fault.
@@ -25,7 +25,7 @@ SETTINGS_RELATIVE = Path("config") / "github-settings.json"
 # of the same name posted by another app can never satisfy the ruleset.
 ACTIONS_INTEGRATION_ID = 15368
 
-REQUIRED_CHECKS = ("lint", "test", "ssh-engine-integration", "pr-title")
+REQUIRED_CHECKS = ("lint", "test", "ssh-engine-integration", "profile-build", "pr-title")
 
 
 def _root() -> Path:
@@ -87,7 +87,7 @@ def test_the_ruleset_keeps_the_rules_it_already_had() -> None:
     assert _rule(settings, "pull_request")["parameters"]["allowed_merge_methods"] == ["squash"]
 
 
-def test_the_four_checks_are_required_each_bound_to_github_actions() -> None:
+def test_the_declared_checks_are_required_each_bound_to_github_actions() -> None:
     settings = _settings()
     parameters = _rule(settings, "required_status_checks")["parameters"]
 
@@ -121,7 +121,7 @@ def test_every_required_check_is_reported_by_a_job_that_runs_on_a_pull_request()
     )
 
 
-def test_the_checks_found_are_the_four_the_declaration_requires() -> None:
+def test_the_checks_found_are_the_ones_the_declaration_requires() -> None:
     """Guards the two comparisons above against passing because both sides came up empty."""
     assert sorted(pull_request_job_names()) == sorted(REQUIRED_CHECKS)
 

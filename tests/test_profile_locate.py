@@ -129,7 +129,9 @@ def test_locate_refuses_a_directory_that_is_not_a_repository(tmp_path: Path) -> 
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
     with pytest.raises(profile_select.ProfileSelectError, match="is not inside a git repository"):
-        _locate(root, runner=FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a repository")))
+        _locate(
+            root, runner=FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a git repository"))
+        )
 
 
 def test_locate_refuses_a_profile_that_is_not_valid(tmp_path: Path) -> None:

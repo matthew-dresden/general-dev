@@ -798,9 +798,11 @@ refuses, in this order:
   `../x` and `a/b` never reach the file system.
 - A `GD_PROFILES_DIR` that is not a directory, that holds a control character,
   or that is not inside a git repository, since the ref and the guard below come
-  from git history. A root or a `profiles` folder that the disk refuses to look
-  up or to list, such as a root without search permission or a folder above
-  it, is refused too, as `ERROR: cannot read <folder>: <reason>`.
+  from git history. A root that git refuses to work in for another reason, such
+  as a clone that another user owns, is refused with the first line of what git
+  said. A root or a `profiles` folder that the disk refuses to look up or to
+  list, such as a root without search permission or a folder above it, is
+  refused too, as `ERROR: cannot read <folder>: <reason>`.
 - A profile that does not exist, which lists the ones that do, and a profile
   that is not valid, which lists every problem as `make profile-check` does.
 - An `ENGINE` that disagrees with the profile. A profile on the local engine

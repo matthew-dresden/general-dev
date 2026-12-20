@@ -280,6 +280,82 @@ def test_a_profiles_dir_that_git_does_not_know_is_refused_before_anything_else(
     assert fake.calls == [("rev-parse", "--show-toplevel")]
 
 
+_NOT_A_REPOSITORY = (
+    "fatal: not a git repository",
+    "fatal: not a git repository (or any of the parent directories): .git",
+    "fatal: not a git repository (or any parent up to mount point /)\n"
+    "Stopping at filesystem boundary (GIT_DISCOVERY_ACROSS_FILESYSTEM not set).",
+)
+
+
+@pytest.mark.parametrize("said", _NOT_A_REPOSITORY, ids=["bare", "parents", "mount point"])
+def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
+    tmp_path: Path, said: str
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    fake = FakeGit(toplevel=completed("", GIT_FATAL, said))
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_with(root, fake, force=True)
+
+    assert "is not inside a git repository" in str(raised.value)
+    assert f"Point {PROFILES_VARIABLE} at the root of that clone" in str(raised.value)
+    assert "git said" not in str(raised.value)
+
+
+def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_line(
+    tmp_path: Path,
+) -> None:
+    """Pointing the variable at the root of a clone sends a person to the clone they have."""
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    said = "fatal: detected dubious ownership in repository at '/somewhere'"
+    fake = FakeGit(toplevel=completed("", GIT_FATAL, f"{said}\nTo add an exception, call:\n"))
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_with(root, fake, force=True)
+
+    message = str(raised.value)
+    assert PROFILES_VARIABLE in message
+    assert f"git said: {said}" in message
+    assert "To add an exception" not in message, "only the first line of what git said"
+    assert "is not inside a git repository" not in message
+    assert "Point" not in message, "the clone is the one there is: the advice would not help"
+    assert fake.calls == [("rev-parse", "--show-toplevel")]
+
+
+def test_a_repository_that_another_user_owns_is_reported_as_git_says_it(tmp_path: Path) -> None:
+    """Git's own refusal, from the real git: `GIT_TEST_ASSUME_DIFFERENT_OWNER` makes it treat
+    every repository as owned by someone else, which is what a clone on a shared mount is."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    done = resolve(
+        GD_PROFILES_DIR=str(root),
+        PROFILE=PROFILE,
+        GIT_TEST_ASSUME_DIFFERENT_OWNER="1",
+        LC_ALL="C",
+    )
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    assert PROFILES_VARIABLE in done.stderr
+    assert "git said: fatal: detected dubious ownership in repository at" in done.stderr
+    assert "is not inside a git repository" not in done.stderr
+    assert "To add an exception" not in done.stderr, "only the first line of what git said"
+    assert "GIT_TEST_ASSUME_DIFFERENT_OWNER" not in done.stderr, "no value of the environment"
+
+
+def test_a_git_file_that_points_nowhere_is_reported_as_git_says_it(tmp_path: Path) -> None:
+    root = tmp_path / "damaged"
+    (root / "profiles" / PROFILE).mkdir(parents=True)
+    (root / ".git").write_text(f"gitdir: {tmp_path / 'nowhere'}\n", encoding="utf-8")
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, LC_ALL="C")
+
+    assert done.returncode == 1
+    assert "git said: fatal: not a git repository: " in done.stderr
+    assert "is not inside a git repository" not in done.stderr
+
+
 def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 

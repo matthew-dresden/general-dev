@@ -401,24 +401,43 @@ def _first_line(text: str) -> str:
     return lines[0] if lines else "no message"
 
 
+# What git answers, as the first line of its message, for a folder that is in no repository: this
+# text alone, or followed by a parenthesis that says how far it looked. Any other first line is git
+# refusing to work in the folder for another reason (another user owns it, or a `.git` file points
+# nowhere, which git words as `...repository: <path>`), and is reported as git said it.
+_NOT_A_REPOSITORY_ANSWER = "fatal: not a git repository"
+
+
 def _require_git_repository(runner: Runner, root: Path) -> None:
-    """Refuse a root that git does not work in, naming the disk when the disk is the reason.
+    """Refuse a root that git does not work in, naming the cause the disk or git gives.
 
     Git cannot work in a folder the disk will not search, and saying that the folder is not a
-    repository would send a person to point the variable at the clone they already have.
+    repository would send a person to point the variable at the clone they already have. The same
+    goes for a clone that git refuses for another reason, so what git said is reported then.
 
     Raises:
-        ProfileSelectError: the disk refuses to look up the `profiles` folder of `root`, or git
-            says `root` is not inside a repository.
+        ProfileSelectError: the disk refuses to look up the `profiles` folder of `root`, git says
+            `root` is not inside a repository, or git refuses to work in it and says why.
     """
-    if _git(runner, root, "rev-parse", "--show-toplevel").returncode != 0:
-        _is_directory(root / PROFILES_FOLDER)  # raises when the disk, and not git, is the cause
+    toplevel = _git(runner, root, "rev-parse", "--show-toplevel")
+    if toplevel.returncode == 0:
+        return
+    _is_directory(root / PROFILES_FOLDER)  # raises when the disk, and not git, is the cause
+    said = _first_line(toplevel.stderr)
+    if said != _NOT_A_REPOSITORY_ANSWER and not said.startswith(f"{_NOT_A_REPOSITORY_ANSWER} ("):
         raise ProfileSelectError(
-            f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not inside a git repository\n"
+            f"ERROR: git will not work in {PROFILES_DIR_ENV}={quoted(str(root))}\n"
+            f"git said: {said}\n"
             "A container records the git ref of its profile and a build refuses a profile that is "
-            "not committed and pushed, so the profiles repository must be a clone.\n"
-            f"Point {PROFILES_DIR_ENV} at the root of that clone."
+            "not committed and pushed, so git has to work in the profiles repository.\n"
+            "Fix what git reports, then run the command again."
         )
+    raise ProfileSelectError(
+        f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not inside a git repository\n"
+        "A container records the git ref of its profile and a build refuses a profile that is "
+        "not committed and pushed, so the profiles repository must be a clone.\n"
+        f"Point {PROFILES_DIR_ENV} at the root of that clone."
+    )
 
 
 def _refuse_a_file_that_is_not_the_committed_one(runner: Runner, root: Path, name: str) -> None:

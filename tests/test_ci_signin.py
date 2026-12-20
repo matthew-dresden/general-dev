@@ -21,6 +21,7 @@ it until it exists. The make cases run the real `make` and the real `git credent
 
 from __future__ import annotations
 
+import errno
 import importlib
 import io
 import os
@@ -289,6 +290,81 @@ def test_a_failed_git_config_leaves_no_credential_file_and_says_nothing_of_the_t
     assert "could not lock config file" in str(refused.value)
     assert SENTINEL not in str(refused.value)
     assert list(home.iterdir()) == []
+
+
+def _runner_without_git(
+    argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    raise FileNotFoundError(argv[0])
+
+
+def test_a_runner_with_no_git_is_refused_naming_git_and_leaves_no_credential_file(
+    tmp_path: Path,
+) -> None:
+    signin = signin_module()
+    home = _home(tmp_path)
+
+    with pytest.raises(signin.SignInError) as refused:
+        signin.sign_in(
+            load_profile(profile_on_disk(tmp_path)),
+            SENTINEL,
+            home=home,
+            environ=_actions_environment(),
+            runner=_runner_without_git,
+        )
+
+    assert "git is not on PATH" in str(refused.value)
+    assert SENTINEL not in str(refused.value)
+    assert list(home.iterdir()) == []
+
+
+def test_a_home_folder_that_is_not_there_is_refused_naming_the_file_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    signin = signin_module()
+    home = tmp_path / "no-such-home"
+    runner = Recorder()
+
+    with pytest.raises(signin.SignInError) as refused:
+        signin.sign_in(
+            load_profile(profile_on_disk(tmp_path)),
+            SENTINEL,
+            home=home,
+            environ=_actions_environment(),
+            runner=runner,
+        )
+
+    assert f"cannot create {home / CREDENTIALS_PATH}" in str(refused.value)
+    assert SENTINEL not in str(refused.value)
+    assert runner.calls == []
+
+
+def test_a_credential_file_that_cannot_be_written_is_removed_and_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    signin = signin_module()
+    home = _home(tmp_path)
+    runner = Recorder()
+
+    def a_full_disk(descriptor: int, *_arguments: str, **_options: str) -> io.TextIOWrapper:
+        os.close(descriptor)
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "fdopen", a_full_disk)
+
+    with pytest.raises(signin.SignInError) as refused:
+        signin.sign_in(
+            load_profile(profile_on_disk(tmp_path)),
+            SENTINEL,
+            home=home,
+            environ=_actions_environment(),
+            runner=runner,
+        )
+
+    assert os.strerror(errno.ENOSPC) in str(refused.value)
+    assert SENTINEL not in str(refused.value)
+    assert list(home.iterdir()) == []
+    assert runner.calls == []
 
 
 # ---------------------------------------------------------------------------

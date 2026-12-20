@@ -321,8 +321,8 @@ wrapped in a guard comparing that expiry against the wall clock.
 
 - While the session is live the variables export normally, and past it nothing
   exports and one notice line goes to stderr when a shell opens,
-  `notice: <NAME> expired; refresh with:` and the push command, which needs the
-  `PROFILE=<name>` the notice leaves out.
+  `notice: <NAME> expired; refresh with: make push-creds PROFILE=<name>`, naming
+  the profile that was pushed.
 
 #### The secrets scanner
 

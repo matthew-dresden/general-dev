@@ -36,6 +36,7 @@ from re import Pattern
 
 from gd_kit.profile import fields, secret_entry
 from gd_kit.profile.model import Profile
+from gd_kit.semver import name_problem
 
 # The two sources a credential spec may name. Declared once each so the failure that lists the
 # allowed values, the resolver dispatch and the tests all quote identical spellings instead of
@@ -662,14 +663,17 @@ def _expiry_epoch(expires_at: str, name: str) -> int:
     return int(moment.timestamp())
 
 
-def _expiry_guarded(header: list[str], actions: list[str], name: str, epoch: int) -> list[str]:
+def _expiry_guarded(
+    header: list[str], actions: list[str], name: str, epoch: int, profile: str
+) -> list[str]:
     """The fragment lines with `actions` wrapped in the expiry guard.
 
     The header (marker and explanation comments) stays outside the guard
     so the file's identification lines are unconditional. Inside, the
     exports run only while the wall clock is strictly below the epoch; on
-    or past it, one notice line goes to stderr naming the refresh command,
-    nothing is exported, and the fragment still does not abort the shell:
+    or past it, one notice line goes to stderr naming the refresh command
+    for `profile`, which `make push-creds` needs, nothing is exported, and
+    the fragment still does not abort the shell:
     a failing `date` yields an empty string, the `[ ... -lt ... ]` test
     errors to status 2, the `if` takes that as false, and the notice
     branch runs instead.
@@ -683,7 +687,8 @@ def _expiry_guarded(header: list[str], actions: list[str], name: str, epoch: int
         f'if [ "$(date +%s)" -lt {epoch} ]; then',
         *(f"  {action}" for action in actions),
         "else",
-        f"  printf '%s\\n' \"notice: {name} expired; refresh with: make push-creds\" >&2",
+        f"  printf '%s\\n' \"notice: {name} expired; refresh with: "
+        f'make push-creds PROFILE={profile}" >&2',
         "fi",
     ]
 
@@ -804,26 +809,37 @@ _SOURCE_FRAGMENT_RENDERERS: Mapping[
 }
 
 
-def render_env_fragment(credential: ResolvedCredential) -> str:
-    """The per-credential fragment text, newline-terminated.
+def render_env_fragment(credential: ResolvedCredential, profile: str) -> str:
+    """The per-credential fragment text, newline-terminated, written for `profile`.
 
     Every fragment starts with `FRAGMENT_MARKER` and explains itself in
     comments; values appear only inside single-quote-escaped export
     assignments, never in a comment, an echo or a printf. An `expires_at`
     wraps the fragment's exports in the expiry guard (see `_expiry_guarded`
-    for the guard's own failure behavior). Dispatch reads `_SOURCE_FRAGMENT_RENDERERS`, mirroring
-    `resolve`, so the two source-to-function mappings live side by side.
+    for the guard's own failure behavior), whose notice names `profile` in
+    the `make push-creds` command it prints. Dispatch reads
+    `_SOURCE_FRAGMENT_RENDERERS`, mirroring `resolve`, so the two
+    source-to-function mappings live side by side.
 
-    Deterministic: the same credential always renders the same text, so a
-    caller detects a fragment's origin by its first line instead of
-    re-deriving it.
+    Deterministic: the same credential and profile always render the same
+    text, so a caller detects a fragment's origin by its first line instead
+    of re-deriving it.
 
     Raises:
         HostCredsError: the spec's source is not one of the two sources;
             an aws-export value is not a JSON object with the required
-            fields; or an expires_at is not a parseable ISO 8601
-            timestamp.
+            fields; an expires_at is not a parseable ISO 8601
+            timestamp; or `profile` is not a profile name, which could not
+            be written into the notice's shell text.
     """
+    problem = name_problem(profile, reserved=())
+    if problem is not None:
+        raise HostCredsError(
+            f"ERROR: cannot render the fragment for {credential.spec.name}\n"
+            f"The profile it is written for: {problem}.\n"
+            f"The expiry notice names that profile in the command it prints, so it "
+            f"must be the name of a profile. Pass one, then retry."
+        )
     spec = credential.spec
     renderer = _SOURCE_FRAGMENT_RENDERERS.get(spec.source)
     if renderer is None:
@@ -833,7 +849,7 @@ def render_env_fragment(credential: ResolvedCredential) -> str:
     header, actions = renderer(credential)
     if credential.expires_at is not None:
         lines = _expiry_guarded(
-            header, actions, spec.name, _expiry_epoch(credential.expires_at, spec.name)
+            header, actions, spec.name, _expiry_epoch(credential.expires_at, spec.name), profile
         )
     else:
         lines = [*header, *actions]

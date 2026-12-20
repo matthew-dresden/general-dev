@@ -1096,9 +1096,10 @@ make skills-install AGENT=claude SCOPE=runtime
     example `make test`) instead of a bare `uv run`.
 
 - **An AWS credential expired.**
-  - Symptom: opening a shell prints `notice: <NAME> expired; refresh with:` and
-    the push command on stderr, and the AWS variables are absent from that
-    shell. The notice leaves out the `PROFILE=<name>` the command needs.
+  - Symptom: opening a shell prints
+    `notice: <NAME> expired; refresh with: make push-creds PROFILE=<name>` on
+    stderr, naming the profile that was pushed, and the AWS variables are
+    absent from that shell.
   - The fragment's guard exports nothing past expiry rather than exporting stale
     values.
   - Fix: re-login the host's session if it lapsed

@@ -8,7 +8,8 @@ untouched` / `[DONE] no placeholders left` lines, `creds-init`'s
 `created <path>, a copy of the profile <name>` line and the title of the pull
 request it names, `profile-validate`'s `READY` / `MISSING` / `approved` lines,
 the build's `the profile is in the container` and `container is up`, and the
-fragment renderer's `notice: <NAME> expired; refresh with:`. Each of those
+fragment renderer's `notice: <NAME> expired; refresh with: make push-creds
+PROFILE=<name>`. Each of those
 quotes is produced by a printf, an f-string, or a recipe line in this
 repository -- in the root `Makefile`, `devcontainer_config.cli`,
 `devcontainer_config.profile_init`, `devcontainer_config.profile_ready`,
@@ -34,7 +35,7 @@ it states must match the rules a profile enforces; every relative link and
 named sibling section it references must resolve to a real file and heading;
 and the expiry notice its troubleshooting section quotes must be a verbatim
 substring of the fragment `render_env_fragment` renders for a synthetic
-aws-export credential, with the command the runbook says it leaves out.
+aws-export credential, whose command names the profile the push wrote it for.
 
 One observation from writing these pins, recorded here rather than papered
 over: the runbook spells the automation flag with a concrete name
@@ -345,7 +346,7 @@ def _rendered_expiring_fragment(name: str) -> str:
         }
     )
     credential = hostcreds.ResolvedCredential(spec=spec, value=document, expires_at=expires_at)
-    return hostcreds.render_env_fragment(credential)
+    return hostcreds.render_env_fragment(credential, _EXPIRING_PROFILE_NAME)
 
 
 def _expected_expiry_notice(name: str) -> str:

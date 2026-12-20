@@ -1349,8 +1349,8 @@ every fragment
   - An `aws.export` session exports the three standard AWS variables plus the
     raw document under `AWS_EXPORT_<PROFILE>` (see environment-files.md), and
     past its expiry prints one notice line on stderr, `notice: <NAME> expired;
-    refresh with:` and the push command (which needs the `PROFILE=<name>` the
-    notice leaves out), and exports nothing.
+    refresh with: make push-creds PROFILE=<name>` (the profile that was
+    pushed), and exports nothing.
 - A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
   container's own filesystem, not a volume, so a rebuilt container starts with
   none; the build that created it has already pushed a fresh set as its last

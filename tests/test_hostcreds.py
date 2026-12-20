@@ -77,6 +77,10 @@ if TYPE_CHECKING:
 # narrowed matrix.
 E2E_SHELLS: tuple[str, ...] = ("bash", "zsh")
 
+# The profile every fragment here is rendered for: the one the expiry notice's
+# `make push-creds` command names.
+_PROFILE = "example-profile"
+
 
 def _import_hostcreds() -> ModuleType:
     """Import devcontainer_config.hostcreds from inside a function body.
@@ -472,7 +476,7 @@ def test_fragment_starts_with_the_fragment_marker() -> None:
             json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}),
         ),
     ):
-        fragment = hc.render_env_fragment(credential)
+        fragment = hc.render_env_fragment(credential, _PROFILE)
         assert fragment.splitlines()[0] == hc.FRAGMENT_MARKER
         assert fragment.endswith("\n")
 
@@ -482,7 +486,7 @@ def test_fragment_escapes_hostile_values_into_the_export_line() -> None:
     hostile = 'it\'s "double" $dollar `tick` \\slash\nnewline\ttab'
     credential = _keychain_credential(hc, "HOSTILE_VALUE", hostile)
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     expected = "export HOSTILE_VALUE='" + hostile.replace("'", "'\\''") + "'"
     assert expected in fragment
@@ -512,7 +516,7 @@ def test_fragment_for_aws_export_emits_the_three_aws_variables() -> None:
         expires_at=document["Expiration"],
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert f"export AWS_ACCESS_KEY_ID='{document['AccessKeyId']}'" in fragment
     assert f"export AWS_SECRET_ACCESS_KEY='{document['SecretAccessKey']}'" in fragment
@@ -529,7 +533,7 @@ def test_fragment_for_aws_export_omits_an_absent_session_token() -> None:
         hc, "AWS_STATIC", hc.SOURCE_AWS_EXPORT, {"profile": "default"}, json.dumps(document)
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert "export AWS_ACCESS_KEY_ID='AKI'" in fragment
     assert "export AWS_SECRET_ACCESS_KEY='SK'" in fragment
@@ -550,7 +554,7 @@ def test_fragment_for_aws_export_with_an_aws_var_name_skips_the_raw_export() -> 
         json.dumps(document),
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert fragment.count("export ") == 2
     assert "export AWS_ACCESS_KEY_ID='AKI'" in fragment
@@ -573,16 +577,40 @@ def test_fragment_expiry_guard_carries_the_exact_epoch() -> None:
         expires_at=expires_at,
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert f'if [ "$(date +%s)" -lt {expected_epoch} ]; then' in fragment
     # Substrings, not the full notice sentence: the wording may be tuned,
     # but it must keep naming the credential, saying it expired, and
-    # naming the refresh command.
+    # naming the refresh command with the profile it needs.
     assert "notice: AWS_SESSION" in fragment
     assert "expired" in fragment
-    assert "make push-creds" in fragment
+    assert f"make push-creds PROFILE={_PROFILE}" in fragment
     assert "echo " not in fragment
+
+
+@pytest.mark.parametrize(
+    "profile", ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"]
+)
+def test_fragment_refuses_a_profile_name_that_could_not_sit_in_the_notice(profile: str) -> None:
+    """The profile is written into the notice's shell text, so a name outside the grammar of a
+    profile name is refused before anything is rendered, and the message names the credential.
+    """
+    hc = _import_hostcreds()
+    credential = _resolved(
+        hc,
+        "AWS_SESSION",
+        hc.SOURCE_AWS_EXPORT,
+        {"profile": "default"},
+        json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}),
+        expires_at="2030-06-01T12:00:00+00:00",
+    )
+
+    with pytest.raises(hc.HostCredsError) as excinfo:
+        hc.render_env_fragment(credential, profile)
+
+    assert "AWS_SESSION" in str(excinfo.value)
+    assert "AKI" not in str(excinfo.value)
 
 
 def test_fragment_expiry_guard_reads_a_naive_timestamp_as_utc() -> None:
@@ -600,7 +628,7 @@ def test_fragment_expiry_guard_reads_a_naive_timestamp_as_utc() -> None:
         expires_at="2030-06-01T12:00:00",
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     expected = int(datetime(2030, 6, 1, 12, 0, 0, tzinfo=UTC).timestamp())
     assert f"-lt {expected} ]; then" in fragment
@@ -617,7 +645,7 @@ def test_fragment_with_an_unparseable_expiry_raises() -> None:
         expires_at="not a timestamp",
     )
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     assert "AWS_SESSION" in str(excinfo.value)
 
 
@@ -626,7 +654,7 @@ def test_fragment_with_damaged_aws_json_raises_without_quoting_it() -> None:
     leak = _seeded_value("damaged")
     credential = _resolved(hc, "AWS_SESSION", hc.SOURCE_AWS_EXPORT, {"profile": "p"}, leak)
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     message = str(excinfo.value)
     assert "AWS_SESSION" in message
     assert "make push-creds" in message
@@ -647,7 +675,7 @@ def test_fragment_with_an_empty_aws_field_raises() -> None:
         json.dumps({"AccessKeyId": "", "SecretAccessKey": "SK"}),
     )
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     message = str(excinfo.value)
     assert "AWS_SESSION" in message
     assert "AccessKeyId" in message
@@ -657,7 +685,7 @@ def test_fragment_with_an_unknown_source_raises() -> None:
     hc = _import_hostcreds()
     credential = _resolved(hc, "X", "vault", {}, "v")
     with pytest.raises(hc.HostCredsError):
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
 
 
 # ---------------------------------------------------------------------------
@@ -884,7 +912,7 @@ def test_block_round_trips_a_hostile_value_byte_for_byte(tmp_path: Path, shell: 
     home.mkdir()
     store = _store(home, hc)
     (store / "HOSTILE_VALUE.env").write_text(
-        hc.render_env_fragment(credential),
+        hc.render_env_fragment(credential, _PROFILE),
         encoding="utf-8",
     )
 
@@ -908,7 +936,9 @@ def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, 
     home = tmp_path / "home"
     home.mkdir()
     store = _store(home, hc)
-    (store / "AWS_SESSION.env").write_text(hc.render_env_fragment(credential), encoding="utf-8")
+    (store / "AWS_SESSION.env").write_text(
+        hc.render_env_fragment(credential, _PROFILE), encoding="utf-8"
+    )
 
     result = _run_block(
         shell,
@@ -921,7 +951,7 @@ def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, 
     assert "AK=[UNSET]" in result.stdout
     assert "notice: AWS_SESSION" in result.stderr
     assert "expired" in result.stderr
-    assert "make push-creds" in result.stderr
+    assert f"make push-creds PROFILE={_PROFILE}" in result.stderr
     assert "notice:" not in result.stdout
 
 
@@ -940,7 +970,9 @@ def test_block_unexpired_aws_fragment_exports_the_credentials(tmp_path: Path, sh
     home = tmp_path / "home"
     home.mkdir()
     store = _store(home, hc)
-    (store / "AWS_SESSION.env").write_text(hc.render_env_fragment(credential), encoding="utf-8")
+    (store / "AWS_SESSION.env").write_text(
+        hc.render_env_fragment(credential, _PROFILE), encoding="utf-8"
+    )
 
     result = _run_block(
         shell,

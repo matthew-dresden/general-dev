@@ -206,16 +206,23 @@ class Literal:
 
 @dataclass(frozen=True)
 class Fragment:
-    """The fragment of one credential: its value asked of the keychain or of `aws`."""
+    """The fragment of one credential: its value asked of the keychain or of `aws`.
+
+    `profile` is the profile being pushed, which the fragment's expiry notice names in the
+    `make push-creds` command it prints.
+    """
 
     spec: hostcreds.CredentialSpec
+    profile: str
 
     @property
     def secret(self) -> bool:
         return True
 
     def resolve(self, context: Context) -> str:
-        return hostcreds.render_env_fragment(hostcreds.resolve(self.spec, context.mac))
+        return hostcreds.render_env_fragment(
+            hostcreds.resolve(self.spec, context.mac), self.profile
+        )
 
 
 @dataclass(frozen=True)
@@ -431,7 +438,7 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
         raise PushError(str(error)) from error
     desired = desired_state(profile)
     operations: list[Operation] = [
-        WriteFile(files[path], Fragment(spec)) for spec, path in fragments
+        WriteFile(files[path], Fragment(spec, profile.name)) for spec, path in fragments
     ]
     operations.append(
         WriteFile(files[CREDENTIALS_PATH], GitStore(GITHUB_HOST, git_usernames(profile)))

@@ -24,11 +24,12 @@ drift. This skill invokes that group's checks as its own first section and
 adds the repair loop. It is also the standing place for the
 `flow: credential expiry troubleshooting` flow of `docs/skills.md`'s Flows
 section: a credential the container reports as expired, whether the rendered
-fragment's own `notice: <NAME> expired` line, whose refresh is a push of the
-profile, or an SSO session a probe reports expired, is diagnosed by the read
-step and cleared by the repair step (`make creds-init PROFILE=<name>` to restage
-a keychain value, `aws sso login` to refresh the session, then
-`make push-creds PROFILE=<name>`), each verified by the closing re-read.
+fragment's own `notice: <NAME> expired` line, which quotes the push of the
+profile (`make push-creds PROFILE=<name>`), or an SSO session a probe reports
+expired, is diagnosed by the read step and cleared by the repair step
+(`make creds-init PROFILE=<name>` to restage a keychain value, `aws sso login`
+to refresh the session, then `make push-creds PROFILE=<name>`), each verified by
+the closing re-read.
 
 ## Invocation map
 

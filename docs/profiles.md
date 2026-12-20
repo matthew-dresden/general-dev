@@ -524,6 +524,15 @@ and no value is ever on its command line.
   the container, and
   [Host credentials](environment-files.md#host-credentials-hostcreds) describes
   how it stores a value.
+- `make ci-git-credentials PROFILE=<name>` signs the git of a GitHub Actions
+  runner in, which has no keychain and no credential helper for a push to ask.
+  It reads one token on standard input, writes it to `~/.git-credentials` as the
+  credential of each account the profile names, and runs `git config --global
+  credential.helper store`. The token is never an argument of the target or of
+  a command it runs, and no line it prints holds it. It refuses outside GitHub
+  Actions, where it would replace the credentials a machine keeps, and it
+  refuses to replace a credential file that exists. It reads and writes nothing
+  of the container, so a profile with unsaved changes is fine.
 
 A container that is not there stops the first three with the message of the other
 container targets, naming the profile.

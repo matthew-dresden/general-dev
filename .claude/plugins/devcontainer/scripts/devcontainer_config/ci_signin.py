@@ -69,9 +69,7 @@ def read_token(stream: TextIO) -> str:
 def sign_in_this_runner(profile: Profile, stream: TextIO, runner: hostcreds.Runner) -> SignIn:
     """`sign_in` for the process that runs this: the token on `stream`, this user's home folder
     and this process's environment, which is where a runner says what it is."""
-    return sign_in(
-        profile, read_token(stream), home=Path.home(), environ=os.environ, runner=runner
-    )
+    return sign_in(profile, read_token(stream), home=Path.home(), environ=os.environ, runner=runner)
 
 
 def sign_in(

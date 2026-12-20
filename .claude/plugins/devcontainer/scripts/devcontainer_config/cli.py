@@ -44,6 +44,10 @@ second security command. `--stdin NAME` takes exactly one named secret's
 value from raw stdin with no prompt, for automation. No value ever reaches
 stdout, stderr, argv or a log line on any of these paths.
 
+`ci-git-credentials` signs the git of a CI runner in for the accounts of the profile `make` selected
+(see `devcontainer_config.ci_signin`): the token is read from stdin, never an argument, written to
+`~/.git-credentials` and to nothing else, and no line it prints holds it.
+
 `profile-push`, `profile-verify` and `profile-diff` run the engine of
 `devcontainer_config.profile_push` and `profile_verify` for one profile and
 one container. Each takes `--profile-file`, `--container` and `--user`, loads
@@ -168,6 +172,7 @@ from gd_kit.profile.cli import approval
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
+    ci_signin,
     containers,
     forwards,
     hostcreds,
@@ -343,6 +348,14 @@ _CREDS_INIT_STDIN_HELP = (
     "(one trailing newline stripped; empty input or a value containing a "
     "newline is an error) instead of prompting for it. The automation path; "
     "other missing keychain items still prompt."
+)
+
+_CI_GIT_CREDENTIALS_DESCRIPTION = (
+    "On a GitHub Actions runner, read one token from stdin (one trailing newline stripped) and "
+    "write it to ~/.git-credentials as the credential of each account the profile in "
+    "--profile-file names, then point git at that file with the store helper. The token rides "
+    "stdin, never argv, and is printed nowhere. Refuses outside GitHub Actions and refuses to "
+    "replace a credential file that exists; prints the file and the account names."
 )
 
 _PROFILE_FILE_HELP = (
@@ -718,6 +731,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     creds_init_parser.add_argument("--stdin", metavar="NAME", help=_CREDS_INIT_STDIN_HELP)
     creds_init_parser.set_defaults(handler=_run_creds_init)
+
+    ci_git_credentials_parser = subparsers.add_parser(
+        "ci-git-credentials",
+        help="Sign a CI runner's git in for the accounts the profile names, from stdin.",
+        description=_CI_GIT_CREDENTIALS_DESCRIPTION,
+    )
+    ci_git_credentials_parser.add_argument(
+        "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
+    )
+    ci_git_credentials_parser.set_defaults(handler=_run_ci_git_credentials)
 
     for name, help_text, description in _PROFILE_COMMANDS:
         profile_command_parser = subparsers.add_parser(
@@ -1807,6 +1830,19 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_ci_git_credentials(args: argparse.Namespace) -> int:
+    """Sign git in for the profile's accounts from the token on stdin, and print only where.
+
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
+    there. What went wrong is `ci_signin.SignInError`, which `main` prints; it never holds the
+    token.
+    """
+    profile = load_profile(args.profile_file)
+    done = ci_signin.sign_in_this_runner(profile, sys.stdin, hostcreds.subprocess_runner)
+    print(f"signed git in at {done.path} for {', '.join(done.usernames)}")
+    return 0
+
+
 def _profile_and_container(
     args: argparse.Namespace,
 ) -> tuple[Profile, Path, profile_state.DockerExec]:
@@ -2074,7 +2110,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
     `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
-    `profile_push.PushError`, `profile_state.CollectError` or `gd_kit.profile.ProfileError` on a
+    `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
+    `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
     becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
     a stack trace.
@@ -2101,7 +2138,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     ) as exc:
         print(str(exc), file=sys.stderr)
         exit_code = 1
-    except (profile_push.PushError, profile_state.CollectError) as exc:
+    except (profile_push.PushError, profile_state.CollectError, ci_signin.SignInError) as exc:
         # These name an item or a container and carry no prefix of their own.
         print(f"ERROR: {exc}", file=sys.stderr)
         exit_code = 1

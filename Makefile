@@ -318,7 +318,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
         skills-install skills-remove skills-list release pr-title github-verify github-apply \
-        profile-check profile-init profile-validate profile-list
+        profile-check profile-init profile-validate profile-list ci-git-credentials
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -411,6 +411,7 @@ help:
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
 	row "make push-creds"       "both"   "Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>"; \
 	row "make creds-init"       "host"   "Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \
+	row "make ci-git-credentials" "host" "CI only: write the runner's git sign-in (~/.git-credentials) from the token on stdin, one line per account the profile names. Refuses elsewhere. PROFILE=<name>"; \
 	row "make verify-container" "both"   "Check each item the profile declares inside the container and name each failure, never a value. PROFILE=<name>"; \
 	row "make profile-diff"     "both"   "Print what a push would add, change or remove in the container, by section and name, and change nothing. PROFILE=<name>"; \
 	note "HOST PROXY" "only needed behind a corporate proxy; remote builds force HOST_PROXY=false"; \
@@ -1396,6 +1397,18 @@ push-creds:
 creds-init:
 	@$(call PROFILE_SELECTION,$(UNSAVED_PROFILE_OK)); \
 	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init --profile-file "$$PROFILE_FILE" $(CREDS_INIT_ARGS)
+
+# CI only: signs the git of a GitHub Actions runner in for the accounts the
+# profile names, so the push of a build finds a credential to hand the
+# container. The token is read on stdin and written to ~/.git-credentials and
+# nowhere else; it is never an argument of this target or of any command it
+# runs. The target refuses outside GitHub Actions and refuses to replace a
+# credential file, since on a developer's machine it would overwrite the
+# credentials the machine keeps. It reads and writes nothing of the container,
+# so an unsaved profile is fine: a runner's checkout has no upstream.
+ci-git-credentials:
+	@$(call PROFILE_SELECTION,$(UNSAVED_PROFILE_OK)); \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli ci-git-credentials --profile-file "$$PROFILE_FILE"
 
 # Checks each item the profile declares inside the container, through docker
 # exec against the active context, so it works identically on either engine.

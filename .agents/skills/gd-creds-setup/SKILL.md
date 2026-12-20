@@ -126,6 +126,12 @@ account in to this machine's helper, add it to `github.accounts` (and to
 `github.orgs` for the organizations it reads) and push the edit, then
 `make push-creds PROFILE=<name>`.
 
+A CI runner has no helper to ask. `make ci-git-credentials PROFILE=<name>`
+writes the credential file a push of that profile reads, from a token on stdin
+(`docs/profiles.md`'s Running it from make section). It belongs to a workflow
+step and refuses anywhere else, so this skill never runs it on an operator's
+machine.
+
 VS Code's Dev Containers extension forwards git requests to this machine
 while a window is attached, and rewrites `credential.helper` in
 `~/.gitconfig` on every attach. This skill never writes that key in

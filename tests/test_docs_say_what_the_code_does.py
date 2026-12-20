@@ -1,0 +1,195 @@
+"""A document says what the code does, says each fact in one place, and links to that place.
+
+A judge read the documents against the code and found three kinds of defect that no other test
+could see, because none of them names a removed token or a make target that does not exist:
+
+- A sentence that was true before a change and is false after it, such as "nothing else is
+  required" for a clone that needs a profile, or an install command that the Makefile replaced.
+  `STALE` lists each such sentence with the file it was in, and fails when it comes back.
+- A section a reader needs and no document had, such as the first profile of a new profiles
+  repository or the upgrade from a release before profiles. `REQUIRED` lists the heading each
+  one lives under and the files that must link to it.
+- A fact written in five places, whose copies then disagree, as the reserved credential names did
+  (six in one document, eight in another). `HOMES` lists each fact with the one document that
+  states it, and fails when another document states it again, so the rest of them link.
+
+The skills are not read for `HOMES`: a skill is read alone by an agent, so it repeats what it
+needs. Every sentence is read with its line breaks collapsed, because a Markdown file wraps at 80
+columns and a fact can fall across the break.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import cache
+from pathlib import Path
+
+import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
+from markdown_blocks import collapse
+
+_ROOT = find_root(Path(__file__).resolve().parent)
+_TIMEOUT_ENV_VAR = "DOCS_SAY_WHAT_THE_CODE_DOES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+_SKILLS = ".agents/skills/"
+
+_HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*$", re.MULTILINE)
+_FENCE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+_LINK = re.compile(r"\]\(([^)\s]+)\)")
+
+
+@cache
+def _text(relative: str) -> str:
+    return (_ROOT / relative).read_text(encoding="utf-8")
+
+
+def _collapsed(relative: str) -> str:
+    return collapse(_text(relative))
+
+
+@cache
+def _documents() -> tuple[str, ...]:
+    """Every tracked Markdown file but the skills, which repeat what they need on purpose."""
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    return tuple(
+        name
+        for name in tracked_files(_ROOT, "*.md", timeout=timeout)
+        if not name.startswith(_SKILLS)
+    )
+
+
+def _slug(heading: str) -> str:
+    """The anchor GitHub gives a heading: lower case, punctuation dropped, spaces as hyphens."""
+    words = re.sub(r"[^\w\- ]", "", heading.lower().replace("`", ""))
+    return words.strip().replace(" ", "-")
+
+
+def _anchors(relative: str) -> set[str]:
+    unfenced = _FENCE.sub("", _text(relative))
+    return {_slug(match.group(2)) for match in _HEADING.finditer(unfenced)}
+
+
+# ---------------------------------------------------------------------------
+# A sentence that stopped being true does not come back
+# ---------------------------------------------------------------------------
+
+INSTALL_LINE = "npm install -g @devcontainers/cli"
+INSTALL_WHY = "`make devcontainer-cli` installs the CLI at the version the Makefile pins"
+
+# (file, the sentence as it read, why it is false now)
+STALE: list[tuple[str, str, str]] = [
+    (
+        "docs/environment-files.md",
+        "Nothing else is required; placeholders are the only thing standing between a fresh "
+        "clone and a working container.",
+        "a container also needs a profile, a profiles repository and the keychain items it names",
+    ),
+    (
+        "docs/environment-setup.md",
+        "Run `make init` in the profiles repository too.",
+        "this repository's make init is not a target of the profiles repository",
+    ),
+    (
+        "docs/environment-setup.md",
+        "The full schema, defaults and the scanner integration",
+        "the schema is profiles.md and no key has a default",
+    ),
+    ("README.md", INSTALL_LINE, INSTALL_WHY),
+    ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
+    ("docs/environment-files.md", INSTALL_LINE, INSTALL_WHY),
+    (".devcontainer/remote-docker/README.md", INSTALL_LINE, INSTALL_WHY),
+]
+
+
+@pytest.mark.parametrize(
+    ("relative", "phrase", "why"), STALE, ids=[f"{row[0]}: {row[1][:40]}" for row in STALE]
+)
+def test_a_sentence_that_is_false_now_is_not_in_the_document(
+    relative: str, phrase: str, why: str
+) -> None:
+    assert phrase not in _collapsed(relative), f"{relative} says {phrase!r}, which is false: {why}"
+
+
+# ---------------------------------------------------------------------------
+# A section a reader needs is there, and the documents that send the reader to it link to it
+# ---------------------------------------------------------------------------
+
+# (the file that holds the section, its heading, the files that must link to it)
+REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
+    ("docs/profiles.md", "The first profile", ("README.md", "docs/environment-setup.md")),
+]
+
+
+@pytest.mark.parametrize(
+    ("home", "heading", "linkers"), REQUIRED, ids=[f"{row[0]}: {row[1]}" for row in REQUIRED]
+)
+def test_a_section_is_in_its_document_and_the_others_link_to_it(
+    home: str, heading: str, linkers: tuple[str, ...]
+) -> None:
+    anchor = _slug(heading)
+    assert anchor in _anchors(home), f"{home} has no heading {heading!r}"
+    missing = []
+    for linker in linkers:
+        targets = {
+            target.split("#", 1)[1]
+            for target in _LINK.findall(_text(linker))
+            if "#" in target and target.split("#", 1)[0].endswith(Path(home).name)
+        }
+        if linker == home:
+            targets |= {
+                target.removeprefix("#")
+                for target in _LINK.findall(_text(linker))
+                if target[:1] == "#"
+            }
+        if anchor not in targets:
+            missing.append(linker)
+    assert not missing, f"these documents do not link to {home}#{anchor}: {', '.join(missing)}"
+
+
+# ---------------------------------------------------------------------------
+# A fact has one home
+# ---------------------------------------------------------------------------
+
+# (what the fact is, a regex that finds a statement of it, the documents that may hold one)
+HOMES: list[tuple[str, str, tuple[str, ...]]] = [
+    (
+        "the credential name grammar",
+        r"\[A-Z\]\[A-Z0-9_\]\*",
+        ("docs/environment-files.md",),
+    ),
+    (
+        "the credential names a secret may not take",
+        r"DYLD_INSERT_LIBRARIES",
+        ("docs/environment-files.md",),
+    ),
+]
+
+
+@pytest.mark.parametrize(("fact", "pattern", "homes"), HOMES, ids=[row[0] for row in HOMES])
+def test_a_fact_is_stated_in_its_home_and_nowhere_else(
+    fact: str, pattern: str, homes: tuple[str, ...]
+) -> None:
+    found = re.compile(pattern)
+    holders = sorted(name for name in _documents() if found.search(_collapsed(name)))
+
+    assert set(holders) == set(homes), (
+        f"{fact} is stated in {holders}, and its home is {list(homes)}. State it once, there, "
+        "and link to it from the rest."
+    )
+
+
+def test_the_scan_reads_documents_and_not_nothing() -> None:
+    documents = _documents()
+
+    assert "README.md" in documents
+    assert "docs/profiles.md" in documents
+    assert not [name for name in documents if name.startswith(_SKILLS)]
+
+
+def test_an_anchor_is_made_the_way_github_makes_it() -> None:
+    assert _slug("Upgrading from before profiles") == "upgrading-from-before-profiles"
+    assert _slug("What a push writes, for every account") == "what-a-push-writes-for-every-account"
+    assert _slug("`~/.gitconfig`") == "gitconfig"
+    assert _slug("Credential names and keychain items") == "credential-names-and-keychain-items"

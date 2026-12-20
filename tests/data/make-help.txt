@@ -72,6 +72,7 @@ LIFECYCLE
 SECRETS AND CERTIFICATES
   make push-creds         both    Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>
   make creds-init         host    Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>
+  make ci-git-credentials host    CI only: write the runner's git sign-in (~/.git-credentials) from the token on stdin, one line per account the profile names. Refuses elsewhere. PROFILE=<name>
   make verify-container   both    Check each item the profile declares inside the container and name each failure, never a value. PROFILE=<name>
   make profile-diff       both    Print what a push would add, change or remove in the container, by section and name, and change nothing. PROFILE=<name>
 

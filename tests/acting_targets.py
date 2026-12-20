@@ -28,9 +28,10 @@ from dataclasses import dataclass
 
 from markdown_blocks import blocks
 
-# Every target that acts on one profile's container, and the three that act on a profile itself
-# (`profile-init`, `profile-validate` and `profile-diff`). The test that reads `make help` fails
-# when a target here stops advertising a `PROFILE=` argument, so this list cannot go stale.
+# Every target that acts on one profile's container, the three that act on a profile itself
+# (`profile-init`, `profile-validate` and `profile-diff`), and the one that signs a CI runner's git
+# in for a profile's accounts (`ci-git-credentials`). The test that reads `make help` fails when a
+# target here stops advertising a `PROFILE=` argument, so this list cannot go stale.
 ACTING_TARGETS: tuple[str, ...] = (
     "build",
     "rebuild",
@@ -51,6 +52,7 @@ ACTING_TARGETS: tuple[str, ...] = (
     "profile-init",
     "profile-validate",
     "profile-diff",
+    "ci-git-credentials",
 )
 
 # The acting targets that also take `ALL=1`, the fleet form that `PROFILE` may not accompany.

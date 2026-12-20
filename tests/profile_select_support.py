@@ -218,13 +218,20 @@ def completed(
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+# What the fake answers for the blob of the profile file, both as HEAD holds it and as the work
+# tree does, so by default the file is the committed one.
+BLOB = f"{'e' * 40}\n"
+
+
 class FakeGit:
     """A `Runner` that answers the git commands the selection runs, and records every one.
 
     Each command is `git -C <profiles dir> <words>`. The answer is chosen by the first word, and
-    for `rev-parse` by the second, so a case sets only what it is about. A command with no answer,
-    or one that does not start `git -C`, is a test-authoring bug and fails the case instead of
-    being answered with a default. `calls` holds the words after the directory, in order.
+    for `rev-parse` and `log` by the second, so a case sets only what it is about: `ahead` is the
+    `log` of the commits that are not pushed, and `commit` the `log -1` that names the last commit
+    of the profile's folder. A command with no answer, or one that does not start `git -C`, is a
+    test-authoring bug and fails the case instead of being answered with a default. `calls` holds
+    the words after the directory, in order.
     """
 
     def __init__(
@@ -234,16 +241,22 @@ class FakeGit:
         status: subprocess.CompletedProcess[str] | None = None,
         ahead: subprocess.CompletedProcess[str] | None = None,
         tags: subprocess.CompletedProcess[str] | None = None,
-        head: subprocess.CompletedProcess[str] | None = None,
+        commit: subprocess.CompletedProcess[str] | None = None,
+        committed: subprocess.CompletedProcess[str] | None = None,
+        held: subprocess.CompletedProcess[str] | None = None,
+        branch: subprocess.CompletedProcess[str] | None = None,
     ) -> None:
         self.directories: list[str] = []
         self.calls: list[tuple[str, ...]] = []
         self._answers: dict[str, subprocess.CompletedProcess[str]] = {
             "rev-parse --show-toplevel": toplevel or completed("/repository\n"),
+            "rev-parse --verify": committed or completed(BLOB),
+            "hash-object": held or completed(BLOB),
             "status": status or completed(""),
-            "log": ahead or completed(""),
+            "log --oneline": ahead or completed(""),
+            "log -1": commit or completed(f"{'a' * 40}\n"),
             "tag": tags or completed(""),
-            "rev-parse HEAD": head or completed(f"{'a' * 40}\n"),
+            "symbolic-ref": branch or completed("refs/heads/main\n"),
         }
 
     def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
@@ -252,7 +265,7 @@ class FakeGit:
         words = tuple(argv[3:])
         self.directories.append(argv[2])
         self.calls.append(words)
-        key = " ".join(words[:2]) if words[0] == "rev-parse" else words[0]
+        key = " ".join(words[:2]) if words[0] in ("rev-parse", "log") else words[0]
         assert key in self._answers, f"no answer for git {' '.join(words)}"
         return self._answers[key]
 

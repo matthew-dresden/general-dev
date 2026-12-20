@@ -1,8 +1,10 @@
 """What git says about a profile: its ref, and the guard against a dirty or unpushed one.
 
-A container records the git ref of the profile it was built from, the `profiles/<name>/vX.Y.Z` tag
-at HEAD when there is one and the commit otherwise, and a build refuses a profile whose own folder
-has uncommitted changes or commits that are not pushed, unless `FORCE=1` says it is meant. The
+A container records the git ref of the profile it was built from: the last commit that touched the
+profile's own folder, which is the commit the guard checked, or the `profiles/<name>/vX.Y.Z` tag on
+it when there is one (decision D23). A build refuses a profile whose own folder has uncommitted
+changes or commits that are not pushed, or whose file is not the committed one, unless `FORCE=1`
+says it is meant. The
 decisions are driven through the injected `Runner` with a fake, so each branch is a case that
 starts no repository and the fake's answers are the whole of what the code can know. The cases at
 the end of each section run the same command against real git in a temporary repository, which is
@@ -46,7 +48,7 @@ from profile_support import changed, fixture_document
 COMMIT = "b" * 40
 
 
-def test_ref_is_the_profile_tag_at_head_else_the_commit(tmp_path: Path) -> None:
+def test_ref_is_the_profile_tag_on_its_commit_else_the_commit(tmp_path: Path) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
     tags = completed(
         "\n".join(
@@ -61,8 +63,8 @@ def test_ref_is_the_profile_tag_at_head_else_the_commit(tmp_path: Path) -> None:
         )
         + "\n"
     )
-    tagged = FakeGit(tags=tags, head=completed(f"{COMMIT}\n"))
-    untagged = FakeGit(head=completed(f"{COMMIT}\n"))
+    tagged = FakeGit(tags=tags, commit=completed(f"{COMMIT}\n"))
+    untagged = FakeGit(commit=completed(f"{COMMIT}\n"))
 
     with_tag = select_with(root, tagged, force=True)
     without_tag = select_with(root, untagged, force=True)
@@ -71,44 +73,60 @@ def test_ref_is_the_profile_tag_at_head_else_the_commit(tmp_path: Path) -> None:
     assert without_tag.profile_ref == COMMIT
     (command,) = tagged.ran("tag")
     assert "--points-at" in command
-    assert "HEAD" in command
+    assert COMMIT in command, "the tags asked for are the ones on the profile's commit"
+    assert "HEAD" not in command
     assert "profiles/demo/v*" in command
+    (last,) = tagged.ran("log")
+    assert last[-2:] == ("--", "profiles/demo/"), "the commit is the folder's last, not HEAD"
     assert tagged.directories == [str(root)] * len(tagged.calls)
 
 
 @pytest.mark.parametrize(
-    "head",
+    ("commit", "needle"),
     [
-        pytest.param(completed("not-a-commit\n"), id="not-a-commit"),
-        pytest.param(completed("", GIT_FATAL, "fatal: ambiguous argument 'HEAD'"), id="no-commit"),
+        pytest.param(completed("not-a-commit\n"), "not a commit", id="not-a-commit"),
+        pytest.param(
+            completed("", GIT_FATAL, "fatal: your current branch does not have any commits yet"),
+            "does not have any commits yet",
+            id="no-commit-in-the-repository",
+        ),
+        pytest.param(completed(""), "has no commit yet", id="no-commit-in-the-folder"),
     ],
 )
-def test_a_head_that_is_not_a_commit_is_refused(
-    tmp_path: Path, head: subprocess.CompletedProcess[str]
+def test_a_commit_that_git_cannot_name_is_refused_even_with_force(
+    tmp_path: Path, commit: subprocess.CompletedProcess[str], needle: str
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    with pytest.raises(select_module().ProfileSelectError, match="HEAD"):
-        select_with(root, FakeGit(head=head), force=True)
+    with pytest.raises(select_module().ProfileSelectError, match="profiles/demo/") as raised:
+        select_with(root, FakeGit(commit=commit), force=True)
+
+    assert needle in str(raised.value)
 
 
-def test_the_ref_in_a_real_repository_follows_the_tag_at_head(tmp_path: Path) -> None:
+def test_the_ref_in_a_real_repository_moves_with_the_commits_of_the_profile(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(PROFILE, "other"))
     selection = {PROFILES_VARIABLE: str(root), "PROFILE": PROFILE, "FORCE": "1"}
-    git(root, "tag", "profiles/demo/v1.2.0")
-    git(root, "tag", "profiles/demo/v1.10.0")
-    git(root, "tag", "profiles/demo/v1.10.0-rc1")
+    checked = _last_commit_of(root)
+    git(root, "tag", "profiles/demo/v1.2.0", checked)
+    git(root, "tag", "profiles/demo/v1.10.0", checked)
+    git(root, "tag", "profiles/demo/v1.10.0-rc1", checked)
     git(root, "tag", "profiles/other/v9.0.0")
     git(root, "tag", "unrelated")
 
     tagged = resolve(**selection)
-    commit_text(root, "README.md", "profiles, changed\n", "move head past the tags")
+    commit_text(root, "README.md", "profiles, changed\n", "a commit that touches no profile")
+    after_unrelated_commit = resolve(**selection)
+    edited = _edit_profile(root, PROFILE, "an edit of the profile, which the tags do not name")
     untagged = resolve(**selection)
 
-    assert tagged.returncode == 0, tagged.stderr
-    assert untagged.returncode == 0, untagged.stderr
+    for done in (tagged, after_unrelated_commit, untagged):
+        assert done.returncode == 0, done.stderr
     assert keys_of(tagged.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
-    assert keys_of(untagged.stdout)["PROFILE_REF"] == rev_parse(root, "HEAD")
+    assert keys_of(after_unrelated_commit.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
+    assert keys_of(untagged.stdout)["PROFILE_REF"] == edited == rev_parse(root, "HEAD")
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +173,12 @@ def test_dirty_or_unpushed_profile_is_refused_unless_force(
         assert needle in str(raised.value), needle
     assert selection.profile == PROFILE
     assert forced.ran("status") == []
-    assert forced.ran("log") == []
+    assert _guard_logs(forced) == [], "the guard's own commands are all skipped"
+
+
+def _guard_logs(fake: FakeGit) -> list[tuple[str, ...]]:
+    """The `git log` commands that ask which commits are not pushed, which only the guard runs."""
+    return [words for words in fake.ran("log") if "--oneline" in words]
 
 
 def test_the_guard_looks_only_at_the_profiles_own_folder(tmp_path: Path) -> None:
@@ -165,12 +188,79 @@ def test_the_guard_looks_only_at_the_profiles_own_folder(tmp_path: Path) -> None
     select_with(root, fake)
 
     (status,) = fake.ran("status")
-    (log,) = fake.ran("log")
+    (log,) = _guard_logs(fake)
     assert "--porcelain" in status
     assert status[-2:] == ("--", "profiles/demo/")
     assert "@{upstream}..HEAD" in log
     assert log[-2:] == ("--", "profiles/demo/")
     assert fake.directories == [str(root)] * len(fake.calls)
+
+
+def test_the_guard_compares_the_profile_file_with_the_blob_head_holds(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    fake = FakeGit()
+
+    select_with(root, fake)
+
+    (committed,) = fake.ran("rev-parse")[1:]
+    (held,) = fake.ran("hash-object")
+    assert committed == ("rev-parse", "--verify", "--quiet", "HEAD:./profiles/demo/profile.json")
+    assert held == ("hash-object", "--", "profiles/demo/profile.json")
+
+
+@pytest.mark.parametrize(
+    ("answers", "needles"),
+    [
+        pytest.param(
+            {"committed": completed("", 1)},
+            ("profiles/demo/profile.json is not committed", "FORCE=1"),
+            id="not-at-head",
+        ),
+        pytest.param(
+            {"held": completed(f"{'f' * 40}\n")},
+            ("profiles/demo/profile.json differs from the committed file", "FORCE=1"),
+            id="another-blob",
+        ),
+        pytest.param(
+            {"held": completed("", GIT_FATAL, "fatal: could not open the file")},
+            ("cannot read the content hash", "git said: fatal: could not open the file"),
+            id="unreadable",
+        ),
+    ],
+)
+def test_a_file_that_is_not_the_committed_one_is_refused_unless_force(
+    tmp_path: Path, answers: dict[str, subprocess.CompletedProcess[str]], needles: tuple[str, ...]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    forced = FakeGit(**answers)
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_with(root, FakeGit(**answers))
+    selection = select_with(root, forced, force=True)
+
+    for needle in needles:
+        assert needle in str(raised.value), needle
+    assert selection.profile == PROFILE
+    assert forced.ran("hash-object") == []
+    assert forced.ran("rev-parse") == [("rev-parse", "--show-toplevel")]
+
+
+def test_a_detached_head_is_not_given_the_push_advice_in_process(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    detached = FakeGit(ahead=NO_UPSTREAM, branch=completed("", 1))
+    on_a_branch = FakeGit(ahead=NO_UPSTREAM)
+
+    with pytest.raises(select_module().ProfileSelectError) as without_branch:
+        select_with(root, detached)
+    with pytest.raises(select_module().ProfileSelectError) as with_branch:
+        select_with(root, on_a_branch)
+
+    assert "detached HEAD" in str(without_branch.value)
+    assert "check out a branch" in str(without_branch.value)
+    assert "push --set-upstream origin HEAD" not in str(without_branch.value)
+    assert "push --set-upstream origin HEAD" in str(with_branch.value)
+    assert "detached" not in str(with_branch.value)
+    assert detached.ran("symbolic-ref") == [("symbolic-ref", "--quiet", "HEAD")]
 
 
 def test_a_profiles_dir_that_git_does_not_know_is_refused_before_anything_else(

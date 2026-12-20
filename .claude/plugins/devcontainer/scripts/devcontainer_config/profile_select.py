@@ -23,10 +23,16 @@ build must not start without, in this order:
 - The profile's own folder has uncommitted changes, or commits that are not pushed, unless `FORCE`
   is `1`. Only `profiles/<name>/` is looked at, so a change to another profile does not count. The
   container records the profile's ref, and a ref that does not describe the file the build read
-  would be a false record.
+  would be a false record. The guard also refuses a profile file that git does not show as
+  changed and that is still not the committed one: a file that `.gitignore` hides, or that carries
+  a skip-worktree or assume-unchanged flag.
+- The profile's folder has no commit, since there is no ref to record, which `FORCE` does not
+  change.
 
-The ref is the `profiles/<name>/vX.Y.Z` tag at HEAD, the highest when several are there, and the
-commit otherwise.
+The ref is the last commit that touched `profiles/<name>/` (decision D23), which is the commit the
+guard checked, so it is on origin whenever the guard passed. A commit that touches another profile
+alone is not that commit. The ref is the highest `profiles/<name>/vX.Y.Z` tag on that commit when
+there is one.
 
 `locate` is the part of that which only reads: the inputs, the clone, the file and its validity.
 A command that reads the profile and records nothing from it, `profile-validate` and the copy
@@ -228,14 +234,37 @@ def _require_directory(root: Path) -> None:
 
 
 def _names_in(folder: Path) -> tuple[str, ...]:
-    """The profiles in `folder`, sorted: folders that follow the name grammar and hold a file."""
-    return tuple(
-        sorted(
-            entry.name
-            for entry in folder.iterdir()
-            if not name_problems(entry.name) and (entry / PROFILE_FILENAME).is_file()
+    """The profiles in `folder`, sorted: folders that follow the name grammar and hold a file.
+
+    Raises:
+        ProfileSelectError: the disk refuses to list `folder` or to look inside an entry of it.
+    """
+    try:
+        return tuple(
+            sorted(
+                entry.name
+                for entry in folder.iterdir()
+                if not name_problems(entry.name) and (entry / PROFILE_FILENAME).is_file()
+            )
         )
-    )
+    except OSError as error:
+        raise ProfileSelectError(
+            f"ERROR: cannot read {folder}: {error.strerror or type(error).__name__}\n"
+            f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
+            f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Make the folder readable, or point "
+            f"{PROFILES_DIR_ENV} at your profiles repository."
+        ) from error
+
+
+def _holds(root: Path, name: str) -> bool:
+    """Whether the `profiles` folder of `root` has a profile folder named exactly `name`.
+
+    The folder is listed and not looked up by path, because a disk that folds case would answer
+    `mixed` with a folder called `Mixed`, a name the grammar forbids, where a disk that keeps case
+    reports no such profile.
+    """
+    folder = root / PROFILES_FOLDER
+    return folder.is_dir() and name in _names_in(folder)
 
 
 def _known(root: Path) -> tuple[str, ...]:
@@ -311,6 +340,65 @@ def _require_git_repository(runner: Runner, root: Path) -> None:
         )
 
 
+def _refuse_a_file_that_is_not_the_committed_one(runner: Runner, root: Path, name: str) -> None:
+    """Refuse a profile file that git shows no change in and that is not the committed one.
+
+    `git status` never lists a file that `.gitignore` hides, and it skips a file that carries a
+    skip-worktree or assume-unchanged flag, so a clean status does not say the file read is the
+    one at HEAD. The content hash of the file is compared with the blob HEAD holds at that path.
+
+    Raises:
+        ProfileSelectError: the file is not at HEAD, or differs from it, or git cannot say.
+    """
+    path = f"{PROFILES_FOLDER}/{name}/{PROFILE_FILENAME}"
+    way_out = f"Commit and push it, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+    # `HEAD:./<path>` is relative to the folder git is run in, which may be below the root of the
+    # repository, as `status -- <pathspec>` is.
+    committed = _git(runner, root, "rev-parse", "--verify", "--quiet", f"HEAD:./{path}")
+    if committed.returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: {path} is not committed\n"
+            "Git has no such file at HEAD, as when .gitignore hides it, and the container "
+            "records the profile's git ref, which does not hold this file.\n" + way_out
+        )
+    held = _git(runner, root, "hash-object", "--", path)
+    if held.returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: cannot read the content hash of {path}\ngit said: {_first_line(held.stderr)}"
+        )
+    if held.stdout.strip() != committed.stdout.strip():
+        raise ProfileSelectError(
+            f"ERROR: {path} differs from the committed file although git status shows no change\n"
+            "A skip-worktree or assume-unchanged flag hides an edit from git status, and a "
+            "symbolic link is not the file committed. The container records the profile's git "
+            "ref, which does not describe this file.\n" + way_out
+        )
+
+
+def _is_detached(runner: Runner, root: Path) -> bool:
+    """Whether HEAD of the profiles repository names a commit and no branch."""
+    return _git(runner, root, "symbolic-ref", "--quiet", "HEAD").returncode != 0
+
+
+def _no_upstream_advice(runner: Runner, root: Path) -> str:
+    """What to do about commits that cannot be compared with an upstream: give the branch one.
+
+    A detached HEAD has no branch to give one, and `git push --set-upstream origin HEAD` fails
+    there, so the advice is to check a branch out first.
+    """
+    force = f"build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+    if _is_detached(runner, root):
+        return (
+            "The profiles repository is on a detached HEAD, which has no upstream: check out a "
+            "branch (git -C <repository> checkout <branch>), push it with "
+            f"git -C <repository> push --set-upstream origin <branch>, or {force}"
+        )
+    return (
+        "Give the branch an upstream (git -C <repository> push --set-upstream origin HEAD), "
+        f"or {force}"
+    )
+
+
 def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
     """Refuse when `profiles/<name>/` has changes that are uncommitted or commits not pushed.
 
@@ -333,13 +421,12 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
             "The container records the profile's git ref, which does not describe these changes.\n"
             + way_out
         )
+    _refuse_a_file_that_is_not_the_committed_one(runner, root, name)
     ahead = _git(runner, root, "log", "--oneline", "@{upstream}..HEAD", "--", pathspec)
     if ahead.returncode != 0:
         raise ProfileSelectError(
             f"ERROR: cannot tell whether the commits of {pathspec} are pushed\n"
-            f"git said: {_first_line(ahead.stderr)}\n"
-            "Give the branch an upstream (git -C <repository> push --set-upstream origin HEAD), "
-            f"or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+            f"git said: {_first_line(ahead.stderr)}\n" + _no_upstream_advice(runner, root)
         )
     if ahead.stdout.strip():
         commits = "\n".join(f"  {line}" for line in ahead.stdout.strip().splitlines())
@@ -350,13 +437,48 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
         )
 
 
+def _profile_commit(runner: Runner, root: Path, name: str) -> str:
+    """The last commit that touched `profiles/<name>/`: the commit the guard checked.
+
+    It is not HEAD. The guard looks at the profile's own folder, so a commit that touches only
+    another profile can be unpushed while the guard passes, and the ref a container records must be
+    one that a clone elsewhere can fetch.
+
+    Raises:
+        ProfileSelectError: git cannot answer, or no commit touched the folder.
+    """
+    pathspec = f"{PROFILES_FOLDER}/{name}/"
+    last = _git(runner, root, "log", "-1", "--format=%H", "--", pathspec)
+    commit = last.stdout.strip()
+    if last.returncode != 0:
+        raise ProfileSelectError(
+            f"ERROR: cannot read the last commit of {pathspec}\n"
+            f"git said: {_first_line(last.stderr)}\n"
+            "The profiles repository needs at least one commit."
+        )
+    if not commit:
+        raise ProfileSelectError(
+            f"ERROR: {pathspec} has no commit yet, so there is no ref to record\n"
+            "A container records the commit that holds its profile, and no commit holds this "
+            f"folder. {FORCE_ENV}={FORCE_ON} does not change that. Commit the profile:\n"
+            f"  git -C <repository> add {pathspec}\n"
+            "  git -C <repository> commit"
+        )
+    if _COMMIT.fullmatch(commit) is None:
+        raise ProfileSelectError(
+            f"ERROR: cannot read the last commit of {pathspec}\ngit said: not a commit"
+        )
+    return commit
+
+
 def _profile_ref(runner: Runner, root: Path, name: str) -> str:
-    """The `profiles/<name>/vX.Y.Z` tag at HEAD, the highest of them, else the commit at HEAD."""
+    """The highest `profiles/<name>/vX.Y.Z` tag on the profile's commit, else the commit itself."""
+    commit = _profile_commit(runner, root, name)
     prefix = f"{PROFILES_FOLDER}/{name}/{_TAG_VERSION_MARKER}"
-    tags = _git(runner, root, "tag", "--points-at", "HEAD", "--list", f"{prefix}*")
+    tags = _git(runner, root, "tag", "--points-at", commit, "--list", f"{prefix}*")
     if tags.returncode != 0:
         raise ProfileSelectError(
-            "ERROR: cannot list the tags at HEAD of the profiles repository\n"
+            f"ERROR: cannot list the tags on the commit of {PROFILES_FOLDER}/{name}/\n"
             f"git said: {_first_line(tags.stderr)}"
         )
     versions = [
@@ -366,14 +488,6 @@ def _profile_ref(runner: Runner, root: Path, name: str) -> str:
     ]
     if versions:
         return Release(prefix, max(versions)).tag
-    head = _git(runner, root, "rev-parse", "HEAD")
-    commit = head.stdout.strip()
-    if head.returncode != 0 or _COMMIT.fullmatch(commit) is None:
-        raise ProfileSelectError(
-            "ERROR: cannot read the commit at HEAD of the profiles repository\n"
-            f"git said: {_first_line(head.stderr) if head.returncode != 0 else 'not a commit'}\n"
-            "The profiles repository needs at least one commit."
-        )
     return commit
 
 
@@ -428,15 +542,15 @@ def locate(
 
     Raises:
         ProfileSelectError: an input is missing or unusable, the directory is not a git
-            repository, or the profile does not exist.
+            repository, the `profiles` folder cannot be read, or the profile does not exist.
         ProfileError: the profile file is not valid; the error lists every problem.
     """
     root, name = _checked_inputs(profiles_dir, profile, variable, purpose)
     _require_directory(root)
     _require_git_repository(runner, root)
-    path = root / PROFILES_FOLDER / name / PROFILE_FILENAME
-    if not path.is_file():
+    if not _holds(root, name):
         raise _unknown_profile(root, name)
+    path = root / PROFILES_FOLDER / name / PROFILE_FILENAME
     loaded = load_profile(path)
     if loaded.name != name:
         raise ProfileSelectError(

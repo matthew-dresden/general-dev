@@ -241,7 +241,7 @@ def _other_services_token() -> str:
     return token
 
 
-@pytest.mark.parametrize("host", sorted(OTHER_HOSTS.values()), ids=sorted(OTHER_HOSTS))
+@pytest.mark.parametrize("host", list(OTHER_HOSTS.values()), ids=list(OTHER_HOSTS))
 def test_a_token_in_a_line_for_another_host_is_in_no_output_log_or_report(
     pushed: tuple[Profile, FakeContainer], host: str
 ) -> None:

@@ -551,11 +551,15 @@ rdc_build_prereqs() {
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
+  # A remote engine clones origin. A checkout with no origin remote is refused first: it has no
+  # branch on origin either, and the advice to push the branch there could not be followed.
+  local dirty_config origin
   if [ "$(rdc_backend)" = "remote" ]; then
+    origin="$(rdc_origin_url)"
+    [ -n "$origin" ] || rdc_refuse_no_origin
     rdc_require_branch_on_origin
   fi
 
-  local dirty_config origin
   dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
   if [ -n "$dirty_config" ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail ".devcontainer has uncommitted changes" \
@@ -582,8 +586,6 @@ rdc_build_prereqs() {
     rdc_require_shell_env
   fi
   if [ "$(rdc_backend)" = "remote" ]; then
-    origin="$(rdc_origin_url)"
-    [ -n "$origin" ] || rdc_refuse_no_origin
     rdc_origin_credentials "$origin" > /dev/null
   fi
 }

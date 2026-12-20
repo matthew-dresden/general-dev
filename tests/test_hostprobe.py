@@ -304,6 +304,25 @@ def test_tool_probe_reports_an_absent_tool_with_its_install_command(tool_name: s
     assert tool_name in result.remedy or command[0] in result.remedy
 
 
+def test_an_absent_devcontainer_cli_is_remedied_by_the_target_that_pins_its_version() -> None:
+    """The probe names `make devcontainer-cli`, the one install of the CLI at the pinned version.
+
+    A bare `npm install -g @devcontainers/cli` takes whatever release npm serves and leaves the
+    pin (`DEVCONTAINER_CLI_VERSION`) unchecked.
+    """
+    hostprobe = _import_hostprobe()
+    command, _stdout, _expected = _TOOL_VERSION_FIXTURES["devcontainer CLI"]
+    responses = _all_tools_present_responses(hostprobe)
+    responses[command] = hostprobe.CommandResult(exit_code=127, binary_missing=True)
+    runner = FakeRunner(responses)
+    results = {result.check: result for result in hostprobe.probe_tools(runner)}
+
+    remedy = results["tool: devcontainer CLI"].remedy
+
+    assert "make devcontainer-cli" in remedy
+    assert "npm install" not in remedy
+
+
 @pytest.mark.parametrize("tool_name", sorted(_TOOL_VERSION_FIXTURES))
 def test_tool_probe_distinguishes_unparsable_output_from_absent(tool_name: str) -> None:
     hostprobe = _import_hostprobe()

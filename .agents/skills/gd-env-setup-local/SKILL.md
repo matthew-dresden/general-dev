@@ -111,10 +111,12 @@ or when a container is built, rather than during this interview.
 - devcontainer CLI present
   - Prevents: the build, which shells out to it
   - Failure message: devcontainer CLI is not on PATH
-  - Remedy: Install the devcontainer CLI with the command this result's
-    `ProbeResult.remedy` names (`hostprobe.probe_tools`, sourced from
-    `hostprobe._TOOL_SPECS`), then this skill waits and re-probes with
-    `hostprobe.probe_tools`.
+  - Remedy: Install the devcontainer CLI with `make devcontainer-cli`. It
+    installs the version the Makefile pins (`DEVCONTAINER_CLI_VERSION`) under
+    `~/.local` (`DEVCONTAINER_CLI_PREFIX`), needs no sudo and needs `npm`, and on
+    a GitHub runner adds that folder to the path of the steps that follow;
+    elsewhere it prints the folder to put on `PATH`. Then this skill waits and
+    re-probes with `hostprobe.probe_tools`.
 - uv present
   - Prevents: the container's Python tooling bootstrap
   - Failure message: uv is not on PATH

@@ -1,9 +1,10 @@
 """The unpushed-work guard: every repository under a workspace, reported by what would be lost.
 
-A workspace volume is destroyed by `make clean` and by `make rebuild`, and whatever it holds that
-exists nowhere else goes with it. This module finds that work. It walks every directory under a
-workspace that holds an entry named `.git`, a directory or a gitfile, so a linked worktree and a
-submodule count as repositories and so does every clone under `repos/`, and it reports, for each:
+A workspace volume is destroyed by `make clean PROFILE=<name>` and by `make rebuild PROFILE=<name>`,
+and whatever it holds that exists nowhere else goes with it. This module finds that work. It walks
+every directory under a workspace that holds an entry named `.git`, a directory or a gitfile, so a
+linked worktree and a submodule count as repositories and so does every clone under `repos/`, and it
+reports, for each:
 
 - `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored. The status is asked
   for every untracked file and every change to a submodule on the command line, which outranks the

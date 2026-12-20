@@ -20,6 +20,7 @@ cannot widen to a survivor or narrow past what it names without failing here.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from functools import cache
 from pathlib import Path
@@ -38,6 +39,7 @@ from superseded_terms import (
     made_target,
     parse_terms,
     term_named,
+    terms_of,
 )
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -156,6 +158,82 @@ def test_every_entry_has_its_own_name_and_every_kind_is_listed() -> None:
 
     assert len(names) == len(set(names))
     assert {term.kind for term in load_terms()} == {IDENTIFIER, COMMAND, PATTERN}
+
+
+# What an entry's regex lists, read from the regex text and not by running it. A token is an escape
+# (`\t`, `\$`, one character) or a character class `[...]`, and a range inside a class is `a-z`.
+_TOKEN = re.compile(r"\\.|\[(\^?)((?:\\.|[^\]\\])*)\]")
+_ESCAPE = re.compile(r"\\.")
+_RANGE = re.compile(r"(?:\\.|[^\\])-(?:\\.|[^\\])")
+
+
+def _alternatives_in(regex: str) -> bool:
+    """True when `regex` has a bar outside every class and escape: a regex of alternatives."""
+    return "|" in _TOKEN.sub("", regex)
+
+
+def _forms_listed_by_classes(regex: str) -> list[str]:
+    """Each class of `regex` that lists more than one literal character, as it is written.
+
+    A class of ranges, escapes and spaces (`[A-Za-z0-9_]`, a space and a tab) names a kind of
+    character and not a form, and neither does a negated one. A class that lists punctuation, such
+    as the brace and the colon that may follow a variable name, or a pair of quotes, lists one form
+    for each.
+    """
+    crowded: list[str] = []
+    for token in _TOKEN.finditer(regex):
+        if not token.group(0).startswith("[") or token.group(1):
+            continue
+        body = token.group(2)
+        literal = "".join(_ESCAPE.sub("", _RANGE.sub("", body)).split())
+        if len(literal) > 1:
+            crowded.append(f"[{body}]")
+    return crowded
+
+
+@pytest.mark.parametrize("term", terms_of(PATTERN), ids=lambda term: term.name)
+def test_a_pattern_holds_one_form(term: Term) -> None:
+    """A regex of alternatives is proven by one line, so each form is an entry of its own."""
+    regex = term.pattern.pattern
+
+    assert not _alternatives_in(regex), (
+        f"{term.name} is a regex of alternatives, and one proof line cannot show that dropping "
+        "one of them fails. Give each alternative an entry of its own, with its own proof line."
+    )
+    crowded = _forms_listed_by_classes(regex)
+    assert not crowded, (
+        f"{term.name} lists several forms in a character class ({', '.join(crowded)}). "
+        "Give each form an entry of its own, with its own proof line."
+    )
+
+
+@pytest.mark.parametrize(
+    ("regex", "alternatives", "crowded"),
+    [
+        pytest.param(r"a|b", True, [], id="a bare alternation"),
+        pytest.param(r"(?:s|ed|ing)?", True, [], id="a group of alternatives"),
+        pytest.param(r"a\|b", False, [], id="an escaped bar is a character"),
+        pytest.param(r"x[a|b]", False, ["[a|b]"], id="a bar in a class is a form of its own"),
+        pytest.param(r"\$\{X[:}-]", False, ["[:}-]"], id="three punctuation forms"),
+        pytest.param(r"""["']x""", False, ["""["']"""], id="two quotes"),
+        pytest.param(r"(?<![A-Za-z0-9_])x", False, [], id="ranges and one underscore"),
+        pytest.param(r"[ \t]x[- ]y[a-z-]z", False, [], id="spaces, escapes and one hyphen"),
+        pytest.param(r"x[^.]{0,80}?y", False, [], id="a negated class is a kind of character"),
+    ],
+)
+def test_the_one_form_check_reads_a_regex_as_the_header_describes(
+    regex: str, alternatives: bool, crowded: list[str]
+) -> None:
+    assert _alternatives_in(regex) is alternatives
+    assert _forms_listed_by_classes(regex) == crowded
+
+
+def test_the_make_variable_form_of_the_selector_is_found() -> None:
+    """Make expands `$(NAME)` as the shell expands `${NAME}`, and a Makefile reads either way."""
+    variable = assigned_variable("container-selector")
+    planted = f'if [ -n "$({variable})" ]; then echo x; fi\n'
+
+    assert hits_in(planted) != [], "no entry finds the selector written as a make variable"
 
 
 def test_a_whole_name_is_not_found_inside_a_longer_one() -> None:

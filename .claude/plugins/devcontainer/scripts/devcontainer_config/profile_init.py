@@ -3,9 +3,9 @@
 A profile is one file in a folder of its own, `profiles/<name>/profile.json` under
 `GD_PROFILES_DIR` (`docs/profiles.md`), and a new one starts as a copy of a profile that works: the
 developer changes what differs, the accounts, the secrets, the AWS profiles and the providers, and
-`make profile-validate` says what this machine still lacks. The copy is the whole of what is
-written. A profile holds names and never a value, so the copy holds the same names its source did,
-and nothing is asked of this machine's keychain, credential helper, `gh` or AWS.
+`make profile-validate PROFILE=<new>` says what this machine still lacks. The copy is the whole of
+what is written. A profile holds names and never a value, so the copy holds the same names its
+source did, and nothing is asked of this machine's keychain, credential helper, `gh` or AWS.
 
 The decisions are the ones the selection already makes, and this module adds none of its own:
 

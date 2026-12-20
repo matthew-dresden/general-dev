@@ -321,9 +321,9 @@ The safety properties, each enforced rather than promised:
   installing.
 - A key value is never in a file of this repository or of the profile: the
   profile names the secret and the keychain holds the value.
-- Fragments ride `docker exec` stdin at mode 0600, never a command line, and
+- Fragments ride `docker exec` stdin, never a command line, and
   `make verify-container PROFILE=<name>` re-checks the fragment modes inside the
-  container.
+  container ([What a push writes](profiles.md#what-a-push-writes) lists them).
 
 A new operator's path starts in the profile: a `ZAI_API_KEY` or
 `OPENROUTER_API_KEY` secret and the provider in `opencode.providers`

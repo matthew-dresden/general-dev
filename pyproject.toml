@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 # discovery that made `devcontainer_config` importable to an install). That
 # CLI was removed with the secret catalog it fronted, replaced by the
 # hostcreds mechanism, which ships no console script -- its CLI entry is
-# `python3 -m devcontainer_config.cli` (the form `make creds-init`,
+# `python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
 # `make lint-secrets` and the postCreate startup-block render all invoke),
 # resolved through PYTHONPATH the same way every other module in this
 # package is. `packages/gd-kit` is the same: a standard-library package of

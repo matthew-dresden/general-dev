@@ -152,7 +152,10 @@ depth the interpreter's JSON parser happens to read.
 The profile's name is the name of the folder that holds `profile.json`, the
 `<name>` in `profiles/<name>/profile.json`. It follows the name grammar of
 `gd_kit.semver`, `[a-z0-9]+(-[a-z0-9]+)*`, and `repo` is reserved for changes
-that belong to no profile.
+that belong to no profile. A name that ends in `-claude` is refused as well:
+the Claude state volume of the profile `a` is `general-dev-a-claude`, which is
+also the workspace volume of a profile `a-claude`, and one volume cannot be
+both.
 
 - `schema`: The integer `1`, the version this tool reads.
 - `engine`: `"local"`, or an object with `instance`, the name of a remote
@@ -413,7 +416,9 @@ A push has four steps, and nothing in the container changes before the third.
 
 1. It observes the container. `collect` runs one script in the container, sent
    on standard input, and returns a `State` of names, so what it reads out of a
-   credential file is a user name and never a password.
+   credential file is a user name and never a password. A user part that is not
+   a GitHub user name, which a pasted token can be, is read as
+   `(unrecognized)`, whatever it holds.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
    opencode toggles differ. It holds no value, so it can be printed.
@@ -426,7 +431,12 @@ A push has four steps, and nothing in the container changes before the third.
 
 A value travels on standard input and never on a command line. A failed step
 names its item and quotes the first line of the error, except for a step that
-carries a secret, whose error is not quoted at all.
+carries a secret, whose error is not quoted at all, because a tool may echo
+what it was given. That is the write of a credential fragment, of
+`~/.git-credentials` and of the `gh` sign-in, and each reads
+`<item> failed (exit N)` with no cause. A root-owned `~/.hostcreds`, a full
+disk and a stopped container read the same, so look in the container with
+`make exec PROFILE=<name>`.
 
 ### What a push writes
 
@@ -495,6 +505,32 @@ and that the include is the last thing in `~/.gitconfig`. Then it compares the
 container with the desired state: what the container holds and the profile does
 not declare is a finding, and so is a toggle that needs a rebuild.
 
+A `PASS` proves files, modes, text and the answers git gives. It does not prove
+that a shell exports a secret, or that an AWS session has not expired. Each
+check says where its proof ends:
+
+- A file check proves a regular file that is not empty, with its mode, the mode
+  of its directory where one is declared, and, for a file that holds no secret,
+  the exact text the profile renders. It does not prove that a secret fragment,
+  `~/.git-credentials` or `hosts.yml` holds the right or a current value, that
+  an exported AWS session is unexpired, who owns the file, or that any shell
+  sources a fragment.
+- The include check proves the identity include is in `~/.gitconfig` and is the
+  last thing in it. It does not prove that git applies it in a given
+  repository, or that nothing overrides it.
+- The git store check proves that `git credential fill` inside the container,
+  with VS Code's forwarding removed and prompting off, prints a password line
+  for `github.com`. It does not prove that the password is valid or unrevoked,
+  that an organization routes to the right account, or that the store works
+  with a window attached.
+- The `gh` check, made when `github.gh` is true, proves that `hosts.yml` lists
+  each account and that the default is the active one. It does not prove that
+  a token is valid or that `gh auth status` succeeds.
+- The comparison with the desired state proves that nothing undeclared remains
+  among the secrets, AWS sessions, `gh` and git accounts, managed files and
+  identity routes. It asks the Mac nothing, and it looks at no file of the
+  store but the `*.env` fragments.
+
 ### Running it from make
 
 A target acts on one profile and one container, and runs a subcommand of
@@ -509,16 +545,29 @@ and no value is ever on its command line.
   A build runs it as its last step on every engine, and `make up PROFILE=<name>`
   runs it for a container that exists. A value the keychain does not hold stops
   it, naming the item and the command that stores it,
-  `make creds-init PROFILE=<name>`.
+  `make creds-init PROFILE=<name>`. A step that fails in the container reads
+  `<item> failed (exit N)` when it carries a secret, and the cause is found
+  with `make exec PROFILE=<name>`, as [Pushing a profile](#pushing-a-profile)
+  says.
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
-  fails when any check failed.
+  fails when any check failed. A credential file whose user part is not a
+  GitHub user name fails as `git.accounts (unrecognized)`, since the container
+  holds an account the profile does not declare.
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
   section and name and nothing else, and changes nothing. A toggle that needs a
-  rebuild says so. When the container already matches it prints `the container
-  matches the profile <name>`.
+  rebuild says so. When the container already matches it prints one line, `the
+  container matches the profile <name>`. A credential file whose user part is
+  not a GitHub user name shows as `git.accounts (unrecognized)`.
+
+  ```text
+  + secrets EXAMPLE_API_TOKEN
+  ~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)
+  - secrets RETIRED_TOKEN
+  ```
+
 - `make creds-init PROFILE=<name>` prompts for each keychain secret of the
   profile whose item is missing and stores it. It reads and writes nothing of
   the container, and
@@ -584,10 +633,10 @@ caller imports `gd_kit.profile` and calls `load_profile`, which raises
 holds the names its source held and no value, and the target asks this machine
 for nothing. The developer then edits what differs.
 
-The new name follows [the name grammar](#schema-reference), and `repo` is
-reserved. It is checked before any path is built, so a name such as `../x` or
-`a/b` never reaches the file system. The target fails, naming the variable and
-what is wrong, and writes nothing, when:
+The new name follows [the name grammar](#schema-reference): `repo` is reserved
+and a name that ends in `-claude` is refused. It is checked before any path is
+built, so a name such as `../x` or `a/b` never reaches the file system. The
+target fails, naming the variable and what is wrong, and writes nothing, when:
 
 - `PROFILE` or `FROM` is not set, or is not a name.
 - `PROFILE` names a folder under `profiles/` that exists, whether or not it
@@ -602,6 +651,37 @@ It prints the file it wrote and the next step: edit the copy, run
 `make profile-validate PROFILE=<new>`, and open a pull request in the profiles
 repository titled `feat(<new>): add the profile`. It stages and commits
 nothing, because a copy is a starting point and not yet the profile.
+
+### The first profile
+
+`FROM` names a profile in `GD_PROFILES_DIR`, the profiles repository, and in no
+other folder, and a profiles repository that has just been made holds none. The
+first profile is written by hand. The `fixture` profile this repository tracks
+at `tests/data/fixture-root/profiles/fixture/profile.json` is not a source for
+it, since it is not valid as tracked: it holds placeholders where a real profile
+holds account numbers.
+
+1. Make the profiles repository: an empty repository on your git host, cloned
+   to this machine. `GD_PROFILES_DIR` is the root of the clone, as
+   [Selecting a profile](#selecting-a-profile) describes.
+2. Write `profiles/<name>/profile.json` in it, starting from [the example
+   above](#example-profile). Replace each `<account-id-...>` placeholder with
+   the twelve digits of the account, or leave `aws` with no profiles to use no
+   AWS account: `"aws": {"profiles": {}, "export": []}`. The name follows [the
+   name grammar](#schema-reference).
+3. Run `make profile-validate PROFILE=<name>`. It reads the file as it stands,
+   so it needs no commit, and it lists every problem in the file and every item
+   this machine lacks ([Checking this machine](#checking-this-machine)).
+4. Commit the folder and push the branch, with `git push --set-upstream origin
+   <branch>` the first time. Every other target that selects the profile,
+   `make creds-init PROFILE=<name>` among them, refuses a folder no commit
+   touched, and `FORCE=1` does not change that. A build and a push also refuse
+   commits that are not pushed, unless `FORCE=1` says to go on
+   ([Selecting a profile](#selecting-a-profile)).
+
+`make profile-list` then shows the profile with the state `absent`. It fails
+while the repository has no `profiles` folder, so step 2 comes before it. Every
+later profile is `make profile-init PROFILE=<new> FROM=<name>`.
 
 ## Checking this machine
 
@@ -620,8 +700,10 @@ with, so it is ready exactly when a push would find it.
 
 - Each keychain secret in `secrets`: the keychain holds the item, found by its
   service and by its account when the secret names one. The item is looked up
-  and never read, so the password is not in hand. The fix is
-  `make creds-init PROFILE=<name>`.
+  and never read, so the password is not in hand, and an item whose password is
+  empty is ready here. A push refuses it, naming the item, and the same
+  `make creds-init PROFILE=<name>` that stores a missing item stores over an
+  empty one, since it treats an empty password as missing.
 - Each account that gets a git credential, which is the default and each one an
   organization routes to: the credential helper of this machine answers for it
   on `github.com`.
@@ -666,9 +748,11 @@ these keys, in this order, for the shell to read.
   `repo.workspace_name` returns it.
 - `PROFILE`: The profile's name.
 - `PROFILE_FILE`: The absolute path of `profile.json`.
-- `PROFILE_REF`: The `profiles/<name>/vX.Y.Z` tag at `HEAD` of the profiles
-  repository, the highest when several are there, and the commit when none is.
-  A container records it.
+- `PROFILE_REF`: The highest `profiles/<name>/vX.Y.Z` tag on the last commit
+  that touched `profiles/<name>/`, and that commit when it has none. It is the
+  commit the guard below checked, so a commit that touches only another
+  profile does not move it, and a tag on a later commit is not the ref. A
+  container records it.
 - `ENGINE`: `local`, or the instance the profile's `engine` field names.
 - `INSTANCE`: The instance the profile's `engine` field names, and empty for a
   profile on the local engine.
@@ -684,12 +768,13 @@ refuses, in this order:
 - A `PROFILE` or `GD_PROFILES_DIR` that is not set, or that is empty. Both are
   reported together when both are missing, and a missing `PROFILE` lists the
   profiles the directory holds.
-- A `PROFILE` that is not a name: one outside the name grammar above, or `repo`.
-  It is checked before any path is built, so `../x` and `a/b` never reach the
-  file system.
+- A `PROFILE` that is not a name: one outside the name grammar above, `repo`,
+  or one that ends in `-claude`. It is checked before any path is built, so
+  `../x` and `a/b` never reach the file system.
 - A `GD_PROFILES_DIR` that is not a directory, that holds a control character,
   or that is not inside a git repository, since the ref and the guard below come
-  from git history.
+  from git history. A `profiles` folder that the disk refuses to list is
+  refused too, as `ERROR: cannot read <folder>: <reason>`.
 - A profile that does not exist, which lists the ones that do, and a profile
   that is not valid, which lists every problem as `make profile-check` does.
 - An `ENGINE` that disagrees with the profile. A profile on the local engine
@@ -698,14 +783,22 @@ refuses, in this order:
   is the profile's.
 - A profile folder that has uncommitted changes or commits that are not pushed,
   unless `FORCE=1`. Only `profiles/<name>/` is looked at, so a change to another
-  profile does not count. A branch with no upstream, which includes a detached
-  `HEAD`, has nothing to compare with, so it needs `FORCE=1` as well. A
-  container records the ref of its profile, and a ref that does not describe
-  the file the build read would be a false record. `--allow-unsaved` skips this
-  one refusal and no other. The make targets that act on a container that exists
-  without changing it, such as `stop`, `exec`, `verify-container` and
-  `profile-diff`, pass it, because checking an edit before it is saved is the
-  point of the last two; the ones that build or push from the file do not.
+  profile does not count. A profile file that git does not show as changed and
+  that is still not the committed file is refused as well: one that
+  `.gitignore` hides, one with a skip-worktree or assume-unchanged flag, and a
+  symbolic link in its place. A branch with no upstream has nothing to compare
+  with, so it needs `FORCE=1` as well; on a detached `HEAD` the message says to
+  check out a branch and push it with `--set-upstream`. A container records the
+  ref of its profile, and a ref that does not describe the file the build read
+  would be a false record. `--allow-unsaved` skips this one refusal and no
+  other. The make targets that act on a container that exists without changing
+  it, such as `stop`, `exec`, `verify-container` and `profile-diff`, pass it,
+  because checking an edit before it is saved is the point of the last two; the
+  ones that build or push from the file do not. `push-creds` refuses a profile
+  with unsaved changes while `profile-validate` and `profile-diff` accept one,
+  so save the profile first.
+- A profile folder that no commit has touched, even with `FORCE=1`, because
+  there is no ref to record. The message names the commands that commit it.
 
 `make profile-list` shows every profile with the state of its container. It
 needs no `PROFILE`, and it reads the local engine's context from `config.env`,
@@ -731,8 +824,10 @@ sets `GD_PROFILES_DIR` to `tests/data` as
 [Selecting a profile](#selecting-a-profile) describes. Each is valid as tracked:
 one GitHub account, no secret, no AWS profile, `gh` off, no opencode provider
 and the `anthropic-oauth` provider, which asks for no value. The `fixture`
-profile stays the complete example the unit tests read, and it is not what a
-runner can build.
+profile stays the complete example the unit tests read, in a root of its own at
+`tests/data/fixture-root/profiles/fixture/profile.json`: it is not valid as
+tracked, so it cannot sit among profiles that are, and it is not what a runner
+can build.
 
 - `ci-local` runs on the local engine, which on a runner is its own docker.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
@@ -740,12 +835,17 @@ runner can build.
 
 `.github/workflows/integration.yml` has two jobs, and both are required checks
 (the list is in [GitHub settings](gd-kit.md#github-settings)).
-`ssh-engine-integration` exercises the SSH engine, and ends by removing what
-`ci-ssh` built on it with `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1`.
+`ssh-engine-integration` exercises the SSH engine. It builds nothing on it, and
+runs `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1` on the empty engine,
+which finds no container and no volume and exits 0, so the run proves that the
+removal reaches the engine. `CONFIRM=destroy` is read only with `ALL=1`, so it
+does nothing here.
 `profile-build` builds `ci-local` into a real container, and a pull request has
 no other test of that path. It runs make targets, each with `shell: bash`, in
 this order:
 
+- `make devcontainer-cli` installs the devcontainer CLI at the version the
+  Makefile pins ([Prerequisites](environment-setup.md#prerequisites)).
 - `make init` creates the two private files from their examples, which a local
   build seeds into the container.
 - `make ci-git-credentials PROFILE=ci-local` signs git in, as
@@ -762,7 +862,6 @@ this order:
 - `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
 
-The only command that is not a make target is the install of the devcontainer
-CLI, which a build asks for and no target provides. The job has a timeout of its
-own, since the timeout of the SSH job is sized for a lifecycle probe and not for
-an image build.
+Every step is a make target. The job has a timeout of its own, since the
+timeout of the SSH job is sized for a lifecycle probe and not for an image
+build.

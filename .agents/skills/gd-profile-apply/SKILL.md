@@ -22,7 +22,10 @@ never relies on a default, because a target that acts on the wrong profile
 changes the wrong container. The container, its volumes and its engine follow
 from the profile; the skill does not take an `ENGINE` or an `INSTANCE` of its
 own. How a push resolves each value is `docs/profiles.md`'s Pushing a profile
-section; the skill does not restate it.
+section; the skill does not restate it. A push refuses a profile folder with
+uncommitted changes or commits that are not pushed, while the check and the
+preview accept one, so the profile is saved in the profiles repository before
+the push step.
 
 ## Invocation map
 
@@ -34,16 +37,25 @@ section; the skill does not restate it.
     not stop halfway at the first missing item.
 - Preview
   - What this skill runs: `make profile-diff PROFILE=<name>`
-  - Notes: Read-only. Prints what a push would add, change or remove in the
-    container, by section and name, and changes nothing.
+  - Notes: Read-only, and it accepts a profile that is not saved. Prints one
+    line for each entry a push would add (`+`), change (`~`) or remove
+    (`-`), with its section and name, such as `+ secrets EXAMPLE_API_TOKEN`,
+    and changes nothing. A toggle that only a rebuild applies says so. When
+    the container already matches it prints the one line
+    `the container matches the profile <name>`.
 - Push
   - What this skill runs: `make push-creds PROFILE=<name>`
   - Notes: Writes what the profile declares into the container from this
-    machine. Run only after the operator has seen the preview.
+    machine. Run only after the operator has seen the preview, and only once
+    the profile is saved: it refuses a profile folder with uncommitted
+    changes or unpushed commits, which `profile-validate` and `profile-diff`
+    do not.
 - Verify
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Read-only. Checks each item inside the container and names each
-    failure, never a value.
+    failure, never a value. A `PASS` proves files, modes, text and git's
+    answers, not that a shell exports a secret or that an AWS session is
+    unexpired (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Notes: Only when a runtime change needs it, such as an opencode toggle. It
@@ -61,10 +73,18 @@ section; the skill does not restate it.
     a keychain item, or `gh auth login --hostname github.com` for an account.
     Have the operator run it and re-run the check. The skill stops before the
     push until the check prints `approved: <name>`.
+- the profile is saved
+  - Prevents: a push refused after the preview looked right, or a container
+    that records a ref which does not describe the profile it was given
+  - Failure message: `make push-creds PROFILE=<name>` says the profile folder
+    has uncommitted changes or commits that are not pushed
+  - Remedy: Have the operator commit and push the profile in the profiles
+    repository, through a pull request as `docs/environment-setup.md` step 10
+    says, then start again at the check. The skill never passes `FORCE=1`.
 - the operator has seen what will change
   - Prevents: a push that removes an account or a secret nobody expected to lose
-  - Failure message: `make profile-diff PROFILE=<name>` lists a `remove` or a
-    `change` the operator did not expect
+  - Failure message: `make profile-diff PROFILE=<name>` lists a line marked `-`
+    (remove) or `~` (change) that the operator did not expect
   - Remedy: Show the preview, ask whether to go on, and stop on anything but a
     yes. The skill never pushes on a silent preview.
 - the container holds what the profile declares after the push
@@ -76,7 +96,8 @@ section; the skill does not restate it.
 - a change that only a rebuild applies is not reported as applied
   - Prevents: an opencode toggle that the profile sets and the running
     container does not yet have
-  - Failure message: `make profile-diff PROFILE=<name>` still lists a toggle
+  - Failure message: `make profile-diff PROFILE=<name>` still lists a line such
+    as `~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)`
     after the push
   - Remedy: Name `gd-container-lifecycle` for the rebuild, with what it
     destroys and what survives; this skill does not rebuild by itself.

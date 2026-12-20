@@ -21,10 +21,13 @@ is `make creds-init PROFILE=<name>`, which the operator runs.
 The skill starts from a copy because a profile is long and most of it repeats
 from one context to the next. `make profile-init PROFILE=<new> FROM=<existing>`
 writes the copy and nothing else; the skill then changes only what differs, and
-every other field stays as the source had it. The schema and its cross-field
-rules are `docs/profiles.md`'s Schema reference and Cross-field rules sections;
-the skill does not restate them, because `make profile-validate PROFILE=<name>`
-and `make profile-check` enforce them.
+every other field stays as the source had it. A profiles repository that holds
+no profile has nothing to copy, and its first profile is written by hand
+(`docs/profiles.md`, The first profile); the skill then starts at the check of
+the file. The schema and its cross-field rules are `docs/profiles.md`'s Schema
+reference and Cross-field rules sections; the skill does not restate them,
+because `make profile-validate PROFILE=<name>` and `make profile-check` enforce
+them.
 
 ## Invocation map
 
@@ -50,7 +53,10 @@ and `make profile-check` enforce them.
 - Store a missing secret
   - What this skill runs: `make creds-init PROFILE=<new>`
   - Notes: Run by the operator, who enters each value at the prompt. The skill
-    names the target and waits; see `gd-creds-setup`.
+    names the target and waits; see `gd-creds-setup`. It selects the profile as
+    a container target does, so a folder that no commit has touched stops it
+    with `has no commit yet`: the operator commits the copy on a branch of the
+    profiles clone first, since the skill stages and commits nothing.
 
 ## Checks
 

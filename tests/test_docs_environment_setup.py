@@ -74,6 +74,9 @@ _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
 _HOSTCREDS_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/hostcreds.py"
 _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
+_PROFILE_SELECT_RELATIVE_PATH = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_select.py"
+)
 _PROFILE_READY_RELATIVE_PATH = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_ready.py"
 )
@@ -92,6 +95,11 @@ _VALIDATE_SECTION_HEADING = "## 9. Check this Mac"
 _SAVE_SECTION_HEADING = "## 10. Save the profile"
 _BUILD_SECTION_HEADING = "## 11. Build the container"
 _TROUBLESHOOTING_SECTION_HEADING = "## Troubleshooting"
+
+# The one home of the credential name rules, which the runbook links to.
+_CREDENTIAL_RULES_RELATIVE_PATH = "docs/environment-files.md"
+_CREDENTIAL_RULES_HEADING = "#### Credential names and keychain items"
+_CREDENTIAL_RULES_LINK = "(environment-files.md#credential-names-and-keychain-items)"
 
 # Every `make <target>` the runbook names must resolve to a target in the
 # root Makefile. This floor is the parser's own self-check: if a reformat of
@@ -747,37 +755,91 @@ def test_keychain_abort_message_quoted_in_troubleshooting_matches_hostcreds() ->
     )
 
 
-def test_credential_name_and_reserved_name_claims_match_hostcreds() -> None:
-    """The name shape and reserved-name list the runbook states are hostcreds' own.
+def _credential_rules_text() -> str:
+    """The credential rules, from the one document that states them."""
+    match = re.search(
+        rf"^{re.escape(_CREDENTIAL_RULES_HEADING)}\n.*?(?=^#{{1,4}} |\Z)",
+        _read_repo_text(_CREDENTIAL_RULES_RELATIVE_PATH),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None, (
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH} has no {_CREDENTIAL_RULES_HEADING!r} subsection."
+    )
+    return collapse(match.group(0))
 
-    The runbook teaches profile authors exactly which names are accepted
+
+def test_credential_name_and_reserved_name_claims_match_the_profile_loader() -> None:
+    """The name shape and reserved-name list the credential rules state are the loader's own.
+
+    The rules teach profile authors exactly which names are accepted
     (`[A-Z][A-Z0-9_]*`) and which are refused outright; the profile loader
     enforces both. A pattern loosened or a reserved name added on one side alone
-    means the runbook green-lights a profile the loader rejects, or vice versa.
+    means the document green-lights a profile the loader rejects, or vice versa.
+    The runbook states neither and links to them, so what it says of a credential
+    name cannot disagree with the rules.
     """
-    section = _section_text_normalized(_SECRETS_SECTION_HEADING)
-    pattern_match = re.search(r"must match `([^`]+)`", section)
+    section = _credential_rules_text()
+    pattern_match = re.search(r"A credential name matches `([^`]+)`", section)
     assert pattern_match is not None, (
-        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section no longer states "
-        "the credential name pattern with 'must match'."
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection no "
+        "longer states the credential name pattern with 'A credential name matches'."
     )
     documented_pattern = pattern_match.group(1)
     secret_entry = importlib.import_module("gd_kit.profile.secret_entry")
     enforced_pattern = secret_entry.SECRET_NAME_GRAMMAR
     assert documented_pattern == enforced_pattern, (
-        f"the runbook states the credential name pattern as {documented_pattern!r} but "
-        f"a profile enforces {enforced_pattern!r}."
+        f"the credential rules state the name pattern as {documented_pattern!r} but "
+        f"an entry enforces {enforced_pattern!r}."
     )
-    reserved_match = re.search(r"refused outright: (.*?), each of which", section)
+    reserved_match = re.search(r"Reserved names are refused however well-formed: (.*?)\.", section)
     assert reserved_match is not None, (
-        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section no longer "
-        "enumerates the reserved credential names with 'refused outright:'."
+        f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection no longer "
+        "enumerates the reserved credential names with 'Reserved names are refused'."
     )
     documented_reserved = set(re.findall(r"`([^`]+)`", reserved_match.group(1)))
-    enforced_reserved = set(secret_entry.PROFILE_RESERVED_SECRET_NAMES)
+    enforced_reserved = set(secret_entry.RESERVED_SECRET_NAMES)
     assert documented_reserved == enforced_reserved, (
-        f"the runbook's reserved-name list {sorted(documented_reserved)!r} differs from "
-        f"the set a profile enforces {sorted(enforced_reserved)!r}."
+        f"the reserved-name list {sorted(documented_reserved)!r} differs from "
+        f"the set an entry enforces {sorted(enforced_reserved)!r}."
+    )
+
+
+def test_the_secrets_step_links_to_the_credential_rules_and_does_not_restate_them() -> None:
+    section = _section_text_normalized(_SECRETS_SECTION_HEADING)
+    assert _CREDENTIAL_RULES_LINK in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section does not link to "
+        f"{_CREDENTIAL_RULES_LINK}, where the credential name rules are."
+    )
+    enforced = importlib.import_module("gd_kit.profile.secret_entry")
+    restated = sorted(
+        name for name in enforced.PROFILE_RESERVED_SECRET_NAMES if f"`{name}`" in section
+    )
+    assert not restated, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section restates reserved "
+        f"names {restated!r}, which {_CREDENTIAL_RULES_RELATIVE_PATH} states once."
+    )
+
+
+# What the selection says of a profile folder that no commit has touched. The runbook quotes
+# it, since step 8 is the first step that selects a profile and the folder is new until step 10.
+_NO_COMMIT_REFUSAL = "has no commit yet"
+
+
+def test_the_runbook_commits_the_profile_before_the_first_target_that_selects_it() -> None:
+    """Step 8 tells the reader to commit the new profile first, and quotes the refusal it avoids.
+
+    `make creds-init` selects the profile, and a selection needs a commit that touched the
+    profile's folder, which no step before it makes. Without the sentence a reader follows steps
+    6 and 7 to the letter and step 8 stops, with `FORCE=1` no help, on a profile that is valid.
+    """
+    section = _section_text_normalized(_STORE_SECTION_HEADING)
+    assert _NO_COMMIT_REFUSAL in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_STORE_SECTION_HEADING!r} section does not say that the "
+        f"selection stops with {_NO_COMMIT_REFUSAL!r} until a commit touches the profile."
+    )
+    assert _NO_COMMIT_REFUSAL in _read_repo_text(_PROFILE_SELECT_RELATIVE_PATH), (
+        f"{_PROFILE_SELECT_RELATIVE_PATH} no longer says {_NO_COMMIT_REFUSAL!r}, which the "
+        "runbook's step 8 quotes."
     )
 
 

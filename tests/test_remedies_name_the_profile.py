@@ -2,97 +2,24 @@
 
 A container belongs to a profile, so `make push-creds`, `make creds-init` and the other acting
 targets (`acting_targets.ACTING_TARGETS`) refuse to run without `PROFILE=<name>`. A message that
-tells someone to run one bare sends them to a command that fails. These cases pin that for the
-modules of the credential, state and detector code, in two ways:
-
-- every string literal, docstring and comment of those modules that names an acting target also
-  names the profile in the same text, read from the syntax tree and the token stream and not by a
-  text search, so a message added later is held to the same rule;
-- the messages a person reads when a push or `creds-init` stops name the profile it was run for,
-  and where the push knows the profile, the real one.
+tells someone to run one bare sends them to a command that fails. These cases run the messages a
+person reads when a push or `creds-init` stops, and check each names the profile it was run for,
+and where the push knows the profile, the real one. That every text of every module, script and
+example names the profile with an acting target is `tests/test_messages_name_the_profile.py`.
 """
 
 from __future__ import annotations
 
-import ast
-import io
-import tokenize
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
-import devcontainer_config
+import devcontainer_config.hostcreds as hostcreds
 import pytest
 from acting_targets import commands
-from devcontainer_config import hostcreds
 from gitfixtures import import_cli, run_cli
 from keychain_support import FakeKeychain, StubGetpass
 from profile_push_support import FakeMac, a_container, a_mac, module, profile_of, push_profile
 from push_wire_support import ROOT, profile_on_disk
-
-PACKAGE = Path(devcontainer_config.__file__).resolve().parent
-
-# The modules of the credential, state and detector code: what resolves a value, pushes and
-# verifies a profile, reads a container back, checks this machine and scans for a value.
-MODULES = (
-    "hostcreds",
-    "gitcreds",
-    "profile_state",
-    "profile_push",
-    "profile_verify",
-    "profile_checks",
-    "profile_ready",
-    "secrets",
-    "ci_signin",
-    "cli",
-)
-
-# What the text of a formatted value stands for when a message is read without running it.
-HOLE = "{}"
-
-
-def _texts(source: str) -> Iterator[tuple[int, str]]:
-    """Every literal and every comment of `source`, as the `(line, text)` a reader sees.
-
-    An f-string is its constant parts with a hole for each value, and a literal written as several
-    adjacent strings is one text, because the syntax tree joins them as the language does.
-    """
-    tree = ast.parse(source)
-    parts = {
-        id(part)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.JoinedStr)
-        for part in node.values
-    }
-    for node in ast.walk(tree):
-        if id(node) in parts:
-            continue
-        if isinstance(node, ast.JoinedStr):
-            yield (
-                node.lineno,
-                "".join(
-                    str(part.value) if isinstance(part, ast.Constant) else HOLE
-                    for part in node.values
-                ),
-            )
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
-            yield node.lineno, node.value
-    for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type == tokenize.COMMENT:
-            yield token.start[0], token.string
-
-
-@pytest.mark.parametrize("name", MODULES)
-def test_no_text_names_an_acting_target_without_a_profile(name: str) -> None:
-    source = (PACKAGE / f"{name}.py").read_text(encoding="utf-8")
-
-    bare = [
-        f"{name}.py:{line}: {command.text}"
-        for line, text in _texts(source)
-        for command in commands(text)
-        if not command.selects_a_container
-    ]
-
-    assert not bare, "an acting target is named with no PROFILE=<name>:\n" + "\n".join(bare)
 
 
 def _bare_commands(message: str) -> list[str]:

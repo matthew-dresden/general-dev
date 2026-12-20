@@ -21,7 +21,11 @@
 #       replacement may hold, which it must leave alone. No other entry may find either
 #       line, so a hit names exactly one term. An entry holds one form: a regex of
 #       alternatives is proven by one line, so dropping an alternative would pass, and
-#       each alternative is therefore an entry of its own.
+#       each alternative is therefore an entry of its own. A character class that lists
+#       several punctuation characters, such as the brace, the colon and the hyphen that
+#       may follow a variable name, or the two quotes round a key, lists one form for
+#       each, so it is split the same way. tests/test_superseded_references.py fails on
+#       an entry that breaks this.
 #
 # A word that is also in use by what stayed has no entry of its own. ZAI_ENABLED and
 # OPENROUTER_ENABLED are the opencode toggles of a profile, aws_profiles is the schema
@@ -30,12 +34,17 @@
 
 # The selectors and names a container was addressed by before a profile named it.
 pattern	container-selector	(?<![A-Za-z0-9_])CONTAINER=	make clean CONTAINER=<name>	CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>
-pattern	container-variable-braced	\$\{CONTAINER[:}-]	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-braced-default	\$\{CONTAINER:	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-braced-closed	\$\{CONTAINER\}	echo "${CONTAINER}"	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-braced-alternate	\$\{CONTAINER-	echo "${CONTAINER-none}"	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-make	\$\(CONTAINER\)	if [ -n "$(CONTAINER)" ]; then echo x; fi	the $(CONTAINER_NAME) the selection prints
 pattern	container-variable-quoted	"\$CONTAINER"	echo "$CONTAINER"	echo "$CONTAINER_NAME"
 pattern	container-variable-named	`CONTAINER`	run it with `CONTAINER` set	the `CONTAINER_NAME` the selection prints
 pattern	build-time-name-on-a-command	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=	make build FORCE=1 NAME=foo	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
 pattern	build-time-name-placeholder	(?<![A-Za-z0-9_])NAME=<	set NAME=<name> first	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
-pattern	name-variable-braced	\$\{NAME[:}-]	rd_fail "no container named ${NAME:-}"	the NAME of the secret
+pattern	name-variable-braced-default	\$\{NAME:	rd_fail "no container named ${NAME:-}"	the NAME of the secret
+pattern	name-variable-braced-closed	\$\{NAME\}	rd_fail "no container named ${NAME}"	the NAME of the secret
+pattern	name-variable-braced-alternate	\$\{NAME-	rd_fail "no container named ${NAME-none}"	the NAME of the secret
 pattern	name-variable-quoted	"\$NAME"	echo "$NAME"	the NAME of the secret
 pattern	make-rename-target	(?m)\bmake\s+rename\b	run make rename to change it	rename the repeated heading
 pattern	make-rename-case	(?m)^\s*rename\)	  rename)	rename the repeated heading
@@ -53,8 +62,18 @@ identifier	rdc_branch
 pattern	branch-keyed-volume-repo	<repo>-<branch>	a volume named `<repo>-<branch>`	the volume `WORKSPACE_VOLUME` names
 pattern	branch-keyed-volume-project	<project>-<branch>	a volume named `<project>-<branch>`	the volume `WORKSPACE_VOLUME` names
 pattern	branch-keyed-volume-variable	\$\{PROJECT_NAME\}-<branch>	${PROJECT_NAME}-<branch>	the volume `WORKSPACE_VOLUME` names
-pattern	bind-mount-then-the-checkout	(?is)bind[- ]?mount(?:s|ed|ing)?\b[^.]{0,80}?\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b	docker bind-mounts the checkout	the checkout is cloned into a volume
-pattern	the-checkout-then-bind-mount	(?is)\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b[^.]{0,80}?bind[- ]?mount	the checkout is bind-mounted	the checkout is cloned into a volume
+pattern	bind-mount-then-the-checkout	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bcheckout\b	docker bind-mounts the checkout	the checkout is cloned into a volume
+pattern	bind-mount-then-your-mac	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\byour mac\b	docker bind-mounts your mac	the checkout is cloned into a volume
+pattern	bind-mount-then-mac-path	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bmac path\b	docker bind-mounts the mac path	the checkout is cloned into a volume
+pattern	bind-mount-then-local-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\blocal folder\b	docker bind-mounts the local folder	the checkout is cloned into a volume
+pattern	bind-mount-then-workspace-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bworkspace folder\b	docker bind-mounts the workspace folder	the checkout is cloned into a volume
+pattern	bind-mount-then-repository-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\brepository folder\b	docker bind-mounts the repository folder	the checkout is cloned into a volume
+pattern	the-checkout-then-bind-mount	(?is)\bcheckout\b[^.]{0,80}?bind[- ]?mount[a-z]*	the checkout is bind-mounted	the checkout is cloned into a volume
+pattern	your-mac-then-bind-mount	(?is)\byour mac\b[^.]{0,80}?bind[- ]?mount[a-z]*	your mac is bind-mounted	the checkout is cloned into a volume
+pattern	mac-path-then-bind-mount	(?is)\bmac path\b[^.]{0,80}?bind[- ]?mount[a-z]*	the mac path is bind-mounted	the checkout is cloned into a volume
+pattern	local-folder-then-bind-mount	(?is)\blocal folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the local folder is bind-mounted	the checkout is cloned into a volume
+pattern	workspace-folder-then-bind-mount	(?is)\bworkspace folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the workspace folder is bind-mounted	the checkout is cloned into a volume
+pattern	repository-folder-then-bind-mount	(?is)\brepository folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the repository folder is bind-mounted	the checkout is cloned into a volume
 identifier	rdc_build_local
 pattern	dev-container-uri	dev-container\+	vscode-remote://dev-container+6162	vscode-remote://attached-container+6162
 
@@ -100,13 +119,15 @@ identifier	disableLoginPrompt
 identifier	GIT_USER
 identifier	GIT_USER_EMAIL
 identifier	git_user_email
-pattern	git-user-answer	["']git_user["']	"git_user"	git_username
+pattern	git-user-answer-double	"git_user"	"git_user"	git_username
+pattern	git-user-answer-single	'git_user'	'git_user'	git_username
 identifier	AWS_CONFIG_ENABLED
 identifier	aws_config_enabled
 identifier	AWS_DEFAULT_OUTPUT
 identifier	WHEN_AWS
 identifier	configure_aws_profiles
-pattern	aws-profiles-answer	["']aws_profiles["']	"aws_profiles"	the aws.profiles of the profile
+pattern	aws-profiles-answer-double	"aws_profiles"	"aws_profiles"	the aws.profiles of the profile
+pattern	aws-profiles-answer-single	'aws_profiles'	'aws_profiles'	the aws.profiles of the profile
 
 # The opencode toggles came from the environment before a profile set them.
 pattern	zai-toggle-default-from-the-host	\$\{localEnv:ZAI_ENABLED	"ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",	"ZAI_ENABLED": "1"

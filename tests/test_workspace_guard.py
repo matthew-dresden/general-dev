@@ -24,7 +24,7 @@ import ast
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -39,6 +39,11 @@ from profile_select_support import completed, git
 
 _TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+def _timeout() -> float:
+    """The seconds one subprocess of a case may take, read from the environment."""
+    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
 
 
 class Finding(Protocol):
@@ -75,7 +80,9 @@ class Seeded:
 def bare_origin(tmp_path: Path) -> Path:
     """A bare repository holding one commit, the way an origin that has been pushed to does."""
     origin = tmp_path / f"origin-{uuid.uuid4().hex}.git"
-    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(origin)], check=True, capture_output=True, timeout=_timeout()
+    )
     source = generated_root(tmp_path)
     init_repo(source)
     commit_text(source, "README.md", "seed\n", "seed")
@@ -86,7 +93,12 @@ def bare_origin(tmp_path: Path) -> Path:
 
 def clone_of(origin: Path, destination: Path) -> Path:
     """`destination`, a clone of `origin` that can commit."""
-    subprocess.run(["git", "clone", str(origin), str(destination)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "clone", str(origin), str(destination)],
+        check=True,
+        capture_output=True,
+        timeout=_timeout(),
+    )
     init_repo(destination)
     return destination
 
@@ -667,7 +679,9 @@ def _bare_store(world: Seeded, tmp_path: Path) -> Path:
     other repository, and no remote, holds."""
     store = world.workspace / "repos" / "store.git"
     store.parent.mkdir(parents=True)
-    subprocess.run(["git", "init", "--bare", str(store)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(store)], check=True, capture_output=True, timeout=_timeout()
+    )
     source = generated_root(tmp_path)
     init_repo(source)
     commit_text(source, "only-here.txt", "only here\n", "a commit that only the bare store holds")
@@ -715,6 +729,7 @@ def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
         ["git", "clone", "--bare", str(world.origin), str(project / ".bare")],
         check=True,
         capture_output=True,
+        timeout=_timeout(),
     )
     (project / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
 
@@ -724,6 +739,116 @@ def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
     assert code == 2
     assert str(project) in shown.err
     assert shown.out == ""
+
+
+# ---------------------------------------------------------------------------
+# 11. a git command that fails once the repository is read is an error, never a clean workspace
+# ---------------------------------------------------------------------------
+
+_FAILING_COMMANDS = ["status", "log", "for-each-ref"]
+
+_RunGit = Callable[..., subprocess.CompletedProcess[str]]
+
+
+def _git_failing_on(subcommand: str, real: _RunGit) -> _RunGit:
+    """A `subprocess.run` that answers `git -C <repository> <subcommand>` with an exit of 128 and
+    runs every other command as it is."""
+
+    def run(argv: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
+        words = list(argv)
+        if words[:1] == ["git"] and words[3:4] == [subcommand]:
+            return completed("", 128, f"fatal: {subcommand} was made to fail by the case")
+        return real(argv, **options)
+
+    return run
+
+
+@pytest.mark.parametrize("subcommand", _FAILING_COMMANDS)
+def test_a_git_command_that_fails_after_the_repository_was_read_is_an_error_not_a_clean_pass(
+    subcommand: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`rev-parse --show-toplevel` succeeds, so `_require_repository` does not stop the run, and
+    each command after it has to be checked for itself. A clone with one local branch and a
+    commit that is not pushed asks every one of them."""
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    monkeypatch.setattr(guard().subprocess, "run", _git_failing_on(subcommand, subprocess.run))
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a workspace that could not be looked at is never reported as clean"
+    assert f"git {subcommand} failed in {world.clone}" in shown.err
+    assert "exit 128" in shown.err
+    assert "was made to fail by the case" in shown.err
+    assert shown.out == "", "no line says the workspace is clean and pushed"
+
+
+def test_a_corrupt_index_is_an_error_not_a_clean_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The real failure J4 found: git reads the repository and then cannot read its index, with an
+    uncommitted edit in the work tree that a clean answer would lose."""
+    world = seeded(tmp_path)
+    (world.clone / "README.md").write_text("an edit that exists nowhere else\n", encoding="utf-8")
+    (world.clone / ".git" / "index").write_bytes(b"not an index")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2
+    assert f"git status failed in {world.clone}" in shown.err
+    assert "clean and pushed" not in shown.out
+    assert shown.out == ""
+
+
+# ---------------------------------------------------------------------------
+# 12. a commit that a remote of any name holds is not missing from the remote
+# ---------------------------------------------------------------------------
+
+
+def test_a_clone_whose_only_remote_is_not_called_origin_is_clean_when_it_is_pushed(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "remote", "rename", "origin", "upstream")
+    commit_text(world.clone, "work.txt", "work\n", "work pushed to the renamed remote")
+    git(world.clone, "push")
+    assert git(world.clone, "remote").split() == ["upstream"]
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), "the remote is called upstream, and holds every commit"
+
+
+def test_a_commit_that_a_second_remote_holds_is_not_missing_from_the_remote(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    mirror = bare_origin(tmp_path)
+    git(world.clone, "remote", "add", "mirror", str(mirror))
+    commit_text(world.clone, "work.txt", "work\n", "work that only the mirror holds")
+    git(world.clone, "push", "mirror", "HEAD:refs/heads/mirrored")
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), (
+        "the branch's own upstream has not got the commit, but a ref of the mirror has, so no "
+        "commit is missing from the remote"
+    )
+
+
+def test_a_commit_that_no_remote_of_any_name_holds_is_unpushed(tmp_path: Path) -> None:
+    world = seeded(tmp_path)
+    git(world.clone, "remote", "add", "mirror", str(bare_origin(tmp_path)))
+    commit_text(world.clone, "work.txt", "work\n", "work that no remote holds")
+
+    report = scan(world.workspace)
+
+    assert (world.clone.name, guard().UNPUSHED) in pairs(report)
 
 
 # ---------------------------------------------------------------------------
@@ -769,7 +894,7 @@ def _run_source(workspace: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         check=False,
         cwd=workspace,
-        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=_timeout(),
     )
 
 

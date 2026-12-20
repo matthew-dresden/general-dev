@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -365,11 +367,14 @@ def _seed_run(build: Build) -> Call:
     return seeds[0]
 
 
-def _seeded_clone(tmp_path: Path, build: Build) -> tuple[Path, Call]:
+def _seeded_clone(
+    tmp_path: Path, build: Build, *, path_first: Path | None = None
+) -> tuple[Path, Call]:
     """Build over `build`'s checkout, run the seed it handed the engine, return the clone and call.
 
     The seed is a script on the seed container's standard input. The stand-in docker cannot run
-    it, so the case runs it itself, with the container's paths pointed at a sandbox.
+    it, so the case runs it itself, with the container's paths pointed at a sandbox. A folder given
+    as `path_first` is searched for commands before the rest of PATH is.
     """
     sandbox = tmp_path / "sandbox"
     workspaces = sandbox / "workspaces"
@@ -384,12 +389,15 @@ def _seeded_clone(tmp_path: Path, build: Build) -> tuple[Path, Call]:
 
     seed = _seed_run(build)
     assert seed.stdin is not None
+    path = os.environ["PATH"]
+    if path_first is not None:
+        path = f"{path_first}{os.pathsep}{path}"
     ran = subprocess.run(
         ["sh", "-s"],
         input=seed.stdin,
         capture_output=True,
         text=True,
-        env=hermetic_git_env({"PATH": os.environ["PATH"], "HOME": str(sandbox)}),
+        env=hermetic_git_env({"PATH": path, "HOME": str(sandbox)}),
         check=False,
         timeout=command_timeout(),
     )
@@ -630,6 +638,77 @@ def test_a_checked_out_branch_that_is_pushed_has_its_own_upstream_and_the_guard_
     cloned, _ = _seeded_clone(tmp_path, build)
 
     assert _upstream_of(cloned, branch) == f"origin/{branch}"
+    assert f"[origin/{branch}]" in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
+def _git_that_finds_the_checkout_owned_by_another_user(folder: Path, checkout: Path) -> Path:
+    """A folder whose `git` runs as if another user owned `checkout`, and the real git otherwise.
+
+    The seed container reads the checkout through a read-only mount that its own user does not own,
+    and git refuses to work in a repository like that unless `safe.directory` names it. Git treats
+    every repository it opens as owned by someone else when `GIT_TEST_ASSUME_DIFFERENT_OWNER` is
+    1, which would refuse the seed's own clone too, so the stand-in sets it for a command that
+    starts in the checkout (`-C <checkout>`), the seed's reads of the checkout's configuration.
+    """
+    real_git = shutil.which("git")
+    assert real_git is not None, "git is on PATH"
+    folder.mkdir()
+    stand_in = folder / "git"
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        "previous=\n"
+        'for word in "$@"; do\n'
+        f'  if [ "$previous" = -C ] && [ "$word" = {shlex.quote(str(checkout))} ]; then\n'
+        "    GIT_TEST_ASSUME_DIFFERENT_OWNER=1\n"
+        "    export GIT_TEST_ASSUME_DIFFERENT_OWNER\n"
+        "  fi\n"
+        '  previous="$word"\n'
+        "done\n"
+        f'exec {shlex.quote(real_git)} "$@"\n',
+        encoding="utf-8",
+    )
+    stand_in.chmod(0o755)
+    return folder
+
+
+def test_the_upstream_of_a_checkout_that_another_user_owns_is_still_read(tmp_path: Path) -> None:
+    """Git answers `config --get` in a repository it will not trust with exit 1 and no text, which
+    reads as a branch with no upstream: every pushed branch would lose its upstream in the seed
+    container, where the checkout is a mount that another user owns. The reads carry
+    `-c safe.directory`, and this is the case that fails when one of them does not."""
+    build = Build(tmp_path)
+    _, branch, _ = _with_origin(build)
+    foreign = _git_that_finds_the_checkout_owned_by_another_user(tmp_path / "foreign", build.root)
+    environment = hermetic_git_env({"PATH": os.environ["PATH"], "HOME": str(tmp_path)})
+    key = f"branch.{branch}.remote"
+    refused = subprocess.run(
+        [str(foreign / "git"), "-C", str(build.root), "config", "--get", key],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+        timeout=command_timeout(),
+    )
+    trusted = subprocess.run(
+        [str(foreign / "git"), "-c", f"safe.directory={build.root}"]
+        + ["-C", str(build.root), "config", "--get", key],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+        timeout=command_timeout(),
+    )
+    assert (refused.returncode, refused.stdout) == (1, ""), (
+        "this git does not treat the checkout as another user's, so the case proves nothing: "
+        + refused.stderr
+    )
+    assert (trusted.returncode, trusted.stdout.strip()) == (0, "origin"), trusted.stderr
+
+    cloned, _ = _seeded_clone(tmp_path, build, path_first=foreign)
+
+    assert _upstream_of(cloned, branch) == f"origin/{branch}", git(cloned, "branch", "-vv")
     assert f"[origin/{branch}]" in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
     guarded = _guard_over(cloned)
     assert guarded.returncode == 0, guarded.stdout + guarded.stderr

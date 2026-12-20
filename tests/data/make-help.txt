@@ -19,6 +19,7 @@ START HERE
 FIRST RUN                         once per machine
   make init               host    Create the gitignored config files from their examples. Never overwrites an existing one.
   make keybindings        host    Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container.
+  make devcontainer-cli   host    Install the devcontainer CLI that build and rebuild need, at the version DEVCONTAINER_CLI_VERSION pins, under DEVCONTAINER_CLI_PREFIX (~/.local) with no sudo.
 
 ENGINE                            pick where builds and containers live
   make local              host    Point docker and VS Code at the local engine (<LOCAL_DOCKER_CONTEXT>). Nothing remote is stopped. Optional: a profile names its own engine.
@@ -129,7 +130,7 @@ PREREQUISITES
 TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
-  build and rebuild       devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli
+  build and rebuild       devcontainer CLI, git, jq, python3      make devcontainer-cli
   lint                    uv                                      brew install uv
   test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
 

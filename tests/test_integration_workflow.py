@@ -6,9 +6,9 @@ SSH engine against an sshd container on the runner. `profile-build` builds a CI 
 test of that path a pull request gets. These cases read the YAML and run nothing, and they pin what
 makes the build a build of the repository's own targets:
 
-- it is `make` and nothing else, in order: the private files, the git sign-in, the build, the
-  verification, the check and the removal. The one other command is the install of the devcontainer
-  CLI the build asks for, which no make target provides;
+- it is `make` and nothing else, in order: the install of the devcontainer CLI at the version the
+  Makefile pins, the private files, the git sign-in, the build, the verification, the check and
+  the removal;
 - every step says `shell: bash`, no step sleeps, and the job has its own timeout and a read-only
   token;
 - the token reaches `make` on standard input, from a step environment variable that holds the
@@ -41,9 +41,10 @@ WORKFLOW = "integration.yml"
 BUILD_JOB = "profile-build"
 SSH_JOB = "ssh-engine-integration"
 
-# The only command a build step may run that is not one make command: the devcontainer CLI the
-# build's own error message tells a developer to install, which no make target installs.
-CLI_INSTALL = "sudo npm install -g @devcontainers/cli"
+# The target that installs the devcontainer CLI at the pinned version, and the other target of the
+# build that names no profile.
+CLI_INSTALL_TARGET = "devcontainer-cli"
+NO_PROFILE_TARGETS = (CLI_INSTALL_TARGET, "init")
 
 # The sign-in target, and the one line it is run on: the token comes from the step's environment
 # variable by a here-string, which is the target's standard input.
@@ -114,12 +115,11 @@ def test_the_integration_workflow_builds_the_ci_profile_through_make_only() -> N
     scripts = [_script(step) for step in steps]
 
     not_make = [script for script in scripts if _ONE_MAKE_COMMAND.fullmatch(script) is None]
-    assert not_make == [CLI_INSTALL], (
-        f"every step of {BUILD_JOB} is one make command, bar the install of the CLI: {not_make}"
-    )
+    assert not_make == [], f"every step of {BUILD_JOB} is one make command: {not_make}"
     commands = make_commands(WORKFLOW)
     build = [command for command in commands if command.job == BUILD_JOB]
     assert [command.target for command in build] == [
+        CLI_INSTALL_TARGET,
         "init",
         SIGN_IN_TARGET,
         "build",
@@ -130,7 +130,9 @@ def test_the_integration_workflow_builds_the_ci_profile_through_make_only() -> N
     profiles = {command.variables["PROFILE"] for command in build if "PROFILE" in command.variables}
     assert len(profiles) == 1, f"{BUILD_JOB} builds more than one profile: {profiles}"
     for command in build:
-        assert ("PROFILE" in command.variables) == (command.target != "init"), command.line
+        assert ("PROFILE" in command.variables) == (command.target not in NO_PROFILE_TARGETS), (
+            command.line
+        )
 
 
 def test_the_build_and_the_removal_are_forced_and_the_removal_always_runs() -> None:

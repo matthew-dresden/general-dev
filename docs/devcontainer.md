@@ -920,8 +920,8 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - The checked-out branch has the upstream this checkout gives it when that
      upstream is on origin and the clone holds its remote-tracking ref, and no
      upstream in every other case. A branch that was never pushed therefore
-     reads as "has no upstream" in the guard, which exits 1, and never as an
-     upstream that no longer exists.
+     reads as "has no upstream" in the guard, and never as an upstream that no
+     longer exists.
    - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
      engines write the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line. An SSH engine is given the

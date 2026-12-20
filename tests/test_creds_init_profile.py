@@ -511,11 +511,65 @@ def test_an_empty_item_under_another_account_is_named_with_the_command_that_remo
 
     captured = capsys.readouterr()
     assert code == 1
+    assert captured.err.splitlines()[0] == (
+        f"ERROR: {TOKEN} was stored, but the keychain still answers with an empty password"
+    ), "the first line says the secret was stored, which the documents quote"
     assert "another account" in captured.err
     assert f"security delete-generic-password -s {TOKEN_SERVICE} -a <that account>" in captured.err
     assert f"make creds-init PROFILE={load_profile(profile).name}" in captured.err
     assert "stored:" not in captured.out
     assert value not in captured.out + captured.err
+
+
+def test_a_read_that_answers_with_the_new_item_reports_the_secret_stored_and_leaves_the_empty_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The read asks by service alone, and the keychain holds two items of that service after the
+    store. When the read returns the one just stored, nothing tells the run about the other, so the
+    documents say the advice about another account is given only when the read finds the empty
+    one."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.newest_first = True
+    keychain.items[(TOKEN_SERVICE, "somebody-else")] = ""
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+    value = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([value]), "--profile-file", str(profile)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert f"stored: {TOKEN}" in captured.out
+    assert "another account" not in captured.out + captured.err
+    assert keychain.items[(TOKEN_SERVICE, "somebody-else")] == "", "the empty item is still there"
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+
+
+def test_a_secret_stored_before_a_refused_read_stays_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run stores each missing secret as it goes, so a read that is refused later stops it with
+    the earlier secret stored, and nothing stored over the item that could not be read."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+    keychain.read_fails[ZAI_SERVICE] = READ_REFUSED_STATUS
+    held = keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)]
+    value = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([value]), "--profile-file", str(profile)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert f"reading {ZAI} from the keychain failed (status {READ_REFUSED_STATUS})" in captured.err
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value, "the secret before it stays stored"
+    assert keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] == held
+    assert len(keychain.stores()) == 1, "nothing was stored over the item that could not be read"
+    assert "stored:" not in captured.out, "the summary is printed when the run ends well"
 
 
 def test_creds_init_needs_the_profile_file_make_selected(

@@ -264,13 +264,18 @@ keychain until a push sends it.
   - A read the keychain refuses for any reason but "not found", such as a locked
     keychain or an access prompt that was denied, does not say whether the item
     is there. The run stops with `reading <NAME> from the keychain failed
-    (status N)` and stores nothing, so the update never replaces a password the
-    run could not read.
+    (status N)` and stores nothing over that item, so the update never replaces
+    a password the run could not read. The run stores each missing secret as it
+    goes, so a secret it stored before it reached that item stays stored.
   - A profile that names no account finds an item by its service alone, so an
     empty item under another account is found and not the one the update
-    reaches. The run then stops after the store, does not call the secret
-    stored, and names the `security delete-generic-password` that removes the
-    item the read found.
+    reaches: the store adds a second item under the secret's own name. When the
+    read that follows the store still answers with an empty password, the run
+    stops with `<NAME> was stored, but the keychain still answers with an empty
+    password` and names the `security delete-generic-password` that removes the
+    item the read found. The read asks by service alone and does not choose
+    between the two items, so should it return the new one, the run reports the
+    secret as stored and the empty item is still there.
 - A value is never accepted as a command-line argument, because an argument
   reaches the process table, where any other user on this machine can read it.
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.

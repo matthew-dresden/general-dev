@@ -85,6 +85,14 @@ JQ_WHY = (
     "a build needs the CLI, git and python3 and no jq; up and reopen read the workspace with jq"
 )
 FRAGMENT_WHY = "verify-container does not read a secret fragment or prove that a shell exports it"
+STORES_AS_IT_GOES = (
+    "creds-init stores each missing secret as it goes, so a refused read stops it with the "
+    "secrets before it stored"
+)
+EMPTY_ITEM_ELSEWHERE_WHY = (
+    "the run names an empty item under another account only when the read that follows the store "
+    "still finds it, and it says the secret was stored"
+)
 PUSH_WRITES_WHEN = (
     "the third step of a push only resolves values, and the first write is the fourth"
 )
@@ -271,6 +279,18 @@ STALE: list[tuple[str, str, str]] = [
         "docs/environment-setup.md",
         "A container that an earlier release built from a folder not named",
         "a checkout in the default folder has an old container that the lookup finds as well",
+    ),
+    (
+        "docs/environment-files.md",
+        "and stores nothing, so the update never replaces",
+        STORES_AS_IT_GOES,
+    ),
+    ("docs/environment-files.md", "does not call the secret stored", EMPTY_ITEM_ELSEWHERE_WHY),
+    ("docs/profiles.md", "and names an empty one under another account", EMPTY_ITEM_ELSEWHERE_WHY),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "and names one under another account",
+        EMPTY_ITEM_ELSEWHERE_WHY,
     ),
     (
         "docs/profiles.md",

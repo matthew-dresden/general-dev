@@ -33,10 +33,11 @@ Pushing a profile sections.
     valid is reported before this machine is asked anything. It looks a
     keychain item up and never reads it, so an item whose password is empty
     is ready here and a push refuses it; `make creds-init PROFILE=<name>`
-    stores over one under the account it stores under, and names one under
-    another account. For a profile whose folder no commit has touched, the fix
-    line of a keychain item says to commit the folder first, since
-    `creds-init` refuses a folder no commit touched.
+    stores over one under the account it stores under, and can name one under
+    another account (`docs/environment-files.md`, Host credentials). For a
+    profile whose folder no commit has touched, the fix line of a keychain item
+    says to commit the folder first, since `creds-init` refuses a folder no
+    commit touched.
 - The container against the profile
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Names each item the profile declares that the container lacks, never

@@ -23,7 +23,14 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-from devcontainer_config import cli, profile_ready, profile_select, profile_state, workspace_guard
+from devcontainer_config import (
+    cli,
+    hostcreds,
+    profile_ready,
+    profile_select,
+    profile_state,
+    workspace_guard,
+)
 from devcontainer_config.repo import find_root
 from gd_kit.profile import fields
 from gd_kit.profile.render_git import GITHUB_HOST
@@ -276,6 +283,18 @@ def test_the_documents_quote_the_failure_a_refused_keychain_read_prints() -> Non
     printed = cli._keychain_read_failed_message("<NAME>", 36, "make creds-init PROFILE=demo")
 
     assert quoted.replace("(status N)", "(status 36)") in printed.splitlines()[0]
+
+
+def test_the_documents_quote_what_a_store_that_leaves_an_empty_password_prints() -> None:
+    quoted = "<NAME> was stored, but the keychain still answers with an empty password"
+    assert quoted in _collapsed(_ENVIRONMENT_FILES), f"{_ENVIRONMENT_FILES} no longer quotes it"
+
+    spec = hostcreds.CredentialSpec(
+        "<NAME>", hostcreds.SOURCE_KEYCHAIN, {hostcreds.KEYCHAIN_SERVICE_LABEL: "a-service"}
+    )
+    printed = cli._empty_item_under_another_account_message(spec, "make creds-init PROFILE=demo")
+
+    assert printed.splitlines()[0] == f"ERROR: {quoted}"
 
 
 @pytest.mark.parametrize(

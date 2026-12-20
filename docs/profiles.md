@@ -724,8 +724,9 @@ whose password is empty, which the first item below says.
   empty is ready here. A push refuses it, naming the item, and the same
   `make creds-init PROFILE=<name>` that stores a missing item stores over an
   empty one under the account it stores under, since it treats an empty
-  password as missing, and names an empty one under another account
-  ([how it stores](environment-files.md#host-credentials-hostcreds)). The fix
+  password as missing. An empty one under another account is not the item it
+  updates, and what the run does then is in
+  [how it stores](environment-files.md#host-credentials-hostcreds). The fix
   line of an item says to commit the profile folder first when no commit has
   touched it, since `creds-init` selects the profile as a build does and
   refuses a folder that no commit touched.

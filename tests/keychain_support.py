@@ -91,6 +91,10 @@ class FakeKeychain:
         # The same, but only once a store has run: the keychain locks, or the access prompt is
         # denied, between a store and the read that follows it.
         self.read_fails_after_a_store: dict[str, int] = {}
+        # A read by service alone, with no account, answers with the first item added; with this
+        # set it answers with the one added last. Which of two items of one service the real
+        # command returns is not known, so a case that depends on it says which it assumes.
+        self.newest_first = False
 
     def __call__(
         self,
@@ -120,7 +124,7 @@ class FakeKeychain:
             value = self.items.get((service, command[command.index("-a") + 1]))
         else:
             found = [v for (s, _a), v in self.items.items() if s == service]
-            value = found[0] if found else None
+            value = (found[-1] if self.newest_first else found[0]) if found else None
         if value is None:
             return subprocess.CompletedProcess(
                 [], ITEM_NOT_FOUND_STATUS, stdout="", stderr="The specified item could not be found"

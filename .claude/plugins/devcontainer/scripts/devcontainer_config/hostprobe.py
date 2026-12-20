@@ -313,7 +313,7 @@ _TOOL_SPECS: tuple[_ToolSpec, ...] = (
         name="devcontainer CLI",
         command=("devcontainer", "--version"),
         version_pattern=re.compile(r"^(\d+\.\d+\.\d+)"),
-        install_command="npm install -g @devcontainers/cli",
+        install_command="make devcontainer-cli",
     ),
     _ToolSpec(
         name="uv",

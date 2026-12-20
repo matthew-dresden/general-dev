@@ -1254,7 +1254,10 @@ rdc_exec_shell() {
   # command in a container and capture its output.
   local id
   id="$(rdc_require_container)" || exit $?
-  docker exec -it "$id" "$CONTAINER_SHELL" \
+  # As the container user, as every other call into the container is (rdc_exec_probe): the image's
+  # own default user is root, whose shell would write root-owned files into volumes the container
+  # user owns, such as the Claude login this is the way to make.
+  docker exec -it -u "$CONTAINER_USER" "$id" "$CONTAINER_SHELL" \
     || rd_fail "The shell '${CONTAINER_SHELL}' could not be started in the container" \
       "The container is running; the shell itself failed to start." \
       "" \

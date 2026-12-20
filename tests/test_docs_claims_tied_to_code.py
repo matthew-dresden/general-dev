@@ -220,6 +220,18 @@ def test_the_upgrade_section_quotes_what_the_code_prints_for_an_old_container() 
     assert f"`{profile_select.UNKNOWN_PROFILE}`" in section
 
 
+def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> None:
+    """`docker` acts on the engine docker is pointed at, and a container an earlier release built
+    on a remote engine is on that engine, where the local one answers "No such container"."""
+    section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
+
+    assert "the active docker context" in section
+    assert "`make remote INSTANCE=<name>`" in section
+    assert "`make local`" in section
+    # The sentence is stated once, where the first of the docker commands is.
+    assert section.index("the active docker context") < section.index("`docker ps -a")
+
+
 def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> None:
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 

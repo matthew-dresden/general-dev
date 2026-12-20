@@ -622,6 +622,11 @@ none of them needs more than these steps.
   nothing reads them, so they can be deleted.
 - A container that an earlier release built, which belongs to no profile. No
   target removes it, so it goes first, with docker.
+  - The `docker` commands here act on the active docker context. A container
+    that an earlier release built on a remote engine is on that engine, which
+    the local one does not find, so point docker at it first with
+    `make remote INSTANCE=<name>`, naming the engine that `make profile-list`
+    shows for it, and back with `make local` afterwards.
   - A checkout cloned into the default folder `general-dev` has a container
     with the project label `general-dev`, so it is found: `make status` shows
     it as `Profile  none, built before profiles`, and `make profile-list` as

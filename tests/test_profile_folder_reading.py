@@ -271,13 +271,71 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses_to_look
 # ---------------------------------------------------------------------------
 
 
+def _folded(base: Path, path: Path) -> Path:
+    """`path` as a disk that folds case reaches it: each name below `base` is matched against what
+    its folder holds, ignoring case, and an exact match wins."""
+    try:
+        relative = path.relative_to(base)
+    except ValueError:
+        return path
+    found = base
+    for part in relative.parts:
+        try:
+            names = os.listdir(found)
+        except OSError:
+            return path
+        matches = [name for name in names if name == part] or [
+            name for name in names if name.casefold() == part.casefold()
+        ]
+        if not matches:
+            return path
+        found = found / matches[0]
+    return found
+
+
+def _folding(real: Callable[..., object], base: Path) -> Callable[..., object]:
+    def looked_up(self: Path, *args: object, **options: object) -> object:
+        return real(_folded(base, self), *args, **options)
+
+    return looked_up
+
+
+def _fold_case_below(monkeypatch: pytest.MonkeyPatch, base: Path) -> None:
+    """Make every look-up of a path below `base` answer as a disk that folds case does.
+
+    macOS and Windows fold case by default and Linux does not, so a case that depends on the disk
+    says something different on each. Here the names are matched against what the folder holds,
+    so the case behaves the same on every disk: `profiles/mixed` is the folder `profiles/Mixed`.
+    """
+    monkeypatch.setattr(Path, "is_file", _folding(Path.is_file, base))
+    monkeypatch.setattr(Path, "is_dir", _folding(Path.is_dir, base))
+    monkeypatch.setattr(Path, "exists", _folding(Path.exists, base))
+    monkeypatch.setattr(Path, "stat", _folding(Path.stat, base))
+
+
 def test_a_folder_named_with_a_capital_does_not_answer_to_the_lower_case_name(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """On a disk that folds case, `profiles/mixed/profile.json` is found in `profiles/Mixed`, a
-    folder the name grammar forbids and `profile-list` never lists. On a disk that keeps case the
-    folder is not found, so this case passes with or without the fix there, and fails without it
-    on a disk that folds case, the default of macOS and Windows."""
+    folder the name grammar forbids and `profile-list` never lists. The disk is made to fold case
+    here, so the case fails on every platform when the profile is looked up by path and not by
+    the names the `profiles` folder holds."""
+    root = profiles_repo(tmp_path, valid_documents("Mixed"))
+    _fold_case_below(monkeypatch, root)
+    assert (root / _FOLDER / "mixed" / "profile.json").is_file(), "the disk does not fold case"
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_module().locate(profiles_dir=str(root), profile="mixed", runner=FakeGit())
+
+    assert "no profile named 'mixed'" in str(raised.value)
+
+
+def test_a_folder_named_with_a_capital_does_not_answer_to_the_lower_case_name_on_this_disk(
+    tmp_path: Path,
+) -> None:
+    """The same case through the command, on the disk the suite runs on. A disk that keeps case
+    passes it with or without the exact-name rule, so the case above is the one that holds there;
+    this one shows the contract on a disk that folds it, the default of macOS and Windows."""
     root = profiles_repo(tmp_path, valid_documents("Mixed"))
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE="mixed", FORCE="1")

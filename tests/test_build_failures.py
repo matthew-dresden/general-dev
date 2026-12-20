@@ -343,6 +343,53 @@ def test_a_volume_create_that_fails_leaves_nothing_to_remove(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
+# the override configuration is a temporary file of one run
+# ---------------------------------------------------------------------------
+
+
+def _override_files_in(folder: Path) -> list[str]:
+    """The override configurations a run left in the folder it was given as `TMPDIR`."""
+    return sorted(path.name for path in folder.glob("devcontainer-override.*"))
+
+
+def _configuration_reads(build: Build) -> int:
+    """How many times the run asked the devcontainer CLI to read the configuration."""
+    calls = build.kit.devcontainer.calls()
+    return len([call for call in calls if call.argv[:1] == ("read-configuration",)])
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_the_override_configuration_is_made_once_and_removed_when_the_run_ends(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+
+    done = build.make(target, TMPDIR=str(temporary))
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _configuration_reads(build) == 1, (
+        "a rebuild makes it ahead of its teardown, and the build that follows finds it made"
+    )
+    assert build.override(), "the file existed while devcontainer up ran"
+    assert _override_files_in(temporary) == [], "and it is removed when the script ends"
+
+
+def test_the_override_configuration_is_removed_when_the_build_fails(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer(*SEED_STEPS["the clone"], returncode=1, stderr="the seed failed\n")
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+
+    done = build.make("build", TMPDIR=str(temporary))
+
+    assert done.returncode != 0
+    assert _configuration_reads(build) == 1, "the build got as far as the configuration"
+    assert _override_files_in(temporary) == [], "a failed build leaves no configuration behind"
+
+
+# ---------------------------------------------------------------------------
 # D20. a .devcontainer with changes names its paths and each remedy, whatever they are
 # ---------------------------------------------------------------------------
 

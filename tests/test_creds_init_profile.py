@@ -17,6 +17,7 @@ The AWS session the fixture exports is not a keychain item and is never asked fo
 from __future__ import annotations
 
 import io
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -25,7 +26,14 @@ from devcontainer_config import hostcreds
 from devcontainer_config.repo import PROJECT_NAME
 from gd_kit.profile import load_profile
 from gitfixtures import import_cli, run_cli
-from keychain_support import FakeKeychain, StubGetpass, seeded_value
+from keychain_support import (
+    READ_REFUSED_MESSAGE,
+    READ_REFUSED_STATUS,
+    UPDATE_FLAG,
+    FakeKeychain,
+    StubGetpass,
+    seeded_value,
+)
 from push_wire_support import ROOT, profile_on_disk
 
 TOKEN = "EXAMPLE_API_TOKEN"
@@ -377,6 +385,99 @@ def test_a_store_that_does_not_persist_fails_the_probe_that_follows_it(
 
     assert code == 1
     assert "probing" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# D32. the probe has three answers, and the update flag follows only one of them
+# ---------------------------------------------------------------------------
+
+
+def test_a_read_the_keychain_refuses_stops_the_run_and_stores_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A locked keychain, or an access prompt that was denied, makes the read fail for an item that
+    is there and holds a password. Reading that as "missing" would prompt for a value and, with the
+    update flag, replace the password with it."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    good = seeded_value()
+    keychain.items[(TOKEN_SERVICE, TOKEN)] = good
+    keychain.read_fails[TOKEN_SERVICE] = READ_REFUSED_STATUS
+
+    code = run_creds_init(monkeypatch, keychain, StubGetpass(), "--profile-file", str(profile))
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert (
+        f"reading {TOKEN} from the keychain failed (status {READ_REFUSED_STATUS})" in captured.err
+    )
+    assert f"make creds-init PROFILE={load_profile(profile).name}" in captured.err
+    assert READ_REFUSED_MESSAGE not in captured.out + captured.err, "what security printed is not"
+    assert good not in captured.out + captured.err
+    assert keychain.stores() == [], "nothing is stored over an item that could not be read"
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == good
+
+
+@pytest.mark.parametrize(
+    ("held", "updates"),
+    [(None, False), ("", True)],
+    ids=["an item that is missing is added", "an item with an empty password is updated"],
+)
+def test_the_update_flag_is_given_for_an_empty_password_and_for_nothing_else(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    held: str | None,
+    updates: bool,
+) -> None:
+    """Status 44 says the item is not there, so there is nothing to update; an item that is there
+    with no password is what the flag is for."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    if held is not None:
+        keychain.items[(TOKEN_SERVICE, TOKEN)] = held
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([seeded_value()]), "--profile-file", str(profile)
+    )
+
+    assert code == 0, capsys.readouterr().err
+    stores = keychain.stores()
+    assert len(stores) == 1
+    assert (UPDATE_FLAG in shlex.split(stores[0][1] or "")) is updates
+
+
+# ---------------------------------------------------------------------------
+# an empty item under another account is not the one the store updates
+# ---------------------------------------------------------------------------
+
+
+def test_an_empty_item_under_another_account_is_named_with_the_command_that_removes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The probe finds an item by its service when the profile names no account, and the store
+    writes the secret's own name as the account. An empty item under any other account is found,
+    and `-U` does not reach it: it adds a second item, and a read by service may answer with the
+    empty one. The run says what is in the way and the command that removes it, and does not call
+    the secret stored."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.items[(TOKEN_SERVICE, "somebody-else")] = ""
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+    value = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([value]), "--profile-file", str(profile)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "another account" in captured.err
+    assert f"security delete-generic-password -s {TOKEN_SERVICE} -a <that account>" in captured.err
+    assert f"make creds-init PROFILE={load_profile(profile).name}" in captured.err
+    assert "stored:" not in captured.out
+    assert value not in captured.out + captured.err
 
 
 def test_creds_init_needs_the_profile_file_make_selected(

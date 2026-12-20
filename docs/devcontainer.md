@@ -903,7 +903,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
    `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
-   whether a container exists, the volume is left as it is and the run says so.
+   whether a container exists, the volume is left as it is and the run says so,
+   naming `make rebuild PROFILE=<name>` for a container that exists and
+   `make rebuild PROFILE=<name> FORCE=1` for none, which a plain rebuild refuses.
    When the removal itself fails, the run names the `docker volume rm` that
    removes the volume. A volume that is there when the build goes to create it is
    refused and never removed.
@@ -915,6 +917,11 @@ PROFILE=<name>` followed by it. It runs, in this order:
    - The clone names the real origin, and its remote-tracking refs are the ones
      this checkout last knew of it, not this checkout's branches, so a commit
      that is not pushed still shows as not pushed from inside the container.
+   - The checked-out branch has the upstream this checkout gives it when that
+     upstream is on origin and the clone holds its remote-tracking ref, and no
+     upstream in every other case. A branch that was never pushed therefore
+     reads as "has no upstream" in the guard, and never as an upstream that no
+     longer exists.
    - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
      engines write the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line. An SSH engine is given the

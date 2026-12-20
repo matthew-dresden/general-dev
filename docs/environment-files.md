@@ -256,8 +256,21 @@ keychain until a push sends it.
 
 - `make creds-init PROFILE=<name>` prompts once (getpass) for each keychain
   secret of the profile whose item does not exist yet, or exists with an empty
-  password, and stores it through `security -i`, with the value on stdin. It
-  stores with `add-generic-password -U`, so an item that exists is updated.
+  password, and stores it through `security -i`, with the value on stdin. A
+  missing item is added, and one with an empty password is updated, which is
+  what `add-generic-password -U` is for, so the flag is given for that state and
+  no other. Both are stored under the account the profile names for the secret,
+  or under the secret's own name when it names none.
+  - A read the keychain refuses for any reason but "not found", such as a locked
+    keychain or an access prompt that was denied, does not say whether the item
+    is there. The run stops with `reading <NAME> from the keychain failed
+    (status N)` and stores nothing, so the update never replaces a password the
+    run could not read.
+  - A profile that names no account finds an item by its service alone, so an
+    empty item under another account is found and not the one the update
+    reaches. The run then stops after the store, does not call the secret
+    stored, and names the `security delete-generic-password` that removes the
+    item the read found.
 - A value is never accepted as a command-line argument, because an argument
   reaches the process table, where any other user on this machine can read it.
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.

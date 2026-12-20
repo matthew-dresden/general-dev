@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from gd_kit.profile import Profile
@@ -282,6 +283,27 @@ def test_the_accounts_read_are_those_of_github_with_a_line_for_another_host_besi
     )
 
     assert state.git_accounts == {"personal-user", "work-user", "old-user"}
+
+
+def test_a_push_removes_a_credential_line_for_another_host_that_the_diff_never_listed(
+    tmp_path: Path,
+) -> None:
+    """The collector reads `github.com` lines only, so the diff has nothing to say of a line for
+    another host, and the push writes the file whole from the profile's accounts, so the line is
+    gone afterwards. The documents say both, so a person who keeps such a line there is told."""
+    profile = profile_of()
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    push_profile(profile, container, mac)
+    other = f"https://some-user:{sentinel('other-host-password')}@gitlab.com\n"
+    container.write(".git-credentials", container.read(".git-credentials") + other)
+
+    listed = _diff_text(profile, container)
+
+    assert "gitlab.com" not in listed and UNDECLARED_SECTION not in listed
+    push_profile(profile, container, mac)
+    assert "gitlab.com" not in container.read(".git-credentials")
+    assert "@github.com" in container.read(".git-credentials"), "the profile's own lines remain"
 
 
 @pytest.mark.parametrize("path", ["", "/org/repository"], ids=["no path", "a path"])

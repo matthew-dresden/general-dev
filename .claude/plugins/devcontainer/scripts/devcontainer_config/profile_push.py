@@ -228,7 +228,8 @@ class Fragment:
                 raise
             store = hostcreds.make_command("creds-init", self.profile)
             raise hostcreds.ResolutionError(
-                f"{error}\nIf the item is missing or holds no password, store it with: {store}"
+                f"{error}\nIf the item is missing or holds no password (an empty one under another "
+                f"account is named, with what removes it), store it with: {store}"
             ) from error
         return hostcreds.render_env_fragment(credential, self.profile)
 

@@ -256,18 +256,25 @@ def test_a_build_whose_up_fails_after_it_made_the_container_keeps_the_volume_and
     assert len(_up_calls(build)) == 2
 
 
-def test_a_build_that_cannot_ask_whether_its_container_exists_leaves_the_volume_and_says_so(
-    tmp_path: Path,
+@pytest.mark.parametrize("state", ["a container exists", "no container exists"])
+def test_a_build_that_cannot_ask_whether_its_container_exists_names_the_way_on_for_each_answer(
+    tmp_path: Path, state: str
 ) -> None:
+    """The engine did not answer, so the run does not know which of two states it left: a
+    container of the profile that mounts the volume, or a seed that nothing mounts. The command
+    that works differs, and the run names both. The case then runs the one its state calls for."""
     build = Build(tmp_path)
     _workspace_volume_is_held_from_its_creation_to_its_removal(build)
     _the_first_up_fails(build)
+    # The engine stops answering once the volume exists, and answers again once it is removed.
+    volume_removed = ("volume", "rm", WORKSPACE_VOLUME)
     build.kit.docker.answer(
         "ps",
         "-aq",
         returncode=1,
         stderr="Cannot connect to the Docker daemon\n",
         after=("docker", "volume", "create", WORKSPACE_VOLUME),
+        until=volume_removed,
     )
 
     failed = build.make("build")
@@ -276,8 +283,32 @@ def test_a_build_that_cannot_ask_whether_its_container_exists_leaves_the_volume_
     assert failed.returncode != 0
     assert _removals_of(build) == [], "with the engine not answering nothing is taken for gone"
     assert f"could not tell whether a container of profile '{PROFILE}' exists" in said, said
-    assert f"make rebuild PROFILE={PROFILE}" in said
     assert "Cannot connect to the Docker daemon" in said, "what the engine said is not lost"
+    # The failed `devcontainer up` says its own retry above this, so each way on is found by the
+    # words that tell it from the other, on a line of its own.
+    with_a_container = [
+        line for line in said.splitlines() if "a container of the profile exists" in line
+    ]
+    with_none = [line for line in said.splitlines() if "none exists" in line]
+    assert len(with_a_container) == 1 and len(with_none) == 1, said
+    assert f"make rebuild PROFILE={PROFILE}" in with_a_container[0]
+    assert "FORCE=1" not in with_a_container[0], "a container is guarded, and the guard runs"
+    assert f"make rebuild PROFILE={PROFILE} FORCE=1" in with_none[0]
+
+    # The engine answers again, and holds no container until the first removal of the volume.
+    build.kit.docker.answer("ps", "-aq", until=volume_removed)
+    if state == "a container exists":
+        a_container(build)
+        done = build.make("rebuild")
+    else:
+        refused = build.make("rebuild")
+        assert refused.returncode != 0, "the plain command is refused for a volume nothing mounts"
+        assert f"make rebuild PROFILE={PROFILE} FORCE=1" in refused.stderr
+        done = build.make("rebuild", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert _removals_of(build) == [WORKSPACE_VOLUME], "the command the run named replaced both"
+    assert len(_up_calls(build)) == 2
 
 
 def test_a_build_whose_push_fails_has_a_container_and_leaves_its_volume_alone(

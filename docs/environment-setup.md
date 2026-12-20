@@ -378,8 +378,11 @@ make creds-init PROFILE=<name>
 
 - Prompts once per keychain secret the profile names whose item does not exist
   yet or holds an empty password, then stores it, over the empty item when
-  there is one; the prompt shows the keychain service it will store under, and
-  typed input is not echoed.
+  there is one under the account it stores under; the prompt shows the keychain
+  service it will store under, and typed input is not echoed.
+  [Host credentials](environment-files.md#host-credentials-hostcreds) says what
+  it does with an item it cannot read, and with an empty one under another
+  account.
 - Items that already exist with a password are reported as `already present`
   and not re-asked.
 - The value rides stdin into `security -i`, never a command-line argument,
@@ -619,6 +622,11 @@ none of them needs more than these steps.
   nothing reads them, so they can be deleted.
 - A container that an earlier release built, which belongs to no profile. No
   target removes it, so it goes first, with docker.
+  - The `docker` commands here act on the active docker context. A container
+    that an earlier release built on a remote engine is on that engine, which
+    the local one does not find, so point docker at it first with
+    `make remote INSTANCE=<name>`, naming the engine that `make profile-list`
+    shows for it, and back with `make local` afterwards.
   - A checkout cloned into the default folder `general-dev` has a container
     with the project label `general-dev`, so it is found: `make status` shows
     it as `Profile  none, built before profiles`, and `make profile-list` as
@@ -1207,7 +1215,8 @@ make skills-install AGENT=claude SCOPE=runtime
   - Fix: `make creds-init PROFILE=<name>` stores the item (the error message
     says so), then re-run `make push-creds PROFILE=<name>`.
   - An item that exists with an empty password counts as missing; creds-init
-    stores over it.
+    stores over it, when it is under the account it stores under
+    ([Host credentials](environment-files.md#host-credentials-hostcreds)).
 
 - **The scanner blocked a commit.**
   - Symptom: pre-commit (or `make lint-secrets`) fails with a finding naming a

@@ -19,6 +19,13 @@ from collections.abc import Mapping, Sequence
 # refusal is the command's duplicate-item status, 45, and its text.
 UPDATE_FLAG = "-U"
 DUPLICATE_ITEM_STATUS = 45
+# What a read answers for an item that is not there, and for one it may not read: 44 is the
+# command's item-not-found status, and 36 is "User interaction is not allowed", which a locked
+# keychain or a denied access prompt gives. The text of a failed read holds a marker, so a case can
+# say that what the command printed is never repeated.
+ITEM_NOT_FOUND_STATUS = 44
+READ_REFUSED_STATUS = 36
+READ_REFUSED_MESSAGE = "security: SecKeychainSearchCopyNext: User interaction is not allowed."
 DUPLICATE_ITEM_MESSAGE = (
     "security: SecKeychainItemCreateFromContent (<unknown>): "
     "The specified item already exists in the keychain."
@@ -78,6 +85,9 @@ class FakeKeychain:
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
         # Setting this to False makes a store whose item is gone at once, for the re-probe.
         self.persist = True
+        # A service in this map is one whose read fails with the status it maps to, whether or not
+        # the item is there: a locked keychain, or an access prompt that was denied.
+        self.read_fails: dict[str, int] = {}
 
     def __call__(
         self,
@@ -98,6 +108,10 @@ class FakeKeychain:
 
     def _probe(self, command: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
         service = command[command.index("-s") + 1]
+        if service in self.read_fails:
+            return subprocess.CompletedProcess(
+                [], self.read_fails[service], stdout="", stderr=READ_REFUSED_MESSAGE
+            )
         if "-a" in command:
             value = self.items.get((service, command[command.index("-a") + 1]))
         else:
@@ -105,7 +119,7 @@ class FakeKeychain:
             value = found[0] if found else None
         if value is None:
             return subprocess.CompletedProcess(
-                [], 44, stdout="", stderr="The specified item could not be found"
+                [], ITEM_NOT_FOUND_STATUS, stdout="", stderr="The specified item could not be found"
             )
         return subprocess.CompletedProcess([], 0, stdout=value + "\n", stderr="")
 

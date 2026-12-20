@@ -258,6 +258,12 @@ STALE: list[tuple[str, str, str]] = [
         "confirms the item exists and the container exports it",
         FRAGMENT_WHY,
     ),
+    (".agents/skills/gd-env-doctor/SKILL.md", "each file's mode and content", FRAGMENT_WHY),
+    (
+        ".github/workflows/integration.yml",
+        "seeds shell.env and the environment file",
+        "a local build seeds shell.env only, and no build reads the environment file",
+    ),
     (
         "docs/environment-setup.md",
         "A container that an earlier release built from a folder not named",

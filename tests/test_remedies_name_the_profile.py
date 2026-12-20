@@ -86,6 +86,9 @@ def test_a_push_that_finds_an_empty_keychain_item_says_creds_init_stores_over_it
     hint = message.splitlines()[-1]
     assert hint.endswith("store it with: make creds-init PROFILE=demo")
     assert "holds no password" in hint
+    assert "an empty one under another account is named" in hint, (
+        "the store updates the account it writes, and says so of an empty item under another"
+    )
 
 
 def test_creds_init_names_the_profile_when_it_is_given_no_value(

@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -397,12 +398,16 @@ def _seeded_clone(tmp_path: Path, build: Build) -> tuple[Path, Call]:
 
 
 def _with_origin(build: Build) -> tuple[str, str, str]:
-    """Give the checkout an origin it last saw at its commit: the URL, the branch, that commit."""
+    """Give the checkout an origin it last saw at its commit: the URL, the branch, that commit.
+
+    The branch tracks its counterpart on origin, as a branch that was pushed with `-u` does.
+    """
     origin = "https://git.example.invalid/team/general-dev.git"
     git(build.root, "remote", "add", "origin", origin)
     branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
     pushed_commit = head_of(build.root)
     git(build.root, "update-ref", f"refs/remotes/origin/{branch}", pushed_commit)
+    git(build.root, "branch", f"--set-upstream-to=origin/{branch}", branch)
     return origin, branch, pushed_commit
 
 
@@ -553,6 +558,128 @@ def test_an_unpushed_commit_on_the_checked_out_branch_is_work_the_guard_finds(
 
     assert guarded.returncode == 1, guarded.stdout + guarded.stderr
     assert "holds 1 commit(s) that no remote ref contains" in guarded.stdout, guarded.stdout
+
+
+# ---------------------------------------------------------------------------
+# D31. the checked-out branch has the upstream the checkout has, or none
+# ---------------------------------------------------------------------------
+
+
+def _checkout_branch(build: Build, name: str, *, own_commit: bool) -> None:
+    """The checkout moves to a new branch made from the commit origin holds, that tracks nothing.
+
+    With `own_commit` the branch also holds a commit that nothing else does.
+    """
+    git(build.root, "checkout", "-q", "--no-track", "-b", name)
+    if own_commit:
+        commit_text(build.root, f"work/{name}.txt", f"only on {name}\n", f"work on {name}")
+
+
+def _branch_line(root: Path, branch: str) -> str:
+    """The line `git branch -vv` prints for `branch`: its commit and what it tracks, if anything."""
+    lines = [line for line in git(root, "branch", "-vv").splitlines() if f" {branch} " in line]
+    assert len(lines) == 1, git(root, "branch", "-vv")
+    return lines[0]
+
+
+@pytest.mark.parametrize("own_commit", [False, True], ids=["no commit of its own", "one commit"])
+def test_a_checked_out_branch_that_was_never_pushed_has_no_upstream_and_the_guard_says_so(
+    tmp_path: Path, own_commit: bool
+) -> None:
+    """The clone gives a branch an upstream of its own name, and the seed then replaces the refs
+    that upstream names with the checkout's. A branch the checkout never pushed has none of its
+    own, and a clone that names one reads as a branch that lost its upstream, which is false."""
+    build = Build(tmp_path)
+    _with_origin(build)
+    _checkout_branch(build, "fresh-branch", own_commit=own_commit)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, "fresh-branch") is None
+    assert "[" not in _branch_line(cloned, "fresh-branch"), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 1, "a branch that was never pushed is work that is nowhere else"
+    assert "branch fresh-branch has no upstream" in guarded.stdout, guarded.stdout
+    assert "no longer exists" not in guarded.stdout, guarded.stdout
+    assert ("holds 1 commit(s) that no remote ref contains" in guarded.stdout) is own_commit
+
+
+def test_a_checked_out_branch_that_tracks_another_name_keeps_that_upstream(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _, base, _ = _with_origin(build)
+    git(build.root, "checkout", "-q", "--track", "-b", "renamed", f"origin/{base}")
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, "renamed") == f"origin/{base}"
+    assert _branch_line(cloned, "renamed").count(f"[origin/{base}]") == 1, _branch_line(
+        cloned, "renamed"
+    )
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
+def test_a_checked_out_branch_that_is_pushed_has_its_own_upstream_and_the_guard_is_clean(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _, branch, _ = _with_origin(build)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, branch) == f"origin/{branch}"
+    assert f"[origin/{branch}]" in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
+def _tracking_a_ref_the_clone_cannot_hold(build: Build, branch: str) -> None:
+    """The checkout's branch names an upstream on origin whose remote-tracking ref is gone."""
+    git(build.root, "update-ref", "-d", f"refs/remotes/origin/{branch}")
+
+
+def _tracking_a_local_branch(build: Build, branch: str) -> None:
+    """The checkout's branch tracks a branch of the checkout itself, not one on origin."""
+    git(build.root, "branch", "--no-track", "parent", "HEAD")
+    git(build.root, "branch", "--set-upstream-to=parent", branch)
+
+
+def _tracking_another_remote(build: Build, branch: str) -> None:
+    """The checkout's branch tracks a remote that is not origin, whose ref the checkout holds."""
+    git(build.root, "remote", "add", "second", "https://git.example.invalid/team/second.git")
+    git(build.root, "update-ref", f"refs/remotes/second/{branch}", head_of(build.root))
+    git(build.root, "branch", f"--set-upstream-to=second/{branch}", branch)
+
+
+_UPSTREAMS_THE_CLONE_CANNOT_KEEP = {
+    "a branch on origin that is not there": _tracking_a_ref_the_clone_cannot_hold,
+    "a branch of the checkout": _tracking_a_local_branch,
+    "a remote that is not origin": _tracking_another_remote,
+}
+
+
+@pytest.mark.parametrize(
+    "tracking",
+    list(_UPSTREAMS_THE_CLONE_CANNOT_KEEP.values()),
+    ids=list(_UPSTREAMS_THE_CLONE_CANNOT_KEEP),
+)
+def test_a_checked_out_branch_whose_upstream_the_clone_cannot_hold_has_none(
+    tmp_path: Path, tracking: Callable[[Build, str], None]
+) -> None:
+    """Whatever else the checkout's branch tracks, the clone has no upstream for it: an upstream the
+    clone names must be one it holds, on origin, since one that does not exist reads as one that
+    was lost."""
+    build = Build(tmp_path)
+    _, branch, _ = _with_origin(build)
+    tracking(build, branch)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, branch) is None, git(cloned, "branch", "-vv")
+    assert "[" not in _branch_line(cloned, branch), git(cloned, "branch", "-vv")
+    assert "no longer exists" not in _guard_over(cloned).stdout
 
 
 def test_the_build_ends_with_the_profile_push_after_the_container_is_up() -> None:

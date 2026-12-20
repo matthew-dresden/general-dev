@@ -394,24 +394,25 @@ def _shell_env_comparison_lines(root: Path) -> tuple[tuple[str, ...], int]:
 
     Absence of `shell.env` is the normal state of a fresh clone (spec Section 1.7)
     and contributes zero lines and zero exclusions; an unreadable file that does
-    exist is a different condition, so it is not folded into the same empty
+    exist, or one that a folder without search permission keeps the disk from
+    looking up, is a different condition, so it is not folded into the same empty
     result.
 
     Raises:
-        SecretScanError: if `shell.env` exists but cannot be opened. Treating an
+        SecretScanError: if `shell.env` cannot be looked up or opened. Treating an
             unreadable source as an empty one would silently narrow the scan
             without telling the operator why.
     """
     path = repo.private_paths(root)[repo.SHELL_ENV]
-    if not path.is_file():
-        return (), 0
     try:
+        if not profile_select.is_file(path):
+            return (), 0
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise SecretScanError(
             f"ERROR: cannot read {path}\n"
-            f"{path} exists but could not be opened: {exc}\n"
-            "Fix the file's permissions, then retry."
+            f"{path} could not be looked up or opened: {exc}\n"
+            "Fix the permissions of the file and of the folders above it, then retry."
         ) from exc
     template_lines = frozenset(shell_env_example_lines(root))
     raw_lines = _non_blank_lines(text)
@@ -486,7 +487,9 @@ def _folders_a_profile_cannot_be(root: Path, usable: Collection[str]) -> list[st
         if name in usable:
             continue
         try:
-            holds_a_profile = (folder / name / profile_select.PROFILE_FILENAME).is_file()
+            holds_a_profile = profile_select.is_file(
+                folder / name / profile_select.PROFILE_FILENAME
+            )
         except OSError as exc:
             raise SecretScanError(
                 f"ERROR: {_folder_label(name)} cannot be read, so the scan cannot tell whether it "

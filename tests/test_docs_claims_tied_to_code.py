@@ -220,6 +220,33 @@ def test_the_upgrade_section_quotes_what_the_code_prints_for_an_old_container() 
     assert f"`{profile_select.UNKNOWN_PROFILE}`" in section
 
 
+def test_the_upgrade_section_says_which_engine_its_docker_commands_reach() -> None:
+    """`docker` acts on the engine docker is pointed at, and a container an earlier release built
+    on a remote engine is on that engine, where the local one answers "No such container"."""
+    section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
+
+    assert "the active docker context" in section
+    assert "`make remote INSTANCE=<name>`" in section
+    assert "`make local`" in section
+    # The sentence is stated once, where the first of the docker commands is.
+    assert section.index("the active docker context") < section.index("`docker ps -a")
+
+
+def test_the_documents_say_a_push_removes_a_credential_line_for_another_host() -> None:
+    """The push writes `~/.git-credentials` whole from the profile's accounts and the collector
+    reads `github.com` lines only, so a line for another host is removed and never listed. The
+    behavior is run in tests/test_profile_state_names.py; this test keeps the two places that
+    state it to that one claim."""
+    writes = _section(_PROFILES, "What a push writes")
+    reading = _section(_PROFILES, "Pushing a profile")
+
+    assert "written whole from the profile's accounts" in writes
+    assert "removed by a push" in writes
+    assert "`profile-diff` does not list that removal" in writes
+    assert "a push removes it" in reading
+    assert "(#what-a-push-writes)" in reading
+
+
 def test_the_upgrade_section_removes_the_old_container_before_its_volume() -> None:
     section = _section(_ENVIRONMENT_SETUP, "Upgrading from before profiles")
 
@@ -240,6 +267,15 @@ def test_the_flag_the_documents_name_is_the_one_the_keychain_store_carries() -> 
     assert stated is not None, f"{_ENVIRONMENT_FILES} no longer names the store command's flag"
 
     assert stated.group(1) == cli._KEYCHAIN_UPDATE_FLAG
+
+
+def test_the_documents_quote_the_failure_a_refused_keychain_read_prints() -> None:
+    quoted = "reading <NAME> from the keychain failed (status N)"
+    assert quoted in _collapsed(_ENVIRONMENT_FILES), f"{_ENVIRONMENT_FILES} no longer quotes it"
+
+    printed = cli._keychain_read_failed_message("<NAME>", 36, "make creds-init PROFILE=demo")
+
+    assert quoted.replace("(status N)", "(status 36)") in printed.splitlines()[0]
 
 
 @pytest.mark.parametrize(

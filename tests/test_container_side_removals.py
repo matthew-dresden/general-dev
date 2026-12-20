@@ -30,6 +30,7 @@ from pathlib import Path
 import pytest
 from conftest import _function_body
 from devcontainer_config import answers, certs, render, repo
+from docker_stub import command_timeout
 from superseded_terms import hits_in
 
 _ROOT = repo.find_root(Path(__file__).resolve().parent)
@@ -87,6 +88,7 @@ def _configure_git_shared_settings(tmp_path: Path) -> dict[str, str]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=command_timeout(),
     )
     pairs = (line.split("=", 1) for line in done.stdout.splitlines())
     return {key: value for key, value in pairs}
@@ -148,6 +150,7 @@ def _run_toggle_check(environment: dict[str, str]) -> subprocess.CompletedProces
         text=True,
         check=False,
         env={"PATH": "/usr/bin:/bin", **environment},
+        timeout=command_timeout(),
     )
 
 

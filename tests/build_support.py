@@ -28,7 +28,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from conftest import _synthetic_instance_id
-from docker_stub import Call, StubKit, run
+from docker_stub import Call, StubKit, command_timeout, run
 from gitfixtures import generated_root, init_repo, rev_parse
 from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInCall, StandInPython
@@ -141,11 +141,17 @@ def checkout(tmp_path: Path, shell_env: str = "") -> Path:
         else:
             shutil.copy2(source, target)
     init_repo(root)
-    subprocess.run(["git", "-C", str(root), "add", "--all"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", "--all"],
+        check=True,
+        capture_output=True,
+        timeout=command_timeout(),
+    )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "the build's files"],
         check=True,
         capture_output=True,
+        timeout=command_timeout(),
     )
     (root / "shell.env").write_text(shell_env, encoding="utf-8")
     return root

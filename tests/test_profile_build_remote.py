@@ -313,10 +313,16 @@ def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_cont
 def test_a_remote_build_of_a_checkout_with_no_origin_is_refused_before_a_volume_is_made(
     tmp_path: Path, kind: str
 ) -> None:
-    build = RemoteBuild(tmp_path, kind, origin=False)
+    # A checkout with no origin remote has no remote-tracking branch either, so the branch is not
+    # on origin and the remedy of that refusal, a push to origin, could not be followed: the refusal
+    # that names the missing remote comes first.
+    build = RemoteBuild(tmp_path, kind, origin=False, branch_on_origin=False)
 
     assert build.done.returncode != 0
     assert "This checkout has no origin remote" in build.done.stderr, build.done.stderr
+    assert "does not exist on origin" not in build.done.stderr, (
+        "there is no origin to push the branch to, so the advice to push it is the wrong one"
+    )
     assert "git remote add origin" in build.done.stderr, "the way to add one is named"
     assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
 

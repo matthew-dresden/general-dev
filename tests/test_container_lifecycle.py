@@ -29,6 +29,8 @@ from pathlib import Path
 import pytest
 from build_support import (
     CLAUDE_VOLUME,
+    NO_SUCH_VOLUME,
+    PERSIST_LABEL_FORMAT,
     PROFILE,
     PROJECT,
     WORKSPACE_VOLUME,
@@ -68,7 +70,6 @@ IMAGE_FORMAT = "{{.Config.Image}}"
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}{{end}}'
 )
-LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
 
 # What the guard prints when it finds nothing, and when it finds work.
 CLEAN_REPORT = f"every repository under {WORKSPACE} is clean and pushed (1 checked):\n"
@@ -107,7 +108,7 @@ def a_container(build: Build, *, guard: tuple[int, str, str] = (0, CLEAN_REPORT,
     docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
     docker.answer("volume", "inspect", WORKSPACE_VOLUME, until=("volume", "rm", WORKSPACE_VOLUME))
     docker.answer("volume", "inspect", CLAUDE_VOLUME)
-    docker.answer("volume", "inspect", LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n")
+    docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n")
     status, stdout, stderr = guard
     docker.answer("exec", "python3", stdout=stdout, stderr=stderr, returncode=status)
 
@@ -151,7 +152,9 @@ def orphan_volumes(
             continue
         removed = ("volume", "rm", volume)
         docker.answer("volume", "inspect", volume, until=removed)
-        docker.answer("volume", "inspect", LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed)
+        docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed
+        )
 
 
 def stages(build: Build) -> list[str]:
@@ -352,13 +355,31 @@ def test_rebuild_removes_the_workspace_volume_and_keeps_persist_volumes(tmp_path
 def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> None:
     build = Build(tmp_path)
     a_container(build)
-    build.kit.docker.answer("volume", "inspect", LABEL_FORMAT, CLAUDE_VOLUME, stdout="\n")
+    build.kit.docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="\n")
+    # The engine no longer holds the volume once the rebuild has removed it, so the build that
+    # follows finds none and makes its own, labeled as Claude state.
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        CLAUDE_VOLUME,
+        returncode=1,
+        stderr=NO_SUCH_VOLUME,
+        after=("docker", "volume", "rm", CLAUDE_VOLUME),
+    )
 
     done = build.make("rebuild")
 
     assert done.returncode == 0, done.stderr[-600:]
     assert WORKSPACE_VOLUME in removals(build, "volume")
     assert CLAUDE_VOLUME in removals(build, "volume"), "what the label does not name is not kept"
+    created = [
+        line
+        for line in stages(build)
+        if line.startswith("volume create") and line.endswith(CLAUDE_VOLUME)
+    ]
+    assert created == [f"volume create --label devcontainer.persist=claude {CLAUDE_VOLUME}"], (
+        "and the build that follows makes the volume again, with the label"
+    )
 
 
 def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volume_only(
@@ -565,7 +586,15 @@ def test_an_orphaned_claude_volume_is_removed_without_force(tmp_path: Path) -> N
     done = build.make("clean")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert removals(build, "volume") == [CLAUDE_VOLUME], "it holds only the login"
+    assert removals(build, "volume") == [CLAUDE_VOLUME], "a clean takes the Claude volume unasked"
+    removing = [
+        line for line in done.stdout.splitlines() if "removing" in line and CLAUDE_VOLUME in line
+    ]
+    assert len(removing) == 1, done.stdout
+    assert "login" in removing[0] and "history" in removing[0], (
+        "the line the person reads while it goes says what it holds: " + removing[0]
+    )
+    assert "only the login" not in done.stdout + done.stderr
 
 
 def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None:

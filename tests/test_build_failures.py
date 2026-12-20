@@ -11,6 +11,9 @@ order. No engine is reached.
   build whose configuration the devcontainer CLI cannot read (decision D21).
 - A failed seed removes the volume it made, and says whether it could, naming the volume and the
   command that removes it when it could not.
+- A build that ends before a container exists for the profile removes the volume it seeded, so its
+  retry is accepted. One that ends with a container keeps the volume the container mounts and names
+  the command that replaces both. The exit removes only a volume this build created (decision D27).
 - A build whose `.devcontainer` has changes lists the paths git reports and offers each remedy,
   whatever the paths are (decision D20).
 """
@@ -22,8 +25,16 @@ import uuid
 from pathlib import Path
 
 import pytest
-from build_support import CLAUDE_VOLUME, PROFILE, WORKSPACE_VOLUME, Build, engine_changes
+from build_support import (
+    CLAUDE_VOLUME,
+    NO_SUCH_VOLUME,
+    PROFILE,
+    WORKSPACE_VOLUME,
+    Build,
+    engine_changes,
+)
 from superseded_terms import hits_in
+from test_container_lifecycle import CONTAINER, a_container
 
 
 def _up_calls(build: Build) -> list[str]:
@@ -152,7 +163,7 @@ def test_a_seed_that_fails_removes_its_volume_and_says_it_did(tmp_path: Path, st
 
 
 def test_a_build_that_finishes_removes_no_volume_when_the_script_ends(tmp_path: Path) -> None:
-    """The volume is unfinished only until the seed is done, and a finished one is the build's."""
+    """The volume is unfinished until the container is up, and then it is the container's."""
     build = Build(tmp_path)
 
     done = build.make("build")
@@ -160,6 +171,222 @@ def test_a_build_that_finishes_removes_no_volume_when_the_script_ends(tmp_path: 
     assert done.returncode == 0, done.stderr[-600:]
     assert _removals_of(build) == [], "the volume the build made is the container's workspace"
     assert "was removed" not in done.stdout + done.stderr
+    assert "was kept" not in done.stdout + done.stderr, "a build that finished has nothing to say"
+
+
+# ---------------------------------------------------------------------------
+# D27. a build that ends before a container exists removes the volume it seeded
+# ---------------------------------------------------------------------------
+
+
+def _workspace_volume_is_held_from_its_creation_to_its_removal(build: Build) -> None:
+    """The engine holds the workspace volume from the call that creates it until the one that
+    removes it, so a second run sees what the first left."""
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        WORKSPACE_VOLUME,
+        after=("docker", "volume", "create", WORKSPACE_VOLUME),
+        until=("volume", "rm", WORKSPACE_VOLUME),
+    )
+
+
+def _the_first_up_fails(build: Build) -> None:
+    """`devcontainer up` fails the first time it runs and succeeds every time after."""
+    build.kit.devcontainer.answer(
+        "up", returncode=1, stderr="the image build failed\n", until=("up",)
+    )
+
+
+@pytest.mark.parametrize("retry", ["build", "rebuild", "rebuild-no-cache"])
+def test_a_build_whose_up_fails_before_a_container_exists_leaves_no_volume_and_its_retry_runs(
+    tmp_path: Path, retry: str
+) -> None:
+    build = Build(tmp_path)
+    _workspace_volume_is_held_from_its_creation_to_its_removal(build)
+    _the_first_up_fails(build)
+
+    failed = build.make("build")
+
+    said = failed.stdout + failed.stderr
+    assert failed.returncode != 0
+    assert _removals_of(build) == [WORKSPACE_VOLUME], "the seed this build made is removed"
+    assert f"{WORKSPACE_VOLUME} was removed" in said
+    assert "could not be removed" not in said
+    if retry != "build":
+        assert f"make {retry} PROFILE={PROFILE}" in failed.stderr, (
+            "the failure names the retry, and the retry is accepted from the state it leaves"
+        )
+
+    retried = build.make(retry)
+
+    assert retried.returncode == 0, retried.stderr[-800:]
+    assert len(_up_calls(build)) == 2, "the retry built, and was not refused for a volume"
+
+
+def test_a_build_whose_up_fails_after_it_made_the_container_keeps_the_volume_and_names_rebuild(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _workspace_volume_is_held_from_its_creation_to_its_removal(build)
+    _the_first_up_fails(build)
+    # The container `up` made before its post-create step failed is there until it is removed.
+    build.kit.docker.answer(
+        "ps",
+        "-aq",
+        stdout=f"{CONTAINER}\n",
+        after=("docker", "volume", "create", WORKSPACE_VOLUME),
+        until=("rm", "-f"),
+    )
+
+    failed = build.make("build")
+
+    said = failed.stdout + failed.stderr
+    assert failed.returncode != 0
+    assert _removals_of(build) == [], "a volume a container mounts is not taken from under it"
+    assert f"{WORKSPACE_VOLUME} was kept" in said, said
+    assert "could not be removed" not in said
+    assert f"make rebuild PROFILE={PROFILE}" in said
+
+    a_container(build)
+    rebuilt = build.make("rebuild")
+
+    assert rebuilt.returncode == 0, rebuilt.stderr[-800:]
+    assert _removals_of(build) == [WORKSPACE_VOLUME], "the command it named replaced both"
+    assert len(_up_calls(build)) == 2
+
+
+def test_a_build_that_cannot_ask_whether_its_container_exists_leaves_the_volume_and_says_so(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _workspace_volume_is_held_from_its_creation_to_its_removal(build)
+    _the_first_up_fails(build)
+    build.kit.docker.answer(
+        "ps",
+        "-aq",
+        returncode=1,
+        stderr="Cannot connect to the Docker daemon\n",
+        after=("docker", "volume", "create", WORKSPACE_VOLUME),
+    )
+
+    failed = build.make("build")
+
+    said = failed.stdout + failed.stderr
+    assert failed.returncode != 0
+    assert _removals_of(build) == [], "with the engine not answering nothing is taken for gone"
+    assert f"could not tell whether a container of profile '{PROFILE}' exists" in said, said
+    assert f"make rebuild PROFILE={PROFILE}" in said
+    assert "Cannot connect to the Docker daemon" in said, "what the engine said is not lost"
+
+
+def test_a_build_whose_push_fails_has_a_container_and_leaves_its_volume_alone(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    build.python.answer("profile-push", returncode=1, stderr="the push failed\n")
+
+    done = build.make("build")
+
+    said = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert _removals_of(build) == [], "the container is up, and the volume is its workspace"
+    assert "was removed" not in said and "was kept" not in said
+
+
+# ---------------------------------------------------------------------------
+# D27. the exit removes a volume this build created, and no other
+# ---------------------------------------------------------------------------
+
+
+def test_a_volume_that_appears_between_the_check_and_the_create_is_refused_and_not_removed(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    # The build finds no volume when it checks, and the volume is there by the time it creates it:
+    # another build, or a hand, made it in between. The clone then fails, as it does in a folder
+    # that is not empty.
+    build.kit.docker.answer("volume", "inspect", WORKSPACE_VOLUME)
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        WORKSPACE_VOLUME,
+        returncode=1,
+        stderr=NO_SUCH_VOLUME,
+        until=("run", "chown"),
+    )
+    build.kit.docker.answer(*SEED_STEPS["the clone"], returncode=1, stderr="not an empty folder\n")
+
+    done = build.make("build")
+
+    said = done.stdout + done.stderr
+    assert done.returncode != 0
+    assert _removals_of(build) == [], "the volume was not made by this build, so it is not removed"
+    created = [line for line in engine_changes(build.kit) if line.startswith("volume create")]
+    assert [line.split()[-1] for line in created] == [CLAUDE_VOLUME], (
+        "the volume is refused before the build creates or fills it"
+    )
+    assert f"volume '{WORKSPACE_VOLUME}' appeared" in said, said
+
+
+def test_a_volume_create_that_fails_leaves_nothing_to_remove(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer(
+        "volume", "create", WORKSPACE_VOLUME, returncode=1, stderr="no space left\n"
+    )
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert _removals_of(build) == [], "a volume that was never made is not removed"
+    assert "no space left" in done.stdout + done.stderr
+
+
+# ---------------------------------------------------------------------------
+# the override configuration is a temporary file of one run
+# ---------------------------------------------------------------------------
+
+
+def _override_files_in(folder: Path) -> list[str]:
+    """The override configurations a run left in the folder it was given as `TMPDIR`."""
+    return sorted(path.name for path in folder.glob("devcontainer-override.*"))
+
+
+def _configuration_reads(build: Build) -> int:
+    """How many times the run asked the devcontainer CLI to read the configuration."""
+    calls = build.kit.devcontainer.calls()
+    return len([call for call in calls if call.argv[:1] == ("read-configuration",)])
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_the_override_configuration_is_made_once_and_removed_when_the_run_ends(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+
+    done = build.make(target, TMPDIR=str(temporary))
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert _configuration_reads(build) == 1, (
+        "a rebuild makes it ahead of its teardown, and the build that follows finds it made"
+    )
+    assert build.override(), "the file existed while devcontainer up ran"
+    assert _override_files_in(temporary) == [], "and it is removed when the script ends"
+
+
+def test_the_override_configuration_is_removed_when_the_build_fails(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer(*SEED_STEPS["the clone"], returncode=1, stderr="the seed failed\n")
+    temporary = tmp_path / "temporary"
+    temporary.mkdir()
+
+    done = build.make("build", TMPDIR=str(temporary))
+
+    assert done.returncode != 0
+    assert _configuration_reads(build) == 1, "the build got as far as the configuration"
+    assert _override_files_in(temporary) == [], "a failed build leaves no configuration behind"
 
 
 # ---------------------------------------------------------------------------

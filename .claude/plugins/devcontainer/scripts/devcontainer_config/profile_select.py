@@ -12,9 +12,10 @@ an injected `Runner`, and the shell only reads the answer.
 build must not start without, in this order:
 
 - `PROFILE` or `GD_PROFILES_DIR` is not set, or is not a usable value. A profile name must follow
-  the grammar of `gd_kit.semver` and not be reserved, and it is checked first, so no path is built
-  from a name that could leave the profiles folder. Every problem with the inputs is reported
-  together, so one run says all of what is missing.
+  the grammar of `gd_kit.semver`, not be reserved and not end in `-claude` (decision D18, which
+  `gd_kit.profile.validate.name_problems` enforces for every check of a name), and it is checked
+  first, so no path is built from a name that could leave the profiles folder. Every problem with
+  the inputs is reported together, so one run says all of what is missing.
 - `GD_PROFILES_DIR` is not a directory inside a git repository, since the profile's ref and the
   guard below come from git.
 - The profile does not exist (the failure lists the ones that do), or is not valid (the failure
@@ -296,8 +297,8 @@ def known_profiles(profiles_dir: str | None) -> tuple[str, ...]:
     listed.
 
     Raises:
-        ProfileSelectError: the variable is not set or not a usable value, is not a directory, or
-            holds no `profiles` folder.
+        ProfileSelectError: the variable is not set or not a usable value, is not a directory,
+            holds no `profiles` folder, or holds one the disk refuses to list.
     """
     problems = _profiles_dir_problems(profiles_dir)
     if problems or not profiles_dir:  # the second test is what `problems` already says

@@ -119,6 +119,86 @@ def test_nothing_but_the_keychain_is_asked_about_the_profile(
     assert {argv[0] for argv, _ in keychain.calls} == {"security"}
 
 
+def test_an_empty_answer_at_the_prompt_stores_nothing_and_says_which_secret_it_was(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pressing Enter at the prompt is an ordinary thing to do. An empty item is no credential, and
+    storing it would end in the less helpful "was stored, but probing it found no value"."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+
+    code = run_creds_init(monkeypatch, keychain, StubGetpass([""]), "--profile-file", str(profile))
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert f"an empty value was given for {TOKEN}; nothing was stored" in err
+    assert "probing" not in err
+    assert keychain.stores() == []
+    assert keychain.items == {}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param('a\\"b c', id="backslash before a quote, and a space"),
+        pytest.param("ends-in-a-backslash\\", id="backslash at the end"),
+        pytest.param("two\\\\slashes", id="two backslashes"),
+        pytest.param('say "hi" to  them', id="quotes and two spaces"),
+    ],
+)
+def test_a_value_with_backslashes_quotes_and_spaces_is_stored_as_it_was_typed(
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`security -i` splits its line itself, so the value is quoted with its backslashes and quotes
+    escaped. The fake keychain reads the document the way a word reader does (`shlex`), so a value
+    that is not escaped is cut short, or does not parse at all, and does not come back as typed.
+    The real reader is not run here: nothing in this suite may reach the keychain."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+
+    code = run_creds_init(
+        monkeypatch, keychain, StubGetpass([value]), "--profile-file", str(profile)
+    )
+
+    assert code == 0, capsys.readouterr().err
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+
+
+@pytest.mark.parametrize(
+    "line_break",
+    [pytest.param("\r", id="carriage return"), pytest.param("\n", id="line feed")],
+)
+def test_an_answer_at_the_prompt_with_a_line_break_is_refused_and_nothing_is_stored(
+    line_break: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`getpass` hands back a carriage return that arrives on a piped input, so that half of the
+    check is reachable. It cuts a line feed off at the line, so that half is a second guard that
+    only a stand-in for `getpass` can reach: the two are one condition, shared with the `--stdin`
+    path, and are kept together. A line break would split the `security -i` document, and the rest
+    of the answer would run as a second command."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    before, after = seeded_value(), seeded_value()
+
+    code = run_creds_init(
+        monkeypatch,
+        keychain,
+        StubGetpass([before + line_break + after]),
+        "--profile-file",
+        str(profile),
+    )
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert TOKEN in err and "newline or carriage return" in err and "nothing was stored" in err
+    assert before not in err and after not in err
+    assert keychain.stores() == []
+
+
 def test_what_is_stored_is_found_by_the_probe_the_push_makes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

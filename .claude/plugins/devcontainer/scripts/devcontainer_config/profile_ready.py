@@ -1,9 +1,9 @@
-"""Whether what a profile names is there on this machine, which `make profile-validate` reports.
+"""Whether what a profile names is there on this machine.
 
-A push resolves every value on this machine (`profile_push`) and stops at the first it cannot
-answer for. Readiness asks the same questions first, all of them, and lists each one that fails
-with the command that fixes it, so a developer repairs a machine in one pass and does not find the
-next missing item one failed push at a time:
+`make profile-validate PROFILE=<name>` reports it. A push resolves every value on this machine
+(`profile_push`) and stops at the first it cannot answer for. Readiness asks the same questions
+first, all of them, and lists each one that fails with the command that fixes it, so a developer
+repairs a machine in one pass and does not find the next missing item one failed push at a time:
 
 - each keychain secret the profile declares has its item in the keychain;
 - the git credential helper answers for each account that gets a credential;

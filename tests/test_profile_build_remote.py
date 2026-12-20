@@ -78,6 +78,7 @@ class RemoteBuild:
         *,
         origin: bool = True,
         branch_on_origin: bool = True,
+        tag_like_the_branch: bool = False,
         unpushed_commit: bool = False,
         shell_env: bool = True,
         seed_fails: bool = False,
@@ -95,6 +96,8 @@ class RemoteBuild:
         if origin:
             git(self.root, "remote", "add", "origin", ORIGIN)
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        if tag_like_the_branch:
+            git(self.root, "tag", self.branch)
         if branch_on_origin:
             git(self.root, "update-ref", f"refs/remotes/origin/{self.branch}", head_of(self.root))
         if unpushed_commit:
@@ -213,6 +216,21 @@ def test_a_remote_build_is_one_override_config_with_the_profiles_names(
     assert ("--id-label", f"devcontainer.profile={PROFILE}") in zip(
         up.argv, up.argv[1:], strict=False
     )
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_remote_build_of_a_branch_that_a_tag_is_named_like_clones_the_branch_by_its_name(
+    tmp_path: Path, kind: str
+) -> None:
+    """Git writes such a branch as `heads/<name>` wherever it shortens the ref, and origin has no
+    branch of that name: the build must ask for the branch, not for the shortened spelling."""
+    build = RemoteBuild(tmp_path, kind, tag_like_the_branch=True)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    assert f"clone --branch '{build.branch}' '{ORIGIN}'" in clone.stdin
+    assert "heads/" not in build.done.stdout + build.done.stderr
 
 
 def test_a_remote_build_refuses_a_branch_that_is_not_on_origin(tmp_path: Path) -> None:

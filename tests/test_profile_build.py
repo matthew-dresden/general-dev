@@ -635,6 +635,74 @@ def test_a_checked_out_branch_that_is_pushed_has_its_own_upstream_and_the_guard_
     assert guarded.returncode == 0, guarded.stdout + guarded.stderr
 
 
+def _checkout_a_branch_a_tag_is_named_like(build: Build, name: str, *, tracks: str | None) -> None:
+    """The checkout moves to the branch `name`, and a tag of the same name points at its tip.
+
+    Git writes the branch as `heads/<name>` wherever it shortens a ref the tag also matches. The
+    branch tracks `tracks` on origin, or nothing when that is `None`.
+    """
+    if tracks is None:
+        git(build.root, "checkout", "-q", "--no-track", "-b", name)
+    else:
+        git(build.root, "checkout", "-q", "--track", "-b", name, f"origin/{tracks}")
+    git(build.root, "tag", name)
+
+
+def test_a_branch_that_a_tag_is_named_like_and_that_was_never_pushed_has_no_upstream(
+    tmp_path: Path,
+) -> None:
+    """`git symbolic-ref --short` prints `heads/<name>` for it, which no configuration key matches,
+    so the seed skipped its upstream step and the clone kept an upstream that does not exist."""
+    build = Build(tmp_path)
+    _with_origin(build)
+    _checkout_a_branch_a_tag_is_named_like(build, "fresh-tagged", tracks=None)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, "fresh-tagged") is None, git(cloned, "branch", "-vv")
+    assert "[" not in _branch_line(cloned, "fresh-tagged"), git(cloned, "branch", "-vv")
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 1, "a branch that was never pushed is work that is nowhere else"
+    assert "has no upstream" in guarded.stdout, guarded.stdout
+    assert "no longer exists" not in guarded.stdout, guarded.stdout
+
+
+def test_a_branch_that_a_tag_is_named_like_keeps_the_upstream_it_tracks_under_another_name(
+    tmp_path: Path,
+) -> None:
+    """The branch is fully pushed, so a guard that exits 1 for it makes `check`, `clean` and
+    `rebuild` refuse a checkout with nothing unpushed."""
+    build = Build(tmp_path)
+    _, base, _ = _with_origin(build)
+    _checkout_a_branch_a_tag_is_named_like(build, "renamed-tagged", tracks=base)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, "renamed-tagged") == f"origin/{base}"
+    assert _branch_line(cloned, "renamed-tagged").count(f"[origin/{base}]") == 1, _branch_line(
+        cloned, "renamed-tagged"
+    )
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
+def test_a_branch_that_a_tag_is_named_like_and_that_is_pushed_has_its_own_upstream(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _, branch, _ = _with_origin(build)
+    git(build.root, "tag", branch)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    assert _upstream_of(cloned, branch) == f"origin/{branch}"
+    assert _branch_line(cloned, branch).count(f"[origin/{branch}]") == 1, _branch_line(
+        cloned, branch
+    )
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == 0, guarded.stdout + guarded.stderr
+
+
 def _tracking_a_ref_the_clone_cannot_hold(build: Build, branch: str) -> None:
     """The checkout's branch names an upstream on origin whose remote-tracking ref is gone."""
     git(build.root, "update-ref", "-d", f"refs/remotes/origin/{branch}")

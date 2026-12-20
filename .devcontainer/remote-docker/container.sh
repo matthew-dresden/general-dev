@@ -488,9 +488,13 @@ rdc_check() {
   rdc_for_each_selected rdc_check_one
 }
 
-# The branch this checkout is on, which a remote engine's clone of origin checks out.
+# The branch this checkout is on, which a remote engine's clone of origin checks out, or HEAD when
+# none is. It is read as the full ref with `refs/heads/` taken off, never as git's short form: git
+# writes a branch that a tag is named like as `heads/<name>`, which names no branch on origin.
 rdc_current_branch() {
-  git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD
+  local ref
+  ref="$(git -C "$REPO_ROOT" rev-parse --symbolic-full-name HEAD)" || return $?
+  printf '%s\n' "${ref#refs/heads/}"
 }
 
 rdc_refuse_branch_not_on_origin() {
@@ -820,9 +824,12 @@ rdc_checkout_mounts() {
 # origin and the clone holds that remote-tracking ref, and has none in every other case, so the
 # guard says "has no upstream" of a branch that was never pushed. The steps read `$workspace` and
 # `$source_mount`, which the seed script sets, so no value of this machine is written into them.
+# The branch is read as the full ref with `refs/heads/` taken off: git's short form of a branch that
+# a tag is named like is `heads/<name>`, which no configuration key matches.
 rdc_seed_upstream_steps() {
   cat <<'STEPS'
-if branch="$(git -C "$workspace" symbolic-ref --quiet --short HEAD)"; then
+if head_ref="$(git -C "$workspace" symbolic-ref --quiet HEAD)"; then
+  branch="${head_ref#refs/heads/}"
   if git -C "$workspace" config --get "branch.$branch.remote" > /dev/null; then
     git -C "$workspace" branch --unset-upstream "$branch"
   fi

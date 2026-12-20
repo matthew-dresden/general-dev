@@ -60,10 +60,12 @@ instead.
     `make push-creds PROFILE=<name>`.
   - Confirmation: `creds-init`'s own `stored: <NAME>` line, then push-creds'
     push output naming the credential.
-  - Verification: `make verify-container PROFILE=<name>` (or
-    `security find-generic-password -w -s <service>` by hand) confirms the item
-    exists and the container exports it; a store is never trusted from `stored:`
-    alone.
+  - Verification: `security find-generic-password -s <service>` by hand
+    confirms the item exists, and `make verify-container PROFILE=<name>`
+    confirms that its fragment is in the container, not empty and of its mode;
+    a `PASS` does not prove that the fragment holds the current value or that a
+    shell exports it (`docs/profiles.md`, Verifying), and a store is never
+    trusted from `stored:` alone.
 - List
   - What this skill runs: Read the profile itself:
     `jq '.secrets | keys' <profile.json>` (or `python3 -m json.tool` and read
@@ -99,9 +101,10 @@ instead.
     `make verify-container PROFILE=<name>`.
   - Confirmation: push-creds' own output, a `wrote <item>` or `removed <item>`
     line for everything it changed.
-  - Verification: `make verify-container PROFILE=<name>` re-checks each file's
-    mode and content, `gh` signed in as each account, and that git's store
-    answers for every account with no VS Code attached;
+  - Verification: `make verify-container PROFILE=<name>` re-checks that each
+    file is there, not empty and of its mode, the text of a file that holds no
+    secret, `gh` signed in as each account, and that git's store answers for
+    every account with no VS Code attached;
     `make profile-diff PROFILE=<name>` prints
     `the container matches the profile <name>` when nothing differs.
 

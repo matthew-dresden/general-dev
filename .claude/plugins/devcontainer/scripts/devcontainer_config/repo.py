@@ -15,6 +15,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
+
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 
 # The project name, pinned (decision D16): every container, volume and label is named for it, so a
@@ -238,8 +240,12 @@ def workspace_volume(profile: str) -> str:
 
 
 def claude_volume(profile: str) -> str:
-    """The volume that holds Claude's state for `profile`, and that a rebuild keeps."""
-    return f"{PROJECT_NAME}-{profile}-claude"
+    """The volume that holds Claude's state for `profile`, and that a rebuild keeps.
+
+    Its name is the workspace volume's name and `CLAUDE_VOLUME_SUFFIX`, so no profile may be named
+    to end in the suffix (decision D18): `gd_kit.profile.validate.name_problems` refuses one.
+    """
+    return f"{PROJECT_NAME}-{profile}{CLAUDE_VOLUME_SUFFIX}"
 
 
 def container_workspace(root: Path, workspaces_root: str = "/workspaces") -> str:

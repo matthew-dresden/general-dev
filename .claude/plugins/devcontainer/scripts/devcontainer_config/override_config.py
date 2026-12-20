@@ -19,8 +19,10 @@ The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...
 `devcontainer read-configuration`'s output on standard input and the override on standard output.
 The settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`, `CONFIG_DIR` and
 `CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is made from, named as the
-container's own environment names them. Nothing here reads a value: a profile holds names only, and
-the environment of an engine holds the names of its stores.
+container's own environment names them. `CONTAINER_WORKSPACES_ROOT` is one absolute path with no
+comma, quote or control character, because it is written into the workspace mount. Nothing here
+reads a value: a profile holds names only, and the environment of an engine holds the names of its
+stores.
 """
 
 from __future__ import annotations
@@ -81,6 +83,12 @@ _ENGINE_VALUES = (
 )
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+
+# What a workspaces root cannot hold, each with its name for the message. The root is written into
+# `target=<root>` in a `--mount` string and into the workspace folder, and docker reads that string
+# as comma separated fields in which a quote opens a quoted field, so either one in the value would
+# add or change an option the build never set.
+_MOUNT_SEPARATORS: Mapping[str, str] = {",": "comma", '"': "quote"}
 
 # The labels the build owns, which it replaces in what the base carries in `runArgs`.
 _OWNED_LABELS = frozenset(
@@ -146,6 +154,7 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
     kind = given.get(ENGINE_KIND)
     if kind and kind not in _ENGINE_PATCHES:
         problems.append(f"{ENGINE_KIND}={kind} is not a kind; the kinds are {_kinds()}")
+    problems.extend(_workspaces_root_problems(given.get(WORKSPACES_ROOT)))
     if problems:
         raise OverrideConfigError(
             "ERROR: profile-override cannot use its arguments\n"
@@ -165,6 +174,29 @@ def parse_settings(arguments: Sequence[str]) -> Settings:
 
 def _kinds() -> str:
     return ", ".join(_ENGINE_PATCHES)
+
+
+def _workspaces_root_problems(value: str | None) -> list[str]:
+    """What is wrong with the value of `CONTAINER_WORKSPACES_ROOT`, which is one absolute path.
+
+    A value that is not given or is empty is reported as a missing setting and not here. The value
+    is the user's own environment, so it is checked where it is read: a relative path names no
+    mount target, and a comma, a quote or a control character would change the mount option it is
+    written into.
+    """
+    if not value:
+        return []
+    shown = f"{WORKSPACES_ROOT}={value!r}"
+    problems = [
+        f"{shown} holds a {name}, which would add or change a mount option; use a path without it"
+        for separator, name in _MOUNT_SEPARATORS.items()
+        if separator in value
+    ]
+    if not value.isprintable():
+        problems.append(f"{shown} holds a control character; use a path without one")
+    if not value.startswith("/"):
+        problems.append(f"{shown} is not an absolute path; it must start with a slash")
+    return problems
 
 
 # ---------------------------------------------------------------------------

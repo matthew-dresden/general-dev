@@ -480,3 +480,60 @@ def test_the_arguments_are_checked_before_anything_is_read(
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
     assert expected in done.stderr, done.stderr
+
+
+# ---------------------------------------------------------------------------
+# 10: the workspaces root is one absolute path, because it is written into a mount option
+# ---------------------------------------------------------------------------
+
+_ROOT_VARIABLE = "CONTAINER_WORKSPACES_ROOT"
+
+
+@pytest.mark.parametrize(
+    ("root", "reason"),
+    [
+        ("/workspaces,type=bind,source=/etc", "comma"),
+        ("/workspaces,readonly", "comma"),
+        ('/work"spaces', "quote"),
+        ("/work\nspaces", "control character"),
+        ("/work\tspaces", "control character"),
+        ("workspaces", "absolute"),
+        ("./workspaces", "absolute"),
+        (" /workspaces", "absolute"),
+    ],
+    ids=[
+        "extra mount option",
+        "readonly option",
+        "double quote",
+        "newline",
+        "tab",
+        "relative",
+        "dot relative",
+        "leading space",
+    ],
+)
+def test_a_workspaces_root_that_is_not_one_absolute_path_is_refused(
+    tmp_path: Path, root: str, reason: str
+) -> None:
+    """The root becomes `target=<root>` in a `--mount` string, which splits on a comma and on a
+    quote. Refusing it where it is read keeps a value from adding an option the build never set."""
+    settings = {**settings_for(a_profile(tmp_path)), _ROOT_VARIABLE: root}
+
+    done = run_override(json.dumps(base_configuration()), settings)
+
+    assert done.returncode == 1, (done.returncode, done.stdout[:300])
+    assert done.stdout == "", "no override is printed for a root that cannot be used"
+    assert _ROOT_VARIABLE in done.stderr
+    assert reason in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_folder(
+    tmp_path: Path,
+) -> None:
+    root = "/data/workspaces"
+
+    override = override_of(tmp_path, values={_ROOT_VARIABLE: root})
+
+    assert override["workspaceMount"] == f"source={PROJECT}-{PROFILE},target={root},type=volume"
+    assert override["workspaceFolder"] == f"{root}/{PROJECT}"

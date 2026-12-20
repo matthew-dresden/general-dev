@@ -5,7 +5,10 @@ exists nowhere else goes with it. This module finds that work. It walks every di
 workspace that holds an entry named `.git`, a directory or a gitfile, so a linked worktree and a
 submodule count as repositories and so does every clone under `repos/`, and it reports, for each:
 
-- `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored.
+- `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored. The status is asked
+  for every untracked file and every change to a submodule on the command line, which outranks the
+  repository's own `status.showUntrackedFiles`, `diff.ignoreSubmodules` and `.gitmodules` settings,
+  so what git was configured not to show is still reported.
 - `NO_UPSTREAM`: a local branch with no upstream, or whose upstream no longer exists. Git still
   names the upstream of a branch whose remote branch was deleted, and there is nothing left to
   compare the branch with.
@@ -13,6 +16,9 @@ submodule count as repositories and so does every clone under `repos/`, and it r
   HEAD, whether or not the branch has an upstream. A commit that another remote ref holds is not
   missing from the remote. Commits on a detached HEAD that a local branch holds belong to the
   branch.
+- `UNCHECKED`: a bare repository, which has no work tree and may hold commits that no remote has.
+  Git cannot say there which commits a remote holds, so the guard does not guess: it reports the
+  repository by its path and never calls it pushed.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked worktrees share
 are reported once, for the first of them that is walked. A finding names the repository path and
@@ -41,6 +47,7 @@ from dataclasses import dataclass
 UNCOMMITTED = "uncommitted"
 NO_UPSTREAM = "no-upstream"
 UNPUSHED = "unpushed"
+UNCHECKED = "unchecked"
 
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
@@ -48,6 +55,14 @@ EXIT_ERROR = 2
 
 _GIT = "git"
 _GIT_ENTRY = ".git"
+
+# What a bare repository's folder holds that a folder that is not one does not: the head, the
+# objects and the refs, with no `.git` around them.
+_BARE_HEAD = "HEAD"
+_BARE_FOLDERS = ("objects", "refs")
+
+# What the status is asked for on the command line, which outranks the repository's own settings.
+_STATUS_ARGUMENTS = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
 
 
 class GuardError(Exception):
@@ -101,18 +116,39 @@ def _unreadable(error: OSError) -> None:
     raise GuardError(f"cannot read {error.filename}: {error.strerror}")
 
 
-def find_repositories(workspace: str) -> list[str]:
-    """Every folder under `workspace`, itself included, that holds a `.git`, parents first."""
+@dataclass(frozen=True)
+class Survey:
+    """What a walk of a workspace found: the work trees to check, and the bare repositories."""
+
+    repositories: tuple[str, ...]
+    bare: tuple[str, ...]
+
+
+def _is_bare(subfolders: Sequence[str], files: Sequence[str]) -> bool:
+    return _BARE_HEAD in files and all(name in subfolders for name in _BARE_FOLDERS)
+
+
+def survey(workspace: str) -> Survey:
+    """Every folder under `workspace`, itself included, that holds a `.git`, parents first, and
+    every bare repository.
+
+    A bare repository is a folder that holds `HEAD`, `objects` and `refs` and is not inside a
+    `.git`, which the walk does not enter. A folder that holds a `.git` is a work tree whatever
+    else it holds.
+    """
     if not os.path.isdir(workspace):
         raise GuardError(f"{workspace} is not a directory")
-    found: list[str] = []
+    repositories: list[str] = []
+    bare: list[str] = []
     for folder, subfolders, files in os.walk(workspace, onerror=_unreadable):
         subfolders.sort()
         if _GIT_ENTRY in files or _GIT_ENTRY in subfolders:
-            found.append(folder)
+            repositories.append(folder)
+        elif _is_bare(subfolders, files):
+            bare.append(folder)
         if _GIT_ENTRY in subfolders:
             subfolders.remove(_GIT_ENTRY)
-    return found
+    return Survey(tuple(repositories), tuple(bare))
 
 
 def _require_repository(repository: str) -> None:
@@ -130,7 +166,7 @@ def _require_repository(repository: str) -> None:
 
 
 def _uncommitted(repository: str) -> list[Finding]:
-    changes = _git(repository, "status", "--porcelain").stdout.splitlines()
+    changes = _git(repository, *_STATUS_ARGUMENTS).stdout.splitlines()
     if not changes:
         return []
     summary = f"{len(changes)} uncommitted change(s)"
@@ -178,6 +214,13 @@ def _detached(repository: str) -> list[Finding]:
     return [Finding(repository, UNPUSHED, summary, tuple(commits))]
 
 
+def _unchecked(repository: str) -> Finding:
+    """The finding for a bare repository: git cannot say there which commits a remote holds."""
+    summary = "bare repository that cannot be checked, so what it holds is never called pushed"
+    advice = "push what it holds to a remote from a clone, then remove it from the workspace"
+    return Finding(repository, UNCHECKED, summary, (advice,))
+
+
 def _shared_git_dir(repository: str) -> str:
     """The git directory that linked worktrees of one repository share."""
     common = _git(repository, "rev-parse", "--git-common-dir").stdout.strip()
@@ -190,8 +233,9 @@ def scan(workspace: str) -> Report:
     Raises:
         GuardError: the workspace has no repository, or one could not be looked at.
     """
-    repositories = find_repositories(workspace)
-    if not repositories:
+    found = survey(workspace)
+    repositories = found.repositories
+    if not repositories and not found.bare:
         raise GuardError(
             f"there is no git repository under {workspace}, so nothing was checked and nothing "
             "can be called safe"
@@ -206,7 +250,8 @@ def scan(workspace: str) -> Report:
             branches_reported.add(shared)
             findings.extend(_branches(repository))
         findings.extend(_detached(repository))
-    return Report(workspace, tuple(repositories), tuple(findings))
+    findings.extend(_unchecked(path) for path in found.bare)
+    return Report(workspace, repositories, tuple(findings))
 
 
 def _printable(text: str) -> str:

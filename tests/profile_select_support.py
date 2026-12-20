@@ -6,9 +6,9 @@ build needs, so its suites need three things: a real profiles repository to poin
 a way to run `python3 -m devcontainer_config.cli profile-resolve` the way make will, in a child
 process with a controlled environment.
 
-`select_module` imports the module when a case runs, never when the file is collected, and
-`pytest.fail`s naming the module while it does not exist. A suite that imported it at the top of the
-file would fail to collect, and a failure to collect hides every other case in the run.
+`select_module` imports the module when a case runs and `pytest.fail`s naming the module while it
+does not exist, which the suites written before the module did still rely on. `select_with` calls
+the module imported at the top of this file, so the selection it returns has its own type.
 
 The profiles written here are the C1a fixture profile with its engine changed, so each one is valid
 and names the single thing a case is about. Every git repository is built under `tmp_path` through
@@ -26,9 +26,9 @@ import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
+from devcontainer_config import profile_select
 from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo
 from profile_support import changed, fixture_document
@@ -63,6 +63,16 @@ RESOLVE_KEYS = (
 
 _TIMEOUT_ENV_VAR = "PROFILE_SELECT_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
+
+
+def subprocess_timeout() -> float:
+    """The seconds one git or child process of a case may take, read from the environment.
+
+    Every subprocess a case in the profile and guard suites starts is given this bound, so a
+    command that hangs fails the case instead of the run.
+    """
+    return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SOURCE_TREES = (
@@ -102,7 +112,11 @@ def profile_file(root: Path, name: str = PROFILE) -> Path:
 def git(root: Path, *args: str) -> str:
     """`git -C <root> <args>`, which must succeed; its stdout."""
     done = subprocess.run(
-        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True
+        ["git", "-C", str(root), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=subprocess_timeout(),
     )
     return done.stdout
 
@@ -126,7 +140,12 @@ def profiles_repo(tmp_path: Path, documents: Mapping[str, object], folder: str =
 def pushed(root: Path) -> Path:
     """`root` with a bare `origin` that holds every commit and is the branch's upstream."""
     origin = root.parent / f"origin-{uuid.uuid4().hex}.git"
-    subprocess.run(["git", "init", "--bare", str(origin)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(origin)],
+        check=True,
+        capture_output=True,
+        timeout=subprocess_timeout(),
+    )
     git(root, "remote", "add", "origin", str(origin))
     git(root, "push", "--set-upstream", "origin", "HEAD")
     return root
@@ -139,13 +158,9 @@ def select_with(
     profile: str | None = PROFILE,
     engine: str | None = None,
     force: bool = False,
-) -> Any:
-    """`resolve` of the selection with the fake git, the module imported now.
-
-    The module is imported when the case runs, so its types are not known to the checker, and the
-    selection it returns is `Any` here (`profile_support.load` does the same).
-    """
-    return select_module().resolve(
+) -> profile_select.Selection:
+    """`resolve` of the selection with the fake git."""
+    return profile_select.resolve(
         profiles_dir=str(root), profile=profile, engine=engine, force=force, runner=runner
     )
 
@@ -183,7 +198,7 @@ def run_module(
         env=child_environment(selection),
         cwd=cwd,
         check=False,
-        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+        timeout=subprocess_timeout(),
     )
 
 
@@ -218,13 +233,20 @@ def completed(
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+# What the fake answers for the blob of the profile file, both as HEAD holds it and as the work
+# tree does, so by default the file is the committed one.
+BLOB = f"{'e' * 40}\n"
+
+
 class FakeGit:
     """A `Runner` that answers the git commands the selection runs, and records every one.
 
     Each command is `git -C <profiles dir> <words>`. The answer is chosen by the first word, and
-    for `rev-parse` by the second, so a case sets only what it is about. A command with no answer,
-    or one that does not start `git -C`, is a test-authoring bug and fails the case instead of
-    being answered with a default. `calls` holds the words after the directory, in order.
+    for `rev-parse` and `log` by the second, so a case sets only what it is about: `ahead` is the
+    `log` of the commits that are not pushed, and `commit` the `log -1` that names the last commit
+    of the profile's folder. A command with no answer, or one that does not start `git -C`, is a
+    test-authoring bug and fails the case instead of being answered with a default. `calls` holds
+    the words after the directory, in order.
     """
 
     def __init__(
@@ -234,16 +256,22 @@ class FakeGit:
         status: subprocess.CompletedProcess[str] | None = None,
         ahead: subprocess.CompletedProcess[str] | None = None,
         tags: subprocess.CompletedProcess[str] | None = None,
-        head: subprocess.CompletedProcess[str] | None = None,
+        commit: subprocess.CompletedProcess[str] | None = None,
+        committed: subprocess.CompletedProcess[str] | None = None,
+        held: subprocess.CompletedProcess[str] | None = None,
+        branch: subprocess.CompletedProcess[str] | None = None,
     ) -> None:
         self.directories: list[str] = []
         self.calls: list[tuple[str, ...]] = []
         self._answers: dict[str, subprocess.CompletedProcess[str]] = {
             "rev-parse --show-toplevel": toplevel or completed("/repository\n"),
+            "rev-parse --verify": committed or completed(BLOB),
+            "hash-object": held or completed(BLOB),
             "status": status or completed(""),
-            "log": ahead or completed(""),
+            "log --oneline": ahead or completed(""),
+            "log -1": commit or completed(f"{'a' * 40}\n"),
             "tag": tags or completed(""),
-            "rev-parse HEAD": head or completed(f"{'a' * 40}\n"),
+            "symbolic-ref": branch or completed("refs/heads/main\n"),
         }
 
     def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
@@ -252,7 +280,7 @@ class FakeGit:
         words = tuple(argv[3:])
         self.directories.append(argv[2])
         self.calls.append(words)
-        key = " ".join(words[:2]) if words[0] == "rev-parse" else words[0]
+        key = " ".join(words[:2]) if words[0] in ("rev-parse", "log") else words[0]
         assert key in self._answers, f"no answer for git {' '.join(words)}"
         return self._answers[key]
 

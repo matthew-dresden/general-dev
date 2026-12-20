@@ -189,9 +189,9 @@ instead of listing them again.
 - The `main-protection` ruleset covers the default branch and has no bypass
   actor. It forbids deleting the branch and non-fast-forward pushes, and
   requires a pull request that merges by squash.
-- That ruleset requires the checks `lint`, `test`, `ssh-engine-integration` and
-  `pr-title`, each bound to the GitHub Actions app, without requiring the branch
-  to be up to date.
+- That ruleset requires the checks `lint`, `test`, `ssh-engine-integration`,
+  `profile-build` and `pr-title`, each bound to the GitHub Actions app, without
+  requiring the branch to be up to date.
 
 The targets that act on the declaration:
 

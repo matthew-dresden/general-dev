@@ -11,6 +11,12 @@
 # generated per run, the sshd image is built inline, and no repository secret
 # is read, so this job can only fail when the ssh/docker machinery itself is
 # broken -- never for want of secrets.
+#
+# The second job, profile-build, is the only per-PR test of a real build: it
+# builds a CI profile (tests/data/profiles) into a container on the runner's
+# own docker, through make targets only. Its one secret is the job's
+# GITHUB_TOKEN, which reaches `make ci-git-credentials` on standard input from
+# one step's environment, so it is on no command line and in no script.
 
 name: SSH engine integration
 
@@ -198,6 +204,18 @@ jobs:
           set -euo pipefail
           make status ENGINE=ci
 
+      # The ci-ssh profile selects the ci engine, and nothing was built on it,
+      # so the removal finds no container and no volume and exits 0. It runs
+      # here, with the forward still open, because the removal asks the engine
+      # what it holds. The profile folder is found through GD_PROFILES_DIR, set
+      # for this step alone: the listing and status steps above and below need
+      # no profile and must keep working without one.
+      - name: clean the ci-ssh profile on the empty engine
+        shell: bash
+        env:
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1
+
       - name: connect-stop
         shell: bash
         run: |
@@ -274,3 +292,71 @@ jobs:
           if ! docker ps -a --filter name=ssh-engine-ci; then
             echo "WARNING: the surviving-fixture listing could not be read; the sshd fixture's end state is unknown and vanishes with this ephemeral runner" >&2
           fi
+
+  # A real build of the CI profile on the runner's own docker, through make
+  # targets only: the workflow shell holds no logic, so what runs here is what a
+  # developer runs. Each step is one command and says `shell: bash`, and
+  # readiness is whatever the targets themselves wait on, never a pause here.
+  #
+  # The job has a timeout of its own, since the ssh job's is sized for a
+  # lifecycle probe and not for an image build. Its token reads the repository
+  # and nothing else.
+  profile-build:
+    name: profile-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    # LOCAL_DOCKER_CONTEXT is the runner's own context, as in the ssh job.
+    # GD_PROFILES_DIR is the folder that holds profiles/<name>/profile.json for
+    # the profile every target below names.
+    env:
+      LOCAL_DOCKER_CONTEXT: default
+      GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The build reads its configuration through the devcontainer CLI, which
+      # no make target installs and the runner does not ship.
+      - name: Install the devcontainer CLI
+        shell: bash
+        run: sudo npm install -g @devcontainers/cli
+
+      # A local build seeds shell.env and the environment file into the
+      # container, and neither is tracked.
+      - name: Create the private files from their examples
+        shell: bash
+        run: make init
+
+      # The runner has no keychain and no credential helper, so the push of the
+      # build would find no git credential to hand the container. The token is
+      # this step's environment variable, read by the target on standard input:
+      # it is on no command line, in no script and in no log.
+      - name: Sign git in for the profile's account
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make ci-git-credentials PROFILE=ci-local <<< "$GITHUB_TOKEN"
+
+      # FORCE=1 because the runner's checkout is a detached merge commit with no
+      # upstream, which the profile guard refuses without it.
+      - name: Build the container
+        shell: bash
+        run: make build PROFILE=ci-local FORCE=1
+
+      - name: Verify the container against the profile
+        shell: bash
+        run: make verify-container PROFILE=ci-local
+
+      - name: Check the workspace repositories
+        shell: bash
+        run: make check PROFILE=ci-local
+
+      # Always, so a build that failed halfway still leaves no container or
+      # volume on the runner.
+      - name: Remove the container and its volumes
+        if: always()
+        shell: bash
+        run: make clean PROFILE=ci-local CONFIRM=destroy FORCE=1

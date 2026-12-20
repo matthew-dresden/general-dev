@@ -21,7 +21,7 @@ makes the build a build of the repository's own targets:
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -195,13 +195,26 @@ def test_no_script_holds_an_expression_and_the_token_is_used_only_as_standard_in
                 assert before.endswith('<<< "'), f"{job}: {step.get('name')} uses the token"
 
 
-def test_the_secret_appears_only_as_the_environment_of_the_sign_in_step() -> None:
-    text = (
-        repo.find_root(Path(__file__).resolve().parent) / ".github" / "workflows" / WORKFLOW
-    ).read_text(encoding="utf-8")
+def _strings(node: object, path: tuple[str, ...] = ()) -> Iterator[tuple[tuple[str, ...], str]]:
+    """Every string in a parsed workflow with the keys and indexes that lead to it."""
+    if isinstance(node, str):
+        yield path, node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _strings(value, (*path, str(key)))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from _strings(value, (*path, str(index)))
 
-    assert text.count("secrets.") == 1
-    assert TOKEN_SECRET in text
+
+def test_the_secret_appears_only_as_the_environment_of_the_sign_in_step() -> None:
+    holding = [
+        (path, text) for path, text in _strings(load_workflow(WORKFLOW)) if "secrets." in text
+    ]
+
+    (path, text) = _only(holding, "the places a secret is named")
+    assert text == TOKEN_SECRET
+    assert path[-2:] == ("env", TOKEN_VARIABLE)
 
 
 # ---------------------------------------------------------------------------

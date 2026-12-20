@@ -722,3 +722,47 @@ profile file is gone, or that was built before profiles and carries no label. An
 engine that cannot answer is a line of its own, `unreachable`, and the exit code
 is 1, so one engine being down hides nothing the others reported. `--json`
 prints one object for each line.
+
+## Building a profile in CI
+
+A runner has no keychain, no credential helper and no profile of its own, so the
+repository tracks the profiles CI builds under `tests/data/profiles`, and a job
+sets `GD_PROFILES_DIR` to `tests/data` as
+[Selecting a profile](#selecting-a-profile) describes. Each is valid as tracked:
+one GitHub account, no secret, no AWS profile, `gh` off, no opencode provider
+and the `anthropic-oauth` provider, which asks for no value. The `fixture`
+profile stays the complete example the unit tests read, and it is not what a
+runner can build.
+
+- `ci-local` runs on the local engine, which on a runner is its own docker.
+- `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
+  SSH engine job stands in for.
+
+`.github/workflows/integration.yml` has two jobs, and both are required checks
+(the list is in [GitHub settings](gd-kit.md#github-settings)).
+`ssh-engine-integration` exercises the SSH engine, and ends by removing what
+`ci-ssh` built on it with `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1`.
+`profile-build` builds `ci-local` into a real container, and a pull request has
+no other test of that path. It runs make targets, each with `shell: bash`, in
+this order:
+
+- `make init` creates the two private files from their examples, which a local
+  build seeds into the container.
+- `make ci-git-credentials PROFILE=ci-local` signs git in, as
+  [Running it from make](#running-it-from-make) describes. The token is the
+  job's `GITHUB_TOKEN`, given to that one step as an environment variable and
+  read by the target on standard input, so it is on no command line and in no
+  script. The job's token can read the repository and nothing else
+  (`permissions: contents: read`).
+- `make build PROFILE=ci-local FORCE=1` builds the container and pushes the
+  profile into it. A runner's checkout is a detached merge commit with no
+  upstream, which the profile guard refuses without `FORCE=1`.
+- `make verify-container PROFILE=ci-local` and `make check PROFILE=ci-local`
+  verify the container against the profile and check its repositories.
+- `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container
+  and its volumes, and runs even when an earlier step failed.
+
+The one command that is not make is the install of the devcontainer CLI, which a
+build asks for and no target provides. The job has a timeout of its own, since
+the timeout of the SSH job is sized for a lifecycle probe and not for an image
+build.

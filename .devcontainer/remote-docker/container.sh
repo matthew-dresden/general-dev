@@ -812,11 +812,12 @@ rdc_checkout_mounts() {
 # remote-tracking refs it starts with are what this checkout last knew of the real origin, not this
 # checkout's branches. That keeps a commit that is not pushed looking like one.
 #
-# Every local branch of the checkout is a local branch of the clone. The clone makes them
-# remote-tracking branches of its origin and checks out only the one that is out in the checkout,
-# and the real remote-tracking refs replace those, so a branch is made a local one first, or a
-# commit that is only on it would be left with no ref to hold it. A branch the checkout had an
-# upstream for, on the real origin, has the same upstream here.
+# Only the branch that is checked out in the checkout is a branch of the clone, so the clone holds
+# the commits reachable from it, and the other local branches of the checkout are not carried
+# (decision D25). The unpushed-work guard in the container reads a commit that is not on origin as
+# work that exists nowhere else, and a branch that was carried would read as that, or as a branch
+# with no upstream, in a container that never touched it: a branch that is only local, or tracks
+# another name than its own, would make `check`, `clean` and `rebuild` refuse from the first minute.
 rdc_seed_clone_from_checkout() {
   local volume="$1" url="$2" mounts=() mount mounts_text
   mounts_text="$(rdc_checkout_mounts)" || exit $?
@@ -824,29 +825,17 @@ rdc_seed_clone_from_checkout() {
   rdc_create_volume "$volume"
   rd_log "cloning ${REPO_ROOT} (its commits, pushed or not) into ${volume}"
   # Values are escaped for the heredoc below: it is expanded before the seed container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the seed container.
-  local esc_source esc_workspace esc_url esc_root branch_steps origin_steps
+  local esc_source esc_workspace esc_url esc_root origin_steps
   esc_source="$(rdc_sh_escape "$CLONE_SOURCE_MOUNT")"
   esc_workspace="$(rdc_sh_escape "$CONTAINER_WORKSPACE")"
   esc_root="$(rdc_sh_escape "$CONTAINER_WORKSPACES_ROOT")"
-  branch_steps="for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/remotes/origin); do
-  branch=\"\${ref#refs/remotes/origin/}\"
-  if [ \"\$branch\" != HEAD ] && ! git -C '${esc_workspace}' show-ref --verify --quiet \"refs/heads/\$branch\"; then
-    git -C '${esc_workspace}' update-ref \"refs/heads/\$branch\" \"\$ref\"
-  fi
-done"
   if [ -n "$url" ]; then
     esc_url="$(rdc_sh_escape "$url")"
     origin_steps="git -C '${esc_workspace}' remote set-url origin '${esc_url}'
 for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/remotes/origin); do
   git -C '${esc_workspace}' update-ref --no-deref -d \"\$ref\"
 done
-git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'
-for ref in \$(git -C '${esc_workspace}' for-each-ref --format='%(refname)' refs/heads); do
-  branch=\"\${ref#refs/heads/}\"
-  if git -C '${esc_workspace}' show-ref --verify --quiet \"refs/remotes/origin/\$branch\"; then
-    git -C '${esc_workspace}' branch --quiet --set-upstream-to=\"origin/\$branch\" \"\$branch\"
-  fi
-done"
+git -C '${esc_workspace}' -c safe.directory='${esc_source}' fetch --no-tags --quiet '${esc_source}' '+refs/remotes/origin/*:refs/remotes/origin/*'"
   else
     origin_steps="git -C '${esc_workspace}' remote remove origin"
   fi
@@ -854,7 +843,6 @@ done"
 set -e
 umask 077
 git -c safe.directory='${esc_source}' clone --no-hardlinks '${esc_source}' '${esc_workspace}'
-${branch_steps}
 ${origin_steps}
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED

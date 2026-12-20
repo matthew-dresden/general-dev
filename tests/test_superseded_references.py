@@ -204,7 +204,7 @@ def test_the_scan_finds_a_reference_planted_in_a_text() -> None:
 
 
 def test_a_term_that_reaches_across_lines_reports_the_line_it_starts_on() -> None:
-    term = next(term for term in load_terms() if term.name == "bind-mount-of-the-checkout")
+    term = term_named("the-checkout-then-bind-mount")
 
     found = hits_in("fine\n\nthe checkout is\nbind-mounted here\n", [term])
 

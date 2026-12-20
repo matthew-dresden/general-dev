@@ -19,7 +19,9 @@
 #       regex is read with re.search over a whole file, so it may reach across lines with
 #       an inline (?s). SUPERSEDED is a line the regex must find. CURRENT is a line the
 #       replacement may hold, which it must leave alone. No other entry may find either
-#       line, so a hit names exactly one term.
+#       line, so a hit names exactly one term. An entry holds one form: a regex of
+#       alternatives is proven by one line, so dropping an alternative would pass, and
+#       each alternative is therefore an entry of its own.
 #
 # A word that is also in use by what stayed has no entry of its own. ZAI_ENABLED and
 # OPENROUTER_ENABLED are the opencode toggles of a profile, aws_profiles is the schema
@@ -28,10 +30,19 @@
 
 # The selectors and names a container was addressed by before a profile named it.
 pattern	container-selector	(?<![A-Za-z0-9_])CONTAINER=	make clean CONTAINER=<name>	CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>
-pattern	container-variable	\$\{CONTAINER[:}-]|"\$CONTAINER"|`CONTAINER`	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
-pattern	build-time-name	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=|(?<![A-Za-z0-9_])NAME=<	make build NAME=<name>	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
-pattern	name-variable	\$\{NAME[:}-]|"\$NAME"	rd_fail "no container named ${NAME:-}"	the NAME of the secret
-pattern	make-rename	(?m)\bmake\s+rename\b|^\s*rename\)|^rename:|rd_docker rename|stop restart rename|renamed \$\{old\}	run make rename to change it	rename the repeated heading
+pattern	container-variable-braced	\$\{CONTAINER[:}-]	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-quoted	"\$CONTAINER"	echo "$CONTAINER"	echo "$CONTAINER_NAME"
+pattern	container-variable-named	`CONTAINER`	run it with `CONTAINER` set	the `CONTAINER_NAME` the selection prints
+pattern	build-time-name-on-a-command	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=	make build FORCE=1 NAME=foo	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
+pattern	build-time-name-placeholder	(?<![A-Za-z0-9_])NAME=<	set NAME=<name> first	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
+pattern	name-variable-braced	\$\{NAME[:}-]	rd_fail "no container named ${NAME:-}"	the NAME of the secret
+pattern	name-variable-quoted	"\$NAME"	echo "$NAME"	the NAME of the secret
+pattern	make-rename-target	(?m)\bmake\s+rename\b	run make rename to change it	rename the repeated heading
+pattern	make-rename-case	(?m)^\s*rename\)	  rename)	rename the repeated heading
+pattern	make-rename-rule	(?m)^rename:	rename:	rename the repeated heading
+pattern	make-rename-docker	rd_docker rename	rd_docker rename "$old" "$new"	rename the repeated heading
+pattern	make-rename-listed	stop restart rename	usage: stop restart rename	rename the repeated heading
+pattern	make-rename-message	renamed \$\{old\}	echo renamed ${old} to ${new}	rename the repeated heading
 identifier	rdc_rename
 identifier	rdc_apply_requested_name
 identifier	rdc_validate_requested_name
@@ -39,8 +50,11 @@ identifier	rdc_validate_requested_name
 # The volumes named for a branch, and the checkout bound into a container.
 identifier	rdc_workspace_volume
 identifier	rdc_branch
-pattern	branch-keyed-volume	<(?:repo|project)>-<branch>|\$\{PROJECT_NAME\}-<branch>	a volume named `<repo>-<branch>`	the volume `WORKSPACE_VOLUME` names
-pattern	bind-mount-of-the-checkout	(?is)bind[- ]?mount(?:s|ed|ing)?\b[^.]{0,80}?\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b|\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b[^.]{0,80}?bind[- ]?mount	the checkout is bind-mounted	the checkout is cloned into a volume
+pattern	branch-keyed-volume-repo	<repo>-<branch>	a volume named `<repo>-<branch>`	the volume `WORKSPACE_VOLUME` names
+pattern	branch-keyed-volume-project	<project>-<branch>	a volume named `<project>-<branch>`	the volume `WORKSPACE_VOLUME` names
+pattern	branch-keyed-volume-variable	\$\{PROJECT_NAME\}-<branch>	${PROJECT_NAME}-<branch>	the volume `WORKSPACE_VOLUME` names
+pattern	bind-mount-then-the-checkout	(?is)bind[- ]?mount(?:s|ed|ing)?\b[^.]{0,80}?\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b	docker bind-mounts the checkout	the checkout is cloned into a volume
+pattern	the-checkout-then-bind-mount	(?is)\b(?:checkout|your mac|mac path|local folder|workspace folder|repository folder)\b[^.]{0,80}?bind[- ]?mount	the checkout is bind-mounted	the checkout is cloned into a volume
 identifier	rdc_build_local
 pattern	dev-container-uri	dev-container\+	vscode-remote://dev-container+6162	vscode-remote://attached-container+6162
 
@@ -53,7 +67,8 @@ identifier	aws_profile_map
 identifier	PROFILE_MAP
 identifier	PROFILE_MAP_SOURCE
 identifier	GCP_PROFILE_MAP_SECRET
-pattern	hostcreds-manifest	hostcreds\.map|hostcreds manifest	add the key to hostcreds.map.json	add the secret to the profile
+pattern	hostcreds-map-file	hostcreds\.map	add the key to hostcreds.map.json	add the secret to the profile
+pattern	hostcreds-manifest-phrase	hostcreds manifest	edit the hostcreds manifest	add the secret to the profile
 identifier	MANIFEST_FILENAME
 identifier	MANIFEST_EXAMPLE_FILENAME
 identifier	PRIVATE_FILES_AND_MANIFEST
@@ -94,9 +109,17 @@ identifier	configure_aws_profiles
 pattern	aws-profiles-answer	["']aws_profiles["']	"aws_profiles"	the aws.profiles of the profile
 
 # The opencode toggles came from the environment before a profile set them.
-pattern	toggle-default-from-the-host	\$\{localEnv:(?:ZAI|OPENROUTER)_ENABLED	"ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",	"ZAI_ENABLED": "1"
-pattern	toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?(?:ZAI|OPENROUTER)_ENABLED=	export ZAI_ENABLED=1	the profile sets ZAI_ENABLED=1 in the container
+pattern	zai-toggle-default-from-the-host	\$\{localEnv:ZAI_ENABLED	"ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",	"ZAI_ENABLED": "1"
+pattern	openrouter-toggle-default-from-the-host	\$\{localEnv:OPENROUTER_ENABLED	"OPENROUTER_ENABLED": "${localEnv:OPENROUTER_ENABLED:1}",	"OPENROUTER_ENABLED": "1"
+pattern	zai-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?ZAI_ENABLED=	export ZAI_ENABLED=1	the profile sets ZAI_ENABLED=1 in the container
+pattern	openrouter-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?OPENROUTER_ENABLED=	OPENROUTER_ENABLED=0	the profile sets OPENROUTER_ENABLED=0 in the container
 
 # Counts that were true before a profile held the identity and the AWS profiles.
-pattern	six-secrets	(?i)\bsix (?:secrets|secret vehicles|published secrets)	the six secrets of a gcp instance	the five secrets of a gcp instance
-pattern	three-private-files	(?i)\bthree (?:private|gitignored|configuration) files|\bthree[ -]files(?: complete|-consistency)	verify the three private files	verify the two private files
+pattern	six-secrets	(?i)\bsix secrets	the six secrets of a gcp instance	the five secrets of a gcp instance
+pattern	six-secret-vehicles	(?i)\bsix secret vehicles	the six secret vehicles of a gcp instance	the five secrets of a gcp instance
+pattern	six-published-secrets	(?i)\bsix published secrets	the six published secrets of a gcp instance	the five secrets of a gcp instance
+pattern	three-private-files	(?i)\bthree private files	verify the three private files	verify the two private files
+pattern	three-gitignored-files	(?i)\bthree gitignored files	verify the three gitignored files	verify the two private files
+pattern	three-configuration-files	(?i)\bthree configuration files	verify the three configuration files	verify the two private files
+pattern	three-files-complete	(?i)\bthree[ -]files complete	the three files complete and consistent	the two files complete and consistent
+pattern	three-files-consistency	(?i)\bthree[ -]files-consistency	the three-files-consistency check	the two-files-consistency check

@@ -37,6 +37,7 @@ from profile_select_support import (
     run_module,
     select_module,
     select_with,
+    subprocess_timeout,
     valid_documents,
 )
 from profile_support import changed, fixture_document
@@ -515,6 +516,7 @@ def _upstream_holds(root: Path, commit: str) -> bool:
         capture_output=True,
         text=True,
         check=False,
+        timeout=subprocess_timeout(),
     )
     return done.returncode == 0
 

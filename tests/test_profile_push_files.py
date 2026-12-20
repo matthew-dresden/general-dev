@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from profile_push_support import (
     Edit,
     a_container,
@@ -68,6 +69,26 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
     assert container.mode(f"{_STORE}/EXAMPLE_API_TOKEN.env") == 0o600
     assert set(report.removed) >= {"secret ZAI_API_KEY", "aws export example-dev"}
     assert verify_profile(kept, container).ok
+
+
+@pytest.mark.parametrize("name", ["demo", "another-profile"])
+def test_the_expiry_notice_of_a_session_fragment_names_the_profile_that_was_pushed(
+    tmp_path: Path, name: str
+) -> None:
+    """The notice a shell prints past the expiry is a command that works as printed.
+
+    `make push-creds` needs `PROFILE=<name>`, and the push is what knows which profile it wrote,
+    so the notice in the fragment names that one and no other.
+    """
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+
+    push_profile(profile_of(name=name), container, mac)
+
+    session = container.read(f"{_STORE}/aws-export-example-dev.env")
+    notices = [line for line in session.splitlines() if "notice:" in line]
+    assert len(notices) == 1, notices
+    assert f'refresh with: make push-creds PROFILE={name}"' in notices[0], notices[0]
 
 
 def test_aws_config_is_the_rendered_text(tmp_path: Path) -> None:

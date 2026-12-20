@@ -174,8 +174,9 @@ _BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str], ...] = (
 # one to this count with no gap and no repeat.
 _RUNBOOK_STEP_COUNT = 14
 
-# The credential name the expiry-notice tests render a fragment for.
+# The credential name and the profile the expiry-notice tests render a fragment for.
 _EXPIRING_CREDENTIAL_NAME = "EXAMPLE_SESSION"
+_EXPIRING_PROFILE_NAME = "example-profile"
 
 # The command-line fixes `profile-validate` names for what this Mac lacks, which step 9
 # repeats; each must be in the source that composes the `MISSING` line.
@@ -191,13 +192,14 @@ _VALIDATE_FIXES: tuple[str, ...] = (
 _KEYCHAIN_SERVICE_TEMPLATE = "devcontainer/<project>/<NAME>"
 
 # The expiry notice the troubleshooting section quotes, `<NAME>` being the
-# credential's secret name. The notice goes on to name a command, which the
-# runbook gives as the push command, so the quote stops at the colon.
-_EXPIRY_NOTICE_TEMPLATE = "notice: <NAME> expired; refresh with:"
+# credential's secret name and `<name>` the profile the push wrote it for. The
+# notice ends in the push command with its profile, as a reader runs it.
+_EXPIRY_NOTICE_TEMPLATE = "notice: <NAME> expired; refresh with: make push-creds PROFILE=<name>"
 
-# What the troubleshooting section says of that command, which the fragment
-# renders without the profile `make push-creds` needs.
-_EXPIRY_NOTICE_OMISSION = "The notice leaves out the `PROFILE=<name>` the command needs."
+# What the troubleshooting section used to say of that command, when the
+# fragment rendered it without the profile `make push-creds` needs. It is false
+# now, so no document says it.
+_EXPIRY_NOTICE_OMISSION = "leaves out the `PROFILE=<name>`"
 
 # The keychain-resolution abort the troubleshooting section quotes.
 _KEYCHAIN_ABORT_TEMPLATE = "cannot resolve <NAME> from the keychain source"
@@ -344,6 +346,11 @@ def _rendered_expiring_fragment(name: str) -> str:
     )
     credential = hostcreds.ResolvedCredential(spec=spec, value=document, expires_at=expires_at)
     return hostcreds.render_env_fragment(credential)
+
+
+def _expected_expiry_notice(name: str) -> str:
+    """The notice a fragment of the credential `name` prints, for the profile the tests push."""
+    return _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", name).replace("<name>", _EXPIRING_PROFILE_NAME)
 
 
 def test_runbook_make_targets_exist_in_the_makefile() -> None:
@@ -661,7 +668,7 @@ def test_expiry_notice_quoted_in_troubleshooting_matches_render_env_fragment() -
         f"quotes the expiry notice {_EXPIRY_NOTICE_TEMPLATE!r}."
     )
     rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
-    expected_notice = _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", _EXPIRING_CREDENTIAL_NAME)
+    expected_notice = _expected_expiry_notice(_EXPIRING_CREDENTIAL_NAME)
     assert expected_notice in rendered, (
         f"render_env_fragment no longer emits {expected_notice!r}; the runbook's "
         "troubleshooting section quotes that notice verbatim as the symptom of an expired "
@@ -669,30 +676,25 @@ def test_expiry_notice_quoted_in_troubleshooting_matches_render_env_fragment() -
     )
 
 
-def test_expiry_notice_names_no_profile_as_the_runbook_says() -> None:
-    """The troubleshooting section says the notice leaves out the profile, and it does.
+def test_expiry_notice_names_the_profile_so_the_command_it_prints_works() -> None:
+    """The notice ends in `make push-creds PROFILE=<name>`, the command a reader runs.
 
-    The fragment's notice ends in the push command, and `make push-creds` needs a
-    `PROFILE=<name>` the fragment, which a container renders without knowing
-    which profile built it, cannot name. The runbook tells the reader so rather
-    than quoting a command that fails as written. When the notice learns to name
-    the profile this fails on the line that says it does not, and the sentence
-    goes with the change.
+    `make push-creds` needs a `PROFILE=<name>`, and the push that writes the fragment knows
+    which profile it is writing, so the notice names that profile and the runbook does not
+    tell the reader to add it. The producer is pinned to the whole command, in one line that
+    goes to stderr, and the troubleshooting section no longer says the notice leaves it out.
     """
     section = _section_text_normalized(_TROUBLESHOOTING_SECTION_HEADING)
-    assert _EXPIRY_NOTICE_OMISSION in section, (
-        f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section no longer "
-        f"says {_EXPIRY_NOTICE_OMISSION!r}."
+    assert _EXPIRY_NOTICE_OMISSION not in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section still says "
+        f"the notice {_EXPIRY_NOTICE_OMISSION!r}, which the fragment no longer does."
     )
     rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
-    expected_prefix = _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", _EXPIRING_CREDENTIAL_NAME)
-    notice_lines = [line for line in rendered.splitlines() if expected_prefix in line]
-    assert notice_lines, (
-        f"no line of the rendered fragment holds {expected_prefix!r}: {rendered!r}."
-    )
-    assert all("PROFILE=" not in line for line in notice_lines), (
-        f"the expiry notice now names a profile: {notice_lines!r}. The runbook says "
-        f"{_EXPIRY_NOTICE_OMISSION!r}; update its troubleshooting section."
+    expected_notice = _expected_expiry_notice(_EXPIRING_CREDENTIAL_NAME)
+    notice_lines = [line for line in rendered.splitlines() if "notice:" in line]
+    assert len(notice_lines) == 1, f"the fragment holds notice lines {notice_lines!r}."
+    assert f'"{expected_notice}" >&2' in notice_lines[0], (
+        f"the notice line is not the whole command on stderr: {notice_lines[0]!r}."
     )
 
 

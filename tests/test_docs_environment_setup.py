@@ -74,6 +74,9 @@ _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
 _HOSTCREDS_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/hostcreds.py"
 _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
+_PROFILE_SELECT_RELATIVE_PATH = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_select.py"
+)
 _PROFILE_READY_RELATIVE_PATH = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_ready.py"
 )
@@ -814,6 +817,29 @@ def test_the_secrets_step_links_to_the_credential_rules_and_does_not_restate_the
     assert not restated, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section restates reserved "
         f"names {restated!r}, which {_CREDENTIAL_RULES_RELATIVE_PATH} states once."
+    )
+
+
+# What the selection says of a profile folder that no commit has touched. The runbook quotes
+# it, since step 8 is the first step that selects a profile and the folder is new until step 10.
+_NO_COMMIT_REFUSAL = "has no commit yet"
+
+
+def test_the_runbook_commits_the_profile_before_the_first_target_that_selects_it() -> None:
+    """Step 8 tells the reader to commit the new profile first, and quotes the refusal it avoids.
+
+    `make creds-init` selects the profile, and a selection needs a commit that touched the
+    profile's folder, which no step before it makes. Without the sentence a reader follows steps
+    6 and 7 to the letter and step 8 stops, with `FORCE=1` no help, on a profile that is valid.
+    """
+    section = _section_text_normalized(_STORE_SECTION_HEADING)
+    assert _NO_COMMIT_REFUSAL in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_STORE_SECTION_HEADING!r} section does not say that the "
+        f"selection stops with {_NO_COMMIT_REFUSAL!r} until a commit touches the profile."
+    )
+    assert _NO_COMMIT_REFUSAL in _read_repo_text(_PROFILE_SELECT_RELATIVE_PATH), (
+        f"{_PROFILE_SELECT_RELATIVE_PATH} no longer says {_NO_COMMIT_REFUSAL!r}, which the "
+        "runbook's step 8 quotes."
     )
 
 

@@ -398,3 +398,192 @@ def test_allowing_unsaved_changes_still_needs_a_git_repository(tmp_path: Path) -
 
     assert done.returncode == 1
     assert "not inside a git repository" in done.stderr
+
+
+# ---------------------------------------------------------------------------
+# the ref is the commit the guard checked (decision D23)
+# ---------------------------------------------------------------------------
+
+
+def _last_commit_of(root: Path, name: str = PROFILE) -> str:
+    """The last commit that touched the folder of the profile `name`."""
+    return git(root, "log", "-1", "--format=%H", "--", f"profiles/{name}").strip()
+
+
+def _edit_profile(root: Path, name: str, message: str) -> str:
+    """Commit a valid change to the profile `name` alone; the commit."""
+    document = changed(
+        fixture_document(), (("github", "accounts", "personal-user", "name"), message)
+    )
+    return commit_text(root, f"profiles/{name}/profile.json", json.dumps(document), message)
+
+
+def _upstream_holds(root: Path, commit: str) -> bool:
+    """Whether the upstream of the branch has `commit`, as a clone elsewhere would."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", commit, "@{upstream}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.returncode == 0
+
+
+def test_an_unpushed_commit_of_another_profile_does_not_become_the_ref(tmp_path: Path) -> None:
+    """The guard looks at `profiles/demo/` alone, so it passes, and the ref the container records
+    is the one that guard checked: on origin, where a clone elsewhere can fetch it."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE, "other")))
+    checked = _last_commit_of(root)
+    head = _edit_profile(root, "other", "an edit that touches only the other profile")
+    assert head != checked
+    assert not _upstream_holds(root, head)
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert done.returncode == 0, done.stderr
+    ref = keys_of(done.stdout)["PROFILE_REF"]
+    assert ref != head, "the ref names a commit that exists on this machine alone"
+    assert ref == checked
+    assert _upstream_holds(root, ref)
+
+
+def test_the_ref_is_the_tag_on_the_commit_that_last_touched_the_profile(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE, "other"))
+    checked = _last_commit_of(root)
+    git(root, "tag", "profiles/demo/v1.2.0", checked)
+    git(root, "tag", "profiles/demo/v1.10.0", checked)
+    git(root, "tag", "profiles/other/v7.0.0")
+    assert rev_parse(root, "HEAD") != checked
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+
+    assert done.returncode == 0, done.stderr
+    assert keys_of(done.stdout)["PROFILE_REF"] == "profiles/demo/v1.10.0"
+
+
+def test_a_profile_that_no_commit_touched_has_no_ref_to_record_even_with_force(
+    tmp_path: Path,
+) -> None:
+    """A folder that was never committed has no commit to name, and HEAD would name one that does
+    not hold it. `FORCE=1` skips the guard of what is saved, and records nothing false."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    fresh = profile_file(root, "fresh")
+    fresh.parent.mkdir(parents=True)
+    fresh.write_text(json.dumps(valid_documents("fresh")["fresh"]), encoding="utf-8")
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE="fresh", FORCE="1")
+
+    assert done.returncode == 1, done.stdout
+    assert done.stdout == ""
+    assert "profiles/fresh/" in done.stderr
+    assert "no commit" in done.stderr
+
+
+# ---------------------------------------------------------------------------
+# a profile file that git does not show as changed
+# ---------------------------------------------------------------------------
+
+_PROFILE_PATH = "profiles/demo/profile.json"
+
+
+def _edit_in_place(root: Path) -> None:
+    file = profile_file(root)
+    file.write_text(file.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+
+def _ignored_and_edited(tmp_path: Path) -> Path:
+    """A pushed repository whose profile file is untracked, ignored and edited: git status is
+    empty and the file read is not the one committed."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    (root / ".gitignore").write_text(f"{_PROFILE_PATH}\n", encoding="utf-8")
+    git(root, "add", ".gitignore")
+    git(root, "rm", "--cached", "--quiet", _PROFILE_PATH)
+    git(root, "commit", "--quiet", "-m", "stop tracking the profile")
+    git(root, "push", "--quiet")
+    _edit_in_place(root)
+    assert git(root, "status", "--porcelain") == "", "git shows nothing: the file is ignored"
+    return root
+
+
+def test_a_profile_file_that_is_ignored_and_not_committed_is_refused(tmp_path: Path) -> None:
+    root = _ignored_and_edited(tmp_path)
+
+    refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+
+    assert refused.returncode == 1, refused.stdout
+    assert refused.stdout == ""
+    assert _PROFILE_PATH in refused.stderr
+    assert "not committed" in refused.stderr
+    assert "FORCE=1" in refused.stderr
+    assert forced.returncode == 0, forced.stderr
+
+
+def test_a_target_that_builds_nothing_resolves_a_profile_file_that_is_ignored(
+    tmp_path: Path,
+) -> None:
+    root = _ignored_and_edited(tmp_path)
+
+    allowed = _allowing_unsaved(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert allowed.returncode == 0, allowed.stderr
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_an_edit_that_git_was_told_not_to_look_at_is_refused(tmp_path: Path, flag: str) -> None:
+    """A tracked file with either index flag is edited and `git status` shows nothing."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    git(root, "update-index", flag, _PROFILE_PATH)
+    _edit_in_place(root)
+    assert git(root, "status", "--porcelain") == "", "the flag hides the edit"
+
+    refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+    forced = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
+
+    assert refused.returncode == 1, refused.stdout
+    assert refused.stdout == ""
+    assert _PROFILE_PATH in refused.stderr
+    assert "differs from the committed" in refused.stderr
+    assert "FORCE=1" in refused.stderr
+    assert forced.returncode == 0, forced.stderr
+
+
+def test_a_profile_file_that_is_committed_and_unchanged_is_not_refused_by_the_file_check(
+    tmp_path: Path,
+) -> None:
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    git(root, "update-index", "--skip-worktree", _PROFILE_PATH)
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert done.returncode == 0, done.stderr
+
+
+# ---------------------------------------------------------------------------
+# a detached HEAD has no branch to give an upstream
+# ---------------------------------------------------------------------------
+
+
+def test_a_detached_head_is_told_to_check_out_a_branch_not_to_push_one(tmp_path: Path) -> None:
+    """`git push --set-upstream origin HEAD` fails on a detached HEAD, so it is not the advice."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    git(root, "checkout", "--detach", "--quiet")
+
+    refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert refused.returncode == 1, refused.stdout
+    assert refused.stdout == ""
+    assert "detached" in refused.stderr
+    assert "check out a branch" in refused.stderr
+    assert "--set-upstream origin HEAD" not in refused.stderr
+    assert "FORCE=1" in refused.stderr
+
+
+def test_a_branch_with_no_upstream_is_still_told_to_push_it(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+
+    refused = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert refused.returncode == 1
+    assert "push --set-upstream origin HEAD" in refused.stderr
+    assert "detached" not in refused.stderr

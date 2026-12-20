@@ -534,7 +534,13 @@ rdc_build_prereqs() {
       "The build reads this config from here but the container's checkout is cloned from" \
       "commits, so the container would not contain the config that built it." \
       "" \
-      "Commit it (and push it, for a remote engine), or build deliberately anyway:" \
+      "A path marked ?? above is not tracked. A file that you did not write and that no current" \
+      "release makes, such as one an earlier release's 'make init' made, is read by nothing:" \
+      "delete it with rm and build again." \
+      "" \
+      "A change you made on purpose: commit it (and push it, for a remote engine)." \
+      "" \
+      "Or build deliberately anyway, with the config as it is:" \
       "  ${RD_BOLD}$(rdc_make build) FORCE=1${RD_RESET}"
   fi
 

@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from build_support import Build
 from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +39,8 @@ _MAKEFILE = _REPO_ROOT / "Makefile"
 _CONTAINER_SH = _REPO_ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _CONFIG_ENV = _REPO_ROOT / ".devcontainer" / "remote-docker" / "config.env"
 _UNADVERTISED = _REPO_ROOT / "tests" / "data" / "help-unadvertised.txt"
+
+CONTAINER = "cid123"
 
 _TIMEOUT_ENV_VAR = "MAKE_SHELL_NOTICE_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -161,3 +164,44 @@ def test_the_shell_notice_explains_itself_in_prose() -> None:
     text = "\n".join(printed)
     assert "SSH" in text and "SSM" in text, "the notice must say what replaced what"
     assert "make exec" in text, "the notice must point at the replacement"
+
+
+# ---------------------------------------------------------------------------
+# the shell is opened as the container user, never as the image's own
+# ---------------------------------------------------------------------------
+
+
+def test_exec_opens_the_shell_as_the_container_user(tmp_path: Path) -> None:
+    """The base image's default user is root, and a root shell writes root-owned files into the
+    volumes the container user owns, so the shell is opened as the user every other call uses."""
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+
+    done = build.make("exec", CONTAINER_SHELL="/usr/bin/the-shell", CONTAINER_USER="the-user")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    (opened,) = [call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)]
+    assert opened.argv == ("exec", "-it", "-u", "the-user", CONTAINER, "/usr/bin/the-shell")
+
+
+def test_exec_runs_as_vscode_unless_told_otherwise(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    build.kit.docker.answer("ps", "-aq", stdout=f"{CONTAINER}\n")
+
+    done = build.make("exec")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    (opened,) = [call for call in build.kit.docker.calls() if call.argv[:1] == ("exec",)]
+    assert opened.argv[:5] == ("exec", "-it", "-u", "vscode", CONTAINER)
+
+
+def test_every_docker_exec_of_container_sh_names_the_user_it_runs_as() -> None:
+    """No call reaches into the container as whoever the image makes the default."""
+    calls = [
+        (number, line.strip())
+        for number, line in enumerate(_CONTAINER_SH.read_text(encoding="utf-8").splitlines(), 1)
+        if re.search(r"\bdocker exec\b", line) and not line.lstrip().startswith("#")
+    ]
+    assert calls, "container.sh runs commands in the container through docker exec"
+    without = [(number, line) for number, line in calls if '-u "$CONTAINER_USER"' not in line]
+    assert without == [], f"docker exec without -u in container.sh: {without}"

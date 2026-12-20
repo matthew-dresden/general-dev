@@ -1582,9 +1582,9 @@ rdc_require_persist_label() {
 #
 # The unpushed-work guard runs inside a container, so with none it cannot look at the workspace
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
-# removed only with FORCE=1 (decision D19). The Claude volume holds only the login, so a clean takes
-# it unasked. Every check comes before the first removal, so a refusal leaves both volumes as they
-# were.
+# removed only with FORCE=1 (decision D19). The Claude volume holds Claude's login and its history,
+# not work that exists nowhere else, so a clean takes it unasked. Every check comes before the first
+# removal, so a refusal leaves both volumes as they were.
 rdc_remove_orphans() {
   local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
@@ -1615,7 +1615,7 @@ rdc_remove_orphans() {
     removed+=" ${WORKSPACE_VOLUME}"
   fi
   if [ "$claude_held" -eq 1 ]; then
-    rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds only the login"
+    rd_log "removing orphaned Claude state volume ${CLAUDE_VOLUME}, it holds Claude's login and its history"
     rd_docker volume rm "$CLAUDE_VOLUME" > /dev/null
     removed+=" ${CLAUDE_VOLUME}"
   fi

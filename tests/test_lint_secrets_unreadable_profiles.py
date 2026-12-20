@@ -11,8 +11,13 @@ reports for its name, in place of being left out without a word.
 
 The folder is made unreadable with a real `chmod`, so the failure is the operating system's own and
 no function is replaced. The cases state their precondition and fail when it does not hold (a
-process that can read a folder whatever its mode, such as root, cannot run them), and they put the
-mode back so the temporary folder can be removed.
+process that can read a folder whatever its mode, such as root, cannot run them), except the cases
+that need a folder the disk will not look into, which skip for such a process as the other test
+files do. They all put the mode back so the temporary folder can be removed.
+
+The disk's refusal has to reach the scan on every Python version. `Path.is_file` raises the
+permission error before Python 3.13 and answers "no" from it, so a scan that asked it would report
+the refusal on one interpreter and go on in silence on the other.
 """
 
 from __future__ import annotations
@@ -211,6 +216,61 @@ def test_a_folder_that_cannot_be_looked_into_fails_the_scan_naming_it(
     assert "profiles/Mixed" in message
     assert "cannot be read" in message
     assert PROFILES_DIR in message
+
+
+@pytest.fixture
+def unsearchable_profile(tmp_path: Path) -> Iterator[tuple[Path, Path]]:
+    """A profiles repository and the folder of its profile `ok`, a name a profile can have, which
+    cannot be looked into: whether it holds a `profile.json` is unknown."""
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder, so no mode makes one unsearchable to it")
+    repository = _repository_with(tmp_path)
+    folder = repository / "profiles" / "ok"
+    original = stat.S_IMODE(folder.stat().st_mode)
+    folder.chmod(0)
+    try:
+        yield repository, folder
+    finally:
+        folder.chmod(original)
+
+
+def test_a_profile_folder_that_cannot_be_looked_into_fails_the_scan_naming_it(
+    unsearchable_profile: tuple[Path, Path],
+) -> None:
+    """The profiles are listed by their names and a folder is a profile when it holds a
+    `profile.json`. A folder the disk will not look into is neither one nor the other, and Python
+    3.13 and later answer "no file" for it, which left its secrets out of the scan in silence."""
+    repository, folder = unsearchable_profile
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    message = str(raised.value)
+    assert PROFILES_DIR in message
+    assert str(folder) in message
+    assert "cannot read" in message
+
+
+def test_a_root_that_cannot_be_searched_fails_the_scan_of_shell_env_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    """`shell.env` is absent in a fresh clone and the scan goes on without it. A root the disk will
+    not search is not a clone without the file, and the scan does not say it is."""
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder, so no mode makes one unsearchable to it")
+    root = generated_root(tmp_path)
+    (root / "shell.env").write_text("MY_KEY=value\n", encoding="utf-8")
+    original = stat.S_IMODE(root.stat().st_mode)
+    root.chmod(0)
+    try:
+        with pytest.raises(SecretScanError) as raised:
+            secrets.shell_env_lines(root)
+    finally:
+        root.chmod(original)
+
+    message = str(raised.value)
+    assert str(root / "shell.env") in message
+    assert "cannot read" in message
 
 
 def test_a_folder_named_like_a_credential_or_with_a_line_break_is_not_printed_as_it_is(

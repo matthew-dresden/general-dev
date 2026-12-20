@@ -244,23 +244,54 @@ def _unreadable(folder: Path, error: OSError) -> ProfileSelectError:
     )
 
 
+def _mode_of(path: Path) -> int | None:
+    """The mode the disk reports for `path`, or None when nothing is there.
+
+    Nothing is there when the name is not (`FileNotFoundError`) or a part of the path that should
+    be a folder is not one (`NotADirectoryError`). Any other refusal is raised as the `OSError` it
+    is, because it says nothing of whether the path exists.
+
+    `Path.is_file`, `Path.is_dir` and `Path.exists` are not used for a path whose refusal has to be
+    reported, because what they do with one depends on the Python version: a permission error is
+    raised before Python 3.13, so an `except OSError` around them reports it, and from 3.13 any
+    `OSError` is read as "not there", so the same code goes on as if the path were absent. A folder
+    with no search permission holds a file that cannot be looked up, which is not the same as a
+    file that is not there.
+    """
+    try:
+        return path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def is_file(path: Path) -> bool:
+    """Whether `path` is a regular file: no when nothing is there, an error when the disk refuses.
+
+    This is the one look-up of a file that every check of a path a person controls shares, so each
+    reports a refusal the same way on every Python version (see `_mode_of`).
+
+    Raises:
+        OSError: the disk refuses to look `path` up (a permission error, a loop of links, a name
+            that is too long), so whether it is a file is not known.
+    """
+    mode = _mode_of(path)
+    return mode is not None and stat.S_ISREG(mode)
+
+
 def _is_directory(folder: Path) -> bool:
     """Whether `folder` is a directory: no when nothing is there, a failure when the disk refuses.
 
-    `Path.is_dir` is not used, because what it does with a refusal depends on the Python version: a
-    permission error is raised before Python 3.13 and read as "not a directory" from it. A root with
-    no search permission has a `profiles` folder that cannot be looked up, which is not the same as
-    one that is not there.
+    A root with no search permission has a `profiles` folder that cannot be looked up, which is not
+    the same as one that is not there (see `_mode_of`).
 
     Raises:
         ProfileSelectError: the disk refuses to look `folder` up.
     """
     try:
-        return stat.S_ISDIR(folder.stat().st_mode)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
+        mode = _mode_of(folder)
     except OSError as error:
         raise _unreadable(folder, error) from error
+    return mode is not None and stat.S_ISDIR(mode)
 
 
 def _require_directory(root: Path) -> None:
@@ -274,18 +305,25 @@ def _names_in(folder: Path) -> tuple[str, ...]:
     """The profiles in `folder`, sorted: folders that follow the name grammar and hold a file.
 
     Raises:
-        ProfileSelectError: the disk refuses to list `folder` or to look inside an entry of it.
+        ProfileSelectError: the disk refuses to list `folder` or to look inside an entry of it, and
+            the failure names the one it refused.
     """
     try:
-        return tuple(
-            sorted(
-                entry.name
-                for entry in folder.iterdir()
-                if not name_problems(entry.name) and (entry / PROFILE_FILENAME).is_file()
-            )
+        entries = sorted(
+            (entry for entry in folder.iterdir() if not name_problems(entry.name)),
+            key=lambda entry: entry.name,
         )
     except OSError as error:
         raise _unreadable(folder, error) from error
+    names: list[str] = []
+    for entry in entries:
+        try:
+            holds_a_profile = is_file(entry / PROFILE_FILENAME)
+        except OSError as error:
+            raise _unreadable(entry, error) from error
+        if holds_a_profile:
+            names.append(entry.name)
+    return tuple(names)
 
 
 def _holds(root: Path, name: str) -> bool:

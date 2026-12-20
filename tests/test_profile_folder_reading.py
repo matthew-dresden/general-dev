@@ -218,6 +218,38 @@ def test_profile_resolve_without_a_profile_names_the_folder_when_the_root_cannot
     _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
 
 
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_profile_resolve_with_a_profile_names_the_folder_when_the_root_cannot_be_searched(
+    tmp_path: Path, mode: int
+) -> None:
+    """The profile is looked for after git is asked whether the root is a repository, and git
+    cannot work in a folder the disk will not search. Blaming git for that sends a person to point
+    the variable at a clone that is the clone they have, so the refusal of the disk is named."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    with _with_mode(root, mode):
+        done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
+    assert "Permission denied" in done.stderr
+    assert "not inside a git repository" not in done.stderr
+
+
+def test_a_directory_that_is_not_a_clone_is_still_refused_as_not_a_repository(
+    tmp_path: Path,
+) -> None:
+    """A root the disk lets be searched that is not a repository is git's to refuse, as before."""
+    root = tmp_path / "plain"
+    (root / _FOLDER / PROFILE).mkdir(parents=True)
+
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE)
+
+    assert done.returncode == 1
+    assert "is not inside a git repository" in done.stderr
+
+
 def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
     tmp_path: Path,
 ) -> None:

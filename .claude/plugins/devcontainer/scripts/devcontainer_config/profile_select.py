@@ -402,7 +402,17 @@ def _first_line(text: str) -> str:
 
 
 def _require_git_repository(runner: Runner, root: Path) -> None:
+    """Refuse a root that git does not work in, naming the disk when the disk is the reason.
+
+    Git cannot work in a folder the disk will not search, and saying that the folder is not a
+    repository would send a person to point the variable at the clone they already have.
+
+    Raises:
+        ProfileSelectError: the disk refuses to look up the `profiles` folder of `root`, or git
+            says `root` is not inside a repository.
+    """
     if _git(runner, root, "rev-parse", "--show-toplevel").returncode != 0:
+        _is_directory(root / PROFILES_FOLDER)  # raises when the disk, and not git, is the cause
         raise ProfileSelectError(
             f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not inside a git repository\n"
             "A container records the git ref of its profile and a build refuses a profile that is "

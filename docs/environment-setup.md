@@ -378,8 +378,11 @@ make creds-init PROFILE=<name>
 
 - Prompts once per keychain secret the profile names whose item does not exist
   yet or holds an empty password, then stores it, over the empty item when
-  there is one; the prompt shows the keychain service it will store under, and
-  typed input is not echoed.
+  there is one under the account it stores under; the prompt shows the keychain
+  service it will store under, and typed input is not echoed.
+  [Host credentials](environment-files.md#host-credentials-hostcreds) says what
+  it does with an item it cannot read, and with an empty one under another
+  account.
 - Items that already exist with a password are reported as `already present`
   and not re-asked.
 - The value rides stdin into `security -i`, never a command-line argument,
@@ -1207,7 +1210,8 @@ make skills-install AGENT=claude SCOPE=runtime
   - Fix: `make creds-init PROFILE=<name>` stores the item (the error message
     says so), then re-run `make push-creds PROFILE=<name>`.
   - An item that exists with an empty password counts as missing; creds-init
-    stores over it.
+    stores over it, when it is under the account it stores under
+    ([Host credentials](environment-files.md#host-credentials-hostcreds)).
 
 - **The scanner blocked a commit.**
   - Symptom: pre-commit (or `make lint-secrets`) fails with a finding naming a

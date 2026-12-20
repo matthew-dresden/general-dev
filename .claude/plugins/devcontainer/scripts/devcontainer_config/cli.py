@@ -158,10 +158,12 @@ so `pyproject.toml` declares no `[project.scripts]` and no build backend.
 from __future__ import annotations
 
 import argparse
+import enum
 import getpass
 import inspect
 import json
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -1673,19 +1675,107 @@ def _minus_one_trailing_newline(text: str) -> str:
     return text[:-1] if text.endswith("\n") else text
 
 
-def _keychain_item_exists(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> bool:
-    """Whether `spec`'s keychain item exists and holds a non-empty password.
+# `security find-generic-password`'s exit status for an item that is not there. Any other non-zero
+# status says nothing of whether it is (a locked keychain, a denied access prompt), so it is not
+# "missing".
+_KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
+
+
+class _KeychainItem(enum.Enum):
+    """What one read of a keychain item answered."""
+
+    PRESENT = enum.auto()  # it holds a password
+    EMPTY = enum.auto()  # it exists, and its password is empty
+    MISSING = enum.auto()  # it is not there
+
+
+class _KeychainReadFailed(Exception):
+    """A read of a keychain item ended in a status that says nothing of whether it is there."""
+
+    def __init__(self, name: str, status: int) -> None:
+        super().__init__(name, status)
+        self.name = name
+        self.status = status
+
+
+def _keychain_item(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> _KeychainItem:
+    """What `spec`'s keychain item holds: a password, an empty password, or nothing.
 
     The probe argv is `hostcreds.keychain_find_argv`'s -- the same builder
     `resolve_keychain` uses -- so the probe can never address a different
-    item than the push-time resolution would read. A non-zero exit or
-    empty output both mean missing: `security` exits non-zero for an
-    absent item, and an item that exists with an empty password is no more
-    resolvable than an absent one (the resolver refuses empty values), so
-    creds-init offers to store over either state.
+    item than the push-time resolution would read. Exit 0 with a value is a
+    password and exit 0 with none is an empty one (the resolver refuses empty
+    values, so an item with one is no more resolvable than an absent one);
+    only the item-not-found status is "missing".
+
+    Raises:
+        _KeychainReadFailed: any other status. The store that follows a probe
+            updates an item that exists, so a read that failed for a reason
+            other than absence must never be taken for it.
     """
     result = runner(hostcreds.keychain_find_argv(spec), None)
-    return result.returncode == 0 and bool(_minus_one_trailing_newline(result.stdout))
+    if result.returncode == 0:
+        if _minus_one_trailing_newline(result.stdout):
+            return _KeychainItem.PRESENT
+        return _KeychainItem.EMPTY
+    if result.returncode == _KEYCHAIN_ITEM_NOT_FOUND_STATUS:
+        return _KeychainItem.MISSING
+    raise _KeychainReadFailed(spec.name, result.returncode)
+
+
+def _keychain_read_failed_message(name: str, status: int, again: str) -> str:
+    """What creds-init says when the keychain would not say whether an item is there.
+
+    The status and the name only: what `security` printed can echo the tokens of a command.
+    """
+    return (
+        f"ERROR: reading {name} from the keychain failed (status {status})\n"
+        "The keychain would not say whether the item is there (a locked keychain or an access "
+        "prompt that was denied can do that), so nothing was stored over it, and what security "
+        "printed is not repeated here.\n"
+        f"Unlock the keychain or allow the access, then re-run '{again}'."
+    )
+
+
+def _empty_item_under_another_account_message(spec: hostcreds.CredentialSpec, again: str) -> str:
+    """What creds-init says when it stored a secret and a read still finds an empty password.
+
+    The profile names no account, so the read finds the item by its service alone, and the store
+    writes the secret's own name as the account. An empty item under another account is found by
+    the read and not updated by the store, which added a second item beside it.
+    """
+    service = shlex.quote(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL])
+    return (
+        f"ERROR: {spec.name} was stored, but the keychain still answers with an empty password\n"
+        f"The profile names no account for it, so the item is found by its service alone, and an "
+        f"item under another account than '{spec.name}', the account the store writes, holds the "
+        f"empty password. The update reaches only the account '{spec.name}', so that item is "
+        "still there.\n"
+        f"'security find-generic-password -s {service}' asks as the read did, without the "
+        "password, so it prints the attributes of the item the read found, its account among "
+        "them. Remove that item with "
+        f"'security delete-generic-password -s {service} -a <that account>', then re-run "
+        f"'{again}'."
+    )
+
+
+def _not_readable_after_store_message(
+    spec: hostcreds.CredentialSpec, after: _KeychainItem, again: str
+) -> str:
+    """What creds-init says when it stored a secret and the read that follows does not find it.
+
+    An empty password after the store, for a profile that names no account, is the empty item of
+    another account (`_empty_item_under_another_account_message`); any other answer is a store
+    that did not persist.
+    """
+    if after is _KeychainItem.EMPTY and hostcreds.KEYCHAIN_ACCOUNT_LABEL not in spec.labels:
+        return _empty_item_under_another_account_message(spec, again)
+    service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
+    return (
+        f"ERROR: {spec.name} was stored, but probing it afterwards found no value\n"
+        f"Run 'security find-generic-password -w -s {service}' "
+        "by hand to see why the item is not readable back, then retry."
+    )
 
 
 def _security_command_quoted(token: str) -> str:
@@ -1708,16 +1798,20 @@ def _security_command_quoted(token: str) -> str:
 # `security add-generic-password -U`: "Update item if it already exists (if omitted, the item
 # cannot already exist)". The store runs only for an item the probe found missing or empty, and an
 # item whose password is empty exists, so without the flag the keychain refuses it as a duplicate.
+# The flag is given for that state alone (decision D32): an item that is missing is added, so that
+# the keychain refuses to replace one the probe did not see.
 _KEYCHAIN_UPDATE_FLAG = "-U"
 
 
 def _store_keychain_item(
-    spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner
+    spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner, *, update: bool
 ) -> subprocess.CompletedProcess[str]:
     """Store `value` as `spec`'s keychain item, the whole command on stdin.
 
-    The command updates an item that exists (`-U`), which is the state of an item whose password
-    is empty: the probe reads it as missing, and the keychain would refuse to add it again.
+    With `update` the command updates an item that exists (`-U`), which is the state of an item
+    whose password is empty: the keychain would refuse to add it again. Without it the command
+    adds an item the probe found missing, and the keychain refuses to replace one that appeared
+    since, so it never overwrites what the probe did not see.
 
     The value rides the `security -i` stdin document, never argv: `argv` is
     exactly `['security', '-i']`, so the process table never carries the
@@ -1732,7 +1826,7 @@ def _store_keychain_item(
     """
     words = [
         "add-generic-password",
-        _KEYCHAIN_UPDATE_FLAG,
+        *([_KEYCHAIN_UPDATE_FLAG] if update else []),
         "-s",
         _security_command_quoted(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]),
         "-a",
@@ -1802,47 +1896,46 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     runner = hostcreds.subprocess_runner
     stored: list[str] = []
     present: list[str] = []
-    for spec in specs:
-        if _keychain_item_exists(spec, runner):
-            present.append(spec.name)
-            continue
-        if spec.name == stdin_name:
-            value = stdin_value
-        else:
-            value = _prompt_for_credential(spec)
-        if not value:
-            print(
-                f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
-                f"Re-run '{again}' and enter a non-empty value, then retry.",
-                file=sys.stderr,
-            )
-            return 1
-        if "\n" in value or "\r" in value:
-            print(_newline_value_message(spec.name), file=sys.stderr)
-            return 1
-        result = _store_keychain_item(spec, value, runner)
-        if result.returncode != 0:
-            print(
-                f"ERROR: storing {spec.name} in the keychain failed\n"
-                f"'security -i' exited with status {result.returncode}; its "
-                "output is not repeated here because it can echo command "
-                "tokens, value fragments included.\n"
-                "Run 'security -i' by hand to reproduce the failure, then "
-                f"re-run '{again}' and re-enter the value.",
-                file=sys.stderr,
-            )
-            return 1
-        if not _keychain_item_exists(spec, runner):
-            service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
-            print(
-                f"ERROR: {spec.name} was stored, but probing it afterwards found no "
-                "value\n"
-                f"Run 'security find-generic-password -w -s {service}' "
-                "by hand to see why the item is not readable back, then retry.",
-                file=sys.stderr,
-            )
-            return 1
-        stored.append(spec.name)
+    try:
+        for spec in specs:
+            found = _keychain_item(spec, runner)
+            if found is _KeychainItem.PRESENT:
+                present.append(spec.name)
+                continue
+            if spec.name == stdin_name:
+                value = stdin_value
+            else:
+                value = _prompt_for_credential(spec)
+            if not value:
+                print(
+                    f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
+                    f"Re-run '{again}' and enter a non-empty value, then retry.",
+                    file=sys.stderr,
+                )
+                return 1
+            if "\n" in value or "\r" in value:
+                print(_newline_value_message(spec.name), file=sys.stderr)
+                return 1
+            result = _store_keychain_item(spec, value, runner, update=found is _KeychainItem.EMPTY)
+            if result.returncode != 0:
+                print(
+                    f"ERROR: storing {spec.name} in the keychain failed\n"
+                    f"'security -i' exited with status {result.returncode}; its "
+                    "output is not repeated here because it can echo command "
+                    "tokens, value fragments included.\n"
+                    "Run 'security -i' by hand to reproduce the failure, then "
+                    f"re-run '{again}' and re-enter the value.",
+                    file=sys.stderr,
+                )
+                return 1
+            after = _keychain_item(spec, runner)
+            if after is not _KeychainItem.PRESENT:
+                print(_not_readable_after_store_message(spec, after, again), file=sys.stderr)
+                return 1
+            stored.append(spec.name)
+    except _KeychainReadFailed as failed:
+        print(_keychain_read_failed_message(failed.name, failed.status, again), file=sys.stderr)
+        return 1
 
     if stored:
         print(f"stored: {', '.join(stored)}")

@@ -574,8 +574,8 @@ and no value is ever on its command line.
 
 - `make creds-init PROFILE=<name>` prompts for each keychain secret of the
   profile whose item is missing, or exists with an empty password, and stores
-  it, over the empty item when there is one. It reads and writes nothing of
-  the container, and
+  it, over the empty item when there is one under the account it stores under.
+  It reads and writes nothing of the container, and
   [Host credentials](environment-files.md#host-credentials-hostcreds) describes
   how it stores a value.
 - `make ci-git-credentials PROFILE=<name>` signs the git of a GitHub Actions
@@ -717,7 +717,8 @@ whose password is empty, which the first item below says.
   and never read, so the password is not in hand, and an item whose password is
   empty is ready here. A push refuses it, naming the item, and the same
   `make creds-init PROFILE=<name>` that stores a missing item stores over an
-  empty one, since it treats an empty password as missing
+  empty one under the account it stores under, since it treats an empty
+  password as missing, and names an empty one under another account
   ([how it stores](environment-files.md#host-credentials-hostcreds)). The fix
   line of an item says to commit the profile folder first when no commit has
   touched it, since `creds-init` selects the profile as a build does and

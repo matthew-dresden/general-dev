@@ -242,6 +242,15 @@ def test_the_flag_the_documents_name_is_the_one_the_keychain_store_carries() -> 
     assert stated.group(1) == cli._KEYCHAIN_UPDATE_FLAG
 
 
+def test_the_documents_quote_the_failure_a_refused_keychain_read_prints() -> None:
+    quoted = "reading <NAME> from the keychain failed (status N)"
+    assert quoted in _collapsed(_ENVIRONMENT_FILES), f"{_ENVIRONMENT_FILES} no longer quotes it"
+
+    printed = cli._keychain_read_failed_message("<NAME>", 36, "make creds-init PROFILE=demo")
+
+    assert quoted.replace("(status N)", "(status 36)") in printed.splitlines()[0]
+
+
 @pytest.mark.parametrize(
     "relative",
     [

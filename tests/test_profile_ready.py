@@ -50,7 +50,7 @@ def _mac() -> tuple[FakeMac, Mapping[str, str]]:
 
 
 def _check(mac: FakeMac, *edits: Edit) -> profile_ready.Readiness:
-    return profile_ready.check(profile_of(*edits), mac)
+    return profile_ready.check(profile_of(*edits), mac, committed=True)
 
 
 def _missing(readiness: profile_ready.Readiness) -> dict[str, profile_ready.Missing]:
@@ -153,7 +153,7 @@ def test_a_profile_with_no_secret_asks_nothing_of_the_keychain() -> None:
 
 
 def test_the_account_a_route_names_is_asked_for_once_after_the_default() -> None:
-    probes = profile_ready.probes(profile_of())
+    probes = profile_ready.probes(profile_of(), committed=True)
 
     git_items = [probe.item for probe in probes if probe.item.startswith("git credentials of")]
     assert git_items == ["git credentials of personal-user", "git credentials of work-user"]
@@ -223,7 +223,7 @@ def test_what_the_helpers_say_is_never_repeated() -> None:
     mac, values = _mac()
     leaking = _LeakyMac(mac, values["git-work-user"])
 
-    readiness = profile_ready.check(profile_of(), leaking)
+    readiness = profile_ready.check(profile_of(), leaking, committed=True)
 
     assert "git credentials of work-user" in _missing(readiness)
     shown = "\n".join([repr(readiness), *readiness.missing_lines()])
@@ -273,7 +273,7 @@ def test_a_command_that_is_not_installed_stops_the_check_naming_it(command: str)
     mac, _ = _mac()
 
     with pytest.raises(profile_ready.ReadinessError) as raised:
-        profile_ready.check(profile_of(), _WithoutCommand(mac, command))
+        profile_ready.check(profile_of(), _WithoutCommand(mac, command), committed=True)
 
     assert f"'{command}' is not on PATH" in str(raised.value)
     assert "Install it" in str(raised.value)
@@ -468,6 +468,82 @@ def test_a_profile_a_commit_touched_is_given_the_command_alone_whatever_its_file
     _, _, err = _validate(monkeypatch, capsys, root, mac)
 
     assert _fixes_of_the_secrets(err) == [f"make creds-init PROFILE={PROFILE}"] * 2
+
+
+class _GitAnswers:
+    """A git runner that answers each command with the next result it was given, and records it."""
+
+    def __init__(self, *answers: tuple[int, str, str]) -> None:
+        self._answers = list(answers)
+        self.asked: list[tuple[str, ...]] = []
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        self.asked.append(tuple(argv))
+        returncode, stdout, stderr = self._answers.pop(0)
+        return subprocess.CompletedProcess(argv, returncode, stdout, stderr)
+
+
+def test_the_folder_is_asked_about_with_plumbing_that_no_git_setting_changes(
+    tmp_path: Path,
+) -> None:
+    """`git log` prints a signature before the hash when `log.showSignature` is set, and a commit
+    is all this needs, so `rev-list` is what asks."""
+    git = _GitAnswers((0, "a-commit\n", ""), (0, "a-commit\n", ""))
+
+    committed = profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+
+    assert committed
+    assert git.asked == [
+        ("git", "-C", str(tmp_path), "rev-parse", "--verify", "--quiet", "HEAD"),
+        ("git", "-C", str(tmp_path), "rev-list", "-1", "HEAD", "--", f"profiles/{PROFILE}/"),
+    ]
+
+
+def test_a_repository_with_no_commit_is_not_asked_about_the_folder(tmp_path: Path) -> None:
+    git = _GitAnswers((1, "", ""))
+
+    assert not profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+    assert len(git.asked) == 1
+
+
+def test_a_folder_that_no_commit_touched_is_not_committed(tmp_path: Path) -> None:
+    git = _GitAnswers((0, "a-commit\n", ""), (0, "", ""))
+
+    assert not profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([(128, "", "fatal: not a git repository")], id="the revision is not read"),
+        pytest.param(
+            [(0, "a-commit\n", ""), (128, "", "fatal: not a git repository")], id="the folder"
+        ),
+    ],
+)
+def test_a_git_that_cannot_read_the_repository_stops_the_check_with_what_it_said(
+    tmp_path: Path, answers: list[tuple[int, str, str]]
+) -> None:
+    """Any status but the one a missing revision has is not "no commit": the fix would be a guess,
+    and a guess that says to commit sends someone to a repository git cannot read."""
+    with pytest.raises(profile_ready.ReadinessError) as raised:
+        profile_ready.folder_is_committed(tmp_path, PROFILE, _GitAnswers(*answers))
+
+    assert "fatal: not a git repository" in str(raised.value)
+    assert "run the check again" in str(raised.value)
+
+
+def test_a_git_that_is_not_installed_stops_the_check_naming_it(tmp_path: Path) -> None:
+    def missing(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(argv[0])
+
+    with pytest.raises(profile_ready.ReadinessError) as raised:
+        profile_ready.folder_is_committed(tmp_path, PROFILE, missing)
+
+    assert "git is not installed or not on PATH" in str(raised.value)
+    assert "Install it" in str(raised.value)
 
 
 def test_a_profile_that_is_not_valid_fails_with_every_problem_and_asks_nothing(

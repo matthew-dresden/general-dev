@@ -171,6 +171,7 @@ from pathlib import Path
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.profile import Profile, ProfileError, load_profile
 from gd_kit.profile.cli import approval
+from gd_kit.runner import subprocess_runner as git_runner
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -1351,9 +1352,18 @@ def _run_profile_validate(args: argparse.Namespace) -> int:
     so a hermetic test substitutes a fake there. The items that are there go to stdout and each
     missing one to stderr with its fix, and `approved: <name>` is printed only when nothing is
     missing, so a profile is never called approved while the machine lacks what it names.
+
+    The fix of a keychain item is the `creds-init` target, which refuses a folder that no commit
+    touched, so whether one did is asked of git (`git_runner`, the runner the selection reads the
+    profiles repository with) and decides the fix the line prints.
     """
-    profile = profile_select.locate_from_environment().profile
-    readiness = profile_ready.check(profile, hostcreds.subprocess_runner)
+    located = profile_select.locate_from_environment()
+    profile = located.profile
+    readiness = profile_ready.check(
+        profile,
+        hostcreds.subprocess_runner,
+        committed=profile_ready.folder_is_committed(located.root, profile.name, git_runner),
+    )
     for line in readiness.ready_lines():
         print(line)
     for line in readiness.missing_lines():

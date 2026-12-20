@@ -25,6 +25,7 @@ comparison away from putting that secret in a pytest failure log.
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import subprocess
@@ -276,3 +277,26 @@ def test_extraction_raises_when_make_binary_is_not_on_path(
 
     with pytest.raises(MakeInvocationError, match="make is not installed"):
         _makefile_private_files(fixture_dir)
+
+
+_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+@pytest.mark.parametrize("module_name", ["hostprobe", "verify"])
+def test_a_docstring_that_counts_the_private_files_counts_the_ones_there_are(
+    module_name: str,
+) -> None:
+    """`hostprobe` and `verify` name the check "the two files complete and consistent".
+
+    The number in that name is how many private files there are, which `repo.PRIVATE_FILES`
+    holds. A docstring that still counts the file there used to be would send a reader looking for
+    a third one, so each module's own count is read out of its docstring and compared.
+    """
+    module = importlib.import_module(f"devcontainer_config.{module_name}")
+    docstring = " ".join((module.__doc__ or "").split())
+    counted = set(re.findall(rf"\b({'|'.join(_NUMBER_WORDS)})[ -]files\b", docstring))
+    assert counted, f"the docstring of {module_name} no longer counts the private files"
+    assert counted == {_NUMBER_WORDS[len(repo.PRIVATE_FILES)]}, (
+        f"the docstring of {module_name} counts the private files as {sorted(counted)}, "
+        f"and repo.PRIVATE_FILES holds {len(repo.PRIVATE_FILES)}"
+    )

@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 import pytest
@@ -34,22 +34,30 @@ from profile_select_support import (
 
 _FOLDER = "profiles"
 _NO_ACCESS = 0
+# Read and write but no search: the folder can be listed, and nothing in it can be reached.
+_NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
 _UNREADABLE_NEEDLE = "cannot read"
 
 _Iterdir = Callable[[Path], Iterator[Path]]
+_Stat = Callable[..., os.stat_result]
 
 
 @contextmanager
-def _unreadable(folder: Path) -> Iterator[None]:
-    """`folder` with no permission for anyone, restored when the block ends."""
+def _with_mode(folder: Path, mode: int) -> Iterator[None]:
+    """`folder` with the permissions `mode` gives its owner, restored when the block ends."""
     if os.geteuid() == 0:
         pytest.skip("root reads every folder, so no folder is unreadable to it")
     original = stat.S_IMODE(folder.stat().st_mode)
-    folder.chmod(_NO_ACCESS)
+    folder.chmod(mode)
     try:
         yield
     finally:
         folder.chmod(original)
+
+
+def _unreadable(folder: Path) -> AbstractContextManager[None]:
+    """`folder` with no permission for anyone, restored when the block ends."""
+    return _with_mode(folder, _NO_ACCESS)
 
 
 def _names_the_variable_and_the_folder(stderr: str, folder: Path) -> None:
@@ -160,6 +168,102 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses(
 
     assert PROFILES_VARIABLE in message
     assert str(folder) in message
+
+
+# ---------------------------------------------------------------------------
+# a root that the disk lets be listed but not searched
+# ---------------------------------------------------------------------------
+
+_NO_SEARCH_MODES = [
+    pytest.param(_NO_ACCESS, id="mode-000"),
+    pytest.param(_NO_SEARCH, id="mode-600"),
+]
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_profile_list_names_the_folder_when_the_root_cannot_be_searched(
+    tmp_path: Path, mode: int
+) -> None:
+    """With no search permission on the root, `<root>/profiles` cannot be looked up, which is a
+    permission error of `stat` and not an absent folder."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    with _with_mode(root, mode):
+        done = run_module(
+            ["profile-list", "--local-context", "unused"], {PROFILES_VARIABLE: str(root)}
+        )
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
+    assert "Permission denied" in done.stderr
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_profile_resolve_without_a_profile_names_the_folder_when_the_root_cannot_be_searched(
+    tmp_path: Path, mode: int
+) -> None:
+    """The failure for a missing `PROFILE` lists the profiles the root holds, and so looks."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    with _with_mode(root, mode):
+        done = resolve(GD_PROFILES_DIR=str(root))
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
+
+
+def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
+    tmp_path: Path,
+) -> None:
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    root = pushed(profiles_repo(outer, valid_documents(PROFILE)))
+
+    with _unreadable(outer):
+        done = run_module(
+            ["profile-list", "--local-context", "unused"], {PROFILES_VARIABLE: str(root)}
+        )
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root)
+
+
+def _refusing_stat(real: _Stat, refused: Path) -> _Stat:
+    """A `Path.stat` that fails for `refused` as a disk that refuses to look it up does."""
+
+    def stat_of(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == refused:
+            raise PermissionError(13, "Permission denied", str(refused))
+        return real(self, follow_symlinks=follow_symlinks)
+
+    return stat_of
+
+
+def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses_to_look_it_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    folder = root / _FOLDER
+    monkeypatch.setattr(Path, "stat", _refusing_stat(Path.stat, folder))
+
+    try:
+        select_module().resolve(
+            profiles_dir=str(root), profile=PROFILE, engine=None, force=True, runner=FakeGit()
+        )
+    except PermissionError as error:
+        pytest.fail(f"the disk's refusal escaped as {error!r}")
+    except select_module().ProfileSelectError as error:
+        message = str(error)
+    else:
+        pytest.fail("a profile in a folder the disk refuses to look up was resolved")
+
+    assert PROFILES_VARIABLE in message
+    assert str(folder) in message
+    assert _UNREADABLE_NEEDLE in message
+    assert "Permission denied" in message
 
 
 # ---------------------------------------------------------------------------

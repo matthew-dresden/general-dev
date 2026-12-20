@@ -6,8 +6,14 @@ of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each sco
 the managed files that exist, and the opencode toggles of the container's environment. The
 script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs and nothing
 has to be installed in the container. It prints a name for each thing and never a value: it
-reads the user name out of a credential line and the account name out of `hosts.yml` in the
+reads the user part out of a credential line and the account name out of `hosts.yml` in the
 container, and the rest of those files stays there.
+
+A user part is not always a name: a credential line a person or another tool wrote can hold a
+token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
+it is a GitHub user name and holds `UNRECOGNIZED` in the place of any other, before a diff, a
+verify report or a message can print it. The token travels from the container to this process, as
+the push's own values do, and goes no further.
 
 Two things are not a name and are compared instead of read. The Claude provider is found by
 asking the container whether the managed settings are byte for byte the render for the profile's
@@ -31,6 +37,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Protocol
 
+from gd_kit.profile.fields import github_username_problem
 from gd_kit.profile.model import OPENCODE_PROVIDERS, Profile
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, opencode_toggle_name
 from gd_kit.profile.render_aws import AWS_CONFIG_PATH
@@ -52,6 +59,10 @@ ROOT_USER = "root"
 # not the render for the profile's own provider, and a default identity that no account's
 # `[user]` section starts the identity file with. It is not a provider or an account name.
 DIFFERS = "(differs)"
+
+# What a state holds in place of a git account's user part that is not a GitHub user name, which
+# may be a token. It is the name of no account, and every such part is the one entry.
+UNRECOGNIZED = "(unrecognized)"
 
 # The start of a path of the container: an absolute path is that path and any other is relative
 # to the home folder. The first argument of every script that names a file is such a path.
@@ -151,7 +162,8 @@ _READ_SCRIPT = TARGET_PRELUDE + '; cat "$target"'
 _READ_IF_PRESENT_SCRIPT = TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$target"; fi'
 
 # What the collector prints a name for, and the places each name goes.
-_NAME_KINDS = ("file", "secret", "aws-export", "git-account", "gh-account", "opencode")
+_GIT_ACCOUNT = "git-account"
+_NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account", "opencode")
 
 _ROUTE = re.compile(
     rf'^\[includeIf "hasconfig:remote\.\*\.url:https://{re.escape(GITHUB_HOST)}/([^/"]+)/\*\*"\]\n'
@@ -283,11 +295,18 @@ def _parse(output: str) -> tuple[dict[str, list[str]], bool]:
             settings_present = True
         elif kind == "gh-active" and separator:
             continue  # which account is active is a check's to make, and a state has no place
+        elif kind == _GIT_ACCOUNT and separator:
+            found[kind].append(_account_name(name))
         elif kind in _NAME_KINDS and name.strip() and name.isprintable():
             found[kind].append(name)
         else:
             raise _not_a_name()
     return found, settings_present
+
+
+def _account_name(user: str) -> str:
+    """The user part of a credential line when it is a GitHub user name, else `UNRECOGNIZED`."""
+    return user if github_username_problem(user) is None else UNRECOGNIZED
 
 
 def _toggle(line: str) -> tuple[str, str]:

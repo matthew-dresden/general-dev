@@ -85,7 +85,8 @@ Keys:
   `shell.env`. The postcreate warns, never fatally, when a toggle is 1 and its
   key variable (`ZAI_API_KEY` or `OPENROUTER_API_KEY`) is absent from the
   environment, naming the toggle, the secret the profile has to declare, and
-  the `make push-creds` remedy.
+  the `make creds-init PROFILE=<name>` and `make push-creds PROFILE=<name>`
+  remedy.
 
 Limits and modalities:
 
@@ -112,7 +113,8 @@ missing:
   - Credential source, where the value lives: None
   - Toggle or enable step: Ships enabled; disable per user with the jq override
     in
-    [project-setup.local.sh.example](../.devcontainer/project-setup.local.sh.example)
+    [project-setup.local.sh.example](../.devcontainer/project-setup.local.sh.example),
+    run by hand ([the per-user seam](#the-per-user-seam))
 - `context7`
   - What it does: Library and framework documentation search
   - Credential source, where the value lives: The SSM parameter
@@ -161,9 +163,9 @@ missing:
     Calendar, Tasks, Contacts
   - Credential source, where the value lives: The gws CLI's encrypted OAuth
     state at `~/.config/gws`
-  - Toggle or enable step: Ships enabled; restore the state through
-    [project-setup.local.sh](../.devcontainer/project-setup.local.sh.example),
-    or run the gws CLI's browser auth in the container
+  - Toggle or enable step: Ships enabled; restore the state by hand
+    ([the per-user seam](#the-per-user-seam)), or run the gws CLI's browser auth
+    in the container
 
 - SSO and static keys are both supported for the SSM-backed three: the wrappers
   read whatever value the host CLI resolves at the parameter path at spawn time,
@@ -183,8 +185,9 @@ Two MCP servers are deliberately absent from the shipped config:
 - `image-gen`: it requires an image-capable provider key of its own, and no
   profile secret or parameter path ships for it.
 - Adding stripe back is one entry: add one `mcp` entry to the installed config
-  through the per-user jq override (`.mcp.stripe = {...}` in
-  project-setup.local.sh), and its key as a secret of the profile.
+  through a per-user jq override (`.mcp.stripe = {...}`, supplied as [the
+  per-user seam](#the-per-user-seam) describes), and its key as a secret of the
+  profile.
 
 ## The agent harness
 
@@ -250,12 +253,12 @@ and container:
 - The container side reads the pushed AWS fragment's expiry: each `aws-export`
   fragment embeds the session's `Expiration`, and the startup guard compares it
   against the wall clock on every shell start, past expiry exporting nothing and
-  printing `notice: <NAME> expired; refresh with: make push-creds`, the
-  host-side remedy.
+  printing one `notice:` line that names the credential and the host-side
+  refresh command, which takes `PROFILE=<name>`.
 - SSO sessions age and need the chain: a fresh `aws sso login` on the host, then
-  `make push-creds` (plus a rebuild, or `make connect-refresh INSTANCE=<name>`
+  `make push-creds PROFILE=<name>` (plus `make connect-refresh INSTANCE=<name>`
   for a remote engine whose forward the expired session broke) restores the
-  fragment.
+  fragment, with no rebuild.
 - Static keys do not age: a keychain-stored API key or a static SSM parameter
   value resolves the same way at every spawn, with no refresh chain.
 
@@ -268,13 +271,29 @@ Two files, one committed and one not:
   config; it is log-only by default, and its comments are examples, never live
   values.
 - [.devcontainer/project-setup.local.sh](../.devcontainer/project-setup.local.sh.example)
-  is gitignored (create it with `cp .devcontainer/project-setup.local.sh.example
-  .devcontainer/project-setup.local.sh`), and the postcreate sources it in the
-  same environment context after project-setup.sh and after the opencode config
-  is resolved, so everything there overrides provisioning.
-- Both live in the workspace checkout, so they survive the container's lifetime:
-  the local file re-runs on every rebuild, and you can re-run its commands by
-  hand at any time without one.
+  is gitignored, and the postcreate sources it in the same environment context
+  after project-setup.sh and after the opencode config is resolved, when it
+  exists in the container's workspace.
+- No container carries the local file. A container's workspace is a clone of
+  this checkout, a clone holds tracked files only, and `shell.env` is the one
+  gitignored file a build writes into it
+  ([Creating the container](devcontainer.md#creating-the-container)), so a copy
+  of the local file in this checkout stays on this Mac and no build sources it.
+  The example file is a catalog of per-user commands and not something a build
+  reads.
+
+A per-user step reaches a container in one of two ways:
+
+- By hand, for one container: run the command in a shell of that container
+  (`make exec PROFILE=<name>`). It edits the container's own files, so it holds
+  until `make rebuild PROFILE=<name>` or `make clean PROFILE=<name>` replaces
+  the container, and the example file is where to keep the commands to run
+  again.
+- On every build: add the command to `.devcontainer/project-setup.sh`, committed
+  on the branch the build clones. The local engine clones the commits of this
+  checkout whether or not they are pushed, and a remote engine clones origin. A
+  committed command holds no value and no secret, like everything else in this
+  repository.
 
 What the seam is for, with the examples both files carry:
 
@@ -303,17 +322,18 @@ The safety properties, each enforced rather than promised:
 - A key value is never in a file of this repository or of the profile: the
   profile names the secret and the keychain holds the value.
 - Fragments ride `docker exec` stdin at mode 0600, never a command line, and
-  `make verify-container` re-checks the fragment modes inside the container.
+  `make verify-container PROFILE=<name>` re-checks the fragment modes inside the
+  container.
 
-A new operator's path, six commands:
+A new operator's path starts in the profile: a `ZAI_API_KEY` or
+`OPENROUTER_API_KEY` secret and the provider in `opencode.providers`
+([profiles.md](profiles.md#opencode)). The profile flow in
+[environment-setup.md](environment-setup.md) then ends in a container, and four
+commands reach opencode:
 
 ```sh
-make init             # create the two gitignored config files from examples
-                      # (replace the placeholders; add a ZAI_API_KEY and/or an
-                      # OPENROUTER_API_KEY secret per enabled provider)
 make creds-init PROFILE=<name>   # store each keychain secret the profile names
-make local            # point docker and VS Code at the local engine
 make build PROFILE=<name>        # build, run postCreate, push the profile
 make exec PROFILE=<name>         # a shell inside the container
-ocd                   # open opencode
+ocd                              # open opencode
 ```

@@ -3,8 +3,40 @@
 How this workspace's container is defined, provisioned, and supplied with
 secrets, in both local and remote mode.
 
+- A container is made for one profile. [profiles.md](profiles.md) holds what a
+  profile declares and how a target selects one, and
+  [environment-setup.md](environment-setup.md) is the ordered setup from a fresh
+  machine to a running container.
 - Remote-engine operations (tunnel, EC2 reference, troubleshooting) live in
   [`.devcontainer/remote-docker/README.md`](../.devcontainer/remote-docker/README.md).
+
+## One container for each profile
+
+Every target that acts on a container acts on the one the `PROFILE` variable
+names, and the profile names the engine it runs on, so the same command reaches
+a container on this machine's engine or on a remote instance's.
+
+- The container, its workspace volume and its Claude state volume are named for
+  the profile: `general-dev-<name>`, `general-dev-<name>` and
+  `general-dev-<name>-claude`. The project name `general-dev` is pinned, so
+  every machine names them the same.
+- Containers of different profiles run side by side on one engine, each with
+  volumes of its own and each attached to by a VS Code window of its own.
+  `make status` and `make list-containers` list every profile's container, and
+  `make profile-list` adds the profiles that have none.
+- The workspace volume holds a clone of this checkout and is the only copy of
+  whatever in it is not pushed, so the targets that destroy it run [the
+  guard](#guarding-unpushed-work) first, on every engine.
+- The Claude state volume holds the Claude Code login and outlives the
+  container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
+  ([Claude Code](#claude-code)).
+- `make reopen PROFILE=<name>` opens the container's window by the container's
+  name and its engine, never from a local folder.
+- A rebuild and a clean act on one profile, so the container of another profile
+  is untouched. `status`, `start`, `stop`, `restart`, `check` and `clean` also
+  take `ALL=1` in place of `PROFILE`, which acts on every container of this
+  project on every engine, one engine after the other, and `clean` then needs
+  `CONFIRM=destroy`.
 
 ## Definition
 
@@ -21,14 +53,14 @@ secrets, in both local and remote mode.
     volume that is empty and root-owned, and VS Code installs its server as
     `vscode` before any lifecycle hook has run, so nothing inside the container
     can hand those directories over in time.
-  - In local mode that failure was fatal: the extension runs
+  - Without it the failure is fatal: the extension runs
     `devcontainer up --skip-post-create`, then installs the server itself and
     stops at `ln: failed to create symbolic link
     '/home/vscode/.vscode-server/bin/<build>': Permission denied`.
   - Ownership set in the image is what a fresh volume is initialized with, so
     the mount points are writable from the moment the container starts.
-  - Remote mode never hit it, because `make build` runs the whole of
-    `devcontainer up`, postCreate included, before it seeds the server.
+  - A build avoids it, because it runs the whole of `devcontainer up`,
+    postCreate included, before it seeds the server.
   - The second layer installs the AWS session-manager-plugin (see the dedicated
     bullet below).
 - Features: aws-cli, azure-cli, Python 3.14, Node 25, kubectl + helm (minikube
@@ -107,9 +139,9 @@ secrets, in both local and remote mode.
   - It sets no `ZAI_ENABLED` or `OPENROUTER_ENABLED` either. The profile sets
     them, so a container built without one stops provisioning and names
     `make build PROFILE=<name>`.
-  - The label is what the Makefile targets match on, so containers created by
-    `make build` and by VS Code's Clone Repository in Container Volume are
-    discovered identically.
+  - The label is what the Makefile targets match on. A container VS Code makes
+    from this file alone has no profile, so it stops provisioning (above) and no
+    target selects it by profile.
   - `make build PROFILE=<name>` renames the container `general-dev-<name>` in
     the override it lays over the file, and stamps `devcontainer.profile` and
     `devcontainer.profile.ref` beside the project label.
@@ -215,7 +247,7 @@ secrets, in both local and remote mode.
     figures.
   - postCreate verifies the link by running it as the container user, so a
     broken one fails the build instead of every attach.
-- `mounts` puts a volume, `vscode-server-<repo>`, over
+- `mounts` puts a volume, `vscode-server-general-dev`, over
   `/home/vscode/.vscode-server/bin`.
   - VS Code installs its headless server there by piping ~200 MiB from the
     laptop into the container, which crosses the SSM tunnel on the remote
@@ -223,9 +255,9 @@ secrets, in both local and remote mode.
   - The volume outlives the container, so a rebuild finds `bin/<vscode-build>`
     already present, and the extension's check (`test -d`) skips the transfer
     entirely.
-  - It is per project rather than engine-wide, because two containers sharing
-    one server directory would collide on `data/Machine/.devport-<build>` and
-    the connection token.
+  - It is one volume for every profile on an engine, and only `bin/<build>` is
+    on it: the port and token files that would collide between containers are
+    under `data/`, which each container keeps to itself.
   - `configure_vscode_server_dir` in postCreate aborts the build if that path is
     not a mount point, so a config that stopped mounting it cannot go unnoticed,
     and then proves the container user can write it.
@@ -238,8 +270,9 @@ secrets, in both local and remote mode.
     to the remote user's home and `${containerEnv:HOME}` is empty in this image;
     postCreate composes the same path from `/etc/passwd` instead, which is what
     makes the mismatch detectable.
-  - `make clean` keeps it, identified by its mount point rather than its name,
-    so a teardown does not throw away a cache that costs a fetch to rebuild.
+  - `make clean PROFILE=<name>` keeps it, identified by its mount point rather
+    than its name, so a teardown does not throw away a cache that costs a fetch
+    to rebuild, and the other profiles on the engine still use it.
 - `postAttachCommand` also runs `vscode-settings-sync.py`, ahead of the resmon
   hook and sequentially so the two never write the settings file at once.
   - VS Code writes `data/Machine/settings.json` from
@@ -255,7 +288,8 @@ secrets, in both local and remote mode.
     `/workspaces`, since an attached container gives a hook no workspace path,
     and fails when that is not exactly one file; `DEVCONTAINER_CONFIG` names it
     directly.
-- `extensionsCache` is on a second volume, `vscode-extensions-cache-<repo>`.
+- `extensionsCache` is on a second volume, `vscode-extensions-cache-general-dev`,
+  shared by every profile on an engine like the first.
   - Without it VS Code copies the extension packages it has cached on the laptop
     into each new container over the docker connection, 23.4s in and 11.2s
     tarring them back in a measured build, both across the tunnel on the remote
@@ -270,8 +304,8 @@ secrets, in both local and remote mode.
     matches the server build.
   - `DEVCONTAINER_VSCODE_SERVER_VOLUMES` names the directories postCreate
     expects to find mounted.
-- `make reopen` seeds that volume before it opens the window, and
-  `make vscode-server` does it on demand.
+- `make reopen PROFILE=<name>` seeds that volume before it opens the window, and
+  `make vscode-server PROFILE=<name>` does it on demand.
   - The build to fetch is only knowable on the laptop, since VS Code updates
     itself between container builds, so postCreate cannot have seeded what the
     next attach will look for: `code --version` line 2 is the build, the
@@ -416,43 +450,98 @@ secrets, in both local and remote mode.
        broken until someone ran `claude update` by hand.
 
    Claude Code's settings are the profile's provider, not a file postCreate
-   merges. A push writes the template of `claude.provider`,
-   `.devcontainer/claude-providers/<provider>.json`, as the container's managed
-   settings ([Provider templates](profiles.md#provider-templates)), and
-   postCreate writes nothing into `~/.claude/settings.json`.
+   merges: a push writes the provider's template as the container's managed
+   settings ([Claude Code](#claude-code)), and postCreate writes nothing into
+   `~/.claude/settings.json`.
 
-   The `zai` template sets `tui` to `default`, the classic main-screen renderer.
+## Claude Code
 
-   - The value matters less than the key being present: Claude Code offers the
-     flicker-free fullscreen renderer on startup only while `tui` is unset, so
-     declaring it both picks the renderer and retires the prompt and the tip
-     that advertises it.
+The profile's `claude.provider` decides which provider Claude Code calls, and the
+container holds nothing else about it.
 
-   The same template also points Claude Code at the z.ai GLM Coding Plan, the
-   same provider opencode uses.
+- The provider's template, `.devcontainer/claude-providers/<provider>.json`,
+  becomes `/etc/claude-code/managed-settings.json`, with the three variables of
+  a `bedrock` profile added ([Provider
+  templates](profiles.md#provider-templates)). A push writes it, so changing the
+  provider is a push and not a rebuild.
+- Claude's state, its login and its history, is under `CLAUDE_CONFIG_DIR`,
+  `/home/vscode/.claude-state`, which is the mount of the volume
+  `general-dev-<name>-claude` (`devcontainer_config.repo.CLAUDE_STATE_DIR`, one
+  constant for both). The volume is not part of the workspace, so a rebuild
+  keeps it and `make clean PROFILE=<name>` removes it.
+- `anthropic-oauth` has an empty template and no secret. Sign in once from a
+  shell in the container, `make exec PROFILE=<name>`, by running `claude` and
+  then `/login`. The login lives in the Claude volume, so it survives a rebuild.
+- `anthropic-api-key` runs `printenv ANTHROPIC_API_KEY` as its `apiKeyHelper`, so
+  each request takes the key from the variable the hostcreds startup block
+  exports from the profile's secret.
+- `bedrock` signs in with the AWS profile of `claude.bedrock` and the Mac's
+  session behind it, through `aws.export`; the push sets `CLAUDE_CODE_USE_BEDROCK`,
+  `AWS_PROFILE` and `AWS_REGION` in the template's `env`.
+- `zai` and `openrouter` point Claude Code at an Anthropic-compatible GLM
+  endpoint, each with the key of its own secret (`ZAI_API_KEY` or
+  `OPENROUTER_API_KEY`) read through `apiKeyHelper`.
 
-   - `ANTHROPIC_BASE_URL` selects the Anthropic-compatible endpoint.
-   - The `ANTHROPIC_DEFAULT_*_MODEL` entries map Claude Code's model tiers onto
-     GLM models: the Opus tier resolves to `glm-5.3` (flagship) and the Sonnet
-     and Haiku tiers to `glm-5.3-flash`.
-   - The `[1m]` suffix opts each model into the 1M-token context window, which
-     `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sizes to match.
-   - Choosing a model inside Claude Code therefore chooses a GLM model:
-     `/model opus` (or `claude --model opus`) runs the flagship, `/model sonnet`
-     runs Flash, and `/status` shows which one is active.
-   - The key itself is never stored in the file: `apiKeyHelper` runs
-     `printenv ZAI_API_KEY`, so each request pulls the credential from the
-     environment variable the hostcreds startup block exports, and an unset
-     variable fails the request instead of falling back.
+The `zai` and `openrouter` templates set `tui` to `default`, the classic
+main-screen renderer.
+
+- The value matters less than the key being present: Claude Code offers the
+  flicker-free fullscreen renderer on startup only while `tui` is unset, so
+  declaring it both picks the renderer and retires the prompt and the tip that
+  advertises it.
+
+Both templates also map Claude Code's model tiers onto GLM models, the same
+models opencode uses.
+
+- `ANTHROPIC_BASE_URL` selects the Anthropic-compatible endpoint.
+- The `ANTHROPIC_DEFAULT_*_MODEL` entries map Claude Code's model tiers onto
+  GLM models: the Opus tier resolves to `glm-5.3` (flagship) and the Sonnet and
+  Haiku tiers to `glm-5.3-flash`.
+- The `[1m]` suffix opts each model into the 1M-token context window, which
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sizes to match.
+- Choosing a model inside Claude Code therefore chooses a GLM model:
+  `/model opus` (or `claude --model opus`) runs the flagship, `/model sonnet`
+  runs Flash, and `/status` shows which one is active.
+- The key itself is never stored in the file: `apiKeyHelper` runs `printenv`
+  on the secret's name, so each request pulls the credential from the
+  environment variable the hostcreds startup block exports, and an unset
+  variable fails the request instead of falling back.
+
+## Guarding unpushed work
+
+A workspace volume holds a clone, and whatever in it exists nowhere else goes
+when the volume does. A clean and a rebuild therefore run the guard before they
+remove anything, on every engine, and stop when it finds work that is not safe.
+
+- The guard walks every directory under the workspace that holds a `.git` entry,
+  a directory or a gitfile, so each clone under `repos/`, each linked worktree
+  and each submodule counts as a repository.
+- It reports `UNCOMMITTED` for a change `git status` shows, tracked or not and
+  not ignored; `NO_UPSTREAM` for a local branch with no upstream, or whose
+  upstream no longer exists; and `UNPUSHED` for commits that no remote ref
+  holds, on each local branch and on a detached `HEAD`.
+- A finding names the repository and the branch or file names it is about, never
+  what a file holds.
+- Its exit status says which case it is: 0 when everything is pushed, 1 when
+  something is not, and 2 when it could not look (no git, a folder it cannot
+  read, a workspace with no repository). A workspace that could not be inspected
+  is never reported as clean.
+- It runs inside the container, from its source on the standard input of
+  `docker exec`, so what runs is the copy in the checkout that asked and not the
+  one the container was built with. It imports the standard library only.
+- `make check PROFILE=<name>` runs the guard alone, and starts a stopped
+  container to do it. It behaves the same on a local and a remote engine.
+- `make clean PROFILE=<name> FORCE=1`, and a rebuild given `FORCE=1`, skip the
+  guard and say so.
 
 ## Git credentials
 
 Git in the container reaches a git host by two routes. The first is VS Code's
 own forwarding, which works only while a window is attached. The second is the
-credentials `make push-creds` writes into the container, which work whether a
-window is attached or not. Both carry every account you hold on the host, so a
-personal account and a work account that alone can read the work organizations
-both work in the container.
+credentials a push writes into the container (`make push-creds
+PROFILE=<name>`), which work whether a window is attached or not. Both carry
+every account you hold on the host, so a personal account and a work account
+that alone can read the work organizations both work in the container.
 
 ### VS Code's forwarding, while a window is attached
 
@@ -477,15 +566,16 @@ forwards each git credential request to this machine:
   `dev.containers.githubCLILoginWithToken`, off by default, would also log `gh`
   in with this machine's token.
 
-### What `make push-creds` writes, for every account
+### What a push writes, for every account
 
 The container holds no credential of its own until one is pushed to it.
 
 - postCreate sets `credential.helper store` and the SSH→HTTPS URL rewrite in
   `~/.gitconfig`.
-- Pushing is `make push-creds`'s job, a profile's push
-  ([Pushing a profile](profiles.md#pushing-a-profile)). `make build` runs it as
-  its last step and `make up` runs it when the container already exists.
+- Pushing is `make push-creds PROFILE=<name>`'s job, a profile's push
+  ([Pushing a profile](profiles.md#pushing-a-profile)). `make build
+  PROFILE=<name>` runs it as its last step and `make up PROFILE=<name>` runs it
+  when the container already exists.
 - The git half is `devcontainer_config.gitcreds`. It asks this machine's helper,
   through `git credential fill`, for each account the profile names, by name:
   the default account and the account each organization routes to. This
@@ -501,8 +591,8 @@ The container holds no credential of its own until one is pushed to it.
 - The push proves the result before reporting success: `git credential fill`
   for every stored account with `REMOTE_CONTAINERS_IPC` removed, which is how a
   detached process sees git.
-- `make verify-container` repeats that check on demand, on either engine, with
-  the rest of what the profile declares.
+- `make verify-container PROFILE=<name>` repeats that check on demand, on either
+  engine, with the rest of what the profile declares.
 - A remote engine's first clone asks this machine for the credential by the
   whole origin URL, so the username rule for origin's organization picks the
   account.
@@ -529,23 +619,12 @@ with it.
   - Personal repository: `store`
   - Work organization repository: `store`
 - Container rebuilt
-  - Personal repository: `make build` pushes again
-  - Work organization repository: `make build` pushes again
+  - Personal repository: the build pushes again
+  - Work organization repository: the build pushes again
 
 A credential that is revoked or rotated on this machine stays stale in the
-container until `make push-creds` runs again, or until an attached window
-refreshes it through git's own `approve` step.
-
-This mechanism replaced `GIT_AUTH_METHOD` / `GIT_TOKEN` / ssh-key handling
-driven by `shell.env`, which had two problems.
-
-- The token had to be rotated by hand.
-- `configure_git_token` wrote `~/.netrc` while configuring the `store` helper,
-  which reads only `~/.git-credentials`, so it authenticated nothing even when
-  the token was current.
-- Neither failure was visible while VS Code was attached, because the extension
-  forwards the host's credentials; it surfaced only when an agent tried to push
-  from a detached session.
+container until `make push-creds PROFILE=<name>` runs again, or until an
+attached window refreshes it through git's own `approve` step.
 
 ## Git hooks
 
@@ -717,8 +796,8 @@ same bypass.
 ## Creating the container
 
 `make build PROFILE=<name>` builds the container the same way on every engine,
-local or remote, and `make rebuild` is `make clean` followed by it. It runs, in
-this order:
+local or remote, and `make rebuild PROFILE=<name>` is `make clean
+PROFILE=<name>` followed by it. It runs, in this order:
 
 1. The checks. The profile must be saved (a profile folder with uncommitted
    changes or unpushed commits is refused, as
@@ -748,9 +827,10 @@ this order:
 3. The volume `general-dev-<name>-claude`, which holds Claude's state. It is
    created with the label `devcontainer.persist=claude` when it does not exist,
    handed to `vscode` on every build, and kept when it does exist. The label
-   marks state that outlives the container: `make rebuild` removes the
-   workspace volume and keeps every volume that carries it, and `make clean`
-   removes both and lists the labeled volume in what it removed.
+   marks state that outlives the container: a rebuild removes the workspace
+   volume and keeps every volume that carries it, and `make clean
+   PROFILE=<name>` removes both and lists the labeled volume in what it removed.
+   Both run the [unpushed-work guard](#guarding-unpushed-work) first.
 4. The override config, generated by
    `python3 -m devcontainer_config.cli profile-override`, which reads the
    resolved `devcontainer.json` on standard input and prints the override.
@@ -785,19 +865,19 @@ What the override holds:
 The project name is pinned to `general-dev` on every engine and cannot be
 changed from the environment. A checkout whose folder is not called
 `general-dev` therefore reads `/devcontainer/general-dev` as its Parameter Store
-prefix on an EC2 engine, where it used to read the folder's name.
+prefix on an EC2 engine, whatever the folder is called.
 
 The config is read from this machine while the checkout comes from commits, so
 the build refuses to run when `.devcontainer` has uncommitted changes, otherwise
 the container would not contain the config that built it. `FORCE=1` overrides.
 
-The build ends at the profile push step. That step does not push a profile's
-credentials yet: it says so and names `make push-creds PROFILE=<name>`, which
-puts them in the container (see the Secrets model section below). A credential
-that fails to resolve therefore fails that command and not the build.
+The build ends at the profile push step, which puts the profile's credentials
+in the container (see the Secrets model section below) and prints `the profile
+is in the container`. A credential that fails to resolve fails that step, so the
+build exits non-zero with the container up and the profile not in it.
 
-- Fix the credential (`make creds-init` names what is missing), and run
-  `make push-creds PROFILE=<name>`; no rebuild is needed.
+- Fix the credential (`make creds-init PROFILE=<name>` stores what is missing),
+  and run `make push-creds PROFILE=<name>`; no rebuild is needed.
 - `make verify-container PROFILE=<name>` re-checks the pushed state inside the
   container at any time, on either engine.
 
@@ -972,12 +1052,13 @@ substituted from `config.env` and the instance's per-instance id store.
   certificate material, and returns once all of that is confirmed.
 - A child that dies first or never announces surfaces with its log tail, and
   nothing is retried behind a failure.
-- The forward stays open after the command returns, so a subsequent `make build`
-  reaches the `tcp://` context directly; the lifecycle targets manage it
-  afterwards: `make connect-status` (per instance or `ALL=1`),
-  `make connect-stop` (SIGINT first, then the port-closed verification),
-  `make connect-refresh` (re-runs the recorded command, for an expired SSO
-  session or a dropped tunnel) and `make connect-list`.
+- The forward stays open after the command returns, so a subsequent `make build
+  PROFILE=<name>` of a profile on that instance reaches the `tcp://` context
+  directly; the lifecycle targets manage it afterwards: `make connect-status`
+  (per instance or `ALL=1`), `make connect-stop` (SIGINT first, then the
+  port-closed verification), `make connect-refresh` (re-runs the recorded
+  command, for an expired SSO session or a dropped tunnel) and
+  `make connect-list`.
 - `--certs-root` defaults to `certs.DEFAULT_CERTS_ROOT`, the same `<certs-root>`
   root `make cert-status` and the certificate material above use, and only needs
   overriding for a test fixture or an alternate checkout layout.
@@ -1124,9 +1205,9 @@ Google IAP TCP tunnel in place of the tunnel machinery the other kinds own.
 
 Two halves, deliberately separate.
 
-- Configuration, meaning `shell.env`, is per-developer
-  setup with no credential in it, published to Parameter Store so a fresh remote
-  clone-in-volume can bootstrap itself.
+- Configuration, meaning `shell.env`, is per-developer setup with no credential
+  in it, published to Parameter Store so a remote container's fresh volume can
+  bootstrap itself.
 - Credentials never touch Parameter Store at all: each one is resolved on the
   developer's machine, from a source only that machine holds, and pushed over
   the active docker context straight into the container.
@@ -1145,10 +1226,11 @@ flowchart LR
     startup["shell startup block\nexports each named variable"]
   end
 
-  profile -- "make creds-init stores\nwhat it names" --> keychain
+  profile -- "make creds-init PROFILE=<name>\nstores what it names" --> keychain
   profile --> gitcred
   profile --> sso
-  keychain & gitcred & sso -- "`make push-creds: resolve on the laptop,
+  keychain & gitcred & sso -- "`make push-creds PROFILE=<name>:
+      resolve on the laptop,
       pipe over docker stdin
       (never on a command line)`" --> frag
   frag --> startup
@@ -1175,7 +1257,8 @@ shell.env in the container volume
 
 - Local mode: files exist on disk (created by `make init`); the SSM path is
   never attempted.
-- Remote mode: a fresh clone-in-volume has no gitignored files.
+- Remote mode: a remote build clones origin into the volume, so it has no
+  gitignored files.
   - The wrapper detects EC2 instance credentials via IMDSv2 (instance launched
     with hop-limit 2 so containers can reach them) and fetches
     `${DEVCONTAINER_SSM_PREFIX:-/devcontainer/<workspace-basename>}/shell.env`
@@ -1234,7 +1317,7 @@ keychain / git credential fill /
 aws configure export-credentials
 resolved only on the host
     │
-    │  make push-creds (host)
+    │  make push-creds PROFILE=<name> (host)
     ▼
 one <NAME>.env fragment per credential at mode 0600, piped over
 docker exec stdin, never on an argument
@@ -1248,10 +1331,10 @@ every fragment
 - The `secrets` of the profile name each credential; the values themselves live
   only in the macOS keychain, git's own credential helper and the developer's
   AWS SSO session.
-  - The container resolves nothing: `make push-creds`, which `make build` runs
-    as its last step and `make up` runs for a container that exists, resolves
-    every value on the host and writes one `<NAME>.env` fragment per credential
-    into the container's `~/.hostcreds/`.
+  - The container resolves nothing: `make push-creds PROFILE=<name>`, which a
+    build runs as its last step and `make up PROFILE=<name>` runs for a
+    container that exists, resolves every value on the host and writes one
+    `<NAME>.env` fragment per credential into the container's `~/.hostcreds/`.
   - Any value that cannot be resolved aborts the push before it writes anything,
     so a container never ships a subset of the profile.
 - The push rides the active docker context, so it is identical on either engine:
@@ -1265,15 +1348,16 @@ every fragment
     credential under its secret name.
   - An `aws.export` session exports the three standard AWS variables plus the
     raw document under `AWS_EXPORT_<PROFILE>` (see environment-files.md), and
-    past its expiry prints one notice line on stderr naming `make push-creds`
-    and exports nothing.
+    past its expiry prints one notice line on stderr, `notice: <NAME> expired;
+    refresh with:` and the push command (which needs the `PROFILE=<name>` the
+    notice leaves out), and exports nothing.
 - A rebuild wipes the credentials by design: `~/.hostcreds` lives in the
   container's own filesystem, not a volume, so a rebuilt container starts with
   none; the build that created it has already pushed a fresh set as its last
   step.
-  - `make verify-container` re-checks inside the container each item the profile
-    declares, and names what the container holds that the profile does not
-    ([Verifying](profiles.md#verifying)), on either engine.
+  - `make verify-container PROFILE=<name>` re-checks inside the container each
+    item the profile declares, and names what the container holds that the
+    profile does not ([Verifying](profiles.md#verifying)), on either engine.
 
 The full reference (credential names, keychain items, the scanner integration)
 is `docs/environment-files.md`'s "Host credentials (hostcreds)" section; the

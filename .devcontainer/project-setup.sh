@@ -5,11 +5,13 @@ set -euo pipefail
 log_info "Running project-specific setup..."
 
 # This script is the per-project seam the postcreate runs after provisioning.
-# Everything below is commented: log-only by default, and every example here
-# has its durable home in .devcontainer/project-setup.local.sh.example, the
-# gitignored per-user file the postcreate sources in this same environment
-# context after this script -- put overrides there, never in this committed
-# file.
+# Everything below is commented: log-only by default. A command added here runs
+# on every build of a checkout that commits it, so it holds no value and no
+# secret. The per-user catalog of the same examples is
+# .devcontainer/project-setup.local.sh.example. A container's workspace is a
+# clone and carries no gitignored file, so no build reads that file: run its
+# commands by hand in the container (make exec PROFILE=<name>), or commit the
+# ones every build needs here.
 #
 # Per-user overrides this seam supports, with the shape each takes:
 #
@@ -32,8 +34,8 @@ log_info "Running project-specific setup..."
 #
 # - Provider API keys: do NOT set them here. Keys reach opencode only through
 #   the {env:...} interpolations the shipped config carries, and the
-#   hostcreds startup block exports the values; add the key to the profile's
-#   secrets instead and run 'make creds-init PROFILE=<name>' /
+#   hostcreds startup block exports the values; add the key to the "secrets"
+#   section of the profile instead and run 'make creds-init PROFILE=<name>' /
 #   'make push-creds PROFILE=<name>'. See project-setup.local.sh.example.
 #
 # - gws state restore: the gws CLI keeps its OAuth refresh token in

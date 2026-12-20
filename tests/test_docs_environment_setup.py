@@ -4,11 +4,14 @@
 The runbook's contract with its reader is that its quoted output is what the
 tools actually print: `make init`'s per-file `created` / `already exists, left
 untouched` / `[DONE] no placeholders left` lines, `creds-init`'s
-`stored: <names>` / `already present: <names>` summary, the build's
-`the profile is in the container` and `container is up`, and the fragment
-renderer's `notice: <NAME> expired; refresh with: make push-creds`. Each of
-those quotes is produced by a printf, an f-string, or a recipe line in this
+`stored: <names>` / `already present: <names>` summary, `profile-init`'s
+`created <path>, a copy of the profile <name>` line and the title of the pull
+request it names, `profile-validate`'s `READY` / `MISSING` / `approved` lines,
+the build's `the profile is in the container` and `container is up`, and the
+fragment renderer's `notice: <NAME> expired; refresh with:`. Each of those
+quotes is produced by a printf, an f-string, or a recipe line in this
 repository -- in the root `Makefile`, `devcontainer_config.cli`,
+`devcontainer_config.profile_init`, `devcontainer_config.profile_ready`,
 `devcontainer_config.hostcreds`, or `.devcontainer/remote-docker/container.sh`
 -- and none of those producers knows the runbook exists. A quiet edit on either
 side (rewording a printf, re-quoting a line from memory) would leave the
@@ -18,8 +21,9 @@ the producing source -- so a drift in either direction fails the assertion that
 names the claim.
 
 The same two-sided discipline pins the runbook's exact identifiers: every
-`make <target>` it names must exist as a target in the root Makefile; the two
-gitignored files its step 2 lists must be exactly the `PRIVATE_FILES` the
+`make <target>` it names must exist as a target in the root Makefile; its steps
+are numbered one to fourteen with no gap; the two gitignored files its step 2
+lists must be exactly the `PRIVATE_FILES` the
 `init` recipe iterates; the flag documentation (`--stdin`, `CREDS_INIT_ARGS`)
 must exist in both the runbook and the `cli.py`/Makefile declarations; the
 keychain service convention `devcontainer/<project>/<NAME>` must be what
@@ -30,7 +34,7 @@ it states must match the rules a profile enforces; every relative link and
 named sibling section it references must resolve to a real file and heading;
 and the expiry notice its troubleshooting section quotes must be a verbatim
 substring of the fragment `render_env_fragment` renders for a synthetic
-aws-export credential.
+aws-export credential, with the command the runbook says it leaves out.
 
 One observation from writing these pins, recorded here rather than papered
 over: the runbook spells the automation flag with a concrete name
@@ -59,7 +63,8 @@ from pathlib import Path
 
 import pytest
 from conftest import _makefile_text
-from devcontainer_config import hostcreds, repo
+from devcontainer_config import hostcreds, profile_init, profile_ready, repo
+from gd_kit.profile.cli import approval
 from gitignore_check import repo_root
 from markdown_blocks import collapse
 from profile_push_support import profile_of
@@ -68,6 +73,9 @@ _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
 _HOSTCREDS_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/hostcreds.py"
 _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
+_PROFILE_READY_RELATIVE_PATH = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_ready.py"
+)
 
 # The runbook sections whose own text carries the claims pinned below.
 # Scoping a needle to its section (the technique
@@ -76,9 +84,12 @@ _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
 # that section's quote.
 _PRIVATE_FILES_SECTION_HEADING = "## 2. Create the private files"
 _FILL_SECTION_HEADING = "## 3. Fill the two configuration files"
-_SECRETS_SECTION_HEADING = "## 4. Declare the secrets in the profile"
-_STORE_SECTION_HEADING = "## 5. Store the keychain items"
-_BUILD_SECTION_HEADING = "## 8. Build the container"
+_PROFILE_SECTION_HEADING = "## 6. Create the profile"
+_SECRETS_SECTION_HEADING = "## 7. Declare the secrets in the profile"
+_STORE_SECTION_HEADING = "## 8. Store the keychain items"
+_VALIDATE_SECTION_HEADING = "## 9. Check this Mac"
+_SAVE_SECTION_HEADING = "## 10. Save the profile"
+_BUILD_SECTION_HEADING = "## 11. Build the container"
 _TROUBLESHOOTING_SECTION_HEADING = "## Troubleshooting"
 
 # Every `make <target>` the runbook names must resolve to a target in the
@@ -148,7 +159,7 @@ _FLAG_LOCATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("CREDS_INIT_ARGS", (_RUNBOOK_KEY, _MAKEFILE_KEY)),
 )
 
-# The build-output lines the runbook's step 8 tells the reader to expect,
+# The build-output lines the runbook's step 11 tells the reader to expect,
 # each with the substring `container.sh` must carry.
 _BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str], ...] = (
     (
@@ -159,14 +170,34 @@ _BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str], ...] = (
     ("container_is_up", "container is up", "container is up"),
 )
 
+# The steps the runbook numbers, in order: the numbered headings must run from
+# one to this count with no gap and no repeat.
+_RUNBOOK_STEP_COUNT = 14
+
+# The credential name the expiry-notice tests render a fragment for.
+_EXPIRING_CREDENTIAL_NAME = "EXAMPLE_SESSION"
+
+# The command-line fixes `profile-validate` names for what this Mac lacks, which step 9
+# repeats; each must be in the source that composes the `MISSING` line.
+_VALIDATE_FIXES: tuple[str, ...] = (
+    "make creds-init PROFILE={profile}",
+    "gh auth login --hostname {host}",
+    "aws sso login --profile {profile}",
+)
+
 # The runbook's statement of the default keychain service, with the same
 # placeholders its own prose defines (`<project>` is the project name,
 # `general-dev`, `<NAME>` the credential name).
 _KEYCHAIN_SERVICE_TEMPLATE = "devcontainer/<project>/<NAME>"
 
 # The expiry notice the troubleshooting section quotes, `<NAME>` being the
-# credential's secret name.
-_EXPIRY_NOTICE_TEMPLATE = "notice: <NAME> expired; refresh with: make push-creds"
+# credential's secret name. The notice goes on to name a command, which the
+# runbook gives as the push command, so the quote stops at the colon.
+_EXPIRY_NOTICE_TEMPLATE = "notice: <NAME> expired; refresh with:"
+
+# What the troubleshooting section says of that command, which the fragment
+# renders without the profile `make push-creds` needs.
+_EXPIRY_NOTICE_OMISSION = "The notice leaves out the `PROFILE=<name>` the command needs."
 
 # The keychain-resolution abort the troubleshooting section quotes.
 _KEYCHAIN_ABORT_TEMPLATE = "cannot resolve <NAME> from the keychain source"
@@ -291,6 +322,30 @@ def _makefile_private_files() -> set[str]:
     return names
 
 
+def _rendered_expiring_fragment(name: str) -> str:
+    """The fragment `render_env_fragment` renders for a synthetic expiring aws-export credential.
+
+    The document is plainly non-secret and its expiry is generated at runtime, so the guard that
+    prints the notice is the code path under test and no value is a credential.
+    """
+    spec = hostcreds.CredentialSpec(
+        name=name,
+        source=hostcreds.SOURCE_AWS_EXPORT,
+        labels={hostcreds.AWS_PROFILE_LABEL: "example-dev"},
+    )
+    expires_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    document = json.dumps(
+        {
+            hostcreds.AWS_ACCESS_KEY_FIELD: "example-access-key-id",
+            hostcreds.AWS_SECRET_KEY_FIELD: "example-secret-access-key",
+            hostcreds.AWS_SESSION_TOKEN_FIELD: "example-session-token",
+            hostcreds.AWS_EXPIRATION_FIELD: expires_at,
+        }
+    )
+    credential = hostcreds.ResolvedCredential(spec=spec, value=document, expires_at=expires_at)
+    return hostcreds.render_env_fragment(credential)
+
+
 def test_runbook_make_targets_exist_in_the_makefile() -> None:
     """Every `make <target>` the runbook names must be a real Makefile target.
 
@@ -347,7 +402,7 @@ def test_creds_init_output_claims_quoted_in_the_runbook_appear_in_cli_source(
     """The summary lines the runbook quotes from `creds-init` are what cli prints.
 
     `_run_creds_init` prints `stored: ...` / `already present: ...` as the
-    f-strings pinned here; the runbook's step 5 verify line quotes the same
+    f-strings pinned here; the runbook's step 8 verify line quotes the same
     prefixes. Either side reworded alone fails this by name.
     """
     section = _section_text_normalized(_STORE_SECTION_HEADING)
@@ -432,7 +487,7 @@ def test_flag_documentation_appears_in_runbook_and_producing_source(
     """Each documented flag must exist in the runbook and its declaring source.
 
     A flag the CLI renames or drops strands the runbook's verify command
-    (step 5 names `--stdin` through `CREDS_INIT_ARGS`) with no working
+    (step 8 names `--stdin` through `CREDS_INIT_ARGS`) with no working
     spelling, and a runbook that stops
     naming a flag the Makefile still passes through leaves the automation
     path undocumented.
@@ -605,28 +660,39 @@ def test_expiry_notice_quoted_in_troubleshooting_matches_render_env_fragment() -
         f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section no longer "
         f"quotes the expiry notice {_EXPIRY_NOTICE_TEMPLATE!r}."
     )
-    name = "EXAMPLE_SESSION"
-    spec = hostcreds.CredentialSpec(
-        name=name,
-        source=hostcreds.SOURCE_AWS_EXPORT,
-        labels={hostcreds.AWS_PROFILE_LABEL: "example-dev"},
-    )
-    expires_at = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    document = json.dumps(
-        {
-            hostcreds.AWS_ACCESS_KEY_FIELD: "example-access-key-id",
-            hostcreds.AWS_SECRET_KEY_FIELD: "example-secret-access-key",
-            hostcreds.AWS_SESSION_TOKEN_FIELD: "example-session-token",
-            hostcreds.AWS_EXPIRATION_FIELD: expires_at,
-        }
-    )
-    credential = hostcreds.ResolvedCredential(spec=spec, value=document, expires_at=expires_at)
-    rendered = hostcreds.render_env_fragment(credential)
-    expected_notice = _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", name)
+    rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
+    expected_notice = _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", _EXPIRING_CREDENTIAL_NAME)
     assert expected_notice in rendered, (
         f"render_env_fragment no longer emits {expected_notice!r}; the runbook's "
         "troubleshooting section quotes that notice verbatim as the symptom of an expired "
         f"AWS credential. Rendered fragment read: {rendered!r}."
+    )
+
+
+def test_expiry_notice_names_no_profile_as_the_runbook_says() -> None:
+    """The troubleshooting section says the notice leaves out the profile, and it does.
+
+    The fragment's notice ends in the push command, and `make push-creds` needs a
+    `PROFILE=<name>` the fragment, which a container renders without knowing
+    which profile built it, cannot name. The runbook tells the reader so rather
+    than quoting a command that fails as written. When the notice learns to name
+    the profile this fails on the line that says it does not, and the sentence
+    goes with the change.
+    """
+    section = _section_text_normalized(_TROUBLESHOOTING_SECTION_HEADING)
+    assert _EXPIRY_NOTICE_OMISSION in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section no longer "
+        f"says {_EXPIRY_NOTICE_OMISSION!r}."
+    )
+    rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
+    expected_prefix = _EXPIRY_NOTICE_TEMPLATE.replace("<NAME>", _EXPIRING_CREDENTIAL_NAME)
+    notice_lines = [line for line in rendered.splitlines() if expected_prefix in line]
+    assert notice_lines, (
+        f"no line of the rendered fragment holds {expected_prefix!r}: {rendered!r}."
+    )
+    assert all("PROFILE=" not in line for line in notice_lines), (
+        f"the expiry notice now names a profile: {notice_lines!r}. The runbook says "
+        f"{_EXPIRY_NOTICE_OMISSION!r}; update its troubleshooting section."
     )
 
 
@@ -638,10 +704,10 @@ def test_expiry_notice_quoted_in_troubleshooting_matches_render_env_fragment() -
 def test_build_output_claims_quoted_in_the_runbook_appear_in_container_sh(
     claim_id: str, runbook_needle: str, container_sh_needle: str
 ) -> None:
-    """Step 8's verify quotes (`the profile is in the container`, `container is up`) print.
+    """Step 11's verify quotes (`the profile is in the container`, `container is up`) print.
 
     The build's success output lives in `container.sh`, one refactor away
-    from disagreeing with the runbook's step 8 verify line; both sides are
+    from disagreeing with the runbook's step 11 verify line; both sides are
     read here so the drift fails whichever file moved.
     """
     section = _section_text_normalized(_BUILD_SECTION_HEADING)
@@ -652,7 +718,7 @@ def test_build_output_claims_quoted_in_the_runbook_appear_in_container_sh(
     source = _container_sh_text()
     assert container_sh_needle in source, (
         f"{_CONTAINER_SH_RELATIVE_PATH} no longer prints {container_sh_needle!r}, which "
-        f"the runbook's step 8 verify line tells the reader to expect (claim {claim_id!r})."
+        f"the runbook's step 11 verify line tells the reader to expect (claim {claim_id!r})."
     )
 
 
@@ -710,3 +776,78 @@ def test_credential_name_and_reserved_name_claims_match_hostcreds() -> None:
         f"the runbook's reserved-name list {sorted(documented_reserved)!r} differs from "
         f"the set a profile enforces {sorted(enforced_reserved)!r}."
     )
+
+
+def test_runbook_steps_are_numbered_one_to_the_last_with_no_gap() -> None:
+    """The numbered `## N.` headings run from 1 to the step count, in order.
+
+    Prose and the section pins above name steps by number ("step 7", "step 11"),
+    so a step inserted, dropped or renumbered on one side alone would leave
+    every such reference pointing at the wrong section.
+    """
+    numbers = [int(n) for n in re.findall(r"^## (\d+)\. ", _runbook_text(), re.MULTILINE)]
+    assert numbers == list(range(1, _RUNBOOK_STEP_COUNT + 1)), (
+        f"{_RUNBOOK_RELATIVE_PATH} numbers its steps {numbers!r}, not 1 to {_RUNBOOK_STEP_COUNT} "
+        "in order."
+    )
+
+
+def test_profile_init_output_and_title_quoted_in_the_runbook_are_what_it_prints() -> None:
+    """Step 6 quotes `profile-init`'s output and step 10 the title its `next:` line names.
+
+    The lines are built by `Created.lines()`, so the quote is proved against the
+    producer given placeholders, and the pull request title is the producer's own
+    `PULL_REQUEST_TITLE` template with `<name>` filled in. A reword of either the
+    printed line or the runbook's quote fails the side that drifted.
+    """
+    created = profile_init.Created(name="<name>", source="<existing>", path=Path("<path>"))
+    printed, next_step = created.lines()
+    quoted = "created <path>, a copy of the profile <existing>"
+    assert printed == quoted, f"profile-init prints {printed!r}, not the runbook's {quoted!r}."
+    assert quoted in _section_text_normalized(_PROFILE_SECTION_HEADING), (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_PROFILE_SECTION_HEADING!r} section no longer quotes "
+        f"{quoted!r}."
+    )
+    title = profile_init.PULL_REQUEST_TITLE.format(name="<name>")
+    assert title in next_step, f"profile-init's next step no longer names the title {title!r}."
+    assert title in _section_text_normalized(_SAVE_SECTION_HEADING), (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_SAVE_SECTION_HEADING!r} section no longer names the "
+        f"pull request title {title!r}."
+    )
+
+
+def test_profile_validate_lines_quoted_in_the_runbook_are_what_it_prints() -> None:
+    """Step 9 quotes the `READY`, `MISSING` and `approved` lines and the fixes it names.
+
+    The first two are composed by `profile_ready.Readiness` and `Missing`, the
+    third by the `approval` helper `profile-validate` prints last; each is proved
+    against its producer given placeholders. The three fixes the section repeats
+    are in the source that composes the `MISSING` line, so a fix reworded there
+    leaves the runbook's remedy stale and fails here.
+    """
+    missing = profile_ready.Missing(item="<item>", problem="<problem>", fix="<command>")
+    readiness = profile_ready.Readiness(ready=("<item>",), missing=(missing,))
+    printed = {
+        "READY <item>": readiness.ready_lines(),
+        "MISSING <item>: <problem>. Fix: <command>": readiness.missing_lines(),
+        "approved: <name>": (approval(profile_of()).replace(profile_of().name, "<name>"),),
+    }
+    section = _section_text_normalized(_VALIDATE_SECTION_HEADING)
+    for quote, lines in printed.items():
+        assert lines == (quote,), f"the producer prints {lines!r}, not the quoted {quote!r}."
+        assert quote in section, (
+            f"{_RUNBOOK_RELATIVE_PATH}'s {_VALIDATE_SECTION_HEADING!r} section no longer quotes "
+            f"{quote!r}."
+        )
+    source = _read_repo_text(_PROFILE_READY_RELATIVE_PATH)
+    for fix in _VALIDATE_FIXES:
+        assert fix in source, f"{_PROFILE_READY_RELATIVE_PATH} no longer composes the fix {fix!r}."
+    for documented in (
+        "make creds-init PROFILE=<name>",
+        "gh auth login --hostname github.com",
+        "aws sso login --profile <aws-profile>",
+    ):
+        assert documented in section, (
+            f"{_RUNBOOK_RELATIVE_PATH}'s {_VALIDATE_SECTION_HEADING!r} section no longer names "
+            f"the fix {documented!r}."
+        )

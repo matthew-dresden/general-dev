@@ -903,7 +903,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    container of the profile exists, the volume is kept, since docker does not
    remove a volume a container mounts, and the run names
    `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
-   whether a container exists, the volume is left as it is and the run says so.
+   whether a container exists, the volume is left as it is and the run says so,
+   naming `make rebuild PROFILE=<name>` for a container that exists and
+   `make rebuild PROFILE=<name> FORCE=1` for none, which a plain rebuild refuses.
    When the removal itself fails, the run names the `docker volume rm` that
    removes the volume. A volume that is there when the build goes to create it is
    refused and never removed.

@@ -64,7 +64,9 @@ trap rdc_exit_cleanup EXIT
 # mounts, so the volume is kept and the run says which command replaces both. With no container the
 # volume is a seed nothing uses, which the retry a failure names would be refused for (a build
 # refuses a volume that exists), so it is removed, so that the retry is not. When the engine cannot
-# say whether a container exists nothing is taken for gone. The run says what became of the volume,
+# say whether a container exists nothing is taken for gone, and the run names the command for each
+# answer it may give (a rebuild of a container that exists, a forced one for a volume nothing
+# mounts, which a plain rebuild refuses). The run says what became of the volume,
 # and when the removal itself failed, which command removes it: a volume still there is never
 # reported as gone.
 rdc_settle_unfinished_volume() {
@@ -72,7 +74,9 @@ rdc_settle_unfinished_volume() {
   RDC_UNFINISHED_VOLUME=""
   if ! holders="$(rdc_ps_via docker -aq)"; then
     printf '%s[ERROR]%s could not tell whether a container of profile %s exists, so volume %s was left as it is\n' "$RD_RED" "$RD_RESET" "'${PROFILE:-<none>}'" "$volume" >&2
-    printf '        docker said why above. Once the engine answers:  %s%s%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
+    printf '        docker said why above. Once the engine answers, the command that works depends on what it holds:\n' >&2
+    printf '          a container of the profile exists:  %s%s%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
+    printf '          none exists (the volume is a seed this build made):  %s%s FORCE=1%s\n' "$RD_BOLD" "$(rdc_make rebuild)" "$RD_RESET" >&2
     return 0
   fi
   if [ -n "$holders" ]; then

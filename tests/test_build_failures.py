@@ -18,10 +18,12 @@ order. No engine is reached.
 from __future__ import annotations
 
 import os
+import uuid
 from pathlib import Path
 
 import pytest
-from build_support import CLAUDE_VOLUME, WORKSPACE_VOLUME, Build, engine_changes
+from build_support import CLAUDE_VOLUME, PROFILE, WORKSPACE_VOLUME, Build, engine_changes
+from superseded_terms import hits_in
 
 
 def _up_calls(build: Build) -> list[str]:
@@ -147,3 +149,55 @@ def test_a_seed_that_fails_removes_its_volume_and_says_it_did(tmp_path: Path, st
     assert _removals_of(build) == [WORKSPACE_VOLUME]
     assert f"{WORKSPACE_VOLUME} was removed" in done.stdout + done.stderr
     assert "could not be removed" not in done.stdout + done.stderr
+
+
+# ---------------------------------------------------------------------------
+# D20. a .devcontainer with changes names its paths and each remedy, whatever they are
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        pytest.param(("left.json", "left-too.map"), id="two files an earlier release made"),
+        pytest.param(("has a space.txt", "nested/inside.txt"), id="a space and a folder"),
+    ],
+)
+def test_a_build_refused_for_untracked_files_lists_them_and_offers_commit_delete_and_force(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    build = Build(tmp_path)
+    sentinel = uuid.uuid4().hex
+    for name in names:
+        path = build.root / ".devcontainer" / f"{sentinel}-{name}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+
+    refused = build.make("build")
+
+    assert refused.returncode != 0
+    assert ".devcontainer has uncommitted changes" in refused.stderr, refused.stderr
+    for name in names:
+        assert f"{sentinel}-{name.split('/')[0]}" in refused.stderr, (
+            f"the path git reports is printed as it is: {name}"
+        )
+    text = refused.stderr
+    assert "commit" in text and "delete" in text, "both remedies are offered"
+    assert f"make build PROFILE={PROFILE} FORCE=1" in text
+    assert text.index("commit") < text.index("FORCE=1") and text.index("delete") < text.index(
+        "FORCE=1"
+    ), "the deliberate build is the last resort, after the two that leave the config as it is"
+    assert hits_in(text) == [], "the message names nothing a profile superseded"
+    assert engine_changes(build.kit) == [], "the refusal came before anything was made"
+
+
+def test_deleting_what_the_refusal_listed_lets_the_build_through(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    leftover = build.root / ".devcontainer" / f"left-{uuid.uuid4().hex}.json"
+    leftover.write_text("{}\n", encoding="utf-8")
+    assert build.make("build").returncode != 0
+
+    leftover.unlink()
+    built = build.make("build")
+
+    assert built.returncode == 0, built.stderr[-600:]

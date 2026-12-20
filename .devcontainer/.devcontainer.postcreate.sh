@@ -475,7 +475,7 @@ notify_opencode_mcp_credentials() {
       as_container_user "PATH='${DEVCONTAINER_EXTRA_PATH}:${USER_BIN}:${PATH}' \
         aws ssm get-parameter --region '${AWS_REGION}' --name '${params[$i]}' \
         --query Parameter.Name --output text" > /dev/null 2>&1 \
-        || WARNINGS+=("the ${mcps[$i]} MCP's credential source is absent: the parameter ${params[$i]} is not readable in ${AWS_REGION} (the read is SSO-gated). Enable step: run 'aws sso login' on the host, then 'make push-creds', and rebuild.")
+        || WARNINGS+=("the ${mcps[$i]} MCP's credential source is absent: the parameter ${params[$i]} is not readable in ${AWS_REGION} (the read is SSO-gated). Enable step: run 'aws sso login' on the host, then 'make push-creds PROFILE=<name>', and rebuild.")
     done
   else
     WARNINGS+=("the github, azure-devops and context7 MCPs' credential sources could not be probed: the aws CLI or AWS_REGION is unavailable in this build. Enable step: set AWS_REGION in shell.env and rebuild.")

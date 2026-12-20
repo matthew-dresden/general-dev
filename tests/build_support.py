@@ -180,13 +180,14 @@ def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = No
     kit.devcontainer.keep_file_after("--override-config")
 
 
-def make_in(
+def make_invocation(
     kit: StubKit, root: Path, *arguments: str, **env: str
-) -> subprocess.CompletedProcess[str]:
-    """`make <arguments>` over the checkout `root`, with the stand-ins first on PATH.
+) -> tuple[list[str], dict[str, str]]:
+    """The command and the environment of `make <arguments>` over the checkout `root`.
 
     The environment holds the stand-ins' PATH, HOME and what the case gives, and git is configured
-    by the repositories alone: no variable of the session decides what a build does.
+    by the repositories alone: no variable of the session decides what a build does. A case that
+    needs the process itself, to signal it, starts the command; the others use `make_in`.
     """
     make = shutil.which("make")
     assert make is not None, "make must be installed on the machine running this test suite"
@@ -197,7 +198,15 @@ def make_in(
         GIT_CONFIG_NOSYSTEM="1",
         **env,
     )
-    return run([make, "--no-print-directory", "-C", str(root), *arguments], environment, cwd=root)
+    return [make, "--no-print-directory", "-C", str(root), *arguments], environment
+
+
+def make_in(
+    kit: StubKit, root: Path, *arguments: str, **env: str
+) -> subprocess.CompletedProcess[str]:
+    """`make <arguments>` over the checkout `root`, with the stand-ins first on PATH."""
+    argv, environment = make_invocation(kit, root, *arguments, **env)
+    return run(argv, environment, cwd=root)
 
 
 class Build:
@@ -217,20 +226,39 @@ class Build:
         self.root = checkout(tmp_path, shell_env)
         self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
 
-    def make(
-        self, target: str, profile: str = PROFILE, **env: str
-    ) -> subprocess.CompletedProcess[str]:
-        """`make <target> PROFILE=<profile>` over the checkout, with the profile commands answered
-        by `self.python`."""
-        return make_in(
+    def invocation(
+        self,
+        target: str,
+        profile: str = PROFILE,
+        *,
+        ahead: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> tuple[list[str], dict[str, str]]:
+        """The command and the environment of `make <target> PROFILE=<profile>` over the checkout.
+
+        The profile commands are answered by `self.python`. `ahead` is a folder put first on PATH,
+        before the stand-ins, for a case that stands in for one more command, and `env` is what
+        the case adds to the environment.
+        """
+        folders = [str(self.python.directory), self.kit.environment()["PATH"]]
+        if ahead is not None:
+            folders.insert(0, str(ahead))
+        return make_invocation(
             self.kit,
             self.root,
             target,
             f"PROFILE={profile}",
             GD_PROFILES_DIR=str(self.profiles),
-            PATH=os.pathsep.join([str(self.python.directory), self.kit.environment()["PATH"]]),
-            **env,
+            PATH=os.pathsep.join(folders),
+            **(env or {}),
         )
+
+    def make(
+        self, target: str, profile: str = PROFILE, **env: str
+    ) -> subprocess.CompletedProcess[str]:
+        """`make <target> PROFILE=<profile>` over the checkout, run to its end."""
+        argv, environment = self.invocation(target, profile, env=env)
+        return run(argv, environment, cwd=self.root)
 
     def pushes(self) -> list[StandInCall]:
         """Every push of a profile the run asked for, which the stand-in answered."""

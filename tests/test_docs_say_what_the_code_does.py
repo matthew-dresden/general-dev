@@ -85,6 +85,9 @@ JQ_WHY = (
     "a build needs the CLI, git and python3 and no jq; up and reopen read the workspace with jq"
 )
 FRAGMENT_WHY = "verify-container does not read a secret fragment or prove that a shell exports it"
+PUSH_WRITES_WHEN = (
+    "the third step of a push only resolves values, and the first write is the fourth"
+)
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -268,6 +271,16 @@ STALE: list[tuple[str, str, str]] = [
         "docs/environment-setup.md",
         "A container that an earlier release built from a folder not named",
         "a checkout in the default folder has an old container that the lookup finds as well",
+    ),
+    (
+        "docs/profiles.md",
+        "nothing in the container changes before the third",
+        PUSH_WRITES_WHEN,
+    ),
+    (
+        ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_push.py",
+        "nothing in the container changes before the last two",
+        PUSH_WRITES_WHEN,
     ),
 ]
 

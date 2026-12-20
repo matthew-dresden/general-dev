@@ -82,6 +82,39 @@ def test_a_value_that_cannot_be_resolved_changes_nothing_in_the_container(tmp_pa
     assert not container.path(".git-credentials").exists()
 
 
+def _snapshot(container: FakeContainer) -> dict[str, tuple[int, bytes | None]]:
+    """Every file and folder of the container: its mode and, for a file, its content."""
+    return {
+        str(path.relative_to(container.root)): (
+            path.stat().st_mode,
+            path.read_bytes() if path.is_file() else None,
+        )
+        for path in sorted(container.root.rglob("*"))
+    }
+
+
+def test_nothing_in_the_container_changes_until_the_steps_run(tmp_path: Path) -> None:
+    """A push observes, plans and prepares by reading, and the first change is the run of the
+    steps, which is the fourth of its four steps. `docs/profiles.md` says so."""
+    push = module("profile_push")
+    mac, values = a_mac()
+    container = a_container(tmp_path, values)
+    profile = profile_of()
+    settings_text = push.settings_for(profile, TEMPLATES)
+    before = _snapshot(container)
+
+    observed = push.collect(profile, container, settings_text)
+    planned = push.plan(profile, observed, settings_text, PROJECT)
+    steps = push.prepare(planned, push.Context(mac, container))
+
+    assert container.calls, "the container was read: the observation and the files it rewrites"
+    assert steps, "an empty container has something to be pushed"
+    assert _snapshot(container) == before, "observing, planning and preparing changed it"
+    for step in steps:
+        push.run_step(step, container)
+    assert _snapshot(container) != before, "running the steps is what changes it"
+
+
 def test_an_account_the_mac_cannot_answer_for_is_named_and_nothing_is_written(
     tmp_path: Path,
 ) -> None:

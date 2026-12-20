@@ -411,7 +411,7 @@ that it does without writing anything. Both reach the container through one
 injected runner, which in production is `docker exec -i`, and both name each
 item and never a value.
 
-A push has four steps, and nothing in the container changes before the third.
+A push has four steps, and nothing in the container changes before the fourth.
 
 1. It observes the container. `collect` runs one script in the container, sent
    on standard input, and returns a `State` of names, so what it reads out of a

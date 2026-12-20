@@ -1,6 +1,6 @@
 """Push a profile into a container: declare what it holds, resolve every value, then write it.
 
-A push is four steps, and nothing in the container changes before the last two.
+A push is four steps, and nothing in the container changes before the last.
 
 1. Observe. `profile_state.collect` reads the container as a `State` of names.
 2. Plan. `plan` is a pure function of the profile, the observed state, the managed settings text

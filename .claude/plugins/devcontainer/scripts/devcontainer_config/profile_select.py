@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -233,8 +234,37 @@ def _checked_inputs(
     return _root_of(profiles_dir), profile
 
 
+def _unreadable(folder: Path, error: OSError) -> ProfileSelectError:
+    """The failure for a folder the disk refuses to read: it names the folder and the variable."""
+    return ProfileSelectError(
+        f"ERROR: cannot read {folder}: {error.strerror or type(error).__name__}\n"
+        f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
+        f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Make the folder readable and the folders "
+        f"above it searchable, or point {PROFILES_DIR_ENV} at your profiles repository."
+    )
+
+
+def _is_directory(folder: Path) -> bool:
+    """Whether `folder` is a directory: no when nothing is there, a failure when the disk refuses.
+
+    `Path.is_dir` is not used, because what it does with a refusal depends on the Python version: a
+    permission error is raised before Python 3.13 and read as "not a directory" from it. A root with
+    no search permission has a `profiles` folder that cannot be looked up, which is not the same as
+    one that is not there.
+
+    Raises:
+        ProfileSelectError: the disk refuses to look `folder` up.
+    """
+    try:
+        return stat.S_ISDIR(folder.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise _unreadable(folder, error) from error
+
+
 def _require_directory(root: Path) -> None:
-    if not root.is_dir():
+    if not _is_directory(root):
         raise ProfileSelectError(
             f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not a directory"
         )
@@ -255,12 +285,7 @@ def _names_in(folder: Path) -> tuple[str, ...]:
             )
         )
     except OSError as error:
-        raise ProfileSelectError(
-            f"ERROR: cannot read {folder}: {error.strerror or type(error).__name__}\n"
-            f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
-            f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Make the folder readable, or point "
-            f"{PROFILES_DIR_ENV} at your profiles repository."
-        ) from error
+        raise _unreadable(folder, error) from error
 
 
 def _holds(root: Path, name: str) -> bool:
@@ -271,13 +296,13 @@ def _holds(root: Path, name: str) -> bool:
     reports no such profile.
     """
     folder = root / PROFILES_FOLDER
-    return folder.is_dir() and name in _names_in(folder)
+    return _is_directory(folder) and name in _names_in(folder)
 
 
 def _known(root: Path) -> tuple[str, ...]:
     """The names of the profiles under `root`, which must hold a `profiles` folder."""
     folder = root / PROFILES_FOLDER
-    if not folder.is_dir():
+    if not _is_directory(folder):
         raise ProfileSelectError(
             f"ERROR: {folder} does not exist\n"
             f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
@@ -289,7 +314,7 @@ def _known(root: Path) -> tuple[str, ...]:
 def _available(root: Path) -> str:
     """A line that says which profiles `root` holds, for a failure that names one that is not."""
     folder = root / PROFILES_FOLDER
-    names = _names_in(folder) if folder.is_dir() else ()
+    names = _names_in(folder) if _is_directory(folder) else ()
     if names:
         return f"Available profiles: {', '.join(names)}"
     return f"{folder} holds no {PROFILE_FILENAME} yet."
@@ -304,7 +329,8 @@ def known_profiles(profiles_dir: str | None) -> tuple[str, ...]:
 
     Raises:
         ProfileSelectError: the variable is not set or not a usable value, is not a directory,
-            holds no `profiles` folder, or holds one the disk refuses to list.
+            holds no `profiles` folder, or the disk refuses to look the root or the `profiles`
+            folder up or to list the latter.
     """
     problems = _profiles_dir_problems(profiles_dir)
     if problems or not profiles_dir:  # the second test is what `problems` already says
@@ -549,7 +575,8 @@ def locate(
 
     Raises:
         ProfileSelectError: an input is missing or unusable, the directory is not a git
-            repository, the `profiles` folder cannot be read, or the profile does not exist.
+            repository, the root or the `profiles` folder cannot be read, or the profile does not
+            exist.
         ProfileError: the profile file is not valid; the error lists every problem.
     """
     root, name = _checked_inputs(profiles_dir, profile, variable, purpose)

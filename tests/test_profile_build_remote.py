@@ -25,6 +25,7 @@ from build_support import (
     answer_a_build,
     checkout,
     container_sh,
+    engine_changes,
     head_of,
     remote_environment,
 )
@@ -56,12 +57,20 @@ class RemoteBuild:
     """A checkout with an origin this machine has a credential for, and one `build` run on it."""
 
     def __init__(
-        self, tmp_path: Path, kind: str, *, branch_on_origin: bool = True, **env: str
+        self,
+        tmp_path: Path,
+        kind: str,
+        *,
+        branch_on_origin: bool = True,
+        shell_env: bool = True,
+        **env: str,
     ) -> None:
         self.kit = StubKit(tmp_path)
         self.python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=self.kit.devcontainer.log)
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, SHELL_ENV)
+        if not shell_env:
+            (self.root / "shell.env").unlink()
         self.secret = f"secret-{uuid.uuid4().hex}"
         git(self.root, "remote", "add", "origin", ORIGIN)
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
@@ -190,3 +199,22 @@ def test_a_remote_build_refuses_a_branch_that_is_not_on_origin(tmp_path: Path) -
     assert f"Branch '{build.branch}' does not exist on origin" in build.done.stderr
     assert [line for line in build.kit.docker.lines() if "volume create" in line] == []
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
+
+
+def test_an_ssh_engine_build_with_no_shell_env_is_refused_before_a_volume_is_created(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", shell_env=False)
+
+    assert build.done.returncode != 0
+    assert "shell.env" in build.done.stderr, build.done.stderr
+    assert engine_changes(build.kit) == [], (
+        "the ssh engine seeds the payload it renders from shell.env, so it needs the file "
+        "before the clone makes a volume"
+    )
+
+
+def test_an_ec2_engine_build_does_not_need_shell_env(tmp_path: Path) -> None:
+    build = RemoteBuild(tmp_path, "ec2", shell_env=False)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]

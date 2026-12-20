@@ -249,15 +249,15 @@ class Build:
         return {str(key): value for key, value in document.items()}
 
 
-def engine_changes(build: Build) -> list[str]:
+def engine_changes(kit: StubKit) -> list[str]:
     """What the run asked of the engine that creates, starts, runs in or removes anything.
 
-    Each call is one line, in order, without the engine's context. A run that stopped before it
-    touched the engine has none, which is what a case about a refusal asserts.
+    Each call is one line, in order, without the context of the engine. A run that stopped before
+    it touched the engine has none, which is what a case about a refusal asserts.
     """
     changes = []
-    for _, line in build.timeline():
-        words = line.removeprefix(f"--context {LOCAL_CONTEXT} ").split()
+    for _, call in kit.timeline():
+        words = call.line.removeprefix(f"--context {LOCAL_CONTEXT} ").split()
         if not words:
             continue
         if words[0] in {"rm", "rmi", "run", "start", "stop", "restart"} or words[:2] in (

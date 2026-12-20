@@ -46,7 +46,7 @@ def test_a_local_build_with_no_shell_env_is_refused_before_a_volume_is_created(
     assert refused.returncode != 0
     assert str(shell_env) in refused.stderr, refused.stderr
     assert "make init" in refused.stderr, "the way to make the file is named"
-    assert engine_changes(build) == [], "no volume was created, seeded or removed"
+    assert engine_changes(build.kit) == [], "no volume was created, seeded or removed"
     assert _up_calls(build) == []
 
     shell_env.write_text("# back again\n", encoding="utf-8")
@@ -68,7 +68,7 @@ def test_a_local_build_with_an_unreadable_shell_env_is_refused_before_a_volume_i
 
     assert refused.returncode != 0
     assert "shell.env" in refused.stderr, refused.stderr
-    assert engine_changes(build) == []
+    assert engine_changes(build.kit) == []
 
 
 def test_a_build_whose_configuration_cannot_be_read_creates_no_volume(tmp_path: Path) -> None:
@@ -81,7 +81,7 @@ def test_a_build_whose_configuration_cannot_be_read_creates_no_volume(tmp_path: 
 
     assert refused.returncode != 0
     assert "could not read" in refused.stderr, refused.stderr
-    assert engine_changes(build) == [], "the configuration is read before any volume is made"
+    assert engine_changes(build.kit) == [], "the configuration is read before any volume is made"
     assert _up_calls(build) == []
 
 
@@ -95,7 +95,7 @@ def test_a_claude_volume_that_cannot_be_given_to_vscode_leaves_no_workspace_volu
 
     assert refused.returncode != 0
     assert "could not be given to vscode" in refused.stderr, refused.stderr
-    created = [line for line in engine_changes(build) if line.startswith("volume create")]
+    created = [line for line in engine_changes(build.kit) if line.startswith("volume create")]
     assert [line.split()[-1] for line in created] == [CLAUDE_VOLUME], (
         "the workspace volume is made only once the Claude volume is ready, so a failure to "
         "prepare it leaves no half-built workspace volume for the retry to be refused for"

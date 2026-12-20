@@ -360,7 +360,7 @@ def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volu
 def assert_nothing_was_touched(build: Build, done: subprocess.CompletedProcess[str]) -> None:
     """The rebuild failed, and it asked the engine to create, run in or remove nothing."""
     assert done.returncode != 0
-    assert engine_changes(build) == [], (
+    assert engine_changes(build.kit) == [], (
         "the container, its volumes and its image are all still there"
     )
     assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
@@ -502,7 +502,7 @@ def test_a_workspace_volume_with_no_container_is_refused_without_force(
     done = build.make(target)
 
     assert done.returncode != 0, "the guard cannot run without a container, so nothing is removed"
-    assert engine_changes(build) == [], "neither volume is removed, the Claude volume included"
+    assert engine_changes(build.kit) == [], "neither volume is removed, the Claude volume included"
     assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
     assert WORKSPACE_VOLUME in done.stderr, done.stderr
     assert "no container" in done.stderr and "guard" in done.stderr, done.stderr
@@ -538,7 +538,7 @@ def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None
     done = build.make("clean")
 
     assert done.returncode == 0, done.stderr[-600:]
-    assert engine_changes(build) == []
+    assert engine_changes(build.kit) == []
     assert "nothing left to remove" in done.stdout
 
 

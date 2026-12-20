@@ -727,6 +727,18 @@ def test_render_startup_block_prints_and_aborts_nothing_by_construction() -> Non
     assert re.search(r"(?<![-\w])return\b", block) is None
 
 
+def test_render_startup_block_names_no_git_credential_source() -> None:
+    """The block ships into every container and explains the fragments it sources. A profile's
+    credentials come from the keychain or from an AWS session, and a git credential is the file
+    the push writes for git itself, so the block says nothing of either `~/.git-credentials` or a
+    git source of a fragment."""
+    hc = _import_hostcreds()
+    block = hc.render_startup_block()
+    assert ".git-credentials" not in block
+    assert "git-source" not in block
+    assert "git source" not in block
+
+
 def test_render_startup_block_honors_a_custom_store_dir_name() -> None:
     hc = _import_hostcreds()
     block = hc.render_startup_block(".creds-store")

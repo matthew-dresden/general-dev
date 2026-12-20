@@ -123,9 +123,10 @@ re-deriving the container id, its image or its volumes a second way:
    private volumes are the profile's own: the workspace volume, which holds the
    clone every repository of the workspace lives in, and the Claude state volume
    `general-dev-<name>-claude`, labeled `devcontainer.persist=claude`, which
-   holds the Claude login. The inventory names the Claude volume on its own
-   line, because it is destroyed by a clean and survives a rebuild, and an
-   operator who asked for a rebuild expects the login to survive.
+   holds Claude's login and its history. The inventory names the Claude volume
+   on its own line, because it is destroyed by a clean and survives a rebuild,
+   and an operator who asked for a rebuild expects the login and the history to
+   survive.
 3. **What will survive.** The shared volumes `SHARED_VOLUMES` names and the
    cached base image `CLONE_IMAGE` (default
    `mcr.microsoft.com/devcontainers/base:noble`) are not re-inspected, since
@@ -212,17 +213,24 @@ differently than the target it is about to run.
     submodules count, walks every one under the workspace including `repos/*`,
     and reports each finding with the repository's path and never with file
     contents. A bare repository is reported as `UNCHECKED`, since what it holds
-    is never called pushed. A workspace with no repository, or one the guard
-    could not read or inspect (exit status 2), is an error and never a pass:
-    the target refuses it, and only `FORCE=1` goes on.
+    is never called pushed: the report says the guard cannot look inside it, to
+    look at it by hand (it may be the git directory of a clone made with
+    `--separate-git-dir`), and that `FORCE=1` skips the guard. A workspace with
+    no repository, or one the guard could not read or inspect (exit status 2),
+    is an error and never a pass: the target refuses it, and only `FORCE=1`
+    goes on. The guard sees the clone in the container only. The local seed
+    carries the checked-out branch, so a branch that is only on the Mac is not
+    in the container and is not flagged.
   - With no container: the guard runs inside a container, so a workspace
     volume that is left is not looked at. `rdc_remove_orphans` refuses to
     remove it for a clean or for a rebuild unless `FORCE=1` is given, and
     `rdc_build` refuses to build while it exists. A volume whose
     `devcontainer.persist` label is not the expected one (none on a workspace
     volume, `claude` on the Claude state volume) is never removed, with
-    `FORCE=1` or without it. The Claude state volume holds only the login, so
-    a clean removes it without asking.
+    `FORCE=1` or without it, and a build refuses a volume with the name of the
+    Claude state volume that lacks the label before it keeps it, whatever
+    `FORCE` says. The Claude state volume holds Claude's login and its history,
+    and no work that exists nowhere else, so a clean removes it without asking.
   - Satisfied properly by: Push from inside the container, from each repository
     the finding names: `make exec PROFILE=<name>` (a shell as the container
     user), then `git push` there (a branch with no upstream needs
@@ -274,10 +282,11 @@ call either surfaces the same guard `make rebuild PROFILE=<name>` would have
 hit, or refuses harmlessly with `rdc_build`'s own "already exists on this
 engine" message once the guard passes, never building a second container and
 never destroying anything either way. The same `make build PROFILE=<name>` call
-can also surface a missing prerequisite unrelated to the guards (`rd_require_cmd`:
-the devcontainer CLI, git, jq or python3 absent); this skill reports that
-condition the way Section 4.1.4's own table already does for "Missing
-prerequisite," never mistaking it for one of the guards above.
+can also surface a missing prerequisite unrelated to the guards
+(`rd_require_cmd`: the devcontainer CLI, git or python3 absent; a build needs
+no jq); this skill reports that condition the way Section 4.1.4's own table
+already does for "Missing prerequisite," never mistaking it for one of the
+guards above.
 
 ## Scope
 

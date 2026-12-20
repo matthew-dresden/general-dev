@@ -27,8 +27,8 @@ a container on this machine's engine or on a remote instance's.
 - The workspace volume holds a clone of this checkout and is the only copy of
   whatever in it is not pushed, so the targets that destroy it run [the
   guard](#guarding-unpushed-work) first, on every engine.
-- The Claude state volume holds the Claude Code login and outlives the
-  container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
+- The Claude state volume holds Claude Code's login and history and outlives
+  the container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
   ([Claude Code](#claude-code)). The label `devcontainer.persist=claude` marks
   it as state that outlives the container, and a rebuild keeps every volume
   that carries a `devcontainer.persist` label.
@@ -531,9 +531,15 @@ then.
   holds, on each local branch and on a detached `HEAD`.
 - It reports `UNCHECKED` for a bare repository, since git cannot say there which
   commits a remote holds: the repository is named by its path and never called
-  pushed.
+  pushed. The report says that the guard cannot look inside it, to look at it by
+  hand, since it may be the git directory of a clone made with
+  `--separate-git-dir`, and that `FORCE=1` skips the guard.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
+- It looks at the clone in the container and at nothing on this Mac. The local
+  seed carries the checked-out branch only
+  ([Creating the container](#creating-the-container), step 6), so a branch that
+  is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not
   look. It cannot look when there is no git, when a folder cannot be read, when
@@ -563,27 +569,32 @@ unpushed commits on a remote engine and the check of `.devcontainer`
 
 - It does not skip a profile folder that no commit has touched, since there is
   no ref to record.
-- It does not remove a volume whose `devcontainer.persist` label is not the one
-  expected.
+- It does not change what the `devcontainer.persist` label of a volume decides,
+  which [a volume with no container](#a-volume-with-no-container) says.
 
 ### A volume with no container
 
 The guard runs inside a container, so a profile whose container is gone and
 whose volumes remain has nothing to run it in. A clean and a rebuild look at
 what is left of the profile, and every check comes before the first removal, so
-a refusal leaves both volumes as they were.
+a refusal leaves both volumes as they were. A build is in the same state, since
+it refuses a profile that has a container.
 
 - The workspace volume, `general-dev-<name>`, may hold work that exists nowhere
   else, and nothing has looked at it, so it is not removed unasked. Both targets
   refuse and say so, and `FORCE=1` removes it. A build refuses while it exists,
   naming the same two commands.
-- The Claude state volume holds only the login, so a clean removes it without
-  asking. A rebuild leaves it.
+- The Claude state volume holds Claude's login and its history, and no work
+  that exists nowhere else, so a clean removes it without asking and says what
+  it holds. A rebuild leaves it.
 - A volume whose `devcontainer.persist` label is not the one expected is never
   removed for the profile, even with `FORCE=1`. A workspace volume carries none
   and the Claude state volume carries `claude`; a volume that says otherwise
   belongs to something else, and the message names the `docker volume rm` that
   removes it if it is yours.
+- A volume with the name of the Claude state volume that lacks the label is
+  refused by a build before it is kept, whatever `FORCE` says, and by a clean
+  before anything is removed.
 
 ## Git credentials
 
@@ -885,17 +896,25 @@ PROFILE=<name>` followed by it. It runs, in this order:
    before the workspace volume, so a failure to prepare it leaves nothing that
    the retry is refused for.
 6. The seed of the workspace volume `general-dev-<name>`, from the cached base
-   image, then handed to the container's uid. If the seed fails, the unfinished
-   volume is removed when the run ends, and the run says whether the removal
-   worked and, when it did not, names the `docker volume rm` that removes it.
+   image, then handed to the container's uid. The volume this build made is
+   removed when the run ends before a container exists for the profile, whether
+   the seed failed, `devcontainer up` failed or the run was interrupted, so a
+   retry is not refused for it, and the run says that it was removed. When a
+   container of the profile exists, the volume is kept, since docker does not
+   remove a volume a container mounts, and the run names
+   `make rebuild PROFILE=<name>`, which replaces both. When the engine cannot say
+   whether a container exists, the volume is left as it is and the run says so.
+   When the removal itself fails, the run names the `docker volume rm` that
+   removes the volume. A volume that is there when the build goes to create it is
+   refused and never removed.
    - The local engine clones this checkout, which the seed container mounts
-     read-only. Every local branch of the checkout is a branch of the clone, so a
-     commit that is in this checkout is in the container whether or not it is
-     pushed.
+     read-only. The clone holds the checked-out branch, so a commit that is
+     reachable from the checked-out branch is in the container whether or not it
+     is pushed. The other local branches of this checkout are not carried: a
+     branch that is only on this Mac is not in the container.
    - The clone names the real origin, and its remote-tracking refs are the ones
-     this checkout last knew of it. A branch of the checkout that tracks a branch
-     of origin has the same upstream in the clone, so a commit that is not pushed
-     still shows as not pushed from inside the container.
+     this checkout last knew of it, not this checkout's branches, so a commit
+     that is not pushed still shows as not pushed from inside the container.
    - `shell.env` is not tracked, so a clone does not carry it. The local and SSH
      engines write the file into the volume as it is, over the seed container's
      standard input, so no value is on a command line. An SSH engine is given the

@@ -49,7 +49,7 @@ flowchart TD
     create["6. create the profile"] --> secrets["7. declare the secrets\nin the profile"]
     secrets --> store["8. store the keychain items"]
     store --> validate["9. check this Mac"]
-    validate --> save["10. save the profile\nin a profiles pull request"]
+    validate --> save["10. save the profile\nin the profiles repository"]
     save --> build["11. build the container"]
     build --> open["12. open VS Code"]
     open --> login["13. sign in to Claude"]
@@ -122,9 +122,15 @@ name and `make keybindings` all assume it.
     `DEVCONTAINER_CLI_PREFIX` (`~/.local`) and checks that the CLI it left
     reports that version. On a GitHub runner it adds the folder to the path of
     the steps that follow; anywhere else it prints the folder to put on `PATH`.
+  - Node.js: version 0.93.0 of the CLI, which the Makefile pins, declares that
+    it needs Node.js 22.12 or later (`npm view @devcontainers/cli@0.93.0
+    engines` prints it). The target does not check the version of Node.js, so
+    install one that meets it before running the target.
   - Verify: `devcontainer --version` prints the pinned version
 - jq
   - Install: `brew install jq`
+  - Needed by: `make up PROFILE=<name>` and `make reopen PROFILE=<name>`,
+    which read the workspace folder with it. A build does not need it.
   - Verify: `jq --version`
 
 Two of those need one more step beyond installation:
@@ -371,9 +377,11 @@ make creds-init PROFILE=<name>
 ```
 
 - Prompts once per keychain secret the profile names whose item does not exist
-  yet, then stores it; the prompt shows the keychain service it will store
-  under, and typed input is not echoed.
-- Items that already exist are reported as `already present` and not re-asked.
+  yet or holds an empty password, then stores it, over the empty item when
+  there is one; the prompt shows the keychain service it will store under, and
+  typed input is not echoed.
+- Items that already exist with a password are reported as `already present`
+  and not re-asked.
 - The value rides stdin into `security -i`, never a command-line argument,
   because an argument reaches the process table where any other user of this
   machine can read it.
@@ -406,9 +414,10 @@ names, and needs no container.
 - It prints `READY <item>` for each item that is there.
 - It prints `MISSING <item>: <problem>. Fix: <command>` on standard error for
   each one that is not. The fix for a keychain item is
-  `make creds-init PROFILE=<name>`; for an account that is not signed in,
-  `gh auth login --hostname github.com` as that account; for an AWS session,
-  `aws sso login --profile <aws-profile>`.
+  `make creds-init PROFILE=<name>`, and for a profile whose folder no commit
+  has touched the fix line says to commit the folder first, as step 8 does; for
+  an account that is not signed in, `gh auth login --hostname github.com` as
+  that account; for an AWS session, `aws sso login --profile <aws-profile>`.
 - It reads the profile as its file stands, so an edit is checked before it is
   committed, and no line holds a value
   ([Checking this machine](profiles.md#checking-this-machine)).
@@ -427,6 +436,10 @@ file it was built from
 - Open a pull request in the profiles repository titled
   `feat(<name>): add the profile`.
 - When it has merged, pull it into your clone of the profiles repository.
+- The first profile of a new profiles repository has no pull request: the
+  branch you pushed is the repository's only branch, so nothing is left to open
+  one against, and the pushed branch is the saved state
+  ([The first profile](profiles.md#the-first-profile)).
 - The ref the container records is the last commit that touched the folder, or
   the highest `profiles/<name>/vX.Y.Z` tag on that commit when it has one. A
   tag that sits on a later commit is not the ref
@@ -446,10 +459,10 @@ make build PROFILE=<name>
   forward open first (see "Remote engines").
 - The build clones this checkout into the volume `general-dev-<name>`, builds
   the image, runs postCreate and pushes the profile into the container as its
-  last step. On this machine's engine the clone is made from this checkout and
-  every local branch of it is a branch of the clone, so a commit is in the
-  container whether or not it is pushed; a remote engine clones origin, so only
-  what is pushed is.
+  last step. On this machine's engine the clone is made from this checkout, so
+  the commits reachable from the checked-out branch are in the container whether
+  or not they are pushed; a remote engine clones origin, so only what is pushed
+  is.
 - The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
   each value on this machine, writes one `<NAME>.env` fragment per secret into
   `~/.hostcreds/` inside the container, writes the git and `gh` accounts, the
@@ -558,7 +571,7 @@ way.
 A change a push cannot make, such as an opencode toggle, is reported by the push
 as needing a rebuild ([Toggles that need a
 rebuild](profiles.md#toggles-that-need-a-rebuild)): run
-`make rebuild PROFILE=<name>`; the Claude login is kept
+`make rebuild PROFILE=<name>`; the Claude login and history are kept
 ([why](devcontainer.md#one-container-for-each-profile)). Either way, commit the
 change to the profile through a pull request.
 
@@ -585,9 +598,8 @@ change to the profile through a pull request.
   automatically, see step 11)
 - Remove a container and its volumes: `make clean PROFILE=<name>`. It runs the
   unpushed-work guard first, and refuses while the workspace holds work that
-  exists nowhere else. With no container, it refuses to remove a workspace
-  volume that is left, unless `FORCE=1` says to ([a volume with no
-  container](devcontainer.md#a-volume-with-no-container)).
+  exists nowhere else. What it does with no container is [a volume with no
+  container](devcontainer.md#a-volume-with-no-container).
 
 ## Upgrading from before profiles
 
@@ -605,18 +617,28 @@ none of them needs more than these steps.
   this release makes: one listed the AWS profiles and one the host
   credentials. A profile holds both now ([profiles.md](profiles.md)), and
   nothing reads them, so they can be deleted.
-- A container that an earlier release built from a folder not named
-  `general-dev`. It carries the project label of that folder's name, so no
-  target lists it and no target removes it. Find it with
-  `docker ps -a --filter label=devcontainer.project`, then remove it with
-  `docker rm -f <container>` and its volumes with `docker volume rm`. Look in
-  its workspace volume for work that exists nowhere else first.
+- A container that an earlier release built, which belongs to no profile. No
+  target removes it, so it goes first, with docker.
+  - A checkout cloned into the default folder `general-dev` has a container
+    with the project label `general-dev`, so it is found: `make status` shows
+    it as `Profile  none, built before profiles`, and `make profile-list` as
+    `unknown profile`. `make clean ALL=1 CONFIRM=destroy` would remove it, and
+    the container of every profile with it.
+  - A checkout cloned into a folder with another name has a container with
+    the project label of that name, so no target lists it. Find it with
+    `docker ps -a --filter label=devcontainer.project`.
+  - Look in its workspace volume for work that exists nowhere else, then remove
+    the container with `docker rm -f <container>`, and then its volumes with
+    `docker volume rm <volume>`.
 - A volume named `general-dev-<branch>` that an earlier release made. A
   profile of the same name has the workspace volume `general-dev-<name>`, so
-  its build refuses while the old one exists. The unpushed-work guard cannot
-  look in a volume that has no container, so look at what it holds yourself;
-  `make clean PROFILE=<name> FORCE=1` then removes it
-  ([Guarding unpushed work](devcontainer.md#guarding-unpushed-work)).
+  its build refuses while the old one exists. Docker does not remove a volume
+  that a container mounts, stopped or not, so the container above is removed
+  first, and then `docker volume rm <volume>` removes the volume. So does the
+  `make clean PROFILE=<name> FORCE=1` that the refusal names, once no container
+  holds it ([a volume with no
+  container](devcontainer.md#a-volume-with-no-container) says why `FORCE=1` is
+  needed).
 - Keychain items stored under the old service. The default service is
   `devcontainer/general-dev/<NAME>`, with the project name this repository
   pins where an earlier release put the name of the folder it was cloned into,

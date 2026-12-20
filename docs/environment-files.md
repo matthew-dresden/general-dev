@@ -218,15 +218,19 @@ does not.
 - session-manager-plugin
   - macOS: `brew install --cask session-manager-plugin`
   - Linux / WSL: AWS `.deb`
-- jq
-  - macOS: `brew install jq`
-  - Linux / WSL: `sudo apt-get install jq`
 - devcontainer CLI
   - macOS: `make devcontainer-cli`
   - Linux / WSL: same
 - git, python3
   - macOS: Xcode command line tools
   - Linux / WSL: usually preinstalled
+
+A build needs no `jq`. `up` and `reopen` need it, because they read the
+workspace folder with it:
+
+- jq
+  - macOS: `brew install jq`
+  - Linux / WSL: `sudo apt-get install jq`
 
 Every target checks its own prerequisites and fails with the install command for
 whatever is missing. What `make devcontainer-cli` installs, and where, is in the
@@ -251,8 +255,9 @@ labels and never a value, and the value of each secret stays in the macOS
 keychain until a push sends it.
 
 - `make creds-init PROFILE=<name>` prompts once (getpass) for each keychain
-  secret of the profile whose item does not exist yet and stores it through
-  `security -i`, with the value on stdin.
+  secret of the profile whose item does not exist yet, or exists with an empty
+  password, and stores it through `security -i`, with the value on stdin. It
+  stores with `add-generic-password -U`, so an item that exists is updated.
 - A value is never accepted as a command-line argument, because an argument
   reaches the process table, where any other user on this machine can read it.
 - `CREDS_INIT_ARGS='--stdin NAME'` feeds one value from stdin for automation.
@@ -285,6 +290,9 @@ itself holds no AWS credential for this path.
 - Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`,
   `DYLD_INSERT_LIBRARIES`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
   `AWS_SESSION_TOKEN`.
+- A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`: they are variables
+  `gh` reads in place of its own sign-in, so a secret with one of those names
+  would override the accounts the profile signs `gh` in as.
 - A name becomes a shell variable at startup, and one of these would silently
   shadow the real thing.
 
@@ -324,9 +332,9 @@ optional per provider:
 
 #### Rotating a credential
 
-`make creds-init PROFILE=<name>` asks only for an item that does not exist, and
-a push sends what the keychain holds, so a rotated value reaches the container
-in this order:
+`make creds-init PROFILE=<name>` asks only for an item that does not exist or
+holds an empty password, and a push sends what the keychain holds, so a rotated
+value reaches the container in this order:
 
 1. Delete the old item: `security delete-generic-password -s <service>`, with
    `-a <account>` added when the profile gives the secret an `account`. The
@@ -336,11 +344,11 @@ in this order:
 3. Send it: `make push-creds PROFILE=<name>`, then
    `make verify-container PROFILE=<name>`.
 
-Running only the second and third steps changes nothing, since the item is
-reported as `already present`. The credential of a git account rotates in the
-credential helper of this machine, and an `aws.export` session in the SSO
-session (`aws sso login --profile <aws-profile>`); a push sends either. The
-`gd-creds-rotate` skill does the three steps and checks each.
+Running only the second and third steps changes nothing, since an item that
+holds a password is reported as `already present`. The credential of a git
+account rotates in the credential helper of this machine, and an `aws.export`
+session in the SSO session (`aws sso login --profile <aws-profile>`); a push
+sends either. The `gd-creds-rotate` skill does the three steps and checks each.
 
 #### AWS session expiry
 
@@ -363,14 +371,16 @@ wrapped in a guard comparing that expiry against the wall clock.
   and profiles were compared. When `GD_PROFILES_DIR` is not set, or is empty, no
   profile is read, the keychain is not asked and the line says `0 profiles`.
 - A profile that is not valid, a profile whose secrets cannot be read as
-  credentials, and a profiles folder that cannot be read fail the scan, naming
-  the profile or the variable and never a value.
+  credentials, a folder of `profiles/` that holds a `profile.json` under a name
+  the schema refuses (one that ends in `-claude`, one with an upper-case
+  letter, a reserved one), and a profiles folder that cannot be read fail the
+  scan, naming the profile, the folder or the variable and never a value.
 - A declared secret whose keychain item cannot be read or is blank does not fail
   the scan, because a scan's availability must not depend on live credentials.
   It is skipped, and the report line names it:
   `hostcreds values: <N> (<M> profiles, <K> unavailable: <profile>/<NAME>)`.
-  `make creds-init PROFILE=<name>` stores an item that is missing, so the next
-  scan compares against it.
+  `make creds-init PROFILE=<name>` stores an item that is missing or holds an
+  empty password, so the next scan compares against it.
 - A resolved value never reaches stdout, stderr or the report: the finding names
   the credential, never the value.
 - There is no ignore list and no suppression annotation.

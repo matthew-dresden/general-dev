@@ -120,15 +120,18 @@ section that goes deeper.
   module (`~/.docker/certs/<instance>/`)
 
 `make build PROFILE=<name>` and `make rebuild PROFILE=<name>` additionally
-need:
+need the devcontainer CLI, git and python3 (which compares timestamps and
+generates the override config):
 
 ```sh
 make devcontainer-cli
-brew install jq            # and python3, used to compare timestamps
 ```
 
 `make devcontainer-cli` installs the version the Makefile pins, which
-[Prerequisites](../../docs/environment-setup.md#prerequisites) describes.
+[Prerequisites](../../docs/environment-setup.md#prerequisites) describes, with
+the Node.js version it needs. `make up PROFILE=<name>` and
+`make reopen PROFILE=<name>` also need `jq`, which a build does not
+(`brew install jq`).
 
 - Every target checks its own prerequisites and fails with the install command
   for whatever is missing.
@@ -438,6 +441,9 @@ The workspace volume holds a working tree independent of your Mac.
   inside the container*, and a rebuild clones again (from `origin` on a remote
   engine, from the Mac checkout on the local one), so anything unpushed there
   does not come back.
+- The local clone carries the commits reachable from the checked-out branch of
+  the Mac checkout. A branch that is only on the Mac is not in the container,
+  so the guard does not flag it.
 
 ```bash
 make check PROFILE=<name>   # exits non-zero if the workspace holds
@@ -451,11 +457,11 @@ make check PROFILE=<name>   # exits non-zero if the workspace holds
   ([Guarding unpushed work](../../docs/devcontainer.md#guarding-unpushed-work)).
 - `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` run this first
   on a container that exists, and refuse to destroy a workspace that holds work
-  nothing else has or that could not be inspected. With no container they
-  refuse to remove a workspace volume that is left, since nothing has looked in
-  it. `FORCE=1` on either overrides that deliberately, and [what else it
+  nothing else has or that could not be inspected. `FORCE=1` on either
+  overrides that deliberately, and [what it
   skips](../../docs/devcontainer.md#what-force1-skips) is stated once, in the
-  devcontainer internals.
+  devcontainer internals, with what they do when [no container
+  exists](../../docs/devcontainer.md#a-volume-with-no-container).
 - The underlying query for the main checkout alone, if you want to run it by
   hand:
 
@@ -508,9 +514,8 @@ container still uses it, which the closing line says.
   its `devcontainer.persist` label
   ([what a rebuild and a clean do with it](../../docs/devcontainer.md#one-container-for-each-profile)).
 - A profile whose container is gone but whose volumes are left is cleaned up
-  too: the Claude state volume goes without asking, and the workspace volume
-  needs `FORCE=1`, since nothing has looked at what it holds
-  ([a volume with no container](../../docs/devcontainer.md#a-volume-with-no-container)).
+  too, as [a volume with no
+  container](../../docs/devcontainer.md#a-volume-with-no-container) says.
 
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
@@ -555,8 +560,11 @@ What `build` does:
 3. Clones the repo into a volume named `general-dev-<profile>` on the engine,
    using the cached base image, then hands the tree to the container's uid. A
    remote engine clones **origin**; the local engine clones this checkout, and
-   every local branch of it is a branch of the clone, so its unpushed commits
-   are in the container. A seed that fails removes the unfinished volume.
+   the commits reachable from its checked-out branch are in the container,
+   pushed or not. A build that ends before a container exists removes the
+   volume it made; [Creating the
+   container](../../docs/devcontainer.md#creating-the-container) says what else
+   it does.
 4. Runs `devcontainer up` against it.
 5. Pushes the profile into the container, the same push as
    `make push-creds PROFILE=<name>`, and ends by saying
@@ -587,8 +595,9 @@ It refuses to start, before anything is made or removed, when:
   - Fix: `make rebuild PROFILE=<name>` replaces it, `make up PROFILE=<name>`
     uses it
 - A workspace volume of this profile is left with no container
-  - Fix: `make clean PROFILE=<name> FORCE=1`, once you have looked at what it
-    holds
+  - Fix: [a volume with no
+    container](../../docs/devcontainer.md#a-volume-with-no-container) says what
+    removes it
 
 A build on an EC2, azure or gcp engine also publishes `shell.env` when this
 machine's copy is newer than the one in the engine's store, since postCreate

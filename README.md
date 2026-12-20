@@ -57,9 +57,10 @@ What that buys you, and why you would use it:
   and point `GD_PROFILES_DIR` at the clone once per machine
   ([step 4 of the runbook](docs/environment-setup.md#4-get-the-profiles-repository)).
 - The container works in a clone of this checkout, in a volume made when it is
-  built. Every local branch of this checkout is a branch of the clone, so a
-  commit is in it whether or not it is pushed; an edit that is not committed is
-  not, and what is done in the container reaches this checkout through git.
+  built. The commits reachable from the checked-out branch are in it whether or
+  not they are pushed; an edit that is not committed is not, and a branch that
+  is only on this Mac is not. What is done in the container reaches this
+  checkout through git.
 
 **The make route, in the order they are run:**
 
@@ -87,7 +88,10 @@ make reopen PROFILE=<name>
   the profiles repository: a selection stops with `has no commit yet` for a
   folder no commit has touched. Before `make build PROFILE=<name>`, replace
   every `<PLACEHOLDER>` in the files `make init` created, and save the profile
-  through a pull request titled `feat(<name>): add the profile`.
+  through a pull request titled `feat(<name>): add the profile`. The first
+  profile of a new profiles repository is saved by pushing its branch instead,
+  since there is nothing to open a pull request against
+  ([The first profile](docs/profiles.md#the-first-profile)).
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
 - In the container, run `claude`, then `/login`, once per container.
@@ -196,8 +200,9 @@ make exec PROFILE=<name>
   `make up PROFILE=<name>`.
 - Common build prerequisites, on the laptop: docker CLI and git; for `build` and
   `rebuild` additionally the devcontainer CLI, which `make devcontainer-cli`
-  installs at the version the Makefile pins, and `jq`. Missing tools fail fast
-  with the install command.
+  installs at the version the Makefile pins, and python3. `up` and `reopen`
+  also need `jq`; a build alone does not. Missing tools fail fast with the
+  install command.
 - `make reopen PROFILE=<name>` opens the window attached to the container; the
   same step is the way back after any disconnect, the container never stopped
   (`shutdownAction: "none"`).

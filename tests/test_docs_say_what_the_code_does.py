@@ -78,6 +78,13 @@ def _anchors(relative: str) -> set[str]:
 INSTALL_LINE = "npm install -g @devcontainers/cli"
 GUARDS_WHY = "the guard runs in a container, and with none the volumes it left are looked at"
 INSTALL_WHY = "`make devcontainer-cli` installs the CLI at the version the Makefile pins"
+SEED_WHY = "the local seed carries the checked-out branch only, and no other local branch"
+CLEANUP_WHY = "a build that ends before a container exists removes the volume, whatever ended it"
+LOGIN_WHY = "the Claude volume holds Claude's login and its history, not only the login"
+JQ_WHY = (
+    "a build needs the CLI, git and python3 and no jq; up and reopen read the workspace with jq"
+)
+FRAGMENT_WHY = "verify-container does not read a secret fragment or prove that a shell exports it"
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -186,6 +193,76 @@ STALE: list[tuple[str, str, str]] = [
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-files.md", INSTALL_LINE, INSTALL_WHY),
     (".devcontainer/remote-docker/README.md", INSTALL_LINE, INSTALL_WHY),
+    ("README.md", "Every local branch of this checkout is a branch of the clone", SEED_WHY),
+    (
+        "docs/devcontainer.md",
+        "Every local branch of the checkout is a branch of the clone",
+        SEED_WHY,
+    ),
+    ("docs/environment-setup.md", "every local branch of it is a branch of the clone", SEED_WHY),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "every local branch of it is a branch of the clone",
+        SEED_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "If the seed fails, the unfinished volume is removed when the run ends",
+        CLEANUP_WHY,
+    ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "A seed that fails removes the unfinished volume.",
+        CLEANUP_WHY,
+    ),
+    ("docs/devcontainer.md", "The Claude state volume holds only the login", LOGIN_WHY),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        "The Claude state volume holds only the login",
+        LOGIN_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "It does not remove a volume whose `devcontainer.persist` label is not the one expected.",
+        "only a run with no container checks the label of a volume it removes",
+    ),
+    ("README.md", "installs at the version the Makefile pins, and `jq`.", JQ_WHY),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "brew install jq # and python3, used to compare timestamps",
+        JQ_WHY,
+    ),
+    (
+        "docs/profiles.md",
+        "so it is ready exactly when a push would find it",
+        "a keychain item with an empty password is ready here and a push refuses it",
+    ),
+    (
+        "docs/profiles.md",
+        "creates the two private files from their examples, which a local build seeds",
+        "a local build seeds shell.env only, and no build reads the environment file",
+    ),
+    (".agents/skills/gd-creds-rotate/SKILL.md", "Each file's mode and content", FRAGMENT_WHY),
+    (
+        ".agents/skills/gd-creds-rotate/SKILL.md",
+        "the container exports the rotated value",
+        FRAGMENT_WHY,
+    ),
+    (
+        ".agents/skills/gd-creds-setup/SKILL.md",
+        "re-checks each file's mode and content",
+        FRAGMENT_WHY,
+    ),
+    (
+        ".agents/skills/gd-creds-setup/SKILL.md",
+        "confirms the item exists and the container exports it",
+        FRAGMENT_WHY,
+    ),
+    (
+        "docs/environment-setup.md",
+        "A container that an earlier release built from a folder not named",
+        "a checkout in the default folder has an old container that the lookup finds as well",
+    ),
 ]
 
 
@@ -260,6 +337,69 @@ def test_a_section_is_in_its_document_and_the_others_link_to_it(
 
 
 # ---------------------------------------------------------------------------
+# A sentence that is true now is in the document that has to say it
+# ---------------------------------------------------------------------------
+
+SEED = r"reachable from the checked-out branch"
+NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.]*flag"
+LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
+BARE = r"look at it by hand"
+FORCE_GUARD = r"`FORCE=1` skips the guard"
+
+# (file, a regex that finds the sentence in the file read with its line breaks collapsed)
+SAYS: list[tuple[str, str]] = [
+    ("README.md", SEED),
+    ("docs/devcontainer.md", SEED),
+    ("docs/environment-setup.md", SEED),
+    (".devcontainer/remote-docker/README.md", SEED),
+    ("docs/devcontainer.md", NOT_FLAGGED),
+    (".devcontainer/remote-docker/README.md", NOT_FLAGGED),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", NOT_FLAGGED),
+    ("docs/devcontainer.md", r"`devcontainer up` failed or the run was interrupted"),
+    ("docs/devcontainer.md", r"When a container of the profile exists, the volume is kept"),
+    (
+        "docs/devcontainer.md",
+        r"the engine cannot say whether a container exists, the volume is left",
+    ),
+    ("docs/devcontainer.md", r"refused and never removed"),
+    (".devcontainer/remote-docker/README.md", r"ends before a container exists removes the volume"),
+    ("docs/devcontainer.md", LOGIN),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", LOGIN),
+    ("docs/devcontainer.md", r"lacks the label is refused by a build before it is kept"),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"a build refuses a volume with the name of the Claude state volume that lacks the label",
+    ),
+    ("docs/devcontainer.md", BARE),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", BARE),
+    ("docs/devcontainer.md", FORCE_GUARD),
+    (".agents/skills/gd-container-lifecycle/SKILL.md", FORCE_GUARD),
+    ("docs/profiles.md", r"first branch pushed to an empty repository is its only branch"),
+    (
+        "docs/environment-setup.md",
+        r"first profile of a new profiles repository has no pull request",
+    ),
+    ("README.md", r"first profile of a new profiles repository is saved by pushing its branch"),
+    ("docs/profiles.md", r"no build reads the other file"),
+    ("docs/environment-setup.md", r"built before profiles"),
+    ("docs/environment-setup.md", r"`unknown profile`"),
+    ("README.md", r"`up` and `reopen` also need `jq`; a build alone does not"),
+    ("docs/environment-files.md", r"A build needs no `jq`"),
+    (".devcontainer/remote-docker/README.md", r"also need `jq`, which a build does not"),
+    ("docs/environment-files.md", r"A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`"),
+]
+
+
+@pytest.mark.parametrize(
+    ("relative", "pattern"), SAYS, ids=[f"{row[0]}: {row[1][:40]}" for row in SAYS]
+)
+def test_a_sentence_that_is_true_now_is_in_the_document_that_has_to_say_it(
+    relative: str, pattern: str
+) -> None:
+    assert re.search(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
+
+
+# ---------------------------------------------------------------------------
 # A fact has one home
 # ---------------------------------------------------------------------------
 
@@ -283,6 +423,12 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
     (
         "what a rebuild and a clean do with the Claude volume",
         r"(?i)rebuild\s+keeps|survives?\s+a\s+rebuild|keeping\s+the\s+Claude\s+state",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "what a clean and a rebuild do with a volume that has no container",
+        r"(?i)`FORCE=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
+        r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?FORCE=1",
         ("docs/devcontainer.md",),
     ),
 ]

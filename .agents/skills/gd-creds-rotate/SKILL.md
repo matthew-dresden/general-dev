@@ -39,8 +39,10 @@ states which case applies before touching anything.
     container is never shipped a subset of the profile.
 - Verify in the container
   - What this skill runs: `make verify-container PROFILE=<name>`
-  - Notes: Each file's mode and content, `gh` and the git store for each
-    account.
+  - Notes: That each file is there, not empty and of its mode, the text of a
+    file that holds no secret, `gh` and the git store for each account. A
+    `PASS` does not prove that a fragment holds the rotated value or that a
+    shell exports it (`docs/profiles.md`, Verifying).
 
 ## Checks
 
@@ -56,12 +58,16 @@ states which case applies before touching anything.
     performs fails naming the credential
   - Remedy: Re-run `make creds-init PROFILE=<name>`; a store is never trusted
     from `stored:` output alone.
-- the container exports the rotated value
+- the container received the rotated value
   - Prevents: the rotation reaching the keychain but not the container
-  - Failure message: `make verify-container PROFILE=<name>` reports the
-    credential missing or unreachable
+  - Failure message: the push that followed the store prints no
+    `wrote secret <NAME>` line for the credential, or
+    `make verify-container PROFILE=<name>` reports its fragment missing, empty
+    or of the wrong mode
   - Remedy: Fix per that target's own output, re-push, then re-verify; report
-    the rotation incomplete until it passes.
+    the rotation incomplete until the push has written the credential and the
+    check passes. The check does not read the value, so the order of the steps
+    (delete, store, push) is what puts the new one there.
 
 ## Failure semantics
 

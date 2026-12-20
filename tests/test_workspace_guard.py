@@ -557,7 +557,7 @@ def test_a_folder_that_cannot_be_listed_is_an_error_and_not_a_repository_left_un
     monkeypatch.setattr(guard().os, "walk", walk)
 
     with pytest.raises(guard().GuardError) as caught:
-        guard().find_repositories(str(world.workspace))
+        guard().survey(str(world.workspace))
 
     assert str(denied) in str(caught.value)
     assert "Permission denied" in str(caught.value)

@@ -38,6 +38,33 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
+# The workspace volume a build has made and has not finished seeding, or nothing.
+RDC_UNFINISHED_VOLUME=""
+
+# Runs when the script ends, however it ends. It removes the override configuration, and the
+# workspace volume a build made and did not finish seeding, so that the retry a failure names is not
+# refused for a volume the failed build left behind. It says what became of the volume, and when the
+# removal itself failed, which command removes it: a volume still there is never reported as gone.
+rdc_exit_cleanup() {
+  local status=$? volume reason
+  trap - EXIT
+  if [ -n "$RDC_OVERRIDE_CONFIG" ]; then
+    rm -f "$RDC_OVERRIDE_CONFIG"
+  fi
+  if [ -n "$RDC_UNFINISHED_VOLUME" ]; then
+    volume="$RDC_UNFINISHED_VOLUME"
+    RDC_UNFINISHED_VOLUME=""
+    if reason="$(docker volume rm "$volume" 2>&1 > /dev/null)"; then
+      rd_log "volume ${volume} was removed: this build made it and did not finish seeding it, so a retry starts clean"
+    else
+      printf '%s[ERROR]%s volume %s could not be removed, so a retry is refused until it is\n' "$RD_RED" "$RD_RESET" "$volume" >&2
+      printf '        remove it on the engine this run addressed:  %sdocker volume rm %s%s\n' "$RD_BOLD" "$volume" "$RD_RESET" >&2
+      printf '        docker said:\n%s\n' "$(rd_quote "$reason")" >&2
+    fi
+  fi
+  exit "$status"
+}
+trap rdc_exit_cleanup EXIT
 
 rdc_read_configuration() {
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: npm install -g @devcontainers/cli"
@@ -654,14 +681,12 @@ rdc_origin_url() {
   git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true
 }
 
+# Makes the workspace volume of a seed. From here until the seed is done the volume is unfinished,
+# and a failure that ends the script has it removed (rdc_exit_cleanup).
 rdc_create_volume() {
   rd_log "creating volume $1"
   rd_docker volume create "$1" > /dev/null
-}
-
-# Removes the volume a seed that failed left half made, so a retry starts clean.
-rdc_discard_volume() {
-  docker volume rm "$1" > /dev/null 2>&1 || true
+  RDC_UNFINISHED_VOLUME="$1"
 }
 
 # Writes the file `source` into the workspace of the volume as shell.env, owned by the container
@@ -679,7 +704,6 @@ rdc_seed_shell_env() {
   docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" \
     sh -c 'umask 077 && cat > "$1/shell.env" && chown "$2" "$1/shell.env"' seed \
     "$CONTAINER_WORKSPACE" "$CONTAINER_UID_GID" < "$source" || {
-    rdc_discard_volume "$volume"
     rd_fail "Writing shell.env into volume '${volume}' failed" \
       "The clone itself succeeded, so this is not a git or credential problem;" \
       "docker's own message is in the output above. On this engine it is one of two things:" \
@@ -688,9 +712,7 @@ rdc_seed_shell_env() {
       "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
       "" \
       "  the write into '${CONTAINER_WORKSPACE}' itself failed" \
-      "      check the volume's free space on the engine: ${RD_BOLD}docker system df${RD_RESET}" \
-      "" \
-      "The partially configured volume was removed, so a retry starts clean."
+      "      check the volume's free space on the engine: ${RD_BOLD}docker system df${RD_RESET}"
   }
 }
 
@@ -698,8 +720,8 @@ rdc_seed_shell_env() {
 # seeded volume: the shared remote transform of shell.env, rendered into a private temporary
 # directory and seeded from there. The EC2, azure and gcp engines must not do this, because their
 # containers bootstrap from the engine's store at postCreate and a seeded copy would sit stale
-# beside it. The whole run is a subshell so its EXIT trap cannot displace the override-config trap
-# rdc_write_override_config arms.
+# beside it. The whole run is a subshell so its EXIT trap cannot displace the script's own, which
+# removes the override configuration and a volume left half seeded (rdc_exit_cleanup).
 rdc_seed_config_payload() {
   local volume="$1"
   (
@@ -774,7 +796,6 @@ git -c safe.directory='${esc_source}' clone --no-hardlinks '${esc_source}' '${es
 ${origin_steps}
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED
-    rdc_discard_volume "$volume"
     rd_fail "Cloning ${REPO_ROOT} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of two things:" \
       "" \
@@ -782,9 +803,7 @@ SEED
       "      the engine has to be able to mount ${REPO_ROOT}: with Docker Desktop, share the folder" \
       "" \
       "  the engine cannot pull ${CLONE_IMAGE}" \
-      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
-      "" \
-      "The partially created volume was removed, so a retry starts clean."
+      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}"
   }
 }
 
@@ -838,7 +857,6 @@ git -c credential.helper=store clone --branch '${esc_branch}' '${esc_url}' '${es
 rm -f /root/.git-credentials
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED
-    rdc_discard_volume "$volume"
     rd_fail "Cloning ${url} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of three" \
       "things:" \
@@ -850,9 +868,7 @@ SEED
       "      ${RD_BOLD}git push -u origin ${branch}${RD_RESET}" \
       "" \
       "  the engine cannot pull ${CLONE_IMAGE} or reach ${host}" \
-      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}" \
-      "" \
-      "The partially created volume was removed, so a retry starts clean."
+      "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}"
   }
 }
 
@@ -878,6 +894,7 @@ rdc_seed_volume() {
     rdc_seed_clone_from_checkout "$volume" "$url"
   fi
   rdc_seed_environment "$volume"
+  RDC_UNFINISHED_VOLUME=""
   rd_ok "checkout seeded at ${CONTAINER_WORKSPACE}"
 }
 
@@ -948,7 +965,6 @@ rdc_write_override_config() {
 
   resolved="$(rdc_read_configuration)" || exit $?
   RDC_OVERRIDE_CONFIG="$(mktemp "${TMPDIR:-/tmp}/devcontainer-override.XXXXXX")"
-  trap 'rm -f "$RDC_OVERRIDE_CONFIG"' EXIT
   printf '%s\n' "$resolved" \
     | PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli profile-override "${settings[@]}" \
       > "$RDC_OVERRIDE_CONFIG" \

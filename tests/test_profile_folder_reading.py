@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 import stat
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 import pytest
@@ -34,22 +34,30 @@ from profile_select_support import (
 
 _FOLDER = "profiles"
 _NO_ACCESS = 0
+# Read and write but no search: the folder can be listed, and nothing in it can be reached.
+_NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
 _UNREADABLE_NEEDLE = "cannot read"
 
 _Iterdir = Callable[[Path], Iterator[Path]]
+_Stat = Callable[..., os.stat_result]
 
 
 @contextmanager
-def _unreadable(folder: Path) -> Iterator[None]:
-    """`folder` with no permission for anyone, restored when the block ends."""
+def _with_mode(folder: Path, mode: int) -> Iterator[None]:
+    """`folder` with the permissions `mode` gives its owner, restored when the block ends."""
     if os.geteuid() == 0:
         pytest.skip("root reads every folder, so no folder is unreadable to it")
     original = stat.S_IMODE(folder.stat().st_mode)
-    folder.chmod(_NO_ACCESS)
+    folder.chmod(mode)
     try:
         yield
     finally:
         folder.chmod(original)
+
+
+def _unreadable(folder: Path) -> AbstractContextManager[None]:
+    """`folder` with no permission for anyone, restored when the block ends."""
+    return _with_mode(folder, _NO_ACCESS)
 
 
 def _names_the_variable_and_the_folder(stderr: str, folder: Path) -> None:
@@ -163,17 +171,171 @@ def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses(
 
 
 # ---------------------------------------------------------------------------
+# a root that the disk lets be listed but not searched
+# ---------------------------------------------------------------------------
+
+_NO_SEARCH_MODES = [
+    pytest.param(_NO_ACCESS, id="mode-000"),
+    pytest.param(_NO_SEARCH, id="mode-600"),
+]
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_profile_list_names_the_folder_when_the_root_cannot_be_searched(
+    tmp_path: Path, mode: int
+) -> None:
+    """With no search permission on the root, `<root>/profiles` cannot be looked up, which is a
+    permission error of `stat` and not an absent folder."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    with _with_mode(root, mode):
+        done = run_module(
+            ["profile-list", "--local-context", "unused"], {PROFILES_VARIABLE: str(root)}
+        )
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
+    assert "Permission denied" in done.stderr
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_profile_resolve_without_a_profile_names_the_folder_when_the_root_cannot_be_searched(
+    tmp_path: Path, mode: int
+) -> None:
+    """The failure for a missing `PROFILE` lists the profiles the root holds, and so looks."""
+    root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+
+    with _with_mode(root, mode):
+        done = resolve(GD_PROFILES_DIR=str(root))
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root / _FOLDER)
+
+
+def test_profile_list_names_the_root_when_a_folder_above_it_cannot_be_searched(
+    tmp_path: Path,
+) -> None:
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    root = pushed(profiles_repo(outer, valid_documents(PROFILE)))
+
+    with _unreadable(outer):
+        done = run_module(
+            ["profile-list", "--local-context", "unused"], {PROFILES_VARIABLE: str(root)}
+        )
+
+    assert done.returncode == 1
+    assert done.stdout == ""
+    _names_the_variable_and_the_folder(done.stderr, root)
+
+
+def _refusing_stat(real: _Stat, refused: Path) -> _Stat:
+    """A `Path.stat` that fails for `refused` as a disk that refuses to look it up does."""
+
+    def stat_of(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == refused:
+            raise PermissionError(13, "Permission denied", str(refused))
+        return real(self, follow_symlinks=follow_symlinks)
+
+    return stat_of
+
+
+def test_resolve_names_the_variable_and_the_folder_when_the_disk_refuses_to_look_it_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    folder = root / _FOLDER
+    monkeypatch.setattr(Path, "stat", _refusing_stat(Path.stat, folder))
+
+    try:
+        select_module().resolve(
+            profiles_dir=str(root), profile=PROFILE, engine=None, force=True, runner=FakeGit()
+        )
+    except PermissionError as error:
+        pytest.fail(f"the disk's refusal escaped as {error!r}")
+    except select_module().ProfileSelectError as error:
+        message = str(error)
+    else:
+        pytest.fail("a profile in a folder the disk refuses to look up was resolved")
+
+    assert PROFILES_VARIABLE in message
+    assert str(folder) in message
+    assert _UNREADABLE_NEEDLE in message
+    assert "Permission denied" in message
+
+
+# ---------------------------------------------------------------------------
 # a folder whose name differs from the profile's only by case
 # ---------------------------------------------------------------------------
 
 
+def _folded(base: Path, path: Path) -> Path:
+    """`path` as a disk that folds case reaches it: each name below `base` is matched against what
+    its folder holds, ignoring case, and an exact match wins."""
+    try:
+        relative = path.relative_to(base)
+    except ValueError:
+        return path
+    found = base
+    for part in relative.parts:
+        try:
+            names = os.listdir(found)
+        except OSError:
+            return path
+        matches = [name for name in names if name == part] or [
+            name for name in names if name.casefold() == part.casefold()
+        ]
+        if not matches:
+            return path
+        found = found / matches[0]
+    return found
+
+
+def _folding(real: Callable[..., object], base: Path) -> Callable[..., object]:
+    def looked_up(self: Path, *args: object, **options: object) -> object:
+        return real(_folded(base, self), *args, **options)
+
+    return looked_up
+
+
+def _fold_case_below(monkeypatch: pytest.MonkeyPatch, base: Path) -> None:
+    """Make every look-up of a path below `base` answer as a disk that folds case does.
+
+    macOS and Windows fold case by default and Linux does not, so a case that depends on the disk
+    says something different on each. Here the names are matched against what the folder holds,
+    so the case behaves the same on every disk: `profiles/mixed` is the folder `profiles/Mixed`.
+    """
+    monkeypatch.setattr(Path, "is_file", _folding(Path.is_file, base))
+    monkeypatch.setattr(Path, "is_dir", _folding(Path.is_dir, base))
+    monkeypatch.setattr(Path, "exists", _folding(Path.exists, base))
+    monkeypatch.setattr(Path, "stat", _folding(Path.stat, base))
+
+
 def test_a_folder_named_with_a_capital_does_not_answer_to_the_lower_case_name(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """On a disk that folds case, `profiles/mixed/profile.json` is found in `profiles/Mixed`, a
-    folder the name grammar forbids and `profile-list` never lists. On a disk that keeps case the
-    folder is not found, so this case passes with or without the fix there, and fails without it
-    on a disk that folds case, the default of macOS and Windows."""
+    folder the name grammar forbids and `profile-list` never lists. The disk is made to fold case
+    here, so the case fails on every platform when the profile is looked up by path and not by
+    the names the `profiles` folder holds."""
+    root = profiles_repo(tmp_path, valid_documents("Mixed"))
+    _fold_case_below(monkeypatch, root)
+    assert (root / _FOLDER / "mixed" / "profile.json").is_file(), "the disk does not fold case"
+
+    with pytest.raises(select_module().ProfileSelectError) as raised:
+        select_module().locate(profiles_dir=str(root), profile="mixed", runner=FakeGit())
+
+    assert "no profile named 'mixed'" in str(raised.value)
+
+
+def test_a_folder_named_with_a_capital_does_not_answer_to_the_lower_case_name_on_this_disk(
+    tmp_path: Path,
+) -> None:
+    """The same case through the command, on the disk the suite runs on. A disk that keeps case
+    passes it with or without the exact-name rule, so the case above is the one that holds there;
+    this one shows the contract on a disk that folds it, the default of macOS and Windows."""
     root = profiles_repo(tmp_path, valid_documents("Mixed"))
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE="mixed", FORCE="1")

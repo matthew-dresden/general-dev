@@ -19,7 +19,9 @@ reports, for each:
   branch.
 - `UNCHECKED`: a bare repository, which has no work tree and may hold commits that no remote has.
   Git cannot say there which commits a remote holds, so the guard does not guess: it reports the
-  repository by its path and never calls it pushed.
+  repository by its path and never calls it pushed. The folder may also be the git directory of a
+  clone made with `--separate-git-dir`, which holds nothing that is lost, so the report does not
+  say to remove it: it says to look at it by hand, and that `FORCE=1` skips the guard.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked worktrees share
 are reported once, for the first of them that is walked. A finding names the repository path and
@@ -179,8 +181,22 @@ def _exists(repository: str, ref: str) -> bool:
 
 
 def _in_no_remote_ref(repository: str, *tips: str, also_not: Sequence[str] = ()) -> list[str]:
-    """One line for each commit of `tips` that no remote ref, and no `also_not`, holds."""
-    done = _git(repository, "log", "--format=%h %s", *tips, "--not", "--remotes", *also_not)
+    """One line for each commit of `tips` that no remote ref, and no `also_not`, holds.
+
+    The lines are counted, so `--no-show-signature` is on the command line: a repository whose
+    `log.showSignature` is set, as VS Code copies it from the host into a container, would
+    otherwise print the verdict on each signed commit as lines of its own.
+    """
+    done = _git(
+        repository,
+        "log",
+        "--no-show-signature",
+        "--format=%h %s",
+        *tips,
+        "--not",
+        "--remotes",
+        *also_not,
+    )
     return done.stdout.splitlines()
 
 
@@ -218,7 +234,11 @@ def _detached(repository: str) -> list[Finding]:
 def _unchecked(repository: str) -> Finding:
     """The finding for a bare repository: git cannot say there which commits a remote holds."""
     summary = "bare repository that cannot be checked, so what it holds is never called pushed"
-    advice = "push what it holds to a remote from a clone, then remove it from the workspace"
+    advice = (
+        "the guard cannot look inside it, so look at it by hand: it may be the git directory of a "
+        "clone that is already pushed, or a repository that holds work found nowhere else. "
+        "FORCE=1 skips this guard"
+    )
     return Finding(repository, UNCHECKED, summary, (advice,))
 
 

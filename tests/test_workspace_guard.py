@@ -21,6 +21,7 @@ the module while it does not exist yet.
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 import sys
 import uuid
@@ -36,6 +37,7 @@ from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import module, sentinel
 from profile_select_support import completed, git
+from signed_commit_support import commit_signed, show_signatures, signing_key, verify_with
 
 _TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -741,6 +743,93 @@ def test_a_bare_clone_behind_a_gitfile_still_cannot_be_called_clean(
     assert shown.out == ""
 
 
+def _bare_only_workspace(tmp_path: Path) -> tuple[Path, Path]:
+    """A workspace that holds `repos/store.git`, a bare repository, and nothing else."""
+    workspace = generated_root(tmp_path)
+    store = workspace / "repos" / "store.git"
+    store.parent.mkdir(parents=True)
+    subprocess.run(
+        ["git", "init", "--bare", str(store)], check=True, capture_output=True, timeout=_timeout()
+    )
+    return workspace, store
+
+
+def test_a_workspace_that_holds_only_a_bare_repository_reports_it_and_exits_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The workspace has a repository the guard cannot check, which is a finding and not the
+    error of a workspace with no repository in it, so the exit status says work may be lost."""
+    workspace, store = _bare_only_workspace(tmp_path)
+
+    code = guard().main([str(workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert f"{store}: bare repository that cannot be checked" in shown.out
+    assert "is clean and pushed" not in shown.out
+    assert shown.err == "", "it is not the error of a workspace with no git repository"
+
+
+def test_the_report_of_a_workspace_with_only_a_bare_repository_is_one_unchecked_finding(
+    tmp_path: Path,
+) -> None:
+    workspace, store = _bare_only_workspace(tmp_path)
+
+    report = scan(workspace)
+
+    assert report.repositories == ()
+    assert [(finding.repository, finding.kind) for finding in report.findings] == [
+        (str(store), guard().UNCHECKED)
+    ]
+
+
+_NOT_A_BARE_REPOSITORY = [
+    pytest.param(("HEAD",), ("objects",), id="head-and-objects"),
+    pytest.param(("HEAD",), ("refs",), id="head-and-refs"),
+    pytest.param(("HEAD",), (), id="head-alone"),
+    pytest.param((), ("objects", "refs"), id="objects-and-refs"),
+]
+
+
+@pytest.mark.parametrize(("files", "folders"), _NOT_A_BARE_REPOSITORY)
+def test_a_folder_with_only_part_of_what_a_bare_repository_holds_is_not_one(
+    tmp_path: Path, files: tuple[str, ...], folders: tuple[str, ...]
+) -> None:
+    world = seeded(tmp_path)
+    lookalike = world.workspace / "repos" / "lookalike"
+    lookalike.mkdir(parents=True)
+    for name in files:
+        (lookalike / name).write_text("ref: refs/heads/main\n", encoding="utf-8")
+    for name in folders:
+        (lookalike / name).mkdir()
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), "a folder that is not a repository is not reported as one"
+    assert report.repositories == (str(world.clone),)
+
+
+def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(tmp_path: Path) -> None:
+    """A bare repository may be the git directory of a clone that is pushed (`git clone
+    --separate-git-dir`), so the guard, which cannot look inside it, says so and sends the person
+    to look, and does not say to remove it."""
+    world = seeded(tmp_path)
+    store = _bare_store(world, tmp_path)
+
+    report = scan(world.workspace)
+
+    (finding,) = [found for found in report.findings if found.repository == str(store)]
+    assert finding.kind == guard().UNCHECKED
+    advice = " ".join(finding.details).lower()
+    assert advice, "the finding says what to do"
+    assert re.search(r"\b(remove|delete|rm)\b", advice) is None, (
+        f"the advice tells the person to take it away: {advice}"
+    )
+    assert "by hand" in advice
+    assert "force=1" in advice, "it says how the guard is skipped"
+    assert "FORCE=1" in render(report), "the report a person reads carries the same text"
+
+
 # ---------------------------------------------------------------------------
 # 11. a git command that fails once the repository is read is an error, never a clean workspace
 # ---------------------------------------------------------------------------
@@ -849,6 +938,40 @@ def test_a_commit_that_no_remote_of_any_name_holds_is_unpushed(tmp_path: Path) -
     report = scan(world.workspace)
 
     assert (world.clone.name, guard().UNPUSHED) in pairs(report)
+
+
+# ---------------------------------------------------------------------------
+# 13. a setting that makes git print more around a commit does not change what is counted
+# ---------------------------------------------------------------------------
+
+
+def _unpushed_signed_commit(world: Seeded, tmp_path: Path, *, detached: bool) -> None:
+    """A signed commit on the clone that no remote holds, with `log.showSignature` set, as a
+    container has it when VS Code copies the host's git configuration into it."""
+    key = signing_key(tmp_path / "keys")
+    verify_with(world.clone, key)
+    if detached:
+        git(world.clone, "checkout", "--detach")
+    commit_signed(world.clone, "work.txt", "work\n", "signed work not pushed", key)
+    show_signatures(world.clone)
+    shown = git(world.clone, "log", "-1", "--format=%h %s").splitlines()
+    assert len(shown) > 1, "the setting is not in effect, so this case would pass for any code"
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["branch", "detached-head"])
+def test_a_signed_commit_is_counted_once_when_git_prints_its_signature(
+    tmp_path: Path, detached: bool
+) -> None:
+    world = seeded(tmp_path)
+    _unpushed_signed_commit(world, tmp_path, detached=detached)
+
+    report = scan(world.workspace)
+
+    assert pairs(report) == [("general-dev", guard().UNPUSHED)]
+    (finding,) = report.findings
+    assert " holds 1 commit(s) " in finding.summary, finding.summary
+    assert len(finding.details) == 1, finding.details
+    assert finding.details[0].endswith(" signed work not pushed"), finding.details
 
 
 # ---------------------------------------------------------------------------

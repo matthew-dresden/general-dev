@@ -956,14 +956,29 @@ def test_notify_warns_when_a_provider_toggle_is_on_without_its_key_variable() ->
     ):
         assert toggle in notify_body, f"the {toggle} toggle is no longer checked for its key"
         assert key in notify_body, f"the {key} key variable is no longer paired with {toggle}"
-    assert "make push-creds" in notify_body, (
-        "the missing-key warning must name the push-creds remedy"
+    assert "make push-creds PROFILE=<name>" in notify_body, (
+        "the missing-key warning must name the push-creds remedy with the profile it needs"
     )
     assert "declare ${provider_keys[$i]} in the secrets of the profile" in notify_body, (
         "the missing-key warning must name the secret the profile has to declare"
     )
     assert "exit_with_error" not in notify_body, (
         "the credential notices must stay warnings; a missing key never aborts provisioning"
+    )
+
+
+def test_every_push_creds_remedy_in_the_credential_notices_names_the_profile() -> None:
+    """`make push-creds` fails without `PROFILE=`, so a notice that tells the reader to run it
+    gives the command whole, with a placeholder the reader fills, in every warning that names it.
+    """
+    notify_body = _function_body("notify_opencode_mcp_credentials")
+    assert re.search(r"make push-creds", notify_body), (
+        "the credential notices no longer name the push-creds remedy"
+    )
+    unqualified = re.findall(r"make push-creds(?! PROFILE=<name>)", notify_body)
+    assert not unqualified, (
+        f"{len(unqualified)} warning(s) tell the reader to run make push-creds without "
+        "PROFILE=<name>, which the target refuses"
     )
 
 

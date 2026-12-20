@@ -951,11 +951,14 @@ rdc_seed_volume() {
 
 # The volume that holds a profile's Claude state. A build that finds it keeps what it holds, because
 # Claude's login and history are worth more than the container, and the label says that it holds
-# state that outlives the container: a rebuild keeps it, and only a clean removes it. A volume is
-# made owned by root and the container user is not root, so the ownership is set on every build,
-# which also repairs a volume that an earlier build made and did not finish.
+# state that outlives the container: a rebuild keeps it, and only a clean removes it. A volume of
+# that name that does not carry the label is not this profile's, and is refused before the build
+# gives it to the container user and mounts it. A volume is made owned by root and the container
+# user is not root, so the ownership is set on every build, which also repairs a volume that an
+# earlier build made and did not finish.
 rdc_ensure_claude_volume() {
   local volume="$CLAUDE_VOLUME"
+  rdc_require_persist_label "$volume" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
   if docker volume inspect "$volume" > /dev/null 2>&1; then
     rd_log "keeping volume ${volume}, it holds this profile's Claude state"
   else
@@ -1555,7 +1558,8 @@ rdc_clean_one() {
 
 # Refuses to go on when `volume` exists and its `devcontainer.persist` label is not `expected` (empty
 # for a volume that carries none). A volume found by a name is taken for the profile's only when it
-# says it is, so one that belongs to something else is never removed for it, whatever FORCE says.
+# says it is, so one that belongs to something else is never used or removed for it, whatever FORCE
+# says: a build asks before it keeps the Claude volume, and a clean asks before it removes it.
 rdc_require_persist_label() {
   local volume="$1" what="$2" expected="$3" label found wanted
   docker volume inspect "$volume" > /dev/null 2>&1 || return 0
@@ -1567,10 +1571,10 @@ rdc_require_persist_label() {
   [ -z "$label" ] || found="${PERSIST_LABEL_KEY}=${label}"
   wanted="no ${PERSIST_LABEL_KEY} label"
   [ -z "$expected" ] || wanted="${PERSIST_LABEL_KEY}=${expected}"
-  rd_fail "Volume '${volume}' is not the ${what} volume of profile '${PROFILE:-<none>}', so it is not removed" \
+  rd_fail "Volume '${volume}' is not the ${what} volume of profile '${PROFILE:-<none>}', so it is left alone" \
     "It carries ${found}, and a ${what} volume carries ${wanted}. A volume that belongs to something" \
     "else, another profile whose name makes the same volume name or one made by hand, is never" \
-    "removed for this profile, and FORCE=1 does not change that." \
+    "used or removed for this profile, and FORCE=1 does not change that." \
     "" \
     "Look at it:  ${RD_BOLD}docker volume inspect ${volume}${RD_RESET}" \
     "If it is yours to remove:  ${RD_BOLD}docker volume rm ${volume}${RD_RESET}"

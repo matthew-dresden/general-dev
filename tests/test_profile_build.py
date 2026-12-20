@@ -154,6 +154,9 @@ def test_claude_volume_is_created_with_the_persist_label_and_given_to_vscode(
 def test_an_existing_claude_volume_is_kept_not_recreated(tmp_path: Path) -> None:
     build = Build(tmp_path)
     build.kit.docker.answer("volume", "inspect", CLAUDE_VOLUME)
+    build.kit.docker.answer(
+        "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n"
+    )
 
     done = build.make("build")
 
@@ -191,7 +194,9 @@ def test_a_volume_with_the_claude_volume_name_that_is_not_labeled_so_is_refused(
     assert engine_changes(build.kit) == [], (
         "nothing was handed to vscode, created or removed: the volume belongs to something else"
     )
-    assert build.kit.devcontainer.calls() == [], "and the build stopped before the CLI was reached"
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == [], (
+        "and the build stopped before it built anything"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,7 @@ from profile_select_support import git
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
+_GUARD_SCRIPTS = _ROOT / ".claude" / "plugins" / "devcontainer" / "scripts"
 
 PROJECT_FILTER = f"label=devcontainer.project={PROJECT}"
 UID_GID = "1000:1000"
@@ -418,56 +420,106 @@ def _local_only_branch(build: Build, name: str) -> str:
     return commit
 
 
-def test_a_commit_that_is_only_on_another_local_branch_is_on_a_branch_of_the_clone(
+def _a_pushed_checkout_with_other_local_branches(build: Build) -> str:
+    """A checkout whose branch is fully pushed and that has three other local branches.
+
+    `stale-merged` has no upstream and every commit it holds is on origin, `renamed` tracks the
+    branch under another name, and `feature-unpushed` is local only with a commit of its own: the
+    branches an ordinary checkout has. Returns the name of the branch that is checked out.
+    """
+    _, branch, _ = _with_origin(build)
+    commit_text(build.root, "work/one.txt", "one\n", "one")
+    pushed = commit_text(build.root, "work/two.txt", "two\n", "two")
+    git(build.root, "update-ref", f"refs/remotes/origin/{branch}", pushed)
+    git(build.root, "branch", "--no-track", "stale-merged", "HEAD~1")
+    git(build.root, "branch", "--track", "renamed", f"origin/{branch}")
+    _local_only_branch(build, "feature-unpushed")
+    return branch
+
+
+def _guard_over(cloned: Path) -> subprocess.CompletedProcess[str]:
+    """The unpushed-work guard run for real over the folder that holds the clone.
+
+    It is the module the container runs from its source (`devcontainer_config.workspace_guard`),
+    started as a process with the folder as its one argument, over a clone the seed script made.
+    """
+    environment = hermetic_git_env(
+        {
+            "PATH": os.environ["PATH"],
+            "HOME": str(cloned.parent.parent),
+            "PYTHONPATH": str(_GUARD_SCRIPTS),
+        }
+    )
+    return subprocess.run(
+        [sys.executable, "-m", "devcontainer_config.workspace_guard", str(cloned.parent)],
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+        timeout=command_timeout(),
+    )
+
+
+def test_the_clone_holds_the_branch_that_is_checked_out_and_no_other_local_branch(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)
-    _, branch, _ = _with_origin(build)
-    unpushed = _local_only_branch(build, "feature-unpushed")
-    commit_text(build.root, "work/checked-out.txt", "on the branch that is out\n", "work on it")
+    branch = _a_pushed_checkout_with_other_local_branches(build)
 
     cloned, _ = _seeded_clone(tmp_path, build)
 
-    assert git(cloned, "rev-parse", "--abbrev-ref", "HEAD").strip() == branch, (
-        "the branch that is checked out stays checked out"
+    assert _branches(cloned) == [branch], (
+        "the other branches of the checkout are not carried: what is not on origin stays work "
+        "the Mac holds, and is not a branch the guard in the container reads as unpushed"
     )
-    assert sorted(_branches(cloned)) == sorted([branch, "feature-unpushed"])
-    assert git(cloned, "rev-parse", "feature-unpushed").strip() == unpushed
-    assert git(cloned, "branch", "--format=%(refname:short)", "--contains", unpushed).split() == [
-        "feature-unpushed"
-    ], "the commit is reachable from a branch, so a walk of the refs finds it and gc keeps it"
+    assert git(cloned, "rev-parse", "--abbrev-ref", "HEAD").strip() == branch
+    assert _upstream_of(cloned, branch) == f"origin/{branch}"
     assert git(cloned, "for-each-ref", "--format=%(refname)", "refs/remotes/origin") == (
         f"refs/remotes/origin/{branch}\n"
     ), "the remote-tracking refs are the real origin's, not the branches of the checkout"
 
 
-def test_a_checkout_with_no_origin_carries_its_local_branches_too(tmp_path: Path) -> None:
+def test_the_guard_finds_a_clone_of_a_pushed_checkout_clean_whatever_other_branches_it_has(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
-    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    unpushed = _local_only_branch(build, "feature-unpushed")
-
+    _a_pushed_checkout_with_other_local_branches(build)
     cloned, _ = _seeded_clone(tmp_path, build)
 
-    assert sorted(_branches(cloned)) == sorted([branch, "feature-unpushed"])
-    assert git(cloned, "rev-parse", "feature-unpushed").strip() == unpushed
-    assert git(cloned, "remote").split() == [], "there is no remote to name, as before"
+    guarded = _guard_over(cloned)
+
+    assert guarded.returncode == 0, (
+        "a checkout with nothing unpushed on its branch makes a container whose guard is clean: "
+        + guarded.stdout
+        + guarded.stderr
+    )
 
 
-def test_a_local_branch_keeps_the_upstream_the_checkout_gave_it(tmp_path: Path) -> None:
+def test_a_checkout_with_no_origin_is_cloned_with_the_branch_that_is_out_and_no_other(
+    tmp_path: Path,
+) -> None:
     build = Build(tmp_path)
-    _, branch, pushed_commit = _with_origin(build)
-    _local_only_branch(build, "feature-pushed")
-    git(build.root, "update-ref", "refs/remotes/origin/feature-pushed", pushed_commit)
-    git(build.root, "branch", "--set-upstream-to=origin/feature-pushed", "feature-pushed")
+    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
     _local_only_branch(build, "feature-unpushed")
 
     cloned, _ = _seeded_clone(tmp_path, build)
 
-    assert _upstream_of(cloned, "feature-pushed") == "origin/feature-pushed"
-    assert _upstream_of(cloned, "feature-unpushed") is None, (
-        "a branch the checkout never pushed has no upstream here either"
-    )
-    assert _upstream_of(cloned, branch) == f"origin/{branch}"
+    assert _branches(cloned) == [branch]
+    assert git(cloned, "remote").split() == [], "there is no remote to name, as before"
+
+
+def test_an_unpushed_commit_on_the_checked_out_branch_is_work_the_guard_finds(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _with_origin(build)
+    commit_text(build.root, "work/unpushed.txt", "not on origin yet\n", "work in progress")
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    guarded = _guard_over(cloned)
+
+    assert guarded.returncode == 1, guarded.stdout + guarded.stderr
+    assert "holds 1 commit(s) that no remote ref contains" in guarded.stdout, guarded.stdout
 
 
 def test_the_build_ends_with_the_profile_push_after_the_container_is_up() -> None:

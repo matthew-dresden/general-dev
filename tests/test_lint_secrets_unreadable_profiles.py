@@ -5,6 +5,10 @@
 into a `SecretScanError`. Without that, the scan ends in a `PermissionError` and `lint-secrets`
 prints a traceback, which a person cannot act on.
 
+A folder of the profiles repository that holds a `profile.json` under a name the schema refuses is
+a profile the scan cannot read as well. It fails the scan and is named, with the problem the schema
+reports for its name, in place of being left out without a word.
+
 The folder is made unreadable with a real `chmod`, so the failure is the operating system's own and
 no function is replaced. The cases state their precondition and fail when it does not hold (a
 process that can read a folder whatever its mode, such as root, cannot run them), and they put the
@@ -21,8 +25,10 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import hostcreds, secrets
+from gd_kit.profile.validate import name_problems
 from gd_kit.secrets_scan import SecretScanError
 from gitfixtures import generated_root, init_repo, run_cli
+from profile_push_support import a_mac
 from profile_select_support import profiles_repo
 from profile_support import fixture_document
 
@@ -78,3 +84,128 @@ def test_lint_secrets_ends_in_the_named_error_and_no_traceback(
     assert code == 1
     assert PROFILES_DIR in captured.err
     assert "Traceback" not in captured.err + captured.out
+
+
+# ---------------------------------------------------------------------------
+# a folder the scan cannot take for a profile is named, not skipped
+# ---------------------------------------------------------------------------
+
+# Names the schema refuses, which `profile_select.known_profiles` leaves out of the profiles it
+# lists: a name that ends in `-claude` (it was a valid name before decision D18), one with an
+# upper-case letter, and a reserved one. A folder with such a name that holds a `profile.json` is a
+# profile as far as a person is concerned, and a secret only it declares would not be compared.
+REFUSED_NAMES = {
+    "ends in -claude": "work-claude",
+    "upper case": "Mixed",
+    "reserved": "repo",
+}
+
+
+def _repository_with(tmp_path: Path, *folders: str) -> Path:
+    """A profiles repository: the usable profile `ok` and a copy of it in each of `folders`."""
+    return profiles_repo(tmp_path, {name: fixture_document() for name in ("ok", *folders)})
+
+
+@pytest.mark.parametrize("folder", list(REFUSED_NAMES.values()), ids=list(REFUSED_NAMES))
+def test_a_folder_whose_name_a_profile_cannot_have_fails_the_scan_naming_it_and_why(
+    tmp_path: Path, folder: str
+) -> None:
+    repository = _repository_with(tmp_path, folder)
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    message = str(raised.value)
+    assert f"profiles/{folder}" in message
+    assert name_problems(folder)[0] in message
+    assert "Rename the folder" in message
+
+
+def test_every_such_folder_is_named_in_the_one_failure(tmp_path: Path) -> None:
+    folders = list(REFUSED_NAMES.values())
+    repository = _repository_with(tmp_path, *folders)
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    message = str(raised.value)
+    for folder in folders:
+        assert f"profiles/{folder}" in message
+        assert name_problems(folder)[0] in message
+
+
+def test_a_profiles_folder_that_holds_nothing_but_such_a_folder_still_names_it(
+    tmp_path: Path,
+) -> None:
+    repository = profiles_repo(tmp_path, {"work-claude": fixture_document()})
+
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(repository), _nothing_is_asked)
+
+    assert "profiles/work-claude" in str(raised.value)
+
+
+def test_a_folder_with_such_a_name_that_holds_no_profile_file_is_not_a_profile(
+    tmp_path: Path,
+) -> None:
+    """Notes, a build folder or a clone beside the profiles are not profiles, whatever they are
+    called, and the scan has nothing to say about them."""
+    repository = _repository_with(tmp_path)
+    (repository / "profiles" / "Notes").mkdir()
+    (repository / "profiles" / "Notes" / "README.md").write_text(
+        "not a profile\n", encoding="utf-8"
+    )
+    (repository / "profiles" / "README.md").write_text("also not\n", encoding="utf-8")
+    mac, _ = a_mac(keychain_project="general-dev")
+
+    found = secrets.profile_secret_values(str(repository), mac)
+
+    assert found.profile_count == 1
+
+
+def test_lint_secrets_names_the_folder_on_stderr_and_ends_without_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repository = _repository_with(tmp_path, "work-claude")
+    root = generated_root(tmp_path)
+    init_repo(root)
+    monkeypatch.setenv(PROFILES_DIR, str(repository))
+    monkeypatch.setattr(hostcreds, "subprocess_runner", _nothing_is_asked)
+
+    code = run_cli(monkeypatch, root, ["lint-secrets"])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "profiles/work-claude" in captured.err
+    assert "Traceback" not in captured.err + captured.out
+    assert "hostcreds values" not in captured.out, "no report of a scan that did not run"
+
+
+@pytest.fixture
+def unsearchable_folder(tmp_path: Path) -> Iterator[Path]:
+    """A profiles repository whose folder `Mixed`, a name no profile can have, cannot be looked
+    into: whether it holds a `profile.json` is unknown."""
+    repository = _repository_with(tmp_path)
+    folder = repository / "profiles" / "Mixed"
+    folder.mkdir()
+    original = stat.S_IMODE(folder.stat().st_mode)
+    folder.chmod(0)
+    try:
+        assert not os.access(folder, os.X_OK), "this process can search a folder of mode 000"
+        yield repository
+    finally:
+        folder.chmod(original)
+
+
+def test_a_folder_that_cannot_be_looked_into_fails_the_scan_naming_it(
+    unsearchable_folder: Path,
+) -> None:
+    """The scan cannot say it holds no profile, so it does not say so: it names the folder, the
+    way it names a profiles folder it cannot list."""
+    with pytest.raises(SecretScanError) as raised:
+        secrets.profile_secret_values(str(unsearchable_folder), _nothing_is_asked)
+
+    message = str(raised.value)
+    assert "profiles/Mixed" in message
+    assert "cannot be read" in message
+    assert PROFILES_DIR in message

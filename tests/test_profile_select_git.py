@@ -17,6 +17,7 @@ profiles folder, is not a reason to refuse this one.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -303,12 +304,26 @@ def test_git_saying_the_plain_not_a_repository_is_reported_as_that(
     assert "git said" not in str(raised.value)
 
 
+_REFUSED_FOR_ANOTHER_REASON = (
+    "fatal: detected dubious ownership in repository at '/somewhere'",
+    # a `.git` file that points nowhere, as git 2.50 words it: it starts like the plain answer and
+    # names the folder it points at, so only the whole line tells the two apart ...
+    "fatal: not a git repository: /somewhere/nowhere",
+    # ... and as git 2.56 words it: it names the file and says something else altogether
+    "fatal: gitfile does not point to a valid repository: /somewhere/.git",
+)
+
+
+@pytest.mark.parametrize(
+    "said",
+    _REFUSED_FOR_ANOTHER_REASON,
+    ids=["dubious ownership", "gitfile as git 2.50 words it", "gitfile as git 2.56 words it"],
+)
 def test_git_refusing_for_another_reason_says_what_it_said_and_only_its_first_line(
-    tmp_path: Path,
+    tmp_path: Path, said: str
 ) -> None:
     """Pointing the variable at the root of a clone sends a person to the clone they have."""
     root = profiles_repo(tmp_path, valid_documents(PROFILE))
-    said = "fatal: detected dubious ownership in repository at '/somewhere'"
     fake = FakeGit(toplevel=completed("", GIT_FATAL, f"{said}\nTo add an exception, call:\n"))
 
     with pytest.raises(select_module().ProfileSelectError) as raised:
@@ -344,16 +359,38 @@ def test_a_repository_that_another_user_owns_is_reported_as_git_says_it(tmp_path
     assert "GIT_TEST_ASSUME_DIFFERENT_OWNER" not in done.stderr, "no value of the environment"
 
 
+def first_line_git_says_in(root: Path) -> str:
+    """The first line of the refusal the installed git prints in `root`, in its own words.
+
+    Git words this differently from one release to the next, so a test that wants "what git said"
+    asks the git it runs against instead of spelling the sentence out.
+    """
+    done = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "LC_ALL": "C"},
+        timeout=subprocess_timeout(),
+    )
+    assert done.returncode != 0, "the folder is meant to be one git refuses"
+    lines = done.stderr.splitlines()
+    assert lines, "git refused and said nothing"
+    return lines[0]
+
+
 def test_a_git_file_that_points_nowhere_is_reported_as_git_says_it(tmp_path: Path) -> None:
     root = tmp_path / "damaged"
     (root / "profiles" / PROFILE).mkdir(parents=True)
     (root / ".git").write_text(f"gitdir: {tmp_path / 'nowhere'}\n", encoding="utf-8")
+    said = first_line_git_says_in(root)
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, LC_ALL="C")
 
     assert done.returncode == 1
-    assert "git said: fatal: not a git repository: " in done.stderr
+    assert f"git said: {said}" in done.stderr, "what this git said, whichever its wording"
     assert "is not inside a git repository" not in done.stderr
+    assert f"Point {PROFILES_VARIABLE}" not in done.stderr, "the clone is there: no use pointing"
 
 
 def test_a_missing_git_binary_is_a_named_failure(tmp_path: Path) -> None:

@@ -35,7 +35,7 @@ from build_support import (
     head_of,
 )
 from conftest import _function_body
-from docker_stub import Call, StubKit
+from docker_stub import Call, StubKit, command_timeout
 from gitfixtures import commit_text, hermetic_git_env
 from profile_select_support import git
 
@@ -299,6 +299,7 @@ def test_the_pinned_project_name_replaces_the_environments_and_reaches_every_chi
         text=True,
         env={**without_project_name(hermetic_git_env(os.environ)), **given},
         check=False,
+        timeout=command_timeout(),
     )
 
     assert done.returncode == 0, done.stderr
@@ -352,6 +353,7 @@ def _seeded_clone(tmp_path: Path, build: Build) -> tuple[Path, Call]:
         text=True,
         env=hermetic_git_env({"PATH": os.environ["PATH"], "HOME": str(sandbox)}),
         check=False,
+        timeout=command_timeout(),
     )
     assert ran.returncode == 0, ran.stderr[-600:]
     return workspaces / PROJECT, seed
@@ -400,6 +402,7 @@ def _upstream_of(root: Path, branch: str) -> str | None:
         capture_output=True,
         text=True,
         check=False,
+        timeout=command_timeout(),
     )
     return done.stdout.strip() if done.returncode == 0 else None
 
@@ -520,7 +523,7 @@ def test_a_build_run_without_its_selection_fails_naming_make_build(tmp_path: Pat
         env=kit.environment(LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT, REPO_SHELL_ENV=str(tmp_path / "x")),
         cwd=root,
         check=False,
-        timeout=60,
+        timeout=command_timeout(),
     )
 
     assert done.returncode != 0
@@ -528,6 +531,21 @@ def test_a_build_run_without_its_selection_fails_naming_make_build(tmp_path: Pat
     assert "WORKSPACE_VOLUME" in done.stderr, "it says which part of the selection is missing"
     assert all("volume" not in line for line in kit.docker.lines()), kit.docker.lines()
     assert kit.devcontainer.calls() == [], "it stops before the devcontainer CLI is reached"
+
+
+@pytest.mark.parametrize("force", ["0", "true", "yes", ""], ids=["0", "true", "yes", "empty"])
+def test_no_value_of_force_but_1_builds_a_configuration_that_is_not_committed(
+    tmp_path: Path, force: str
+) -> None:
+    build = Build(tmp_path)
+    dockerfile = build.root / ".devcontainer" / "Dockerfile"
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+
+    refused = build.make("build", FORCE=force)
+
+    assert refused.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert ".devcontainer has uncommitted changes" in refused.stderr, refused.stderr
+    assert build.kit.devcontainer.calls() == []
 
 
 def test_a_configuration_that_is_not_committed_is_refused_on_every_engine(
@@ -543,3 +561,37 @@ def test_a_configuration_that_is_not_committed_is_refused_on_every_engine(
     assert ".devcontainer has uncommitted changes" in refused.stderr, refused.stderr
     assert "FORCE=1" in refused.stderr
     assert build.kit.devcontainer.calls() == [], "it stopped before anything was read or built"
+
+
+# ---------------------------------------------------------------------------
+# the seeds are private while they run and end by handing the volumes to the container user
+# ---------------------------------------------------------------------------
+
+# What the seed is asked to hand the container user, and the folder it works in: values no default
+# holds, so a case shows the variable is what the script uses. The hand-over of the Claude volume is
+# pinned by `test_claude_volume_is_created_with_the_persist_label_and_given_to_vscode`.
+SEED_UID_GID = "4242:4343"
+SEED_ROOT = "/seed-root"
+
+
+def test_the_local_seed_runs_private_and_ends_by_handing_the_volume_to_the_container_user(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+
+    done = build.make(
+        "build",
+        CONTAINER_UID_GID=SEED_UID_GID,
+        CONTAINER_WORKSPACES_ROOT=SEED_ROOT,
+    )
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = (_seed_run(build).stdin or "").splitlines()
+    clone = next(number for number, line in enumerate(lines) if " clone " in f" {line} ")
+    assert lines[:2] == ["set -e", "umask 077"], (
+        "the clone is made under a mask that keeps it private"
+    )
+    assert clone > 1, "the clone comes after the mask is set"
+    assert lines[-1] == f"chown -R {SEED_UID_GID} '{SEED_ROOT}'", (
+        "the last step hands the clone to the container user, so it can write in it: " + lines[-1]
+    )

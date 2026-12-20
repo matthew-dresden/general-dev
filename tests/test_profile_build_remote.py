@@ -30,11 +30,20 @@ from build_support import (
     remote_environment,
 )
 from docker_stub import Call, StubKit
+from gitfixtures import commit_text
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
 from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
+
+# The commit a build has that origin lacks, and what no value of FORCE but 1 may skip.
+UNPUSHED_FILE = "work/unpushed.txt"
+UNPUSHED_SUBJECT = f"work not on origin {uuid.uuid4().hex}"
+FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
+
+# What a seed is asked to hand the container user, so the case shows the variable is used.
+SEED_UID_GID = "4242:4343"
 
 # A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,
 # the proxy and the host PATH dropped, comments and blank lines removed.
@@ -62,6 +71,7 @@ class RemoteBuild:
         kind: str,
         *,
         branch_on_origin: bool = True,
+        unpushed_commit: bool = False,
         shell_env: bool = True,
         seed_fails: bool = False,
         **env: str,
@@ -79,6 +89,8 @@ class RemoteBuild:
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
         if branch_on_origin:
             git(self.root, "update-ref", f"refs/remotes/origin/{self.branch}", head_of(self.root))
+        if unpushed_commit:
+            commit_text(self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT)
         git(
             self.root,
             "config",
@@ -232,3 +244,58 @@ def test_an_ssh_engine_whose_payload_cannot_be_seeded_removes_the_volume_it_made
     removed = [line for line in engine_changes(build.kit) if line.startswith("volume rm ")]
     assert removed == [f"volume rm {WORKSPACE_VOLUME}"]
     assert f"{WORKSPACE_VOLUME} was removed" in build.done.stdout + build.done.stderr
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_remote_build_refuses_commits_that_are_not_on_origin(tmp_path: Path, kind: str) -> None:
+    build = RemoteBuild(tmp_path, kind, unpushed_commit=True)
+
+    assert build.done.returncode != 0
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
+    assert UNPUSHED_SUBJECT in build.done.stderr, "the commits it would leave behind are listed"
+    assert f"git push origin {build.branch}" in build.done.stderr
+    assert f"make build PROFILE={PROFILE} FORCE=1" in build.done.stderr, "the way past it is named"
+    assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+    assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
+
+
+@pytest.mark.parametrize("force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"])
+def test_no_value_of_force_but_1_builds_without_the_commits_origin_lacks(
+    tmp_path: Path, force: str
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE=force)
+
+    assert build.done.returncode != 0, "FORCE=" + force + " is not FORCE=1"
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, build.done.stderr
+    assert engine_changes(build.kit) == []
+
+
+def test_force_1_builds_without_the_commits_origin_lacks(tmp_path: Path) -> None:
+    build = RemoteBuild(tmp_path, "ssh", unpushed_commit=True, FORCE="1")
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    assert f"clone --branch '{build.branch}' '{ORIGIN}'" in clone.stdin, (
+        "the build is of origin, which is what FORCE=1 accepts"
+    )
+
+
+def test_the_origin_seed_runs_private_and_ends_by_handing_the_volume_to_the_container_user(
+    tmp_path: Path,
+) -> None:
+    build = RemoteBuild(tmp_path, "ssh", CONTAINER_UID_GID=SEED_UID_GID)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    lines = clone.stdin.splitlines()
+    credential = next(n for n, line in enumerate(lines) if "/root/.git-credentials" in line)
+    cloning = next(n for n, line in enumerate(lines) if " clone " in f" {line} ")
+    assert lines[:2] == ["set -e", "umask 077"], (
+        "the credential file and the clone are made under a mask that leaves them private"
+    )
+    assert credential < cloning, "the credential is written, then the clone reads it"
+    assert lines[-1].startswith(f"chown -R {SEED_UID_GID} "), (
+        "the last step hands the clone to the container user, so it can write in it: " + lines[-1]
+    )

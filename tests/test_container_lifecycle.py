@@ -241,6 +241,27 @@ def test_force_is_the_only_way_past_the_guard(tmp_path: Path) -> None:
     assert any(line.startswith("rm -f ") for line in stages(build)), stages(build)
 
 
+# Every value of FORCE that is not the digit 1: the guard is skipped by `FORCE=1` and by no other.
+NOT_ONE = ("0", "true", "yes", "")
+NOT_ONE_IDS = ("0", "true", "yes", "empty")
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_goes_past_the_guard(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert len(guard_calls(build)) == 1, "the guard was asked, and what it found stopped the run"
+    assert engine_changes(build.kit) == [], "nothing was removed"
+    assert "skipping the unpushed-work check" not in done.stdout
+
+
 # ---------------------------------------------------------------------------
 # 10. reopen attaches by name and context, on every engine
 # ---------------------------------------------------------------------------
@@ -508,6 +529,21 @@ def test_a_workspace_volume_with_no_container_is_refused_without_force(
     assert "no container" in done.stderr and "guard" in done.stderr, done.stderr
     assert f"make {target} PROFILE={PROFILE} FORCE=1" in done.stderr, "the way past it is named"
     assert "nothing left to remove" not in done.stdout
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_removes_an_orphaned_workspace_volume(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert WORKSPACE_VOLUME in done.stderr, done.stderr
+    assert engine_changes(build.kit) == [], "neither volume was removed"
 
 
 def test_force_removes_an_orphaned_workspace_volume_and_a_clean_takes_the_claude_volume_too(

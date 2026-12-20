@@ -35,6 +35,7 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import repo
+from markdown_blocks import collapse
 
 _PRINT_TARGET = "print-private-files-under-test"
 
@@ -293,7 +294,7 @@ def test_a_docstring_that_counts_the_private_files_counts_the_ones_there_are(
     a third one, so each module's own count is read out of its docstring and compared.
     """
     module = importlib.import_module(f"devcontainer_config.{module_name}")
-    docstring = " ".join((module.__doc__ or "").split())
+    docstring = collapse(module.__doc__ or "")
     counted = set(re.findall(rf"\b({'|'.join(_NUMBER_WORDS)})[ -]files\b", docstring))
     assert counted, f"the docstring of {module_name} no longer counts the private files"
     assert counted == {_NUMBER_WORDS[len(repo.PRIVATE_FILES)]}, (

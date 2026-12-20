@@ -76,6 +76,7 @@ def _anchors(relative: str) -> set[str]:
 # ---------------------------------------------------------------------------
 
 INSTALL_LINE = "npm install -g @devcontainers/cli"
+GUARDS_WHY = "the guard runs in a container, and with none the volumes it left are looked at"
 INSTALL_WHY = "`make devcontainer-cli` installs the CLI at the version the Makefile pins"
 
 # (file, the sentence as it read, why it is false now)
@@ -105,6 +106,66 @@ STALE: list[tuple[str, str, str]] = [
         "docs/environment-setup.md",
         "pushes it again after a rotation.",
         "a push sends what the keychain holds, so it follows the replacement of the item",
+    ),
+    (
+        "docs/devcontainer.md",
+        "on the remote engine the workspace is a volume with no local path",
+        "a local container works in a clone in its own volume too",
+    ),
+    (
+        "docs/devcontainer.md",
+        "On the remote engine the workspace is cloned into a volume",
+        "the workspace is cloned into a volume on every engine",
+    ),
+    (
+        "docs/devcontainer.md",
+        "Remote mode: a remote build clones origin into the volume, so it has no gitignored files.",
+        "the local build seeds shell.env into its volume, and only an EC2 build fetches it",
+    ),
+    (
+        "docs/devcontainer.md",
+        "Both run the [unpushed-work guard](#guarding-unpushed-work) first.",
+        GUARDS_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "run the guard before they remove anything",
+        GUARDS_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "The roster, grouped into the eight families",
+        "docs/skills.md holds the roster, and a second list drifts from it",
+    ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "It refuses to start, before touching anything, when:",
+        "a build also makes a volume and an image, and the checks name shell.env and origin",
+    ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "`shell.env` newer than the copy in Parameter Store",
+        "a build publishes a newer shell.env, it does not refuse",
+    ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        "Each profile owns one container, one image, and three volumes",
+        "the image is kept while another container uses it",
+    ),
+    (
+        "docs/profiles.md",
+        "tag at `HEAD` of the profiles repository",
+        "the ref is on the last commit that touched the profile folder, not at HEAD",
+    ),
+    (
+        "docs/profiles.md",
+        "ends by removing what `ci-ssh` built on it",
+        "the SSH job builds nothing on the instance, and CONFIRM=destroy is read only with ALL=1",
+    ),
+    (
+        "docs/profiles.md",
+        "The only command that is not a make target is the install of the devcontainer",
+        "make devcontainer-cli is a target, and the job runs it",
     ),
     ("README.md", INSTALL_LINE, INSTALL_WHY),
     ("docs/environment-setup.md", INSTALL_LINE, INSTALL_WHY),
@@ -143,6 +204,16 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
         "docs/environment-files.md",
         "Credential names and keychain items",
         ("docs/environment-setup.md", "docs/profiles.md"),
+    ),
+    (
+        "docs/devcontainer.md",
+        "A volume with no container",
+        ("README.md", "docs/environment-setup.md", ".devcontainer/remote-docker/README.md"),
+    ),
+    (
+        "docs/devcontainer.md",
+        "What `FORCE=1` skips",
+        (".devcontainer/remote-docker/README.md",),
     ),
 ]
 
@@ -188,6 +259,16 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "the credential names a secret may not take",
         r"DYLD_INSERT_LIBRARIES",
         ("docs/environment-files.md",),
+    ),
+    (
+        "the modes of the files a push writes",
+        r"(?i)fragments?[^.]{0,50}mode\s+0?600|mode\s+0?700",
+        ("docs/profiles.md",),
+    ),
+    (
+        "what a rebuild and a clean do with the Claude volume",
+        r"(?i)rebuild\s+keeps|survives?\s+a\s+rebuild|keeping\s+the\s+Claude\s+state",
+        ("docs/devcontainer.md",),
     ),
 ]
 

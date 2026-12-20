@@ -881,9 +881,9 @@ init:
 		fi; \
 	done; \
 	if [ "$$remaining" -eq 0 ]; then \
-		printf '\033[0;32m[DONE]\033[0m no placeholders left. Next: make local (or make remote), then make build\n'; \
+		printf '\033[0;32m[DONE]\033[0m no placeholders left. Next: make profile-init PROFILE=<name> FROM=<existing>, then make build PROFILE=<name>\n'; \
 	else \
-		printf '\n\033[0;36m[NEXT]\033[0m replace the placeholders above, then: make local (or make remote), then make build\n'; \
+		printf '\n\033[0;36m[NEXT]\033[0m replace the placeholders above, then: make profile-init PROFILE=<name> FROM=<existing>, then make build PROFILE=<name>\n'; \
 		printf '        What each value does: docs/environment-files.md\n'; \
 	fi
 

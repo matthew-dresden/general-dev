@@ -32,9 +32,11 @@ positive needing human review, per `CLAUDE.md` -- there is no ignore list.
 `devcontainer_config.hostcreds` for the mechanism's contract). `creds-init`
 takes the profile file `make` selected and prompts once, via getpass, for
 every keychain secret the profile declares whose keychain item does not exist
-yet, and stores each by piping an `add-generic-password` command to
-`security -i` on STDIN -- the value rides stdin, never argv, mirroring the
-argv discipline hostcreds.py documents, and the account is always present
+yet or holds an empty password, and stores each by piping an
+`add-generic-password -U` command to `security -i` on STDIN (`-U` updates an
+item that exists, which an item with an empty password is, and which the
+keychain refuses to add again) -- the value rides stdin, never argv, mirroring
+the argv discipline hostcreds.py documents, and the account is always present
 (the profile's, or the secret's own name as the stable default, because
 `add-generic-password` without `-a` fails on current macOS). A value carrying
 a newline or carriage return is refused before the document is composed, on
@@ -169,6 +171,7 @@ from pathlib import Path
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.profile import Profile, ProfileError, load_profile
 from gd_kit.profile.cli import approval
+from gd_kit.runner import subprocess_runner as git_runner
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
@@ -336,8 +339,9 @@ _PROFILE_VALIDATE_DESCRIPTION = (
 
 _CREDS_INIT_DESCRIPTION = (
     "For every keychain secret the profile in --profile-file declares whose "
-    "keychain item does not exist yet, prompt once (getpass) and store it by "
-    "piping an add-generic-password command to 'security -i' on stdin. The "
+    "keychain item does not exist yet, or exists with an empty password, "
+    "prompt once (getpass) and store it by piping an add-generic-password "
+    "command to 'security -i' on stdin; an item that exists is updated. The "
     "value rides stdin, never argv. Re-probes after storing; exits 0 only "
     "when every keychain secret the profile declares exists, reporting "
     "stored and already-present names."
@@ -1348,9 +1352,18 @@ def _run_profile_validate(args: argparse.Namespace) -> int:
     so a hermetic test substitutes a fake there. The items that are there go to stdout and each
     missing one to stderr with its fix, and `approved: <name>` is printed only when nothing is
     missing, so a profile is never called approved while the machine lacks what it names.
+
+    The fix of a keychain item is the `creds-init` target, which refuses a folder that no commit
+    touched, so whether one did is asked of git (`git_runner`, the runner the selection reads the
+    profiles repository with) and decides the fix the line prints.
     """
-    profile = profile_select.locate_from_environment().profile
-    readiness = profile_ready.check(profile, hostcreds.subprocess_runner)
+    located = profile_select.locate_from_environment()
+    profile = located.profile
+    readiness = profile_ready.check(
+        profile,
+        hostcreds.subprocess_runner,
+        committed=profile_ready.folder_is_committed(located.root, profile.name, git_runner),
+    )
     for line in readiness.ready_lines():
         print(line)
     for line in readiness.missing_lines():
@@ -1692,10 +1705,19 @@ def _security_command_quoted(token: str) -> str:
     return f'"{escaped}"'
 
 
+# `security add-generic-password -U`: "Update item if it already exists (if omitted, the item
+# cannot already exist)". The store runs only for an item the probe found missing or empty, and an
+# item whose password is empty exists, so without the flag the keychain refuses it as a duplicate.
+_KEYCHAIN_UPDATE_FLAG = "-U"
+
+
 def _store_keychain_item(
     spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner
 ) -> subprocess.CompletedProcess[str]:
     """Store `value` as `spec`'s keychain item, the whole command on stdin.
+
+    The command updates an item that exists (`-U`), which is the state of an item whose password
+    is empty: the probe reads it as missing, and the keychain would refuse to add it again.
 
     The value rides the `security -i` stdin document, never argv: `argv` is
     exactly `['security', '-i']`, so the process table never carries the
@@ -1710,6 +1732,7 @@ def _store_keychain_item(
     """
     words = [
         "add-generic-password",
+        _KEYCHAIN_UPDATE_FLAG,
         "-s",
         _security_command_quoted(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]),
         "-a",

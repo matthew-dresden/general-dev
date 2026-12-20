@@ -16,14 +16,14 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from devcontainer_config import hostcreds, profile_ready
+from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
-from gitfixtures import run_cli
+from gitfixtures import commit_text, generated_root, init_repo, run_cli
 from profile_push_support import Edit, FakeMac, a_mac, profile_of
 from profile_select_support import PROFILES_VARIABLE, profile_file, profiles_repo, valid_documents
 from profile_support import changed, fixture_document
@@ -50,7 +50,7 @@ def _mac() -> tuple[FakeMac, Mapping[str, str]]:
 
 
 def _check(mac: FakeMac, *edits: Edit) -> profile_ready.Readiness:
-    return profile_ready.check(profile_of(*edits), mac)
+    return profile_ready.check(profile_of(*edits), mac, committed=True)
 
 
 def _missing(readiness: profile_ready.Readiness) -> dict[str, profile_ready.Missing]:
@@ -153,7 +153,7 @@ def test_a_profile_with_no_secret_asks_nothing_of_the_keychain() -> None:
 
 
 def test_the_account_a_route_names_is_asked_for_once_after_the_default() -> None:
-    probes = profile_ready.probes(profile_of())
+    probes = profile_ready.probes(profile_of(), committed=True)
 
     git_items = [probe.item for probe in probes if probe.item.startswith("git credentials of")]
     assert git_items == ["git credentials of personal-user", "git credentials of work-user"]
@@ -223,7 +223,7 @@ def test_what_the_helpers_say_is_never_repeated() -> None:
     mac, values = _mac()
     leaking = _LeakyMac(mac, values["git-work-user"])
 
-    readiness = profile_ready.check(profile_of(), leaking)
+    readiness = profile_ready.check(profile_of(), leaking, committed=True)
 
     assert "git credentials of work-user" in _missing(readiness)
     shown = "\n".join([repr(readiness), *readiness.missing_lines()])
@@ -273,7 +273,7 @@ def test_a_command_that_is_not_installed_stops_the_check_naming_it(command: str)
     mac, _ = _mac()
 
     with pytest.raises(profile_ready.ReadinessError) as raised:
-        profile_ready.check(profile_of(), _WithoutCommand(mac, command))
+        profile_ready.check(profile_of(), _WithoutCommand(mac, command), committed=True)
 
     assert f"'{command}' is not on PATH" in str(raised.value)
     assert "Install it" in str(raised.value)
@@ -369,6 +369,181 @@ def test_a_profile_with_uncommitted_edits_is_checked_as_the_file_stands(
     assert code == 0, err
     assert out.splitlines()[-1] == f"approved: {PROFILE}"
     assert not [line for line in out.splitlines() if "gh sign-in" in line]
+
+
+# ---------------------------------------------------------------------------
+# the fix of a keychain item is one the selection accepts
+# ---------------------------------------------------------------------------
+
+FRESH = "fresh"
+
+
+def _unsaved_profile(root: Path, name: str) -> str:
+    """Write the valid profile `name` into `root` and leave it for git to find; its text."""
+    text = json.dumps(valid_documents(name)[name], indent=2) + "\n"
+    path = profile_file(root, name)
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def _selected_as_creds_init_selects(root: Path, name: str) -> bool:
+    """Whether the selection `make creds-init` makes lets `name` through.
+
+    The target selects with `profile-resolve --allow-unsaved`, which the selection takes as
+    `force`: it skips the guard of uncommitted and unpushed work and nothing else, so a folder that
+    no commit touched is still refused.
+    """
+    try:
+        profile_select.resolve(profiles_dir=str(root), profile=name, engine=None, force=True)
+    except profile_select.ProfileSelectError:
+        return False
+    return True
+
+
+def _fixes_of_the_secrets(err: str) -> list[str]:
+    return [
+        line.partition("Fix: ")[2] for line in err.splitlines() if line.startswith("MISSING secret")
+    ]
+
+
+def _a_repository_with_commits(tmp_path: Path) -> Path:
+    return profiles_repo(tmp_path, valid_documents(PROFILE))
+
+
+def _a_repository_with_no_commit(tmp_path: Path) -> Path:
+    """What `docs/profiles.md` ("The first profile") has just made: a clone that holds nothing."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    return root
+
+
+@pytest.mark.parametrize(
+    "make_repository",
+    [_a_repository_with_commits, _a_repository_with_no_commit],
+    ids=["a repository with commits", "a repository with no commit"],
+)
+def test_a_profile_no_commit_touched_is_told_to_be_committed_before_creds_init_is_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    make_repository: Callable[[Path], Path],
+) -> None:
+    """`make creds-init` selects the profile and refuses a folder that no commit touched, and
+    `FORCE=1` does not change that. A fix that names it for such a folder is a command that fails
+    the same way, so the fix of a keychain item says to commit the folder first, and the command
+    it names then runs."""
+    root = make_repository(tmp_path)
+    text = _unsaved_profile(root, FRESH)
+    mac, _ = _mac()
+    mac.keychain.clear()
+    assert not _selected_as_creds_init_selects(root, FRESH), "creds-init refuses this folder"
+
+    code, _, err = _validate(monkeypatch, capsys, root, mac, profile=FRESH)
+
+    assert code == 1
+    fixes = _fixes_of_the_secrets(err)
+    assert len(fixes) == 2, err
+    for fix in fixes:
+        assert fix.startswith(f"commit profiles/{FRESH}/"), fix
+        assert fix.endswith(f"make creds-init PROFILE={FRESH}"), fix
+    commit_text(root, f"profiles/{FRESH}/profile.json", text, "add fresh")
+    assert _selected_as_creds_init_selects(root, FRESH), "the first step of the fix works"
+    _, _, err = _validate(monkeypatch, capsys, root, mac, profile=FRESH)
+    assert _fixes_of_the_secrets(err) == [f"make creds-init PROFILE={FRESH}"] * 2
+
+
+def test_a_profile_a_commit_touched_is_given_the_command_alone_whatever_its_files_hold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The selection `make creds-init` makes accepts a committed folder that has edits since, so
+    nothing needs to come before the command."""
+    root = _a_repository_with_commits(tmp_path)
+    edited = changed(fixture_document(), (("github", "gh"), False))
+    profile_file(root, PROFILE).write_text(json.dumps(edited, indent=2) + "\n", encoding="utf-8")
+    mac, _ = _mac()
+    mac.keychain.clear()
+    assert _selected_as_creds_init_selects(root, PROFILE)
+
+    _, _, err = _validate(monkeypatch, capsys, root, mac)
+
+    assert _fixes_of_the_secrets(err) == [f"make creds-init PROFILE={PROFILE}"] * 2
+
+
+class _GitAnswers:
+    """A git runner that answers each command with the next result it was given, and records it."""
+
+    def __init__(self, *answers: tuple[int, str, str]) -> None:
+        self._answers = list(answers)
+        self.asked: list[tuple[str, ...]] = []
+
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        self.asked.append(tuple(argv))
+        returncode, stdout, stderr = self._answers.pop(0)
+        return subprocess.CompletedProcess(argv, returncode, stdout, stderr)
+
+
+def test_the_folder_is_asked_about_with_plumbing_that_no_git_setting_changes(
+    tmp_path: Path,
+) -> None:
+    """`git log` prints a signature before the hash when `log.showSignature` is set, and a commit
+    is all this needs, so `rev-list` is what asks."""
+    git = _GitAnswers((0, "a-commit\n", ""), (0, "a-commit\n", ""))
+
+    committed = profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+
+    assert committed
+    assert git.asked == [
+        ("git", "-C", str(tmp_path), "rev-parse", "--verify", "--quiet", "HEAD"),
+        ("git", "-C", str(tmp_path), "rev-list", "-1", "HEAD", "--", f"profiles/{PROFILE}/"),
+    ]
+
+
+def test_a_repository_with_no_commit_is_not_asked_about_the_folder(tmp_path: Path) -> None:
+    git = _GitAnswers((1, "", ""))
+
+    assert not profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+    assert len(git.asked) == 1
+
+
+def test_a_folder_that_no_commit_touched_is_not_committed(tmp_path: Path) -> None:
+    git = _GitAnswers((0, "a-commit\n", ""), (0, "", ""))
+
+    assert not profile_ready.folder_is_committed(tmp_path, PROFILE, git)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        pytest.param([(128, "", "fatal: not a git repository")], id="the revision is not read"),
+        pytest.param(
+            [(0, "a-commit\n", ""), (128, "", "fatal: not a git repository")], id="the folder"
+        ),
+    ],
+)
+def test_a_git_that_cannot_read_the_repository_stops_the_check_with_what_it_said(
+    tmp_path: Path, answers: list[tuple[int, str, str]]
+) -> None:
+    """Any status but the one a missing revision has is not "no commit": the fix would be a guess,
+    and a guess that says to commit sends someone to a repository git cannot read."""
+    with pytest.raises(profile_ready.ReadinessError) as raised:
+        profile_ready.folder_is_committed(tmp_path, PROFILE, _GitAnswers(*answers))
+
+    assert "fatal: not a git repository" in str(raised.value)
+    assert "run the check again" in str(raised.value)
+
+
+def test_a_git_that_is_not_installed_stops_the_check_naming_it(tmp_path: Path) -> None:
+    def missing(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(argv[0])
+
+    with pytest.raises(profile_ready.ReadinessError) as raised:
+        profile_ready.folder_is_committed(tmp_path, PROFILE, missing)
+
+    assert "git is not installed or not on PATH" in str(raised.value)
+    assert "Install it" in str(raised.value)
 
 
 def test_a_profile_that_is_not_valid_fails_with_every_problem_and_asks_nothing(

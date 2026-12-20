@@ -228,7 +228,7 @@ class Fragment:
                 raise
             store = hostcreds.make_command("creds-init", self.profile)
             raise hostcreds.ResolutionError(
-                f"{error}\nIf the item is not in the keychain yet, store it with: {store}"
+                f"{error}\nIf the item is missing or holds no password, store it with: {store}"
             ) from error
         return hostcreds.render_env_fragment(credential, self.profile)
 

@@ -75,6 +75,19 @@ def test_a_push_that_cannot_read_a_keychain_item_says_which_profile_stores_it(
     assert "make creds-init PROFILE=demo" in message
 
 
+def test_a_push_that_finds_an_empty_keychain_item_says_creds_init_stores_over_it(
+    tmp_path: Path,
+) -> None:
+    """`creds-init` stores over an item whose password is empty (`-U`), so the line that names it
+    covers that state as well as a missing item: a person who reads "if the item is not in the
+    keychain yet" about an item that is there would pass it by."""
+    message = _failed_push(tmp_path, _empty_keychain_item)
+
+    hint = message.splitlines()[-1]
+    assert hint.endswith("store it with: make creds-init PROFILE=demo")
+    assert "holds no password" in hint
+
+
 def test_creds_init_names_the_profile_when_it_is_given_no_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -86,3 +99,15 @@ def test_creds_init_names_the_profile_when_it_is_given_no_value(
 
     assert code == 1
     assert "make creds-init PROFILE=demo" in capsys.readouterr().err
+
+
+def test_a_push_that_cannot_get_an_aws_session_does_not_send_anyone_to_the_keychain(
+    tmp_path: Path,
+) -> None:
+    """`creds-init` stores a keychain item and cannot store an AWS session, so the line that names
+    it belongs to a failed keychain read and to no other source."""
+    message = _failed_push(tmp_path, _no_aws_session)
+
+    assert "creds-init" not in message
+    assert "keychain" not in message
+    assert "aws" in message, "the message is about the AWS session, which is what failed"

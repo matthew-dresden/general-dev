@@ -6,14 +6,20 @@ of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each sco
 the managed files that exist, and the opencode toggles of the container's environment. The
 script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs and nothing
 has to be installed in the container. It prints a name for each thing and never a value: it
-reads the user part out of a credential line and the account name out of `hosts.yml` in the
-container, and the rest of those files stays there.
+reads the user part out of a `github.com` credential line and the account name out of `hosts.yml`
+in the container, and the rest of those files stays there.
 
 A user part is not always a name: a credential line a person or another tool wrote can hold a
 token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
 it is a GitHub user name and holds `UNRECOGNIZED` in the place of any other, before a diff, a
 verify report or a message can print it. A token in that place is read into this process, as any
 answer of the container is, and goes no further.
+
+A line for any other host is not read at all. The profile's accounts are GitHub accounts, and a
+token of another service can fit the user-name grammar that `collect` tests a user part with (a
+GitLab access token is 26 characters of letters, digits and one hyphen), so the test cannot be
+what keeps it out of a report. A GitHub token is at least 40 characters and the grammar allows 39,
+so a token on a `github.com` line is the one shape the test does catch.
 
 Two things are not a name and are compared instead of read. The Claude provider is found by
 asking the container whether the managed settings are byte for byte the render for the profile's
@@ -137,7 +143,8 @@ for path in "$HOME"/@STORE@/*@SUFFIX@; do
   esac
 done
 if [ -f "$HOME/@CREDENTIALS@" ]; then
-  sed -n 's#^https://\([^:]*\):.*#git-account \1#p' "$HOME/@CREDENTIALS@"
+  sed -n 's#^https://\([^:]*\):[^@]*[@]@GITHUB_HOST@\(/.*\)\{0,1\}$#git-account \1#p' \
+    "$HOME/@CREDENTIALS@"
 fi
 if [ -f "$HOME/@HOSTS@" ]; then
   awk '@AWK@' "$HOME/@HOSTS@"
@@ -154,6 +161,7 @@ COLLECT_SCRIPT = (
     .replace("@STORE@", hostcreds.DEFAULT_STORE_DIR_NAME)
     .replace("@SUFFIX@", hostcreds.FRAGMENT_SUFFIX)
     .replace("@CREDENTIALS@", CREDENTIALS_PATH)
+    .replace("@GITHUB_HOST@", GITHUB_HOST.replace(".", r"\."))
     .replace("@HOSTS@", GH_HOSTS_PATH)
     .replace("@AWK@", GH_HOSTS_AWK)
 )

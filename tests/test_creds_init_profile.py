@@ -99,6 +99,34 @@ def test_a_secret_already_in_the_keychain_is_left_alone(
     assert len(keychain.stores()) == 1
 
 
+def test_an_item_whose_password_is_empty_is_stored_over_and_not_refused_as_a_duplicate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The probe reads an empty password as missing, so `creds-init` goes on to store, and the
+    item exists. `security add-generic-password` refuses an item that exists unless it is given
+    `-U` (its man page: "Update item if it already exists (if omitted, the item cannot already
+    exist)"), so a store without `-U` ends in the duplicate-item status. The push refuses an empty
+    item and names `creds-init`, and `profile-validate` calls such an item ready, so this is the
+    one remedy a person is given for that state."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.items[(TOKEN_SERVICE, TOKEN)] = ""
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+    value = seeded_value()
+    prompt = StubGetpass([value])
+
+    code = run_creds_init(monkeypatch, keychain, prompt, "--profile-file", str(profile))
+
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert "stored: EXAMPLE_API_TOKEN" in captured.out
+    assert "already present: ZAI_API_KEY" in captured.out
+    assert keychain.items[(TOKEN_SERVICE, TOKEN)] == value
+    assert len(prompt.prompts) == 1 and TOKEN in prompt.prompts[0]
+    assert value not in captured.out + captured.err
+    assert value not in keychain.argv_text(), "a value never rides a command line"
+
+
 def test_nothing_but_the_keychain_is_asked_about_the_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

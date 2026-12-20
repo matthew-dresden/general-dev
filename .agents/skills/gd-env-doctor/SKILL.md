@@ -172,8 +172,10 @@ rather than probing a second store.
     `gd-env-doctor`.
 - Every item the profile declares reached the container
   - Source: `make verify-container PROFILE=<name>` (the container-side check
-    `make push-creds PROFILE=<name>` delivers: each file's mode and content, `gh`
-    and the git store for each account)
+    `make push-creds PROFILE=<name>` delivers: each file is there, not empty and
+    of its mode, the text of a file that holds no secret, `gh` and the git store
+    for each account). A `PASS` does not prove that a fragment holds the current
+    value or that a shell exports it (`docs/profiles.md`, Verifying)
   - Remedy: A credential that failed to resolve failed
     `make push-creds PROFILE=<name>` naming itself and its remedy (an expired SSO
     session for `aws.export`, remedied by `aws sso login`, or a missing keychain

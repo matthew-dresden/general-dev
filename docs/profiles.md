@@ -468,7 +468,8 @@ otherwise.
 - When `github.gh` is true, `gh auth login --with-token --insecure-storage`
   signs in as each account, the default last so that it is the active one, and
   `~/.config/gh/hosts.yml` is set to 600 whatever mode `gh` gave it. An account
-  the profile no longer declares is signed out first.
+  the profile no longer declares is signed out of the container before any file
+  is written ([signing an account out](#signing-an-account-out)).
 - `~/.aws/config` is what `render_aws_config` returns, when the profile has AWS
   profiles.
 - `/etc/claude-code/managed-settings.json` is mode 644 in a directory of mode
@@ -481,6 +482,40 @@ file of an account that is no longer routed to, `hosts.yml` when `github.gh` is
 false, and `~/.aws/config` when there are no AWS profiles. The git credentials
 and the git config are rewritten whole, so an account that is dropped leaves
 them with no trace.
+
+### Signing an account out
+
+An account that a profile no longer declares is signed out of `gh` in the
+container with this command, where `<account>` is its user name:
+
+```text
+gh auth logout --no-revoke --hostname github.com --user <account>
+```
+
+The sign-out is local to the container: the account's token is not revoked on
+GitHub. The token in the container is a copy of the one `gh` holds on this
+machine for the account, so a revocation would end this machine's own sign-in
+too. The push runs `gh` on this machine only to read a token, so this machine's
+sign-in stays as it was.
+
+`gh auth logout` also removes git's saved HTTPS credentials for the host. That
+is why the sign-outs run before any file is written: `~/.git-credentials` is
+written after the last one, so the file a push that drops an account ends with
+is the file the push wrote, and no second push is needed.
+
+The container needs a `gh` whose `gh auth logout` has `--no-revoke`, which `gh`
+2.106.1 and 2.108.0 have. The image installs the latest `gh` when it is built,
+so an image built before the flag existed lacks it. A push that drops an
+account then stops at the first sign-out, before it has written anything, and
+says so in the error of the step, since a sign-out carries no secret and the
+first line of its error is quoted:
+
+```text
+gh sign-out <account> failed (exit 1): unknown flag: --no-revoke
+```
+
+`make rebuild-no-cache PROFILE=<name>` builds the image again with the latest
+`gh`.
 
 ### Provider templates
 

@@ -149,6 +149,20 @@ def test_a_push_signs_every_account_it_drops_out_with_no_revoke(tmp_path: Path) 
     ]
 
 
+def test_the_report_lists_each_sign_out_as_removed_and_never_as_written(tmp_path: Path) -> None:
+    mac, values = a_mac(accounts=(_EXTRA,))
+    container = a_container(tmp_path, values)
+    push_profile(_three_accounts(), container, mac)
+
+    report = push_profile(_only_personal(), container, mac)
+
+    assert [item for item in report.removed if item.startswith("gh sign-out ")] == [
+        f"gh sign-out {_EXTRA}",
+        f"gh sign-out {_WORK}",
+    ]
+    assert not [item for item in report.written if item.startswith("gh sign-out ")]
+
+
 def test_a_push_that_drops_an_account_leaves_the_hosts_token_valid(tmp_path: Path) -> None:
     mac, values = a_mac()
     container = a_container(tmp_path, values)

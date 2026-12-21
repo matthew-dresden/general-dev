@@ -19,6 +19,8 @@ it, so the sentence and the code cannot part:
 from __future__ import annotations
 
 import re
+import subprocess
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 
@@ -26,6 +28,7 @@ import pytest
 from devcontainer_config import (
     cli,
     hostcreds,
+    profile_push,
     profile_ready,
     profile_select,
     profile_state,
@@ -74,6 +77,14 @@ def _backticked(text: str) -> set[str]:
     return set(re.findall(r"`([^`]+)`", text))
 
 
+def _a_gh_without_no_revoke(
+    argv: Sequence[str], stdin: str | None = None, *, root: bool = False
+) -> subprocess.CompletedProcess[str]:
+    """What a `gh` that has no `--no-revoke` answers to a command that carries it."""
+    usage = "unknown flag: --no-revoke\n\nUsage:  gh auth logout [flags]\n"
+    return subprocess.CompletedProcess(argv, 1, "", usage)
+
+
 # ---------------------------------------------------------------------------
 # What a profile refuses, and what a credential line is told apart by
 # ---------------------------------------------------------------------------
@@ -111,6 +122,22 @@ def test_the_collector_reads_the_host_the_push_documents() -> None:
         "the script that reads the credential file no longer names the host the document says "
         "it reads"
     )
+
+
+def test_the_sign_out_the_document_names_is_the_command_and_the_error_the_push_has() -> None:
+    """The push signs an account out with `--no-revoke`, and a `gh` that lacks the flag fails the
+    step. The behavior is run in tests/test_profile_push_signout.py; this test keeps the command
+    and the quoted error in the document to what the push builds and says."""
+    section = _section(_PROFILES, "Signing an account out")
+    step = profile_push.GhLogout(GITHUB_HOST, "<account>").prepare(
+        profile_push.Context(mac=_a_gh_without_no_revoke, container=_a_gh_without_no_revoke)
+    )
+
+    with pytest.raises(profile_push.PushError) as refused:
+        profile_push.run_step(step, _a_gh_without_no_revoke)
+
+    assert " ".join(step.argv) in section
+    assert str(refused.value) in section
 
 
 # ---------------------------------------------------------------------------

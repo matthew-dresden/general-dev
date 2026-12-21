@@ -646,6 +646,7 @@ rdc_require_branch_on_origin() {
 # How an address reads, by its kind and never by its text, since an address can hold a password.
 rdc_describe_address() {
   case "$1" in
+    http://*) printf 'an http URL' ;;
     ssh://*) printf 'an ssh URL' ;;
     git://*) printf 'a git URL' ;;
     file://*) printf 'a file URL' ;;
@@ -657,17 +658,19 @@ rdc_describe_address() {
 }
 
 # A build of a profile that pins a tool_ref clones origin with this machine's credential for it, which
-# is written as an https credential, so only an http or https origin can be cloned. Any other address
-# is refused before anything is made, and is named by its kind: it can hold a password.
-rdc_require_http_origin() {
+# the seed stores as an https credential, so only an https origin can be cloned. Any other address,
+# an http one included, is refused before anything is made, and is named by its kind: it can hold a
+# password.
+rdc_require_https_origin() {
   local origin="$1"
   case "$origin" in
-    http://* | https://*) return 0 ;;
+    https://*) return 0 ;;
   esac
   rd_fail "A pinned tool_ref needs an https origin, and this checkout's origin is $(rdc_describe_address "$origin")" \
     "A build of a profile that pins a tool_ref clones origin on the engine with this machine's" \
-    "credential for it, and only an http or https URL has one, so an address of any other kind" \
-    "cannot be cloned." \
+    "credential for it, and the credential the clone uses is an https one. An origin that is not" \
+    "an https URL finds none, so the clone would fail inside the seed, after the workspace volume" \
+    "was made." \
     "" \
     "Point origin at the https URL of the repository:" \
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
@@ -695,7 +698,7 @@ rdc_build_prereqs() {
     [ -n "$origin" ] || rdc_refuse_no_origin
   fi
   if [ -n "$TOOL_REF" ]; then
-    rdc_require_http_origin "$origin"
+    rdc_require_https_origin "$origin"
   fi
   if [ "$(rdc_backend)" = "remote" ] && [ -z "$TOOL_REF" ]; then
     rdc_require_branch_on_origin

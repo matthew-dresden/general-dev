@@ -124,9 +124,9 @@ engine the profile names, and refused otherwise.
     operator, then re-run `make build PROFILE=<name>`; never set `DEV=1` on the
     operator's behalf, because it lets a branch or a commit be built, and for a
     missing timer name the install it prints, `brew install coreutils` on macOS.
-    An origin of another kind than http or https is pointed at the https URL of
-    the repository with the `git remote set-url` the refusal prints, and a
-    timeout is digits with no unit.
+    An origin that is not an https URL, an http one included, is pointed at the
+    https URL of the repository with the `git remote set-url` the refusal
+    prints, and a timeout is digits with no unit.
 - no unpushed work would be stranded by a rebuild
   - Prevents: a rebuild re-cloning from origin and discarding container-only
     commits

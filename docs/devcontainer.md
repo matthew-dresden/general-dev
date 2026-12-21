@@ -1080,9 +1080,10 @@ changes in these ways and no others:
   that git asks this machine's credential helpers for that user's password.
   Every message, and the clone the seed runs, shows the URL with no user-info,
   and that holds for a remote build that pins nothing too.
-- The origin of this checkout must be an `http` or `https` URL, because the
-  credential the seed writes is an https one. An ssh URL, an scp-like address, a
-  `git` or `file` URL and a local path are refused before anything is made. The
+- The origin of this checkout must be an `https` URL, because the credential
+  the seed writes for the clone is an https one and a clone of any other kind
+  of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`
+  or `file` URL and a local path are refused before anything is made. The
   message names the kind of address and not the address, and gives the
   `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
 - `DEV=1`, given on the command line or inherited from the environment, is

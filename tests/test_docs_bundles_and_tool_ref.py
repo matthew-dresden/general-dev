@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 
 import pytest
+from devcontainer_config import tool_ref
 from devcontainer_config.profile_checks import BundleCheck
 from devcontainer_config.repo import find_root
 from gd_kit.profile import bundles as kit
@@ -293,6 +294,23 @@ def test_the_profile_reference_says_a_tag_that_no_branch_contains_needs_force_to
     assert "(devcontainer.md#guarding-unpushed-work)" in section
     assert "tests/test_workspace_guard_pinned_clone.py" in section
     assert "every branch of origin" in section
+
+
+def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_given() -> None:
+    flat = collapse(_section(_PROFILES, "### `tool_ref`"))
+
+    assert f"`{tool_ref.RELEASE_PREFIX}<major>.<minor>.<patch>`" in flat
+    assert flat.count("`DEV=1`") >= 3, "a branch, a commit and another tag each need DEV=1"
+    assert "40 or 64 lower-case hexadecimal digits" in flat
+    assert "`make profile-check`" in flat and "`make build`" in flat, "it passes, then is refused"
+    assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
+
+
+def test_the_profile_reference_says_every_kind_of_ref_is_detached_at_the_resolved_commit() -> None:
+    flat = collapse(_section(_PROFILES, "### `tool_ref`"))
+
+    assert "detaches the clone at the commit the resolver found" in flat
+    assert "whether the ref is a tag, a branch or a commit" in flat
 
 
 def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:

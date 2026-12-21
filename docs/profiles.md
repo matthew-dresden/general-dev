@@ -276,13 +276,22 @@ default.
 
 ### `tool_ref`
 
-`tool_ref` is a git ref name as plain text: a release tag such as
-`devcontainer--v1.1.0`, a branch, or the 40 or 64 hexadecimal digits of a
-commit, all of them and in lower case. A release tag is `devcontainer--v` and a
-version, `<major>.<minor>.<patch>`, with no leading zero, so
-`devcontainer--v1.2.3-rc1` and a tag of any other name are not releases. Only a
-release tag is built without `DEV=1`. A profile that leaves it out uses the
-checkout it is run from.
+`tool_ref` is a git ref name as plain text, and it names one of three things on
+origin. A profile that leaves it out uses the checkout it is run from.
+
+- A release tag, `devcontainer--v<major>.<minor>.<patch>`, with no leading zero,
+  such as `devcontainer--v1.1.0`. It is the pinned form, and the only kind that
+  is built without `DEV=1`.
+- A branch. A branch moves, so a build of one is refused without `DEV=1`.
+- A commit, written as the 40 or 64 lower-case hexadecimal digits of its id. A
+  commit names no release, so a build of one is refused without `DEV=1`, and
+  origin must hold a branch or a tag that reaches it. A short id or one with an
+  upper-case digit is read as a name, and when origin holds no tag or branch of
+  that name the build says a commit is given as 40 or 64 lower-case hexadecimal
+  digits.
+
+A tag of any other name, such as `devcontainer--v1.2.3-rc1`, is not a release
+either, and is built only with `DEV=1`.
 
 ```json
 {
@@ -292,17 +301,23 @@ checkout it is run from.
 ```
 
 The schema checks the shape of the text and nothing else, so a profile is
-checked with no network. The text is at most 200 characters of letters, digits,
-`.`, `_`, `-` and `/`, starts with a letter or digit, and has no `..`, no `//`,
-no trailing `/` or `.`, no part between slashes that starts with `.`, and no
-part that ends with `.lock`. Whether the ref exists on origin, whether it is a
-tag, a branch or a commit, and whether it is no older than
+checked with no network, and `make profile-check` and `make profile-validate`
+pass a profile whose `tool_ref` is a branch or a commit that `make build` then
+refuses. The text is at most 200 characters of letters, digits, `.`, `_`, `-`
+and `/`, starts with a letter or digit, and has no `..`, no `//`, no trailing
+`/` or `.`, no part between slashes that starts with `.`, and no part that ends
+with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
+a commit, whether `DEV=1` is needed, and whether it is no older than
 `devcontainer--v1.0.0`, the first release that reads a profile, needs origin and
 is not a schema rule. `gd_kit.profile.model.SCHEMA_FIRST_RELEASE` holds that
-release for each schema version.
+release for each schema version. [A pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
+what a pinned build needs.
 
-A build clones origin at the ref, so the workspace of the container is a clone
-with `HEAD` detached at the commit the ref names. The [unpushed-work
+A build clones origin at the ref and then detaches the clone at the commit the
+resolver found for it, whether the ref is a tag, a branch or a commit, so the
+workspace of the container is a clone with `HEAD` detached at that commit and
+never on a branch. The [unpushed-work
 guard](devcontainer.md#guarding-unpushed-work) counts a detached commit as
 pushed when a branch of the clone holds it, and the clone holds every branch of
 origin. A release tag on a commit that a branch of origin contains is therefore

@@ -489,7 +489,9 @@ notify_opencode_mcp_credentials() {
     WARNINGS+=("the gcp MCP's credential source is absent: no gcloud login state at ${USER_HOME}/.config/gcloud. Enable step: run 'gcloud auth login' in the container (gcloud ships in the image) and set the project with 'gcloud config set project <project>'.")
   fi
 
-  if [ ! -d "${USER_HOME}/.azure" ]; then
+  # The azure CLI is the azure bundle's, so a container built without the
+  # bundle has no `az` to log in with and no notice to give.
+  if container_user_has az && [ ! -d "${USER_HOME}/.azure" ]; then
     WARNINGS+=("the azure MCP's credential source is absent: no az login state at ${USER_HOME}/.azure. Enable step: run 'az login' in the container.")
   fi
 }

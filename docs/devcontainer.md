@@ -48,7 +48,7 @@ a container on this machine's engine or on a remote instance's.
   `/workspaces/general-dev`, the same path in every container.
   - The Dockerfile declares a `# syntax=docker/dockerfile:1` directive (required
     for the heredoc `RUN` form used below) and is
-    `FROM mcr.microsoft.com/devcontainers/base:noble` plus two layers.
+    `FROM mcr.microsoft.com/devcontainers/base:noble` plus three layers.
   - The first layer creates `~/.vscode-server` and the directories the server
     volumes mount over, owned by `vscode`.
   - Why ownership matters: Docker creates a missing mount point as a named
@@ -65,10 +65,38 @@ a container on this machine's engine or on a remote instance's.
     postCreate included, before it seeds the server.
   - The second layer installs the AWS session-manager-plugin (see the dedicated
     bullet below).
-- Features: aws-cli, azure-cli, Python 3.14, Node 25, kubectl + helm (minikube
-  disabled via `"minikube": "none"`), common-utils, docker-in-docker, uv,
-  `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
-  tflint, each pinned `latest`); `jq` joins the existing apt-packages list.
+  - The third layer installs the Google Cloud SDK, `gcloud`, from Google's own
+    apt repository, after checking the pinned fingerprint of its signing key; a
+    mismatch fails the build.
+- Features: the file holds the core, the features every container has: Python
+  3.14, Node 25, common-utils, github-cli, docker-in-docker, claude-code, uv and
+  apt-packages (`jq` is in its list). The bundles are the optional features a
+  profile adds on top of the core, and each is a file of its own,
+  `.devcontainer/bundles/<name>.json`, shaped
+  `{"features": {"<feature id>": {<options>}}}`, so a feature id is written in
+  one file only.
+  - `aws` is aws-cli. `azure` is azure-cli. `k8s` is kubectl + helm (minikube
+    disabled via `"minikube": "none"`). `terraform` is
+    `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
+    tflint, each pinned `latest`). `node-extra` is TypeScript, ESLint and the
+    Angular CLI, each feature and each version pinned to an exact release in the
+    file.
+  - A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and
+    `terraform`, the features and options release 1.0.0 installed in every
+    container. `node-extra` is installed only when the profile lists it. The
+    [`bundles` key](profiles.md#bundles) is how a profile chooses.
+  - The Dev Containers CLI reads the override config in place of this file and
+    does not merge the two, so the override sets `features` to the core and the
+    bundles of the profile, and a bundle left out is not installed. A config
+    folder with no `bundles` folder, which is release 1.0.0's, holds every
+    feature in `devcontainer.json` and so installs the four whatever the profile
+    says: it accepts only those four, and the override carries its features
+    unchanged.
+  - A container on an EC2 engine needs the `aws` bundle, since the bootstrap
+    that reads its store and the opencode wrappers run the AWS CLI, so a profile
+    on that engine that leaves it out is refused.
+  - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
+    plugin, are in every container, whatever the bundles are.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
   layer rather than by a devcontainer Feature: no registry Feature for it
   exists.
@@ -99,7 +127,7 @@ a container on this machine's engine or on a remote instance's.
     ruling signed at commit `9a38c703adda210e27c2c34607cb1a09a4d63378`).
   - The azure CLI, the azure engine's own cloud CLI, needs no such custom step:
     a registry feature for it exists,
-    `ghcr.io/devcontainers/features/azure-cli:1`, and the features list above
+    `ghcr.io/devcontainers/features/azure-cli:1`, and the `azure` bundle above
     carries it.
 - The IaC engine is Terraform, licensed BUSL-1.1; the installed Terraform and
   Terragrunt versions satisfy the floors `>= 1.10` and `>= 1.1.3` respectively.
@@ -121,7 +149,7 @@ a container on this machine's engine or on a remote instance's.
     feature, and the build guard then refused the next build: it clones from
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
-    in `devcontainer.json` without it.
+    in `devcontainer.json` and the bundle files without it.
   - Feature versions are pinned there instead.
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,

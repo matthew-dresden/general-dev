@@ -37,7 +37,14 @@ from build_support import (
     golden_features,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
-from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES, LEGACY_BUNDLES
+from gd_kit.profile.bundles import (
+    BUNDLES,
+    BUNDLES_ENV,
+    DEFAULT_BUNDLES,
+    LEGACY_BUNDLES,
+    TOOL_REF_ENV,
+)
+from markdown_blocks import collapse
 from profile_select_support import child_environment
 from profile_support import changed, fixture_document, write_profile
 
@@ -363,8 +370,8 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         "CLAUDE_CONFIG_DIR": CLAUDE_STATE_DIR,
         "ZAI_ENABLED": "1",
         "OPENROUTER_ENABLED": "0",
-        "DEVCONTAINER_BUNDLES": ",".join(DEFAULT_BUNDLES),
-        "DEVCONTAINER_TOOL_REF": "",
+        BUNDLES_ENV: ",".join(DEFAULT_BUNDLES),
+        TOOL_REF_ENV: "",
         **ENGINE_PATCHES[kind],
     }
     assert added == expected, (
@@ -601,8 +608,6 @@ def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_
 
 REAL_CONFIG = {"CONFIG_DIR": str(REPO_CONFIG_DIR)}
 
-BUNDLES_VARIABLE = "DEVCONTAINER_BUNDLES"
-TOOL_REF_VARIABLE = "DEVCONTAINER_TOOL_REF"
 
 # A pinned release of the tooling, and a commit id of the shape a profile may pin on a developer's
 # machine; neither is read by the override, which only records the text.
@@ -691,17 +696,16 @@ def test_the_features_are_the_core_and_the_bundles_the_profile_lists(tmp_path: P
         assert installed == [], f"the {left_out} bundle is not listed and {installed} is installed"
 
 
-def test_the_features_of_the_base_are_replaced_and_not_added_to(tmp_path: Path) -> None:
-    """The base here carries a feature of a bundle the profile does not list, as a static file
-    that held every feature would. The override is read in place of that file, so it has to leave
-    the feature out, and a merge with the base would keep it."""
-    azure = bundle_features("azure")
-    base = base_configuration(features={**core_features(), **azure})
+def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path) -> None:
+    """The core is whatever the config's `devcontainer.json` holds, which `read-configuration`
+    prints. The override does not pick the core out of it by name, so a feature added there is
+    installed, and the bundles follow what the base held."""
+    local: dict[str, object] = {"ghcr.io/example/features/local:1": {"version": "1"}}
+    base = base_configuration(features={**local, **core_features()})
 
     override = override_of(tmp_path, base=base, bundles=["aws"], values=REAL_CONFIG)
 
-    assert features_of(override) == expected_features("aws")
-    assert not set(azure) & set(features_of(override))
+    assert list(features_of(override)) == [*local, *core_features(), *bundle_features("aws")]
 
 
 def test_a_profile_without_bundles_gets_the_four_of_release_1_0_0_and_the_image_it_always_had(
@@ -726,7 +730,7 @@ def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path
 
     assert features_of(override) == core_features()
     assert list(features_of(override)) == list(core_features())
-    assert container_env_of(override).get(BUNDLES_VARIABLE) == "", (
+    assert container_env_of(override).get(BUNDLES_ENV) == "", (
         "the variable is there and empty, so no bundles differs from a container built before "
         "the record existed, which has no variable"
     )
@@ -761,10 +765,10 @@ def test_the_container_is_told_its_bundles_and_its_tool_ref(
     environment = container_env_of(override)
 
     expected = ",".join(DEFAULT_BUNDLES if listed is None else canonical(listed))
-    assert environment.get(BUNDLES_VARIABLE) == expected, (
+    assert environment.get(BUNDLES_ENV) == expected, (
         "the canonical comma list, which is the profile's own list when it lists none"
     )
-    assert environment.get(TOOL_REF_VARIABLE) == (tool_ref or ""), (
+    assert environment.get(TOOL_REF_ENV) == (tool_ref or ""), (
         "the profile's text, or empty when the profile pins nothing; present in both"
     )
     assert environment["KEPT"] == "from the base", "the rest of the environment is kept"
@@ -882,7 +886,7 @@ def test_a_config_folder_before_bundles_carries_its_features_unchanged_for_the_f
         "the features are the file's own, in the file's own order, and are not rebuilt"
     )
     assert features_of(override) == golden_features()
-    assert container_env_of(override).get(BUNDLES_VARIABLE) == ",".join(LEGACY_BUNDLES)
+    assert container_env_of(override).get(BUNDLES_ENV) == ",".join(LEGACY_BUNDLES)
 
 
 @pytest.mark.parametrize(
@@ -921,3 +925,22 @@ def test_a_pinned_tool_ref_is_named_when_its_config_folder_is_before_bundles(
 
     assert "devcontainer--v1.0.0" in stderr, stderr
     assert ", ".join(LEGACY_BUNDLES) in stderr, stderr
+
+
+def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> None:
+    done = subprocess.run(
+        [sys.executable, "-m", "devcontainer_config.cli", "profile-override", "--help"],
+        capture_output=True,
+        text=True,
+        env=child_environment({}),
+        check=False,
+        timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+    )
+
+    help_text = collapse(done.stdout)
+    assert done.returncode == 0, done.stderr[-300:]
+    assert (
+        "sets the features to the core of the base and the bundles the profile lists, read from "
+        "the bundles folder of CONFIG_DIR" in help_text
+    ), help_text
+    assert "records the bundles and the tool_ref in the container's environment" in help_text

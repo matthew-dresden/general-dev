@@ -44,13 +44,14 @@ unnoticed.
 from __future__ import annotations
 
 import importlib
-import json
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from build_support import bundle_features, static_features
 from conftest import _postcreate_text
 from devcontainer_config import repo
+from gd_kit.profile.bundles import BUNDLES
 
 
 def _import_plugin_install() -> ModuleType:
@@ -87,14 +88,6 @@ def _dockerfile_text() -> str:
     the file it is actually asserting about.
     """
     return _dockerfile_path().read_text(encoding="utf-8")
-
-
-def _devcontainer_json_document() -> dict[str, object]:
-    root = repo.find_root(Path(__file__).resolve().parent)
-    text = (root / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    document = json.loads(text)
-    assert isinstance(document, dict), "devcontainer.json is not a JSON object"
-    return document
 
 
 # ---------------------------------------------------------------------------
@@ -234,10 +227,12 @@ def test_postcreate_findings_flags_a_lifecycle_install() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_devcontainer_json_declares_no_session_manager_feature() -> None:
-    document = _devcontainer_json_document()
-    features = document.get("features", {})
-    assert isinstance(features, dict)
+def test_no_container_feature_is_a_session_manager_feature() -> None:
+    """Neither the core in `devcontainer.json` nor any bundle file installs the plugin."""
+    features = [
+        *static_features(),
+        *(feature for name in BUNDLES for feature in bundle_features(name)),
+    ]
     offending = [
         key for key in features if "ssm" in key.lower() or "session-manager" in key.lower()
     ]

@@ -11,7 +11,16 @@ for one profile knows:
   `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
   of the profile's `-claude` volume (decision D17), carries the opencode toggles from the profile
-  (decision D6), and carries what the engine kind's postCreate bootstrap reads;
+  (decision D6), records the profile's bundles and `tool_ref` (under the names
+  `gd_kit.profile.bundles` gives, which only a rebuild changes), and carries what the engine
+  kind's postCreate bootstrap reads;
+- the features are the core, which the base holds, and the bundles the profile lists, from the
+  files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
+  `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
+  bundle left out is not installed. A config folder with no `bundles` folder is from before bundles
+  and installs the four of release 1.0.0 whatever the profile says, so it accepts only those four
+  and its features are carried unchanged. An `ec2` engine needs the `aws` bundle, because the
+  bootstrap that reads its store and the opencode wrappers run the AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to;
 - `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
@@ -37,7 +46,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gd_kit.profile import load_profile, render_opencode_toggles
+from gd_kit.profile.bundles import (
+    BUNDLE_COMMANDS,
+    BUNDLES_ENV,
+    DEFAULT_BUNDLES,
+    LEGACY_BUNDLES,
+    TOOL_REF_ENV,
+)
 
+from devcontainer_config import bundles as bundle_files
 from devcontainer_config import containers, repo
 
 JsonObject = dict[str, object]
@@ -87,6 +104,16 @@ _ENGINE_VALUES = (
 )
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+
+# What the container records of its profile's selection, which only a rebuild changes, is
+# `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is nothing to say
+# (no bundles, no `tool_ref`), so a container that has the variable empty differs from one built
+# before the record, which has no variable.
+
+# The bundle that puts the AWS CLI on the path, found by the command and not by its name, which is
+# gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, and so do the opencode
+# wrappers, so a profile on that engine cannot leave it out.
+(AWS_BUNDLE,) = [name for name, commands in BUNDLE_COMMANDS.items() if "aws" in commands]
 
 # What a workspaces root cannot hold, each with its name for the message. The root is written into
 # `target=<root>` in a `--mount` string and into the workspace folder, and docker reads that string
@@ -320,12 +347,64 @@ def _require_value(words: Sequence[str], position: int) -> None:
         )
 
 
+def _features(
+    configuration: Mapping[str, object],
+    *,
+    config_dir: str,
+    bundles: Sequence[str],
+    tool_ref: str | None,
+) -> JsonObject:
+    """The features of the container: the core `configuration` holds, and the bundles listed.
+
+    A config folder with no `bundles` folder is from before bundles, so its `configuration` holds
+    every feature and is carried unchanged, which is right only for the selection that folder's
+    container always had: the four bundles of release 1.0.0.
+    """
+    core = _object_of(configuration, "features")
+    folder = bundle_files.folder_of(Path(config_dir))
+    if folder is None:
+        if tuple(bundles) != LEGACY_BUNDLES:
+            raise OverrideConfigError(_before_bundles_refusal(config_dir, bundles, tool_ref))
+        return core
+    try:
+        return bundle_files.features_with(core, folder, bundles)
+    except bundle_files.BundleError as error:
+        raise OverrideConfigError(f"ERROR: {error}") from error
+
+
+def _before_bundles_refusal(config_dir: str, bundles: Sequence[str], tool_ref: str | None) -> str:
+    subject = f"tool_ref {tool_ref!r}" if tool_ref else f"the container definition in {config_dir}"
+    return (
+        f"ERROR: {subject} predates bundles, so its container always holds "
+        f"{', '.join(LEGACY_BUNDLES)} and nothing else, and this profile's bundles are "
+        f"{', '.join(bundles) or 'none'}\n"
+        'Set "bundles" to exactly those four, or leave it out, or move tool_ref to a release that '
+        "has .devcontainer/bundles."
+    )
+
+
+def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> None:
+    if engine.kind != KIND_EC2 or AWS_BUNDLE in bundles:
+        return
+    raise OverrideConfigError(
+        f"ERROR: an {KIND_EC2} engine needs the {AWS_BUNDLE} bundle, and this profile's bundles "
+        f"are {', '.join(bundles) or 'none'}\n"
+        "The container's postCreate reads the store of its configuration with the AWS CLI, and the "
+        "opencode wrappers read their credentials with it, so the bundle that installs it cannot "
+        "be left out.\n"
+        f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, which installs '
+        f"{', '.join(DEFAULT_BUNDLES)}."
+    )
+
+
 def build_override(
     configuration: Mapping[str, object],
     *,
     profile: str,
     profile_ref: str,
     toggles: Mapping[str, str],
+    bundles: Sequence[str],
+    tool_ref: str | None,
     engine: EngineEnvironment,
     config_dir: str,
     workspaces_root: str,
@@ -333,15 +412,22 @@ def build_override(
     """The configuration that builds the container of `profile` on `engine`.
 
     `configuration` is the resolved config of `devcontainer read-configuration`. Everything in it
-    that this function does not name is carried through unchanged.
+    that this function does not name is carried through unchanged, except `features`, which the
+    override sets to the core it holds and the bundles of the profile, in `bundles`' order. That is
+    the canonical order `Profile.bundles` has, and is what the container is told it was built with.
 
     Raises:
-        OverrideConfigError: `configuration` holds a value of the wrong shape, or `engine` needs a
-            value it was not given.
+        OverrideConfigError: `configuration` holds a value of the wrong shape, `engine` needs a
+            value it was not given or a bundle the profile leaves out, a bundle file cannot be
+            used, or the config folder is from before bundles and the profile asks for others.
     """
+    _require_aws_for_ec2(engine, bundles)
     override: JsonObject = {
         key: value for key, value in configuration.items() if key != "configFilePath"
     }
+    override["features"] = _features(
+        configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref
+    )
     override["workspaceMount"] = (
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
     )
@@ -351,6 +437,8 @@ def build_override(
         **_object_of(configuration, "containerEnv"),
         CLAUDE_CONFIG_DIR_VARIABLE: repo.CLAUDE_STATE_DIR,
         **toggles,
+        BUNDLES_ENV: ",".join(bundles),
+        TOOL_REF_ENV: tool_ref or "",
         **engine_patch(engine),
     }
     override["runArgs"] = [
@@ -393,7 +481,8 @@ def render(override: Mapping[str, object]) -> str:
 def override_from(arguments: Sequence[str], standard_input: str) -> str:
     """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
 
-    The profile file is read here, and its opencode toggles are what the container is told.
+    The profile file is read here: its opencode toggles, bundles and `tool_ref` are what the
+    container is told, and its bundles decide which of the config's bundle files are installed.
 
     Raises:
         OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
@@ -409,6 +498,8 @@ def override_from(arguments: Sequence[str], standard_input: str) -> str:
             profile=profile.name,
             profile_ref=settings.profile_ref,
             toggles=render_opencode_toggles(profile),
+            bundles=profile.bundles,
+            tool_ref=profile.tool_ref,
             engine=settings.engine,
             config_dir=settings.config_dir,
             workspaces_root=settings.workspaces_root,

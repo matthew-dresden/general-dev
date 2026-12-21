@@ -290,6 +290,16 @@ def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Pat
     assert "JSON" in message
 
 
+def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(tmp_path: Path) -> None:
+    folder = _folder(tmp_path)
+    (folder / "binary.json").write_bytes(b"\xff\xfe\x00")
+
+    message = _refused(CORE_FEATURES, folder, ["binary"])
+
+    assert str(folder / "binary.json") in message
+    assert "UTF-8" in message
+
+
 def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
     (folder / "folder.json").mkdir()
@@ -329,7 +339,7 @@ def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(tmp_path: 
 def test_a_bundle_file_of_the_wrong_shape_is_refused_naming_the_file_and_the_fault(
     tmp_path: Path, document: object, what: str
 ) -> None:
-    folder = _folder(tmp_path, wrong=document)
+    folder = _folder(tmp_path, wrong=json.dumps(document))
 
     message = _refused(CORE_FEATURES, folder, ["wrong"])
 

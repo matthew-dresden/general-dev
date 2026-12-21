@@ -1,8 +1,11 @@
 """`.devcontainer/devcontainer.json` is static: valid on its own and naming nothing from a variable.
 
 A container is built from the file plus the override `make build PROFILE=<name>` lays over it
-(`tests/test_override_config.py`), and what the profile decides is in the override. The file itself
-names the project, so it has to agree with the one definition of the project's name
+(`tests/test_override_config.py`), and what the profile decides is in the override. The file holds
+the core features, the ones every container has, and no bundle: those are the files of
+`.devcontainer/bundles` (`tests/test_bundles.py`), and the override installs the ones a profile
+lists. The file itself names the project, so it has to agree with the one definition of the
+project's name
 (`devcontainer_config.repo.PROJECT_NAME`, decision D16), and it takes no value from the machine that
 builds it: not the folder a checkout sits in, not the id the devcontainer CLI makes for a folder,
 not the environment of the host. The two opencode toggles in particular are not defaulted here

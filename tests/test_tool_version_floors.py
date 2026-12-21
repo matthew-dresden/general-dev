@@ -53,7 +53,7 @@ import pytest
 from conftest import ROOT_HCL_RELATIVE, _assert_no_skip_guard, _read_repo_file
 from devcontainer_config.hostprobe import read_positive_seconds
 
-DEVCONTAINER_JSON_RELATIVE = ".devcontainer/devcontainer.json"
+TERRAFORM_BUNDLE_RELATIVE = ".devcontainer/bundles/terraform.json"
 
 # Bounds how long this module waits on `terragrunt --version` / `<engine>
 # --version` before giving up; both are local subprocess calls with no
@@ -188,7 +188,7 @@ def _binary_name_for(tool: str, hcl_text: str) -> str:
     raise FloorAssertionError(f"no binary-name resolver registered for tool {tool!r}")
 
 
-def _terraform_feature_key(devcontainer_json_text: str) -> str:
+def _terraform_feature_key(terraform_bundle_text: str) -> str:
     """The `features` key that installs Terragrunt, its engine and tflint together (spec 6.1).
 
     Found by locating the feature options object that sets a `terragrunt`
@@ -196,17 +196,17 @@ def _terraform_feature_key(devcontainer_json_text: str) -> str:
     feature is ever re-pinned to a different registry path or version tag.
     """
     try:
-        payload = json.loads(devcontainer_json_text)
+        payload = json.loads(terraform_bundle_text)
     except json.JSONDecodeError as exc:
-        raise FloorAssertionError(f"{DEVCONTAINER_JSON_RELATIVE} is not valid JSON: {exc}") from exc
+        raise FloorAssertionError(f"{TERRAFORM_BUNDLE_RELATIVE} is not valid JSON: {exc}") from exc
     features = payload.get("features", {})
     if not isinstance(features, dict):
-        raise FloorAssertionError(f"{DEVCONTAINER_JSON_RELATIVE} has no usable 'features' object")
+        raise FloorAssertionError(f"{TERRAFORM_BUNDLE_RELATIVE} has no usable 'features' object")
     for name, options in features.items():
         if isinstance(options, dict) and "terragrunt" in options:
             return str(name)
     raise FloorAssertionError(
-        f"no feature in {DEVCONTAINER_JSON_RELATIVE} declares a 'terragrunt' option"
+        f"no feature in {TERRAFORM_BUNDLE_RELATIVE} declares a 'terragrunt' option"
     )
 
 
@@ -221,7 +221,7 @@ def _resolve_binary(binary_name: str, *, feature_key: str, path: str | None = No
     if resolved is None:
         raise FloorAssertionError(
             f"{binary_name!r} is not on PATH; install it via the devcontainer feature "
-            f"{feature_key!r} (declared in {DEVCONTAINER_JSON_RELATIVE})"
+            f"{feature_key!r} (declared in {TERRAFORM_BUNDLE_RELATIVE})"
         )
     return resolved
 
@@ -309,18 +309,18 @@ def hcl_text() -> str:
 
 
 @pytest.fixture(scope="module")
-def devcontainer_json_text() -> str:
-    return _read_repo_file(DEVCONTAINER_JSON_RELATIVE, error_cls=FloorAssertionError)
+def terraform_bundle_text() -> str:
+    return _read_repo_file(TERRAFORM_BUNDLE_RELATIVE, error_cls=FloorAssertionError)
 
 
 @pytest.mark.parametrize(("tool", "constraint_variable"), _TOOL_CONSTRAINT_VARIABLES)
 def test_installed_tool_meets_the_declared_floor(
-    tool: str, constraint_variable: str, hcl_text: str, devcontainer_json_text: str
+    tool: str, constraint_variable: str, hcl_text: str, terraform_bundle_text: str
 ) -> None:
     """AC-TEST-001 / AC-TEST-002 / AC-6.1: installed tool is at least root.hcl's declared floor."""
     floor = _declared_floor(hcl_text, constraint_variable)
     binary_name = _binary_name_for(tool, hcl_text)
-    feature_key = _terraform_feature_key(devcontainer_json_text)
+    feature_key = _terraform_feature_key(terraform_bundle_text)
     binary = _resolve_binary(binary_name, feature_key=feature_key)
     installed = _installed_version(binary, source=f"{binary_name} --version")
     assert _meets_floor(installed, floor), (
@@ -378,11 +378,11 @@ def test_missing_terragrunt_declaration_fails_naming_the_file(hcl_text: str) -> 
 
 @pytest.mark.parametrize("tool", ["terragrunt", "engine"])
 def test_missing_tool_binary_fails_naming_the_feature(
-    tool: str, tmp_path: Path, hcl_text: str, devcontainer_json_text: str
+    tool: str, tmp_path: Path, hcl_text: str, terraform_bundle_text: str
 ) -> None:
     """AC-TEST-007: a missing terragrunt or engine binary fails, naming the installing feature."""
     binary_name = _binary_name_for(tool, hcl_text)
-    feature_key = _terraform_feature_key(devcontainer_json_text)
+    feature_key = _terraform_feature_key(terraform_bundle_text)
     with pytest.raises(FloorAssertionError) as excinfo:
         _resolve_binary(binary_name, feature_key=feature_key, path=str(tmp_path))
     message = str(excinfo.value)

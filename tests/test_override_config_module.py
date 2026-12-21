@@ -9,12 +9,28 @@ shape is refused at the field that is wrong.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from build_support import CONFIG_DIR, PROJECT, WORKSPACES_ROOT, base_configuration
+from build_support import (
+    CONFIG_DIR,
+    PROJECT,
+    REPO_CONFIG_DIR,
+    WORKSPACES_ROOT,
+    base_configuration,
+    bundle_features,
+    core_features,
+)
 from devcontainer_config import containers, override_config, profile_select, repo
+from gd_kit.profile.bundles import (
+    BUNDLE_COMMANDS,
+    BUNDLES_ENV,
+    DEFAULT_BUNDLES,
+    LEGACY_BUNDLES,
+    TOOL_REF_ENV,
+)
 
 PROFILE = "demo"
 REF = "profiles/demo/v1.0.0"
@@ -25,7 +41,12 @@ def override_for(
     configuration: Mapping[str, object] | None = None,
     engine: override_config.EngineEnvironment = LOCAL,
     profile: str = PROFILE,
+    bundles: Sequence[str] = DEFAULT_BUNDLES,
+    tool_ref: str | None = None,
+    config_dir: str = CONFIG_DIR,
 ) -> override_config.JsonObject:
+    """The override for `profile`, by default over a config folder that does not exist, which holds
+    no `bundles` folder and so is one from before bundles, and the four bundles that folder has."""
     base = base_configuration()["configuration"] if configuration is None else configuration
     assert isinstance(base, dict)
     return override_config.build_override(
@@ -33,8 +54,10 @@ def override_for(
         profile=profile,
         profile_ref=REF,
         toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
+        bundles=bundles,
+        tool_ref=tool_ref,
         engine=engine,
-        config_dir=CONFIG_DIR,
+        config_dir=config_dir,
         workspaces_root=WORKSPACES_ROOT,
     )
 
@@ -100,6 +123,7 @@ def test_a_base_without_a_build_section_is_carried_through_without_one() -> None
     ("key", "value", "shape"),
     [
         ("containerEnv", ["not", "an", "object"], "object"),
+        ("features", ["not", "an", "object"], "object"),
         ("build", "Dockerfile", "object"),
         ("runArgs", {"not": "an array"}, "array"),
         ("mounts", "source=a,target=b", "array"),
@@ -141,3 +165,77 @@ def test_what_the_container_is_told_has_no_value_in_it() -> None:
         "DEVCONTAINER_ENGINE_KIND": "azure",
         "DEVCONTAINER_VAULT_NAME": "a-vault",
     }
+
+
+# ---------------------------------------------------------------------------
+# the features and the record of the selection
+# ---------------------------------------------------------------------------
+
+REAL = str(REPO_CONFIG_DIR)
+EC2 = override_config.EngineEnvironment(
+    kind="ec2", values={override_config.SSM_PREFIX_VARIABLE: "/devcontainer/general-dev"}
+)
+
+
+def test_the_bundle_an_ec2_engine_needs_is_the_one_that_puts_the_aws_cli_on_the_path() -> None:
+    assert "aws" in BUNDLE_COMMANDS[override_config.AWS_BUNDLE]
+
+
+def test_the_override_installs_the_core_and_the_bundles_it_is_given_and_records_them() -> None:
+    override = override_for(
+        bundles=("aws", "terraform"), tool_ref="devcontainer--v1.1.0", config_dir=REAL
+    )
+
+    features = override["features"]
+    environment = override["containerEnv"]
+    assert isinstance(features, dict) and isinstance(environment, dict)
+    assert list(features) == [
+        *core_features(),
+        *bundle_features("aws"),
+        *bundle_features("terraform"),
+    ]
+    assert environment[BUNDLES_ENV] == "aws,terraform"
+    assert environment[TOOL_REF_ENV] == "devcontainer--v1.1.0"
+
+
+def test_a_profile_that_pins_nothing_records_an_empty_tool_ref_and_not_none() -> None:
+    environment = override_for(config_dir=REAL)["containerEnv"]
+
+    assert isinstance(environment, dict)
+    assert environment[TOOL_REF_ENV] == ""
+    assert environment[BUNDLES_ENV] == ",".join(DEFAULT_BUNDLES)
+
+
+def test_a_config_folder_before_bundles_has_the_features_of_the_base_unchanged() -> None:
+    held: dict[str, object] = {"ghcr.io/example/features/held:1": {"option": True}}
+
+    override = override_for({"features": held}, bundles=LEGACY_BUNDLES)
+
+    assert override["features"] == held
+
+
+def test_a_config_folder_before_bundles_refuses_the_core_only() -> None:
+    with pytest.raises(override_config.OverrideConfigError, match=", ".join(LEGACY_BUNDLES)):
+        override_for(bundles=())
+
+
+def test_an_ec2_engine_is_refused_without_the_aws_bundle_and_built_with_it() -> None:
+    with pytest.raises(override_config.OverrideConfigError, match="ec2.*aws"):
+        override_for(engine=EC2, bundles=("terraform",), config_dir=REAL)
+
+    override = override_for(engine=EC2, bundles=(override_config.AWS_BUNDLE,), config_dir=REAL)
+
+    assert isinstance(override["features"], dict)
+    assert set(bundle_features(override_config.AWS_BUNDLE)) <= set(override["features"])
+
+
+def test_a_bundle_file_that_cannot_be_used_is_an_override_error_that_names_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "bundles").mkdir()
+    (tmp_path / "bundles" / "aws.json").write_text("not json", encoding="utf-8")
+
+    with pytest.raises(
+        override_config.OverrideConfigError, match=re.escape(str(tmp_path / "bundles" / "aws.json"))
+    ):
+        override_for(bundles=("aws",), config_dir=str(tmp_path))

@@ -57,3 +57,8 @@ _COMMANDS = {**_LEGACY_COMMANDS, **_OPT_IN_COMMANDS}
 BUNDLE_COMMANDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {name: _COMMANDS[name] for name in BUNDLES}
 )
+
+# The names of the container environment variables that record what a container was built with.
+# The override writes them and the state reader reads them back, so each is spelled once, here.
+BUNDLES_ENV = "DEVCONTAINER_BUNDLES"
+TOOL_REF_ENV = "DEVCONTAINER_TOOL_REF"

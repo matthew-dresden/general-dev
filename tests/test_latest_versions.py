@@ -148,6 +148,61 @@ def test_the_page_names_the_command_that_rewrites_the_golden() -> None:
 
 
 # ---------------------------------------------------------------------------
+# what the documents say
+# ---------------------------------------------------------------------------
+
+_VERSIONS_HEADING = "## Versions"
+
+# The folders that hold prose a person reads, and the files at the root.
+_PROSE_ROOTS = ("docs", ".agents", ".devcontainer", "packages")
+_PROSE_FILES = ("README.md", "CLAUDE.md", "AGENTS.md")
+
+
+def _versions_section() -> str:
+    page = _PAGE.read_text(encoding="utf-8")
+    assert f"\n{_VERSIONS_HEADING}\n" in page, f"{_PAGE} has no section {_VERSIONS_HEADING!r}"
+    return page.split(f"\n{_VERSIONS_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _prose_files() -> list[Path]:
+    found = [_ROOT / name for name in _PROSE_FILES]
+    for root in _PROSE_ROOTS:
+        found.extend(sorted((_ROOT / root).rglob("*.md")))
+    return found
+
+
+def test_the_page_says_the_base_is_the_latest_ubuntu_lts_and_every_version_is_the_latest() -> None:
+    section = _versions_section()
+
+    assert f"{_BASE_NAME}:{_BASE_TAG}" in section
+    assert "latest Ubuntu LTS" in section
+    assert "arm64" in section and "x86_64" in section
+    assert "latest at build time" in section
+
+
+def test_the_page_records_the_npm_exception_once_with_its_evidence_and_says_to_revisit_it() -> None:
+    page = _PAGE.read_text(encoding="utf-8")
+    section = _versions_section()
+
+    assert page.count("native binary") == 1, "the evidence is stated once, in the versions section"
+    assert "native binary" in section
+    assert "`npmVersion`" in section
+    assert "revisit" in section
+    assert re.search(r"\d{4}-\d{2}-\d{2}", section) is None, "the section names no date"
+    assert "%" not in section, "the section names no percentage"
+
+
+def test_no_document_names_the_codename_base_the_image_was_built_on_before() -> None:
+    named = sorted(
+        str(path.relative_to(_ROOT))
+        for path in _prose_files()
+        if "base:noble" in path.read_text(encoding="utf-8")
+    )
+
+    assert named == [], f"these documents name the old base image: {named}"
+
+
+# ---------------------------------------------------------------------------
 # the rule, on features made for the case
 # ---------------------------------------------------------------------------
 

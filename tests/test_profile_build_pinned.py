@@ -42,7 +42,7 @@ _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
 
 # A release tag and a branch: any ref name the schema accepts will do.
-REF = "devcontainer--v1.1.0"
+REF = "devcontainer--v2.0.0"
 BRANCH_REF = "feature/pin"
 
 # The values of DEV that do not mean it: the shell tests for exactly `1`, as it does for FORCE.

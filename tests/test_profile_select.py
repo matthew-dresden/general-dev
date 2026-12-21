@@ -45,7 +45,7 @@ from profile_support import changed, fixture_document
 CONTAINER_PREFIX = f"{PINNED_PROJECT_NAME}-"
 
 # A release tag a profile may pin: any ref name the schema accepts will do.
-TOOL_REF = "devcontainer--v1.1.0"
+TOOL_REF = "devcontainer--v2.0.0"
 
 
 # ---------------------------------------------------------------------------

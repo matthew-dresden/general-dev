@@ -477,7 +477,7 @@ def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(tmp_path
 # ---------------------------------------------------------------------------
 
 # The release tag the profile pins, and what the resolver says when origin does not hold it.
-TOOL_REF = "devcontainer--v1.1.0"
+TOOL_REF = "devcontainer--v2.0.0"
 REFUSAL = f"ERROR: tool_ref '{TOOL_REF}' is not on origin\nCheck the spelling, or push it.\n"
 
 

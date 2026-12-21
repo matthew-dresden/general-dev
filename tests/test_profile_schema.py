@@ -499,7 +499,7 @@ def _junk_cases() -> Iterator[Any]:
     runtime = changed(
         fixture_document(),
         (("bundles",), ["aws", "node"]),
-        (("tool_ref",), "devcontainer--v1.1.0"),
+        (("tool_ref",), "devcontainer--v2.0.0"),
     )
     for document_id, document in (
         ("fixture", fixture_document()),

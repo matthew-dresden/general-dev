@@ -5,7 +5,7 @@ a variable of the environment, so a bundle or a ref that differs is a thing only
 The three commands share one function that picks those entries, and they say the same two things
 of each: the name, and that a rebuild is the remedy.
 
-A container built before bundles were recorded (by any release before 1.1.0) records nothing. It is
+A container built before bundles were recorded (by any release before 2.0.0) records nothing. It is
 reported as `(not recorded)` and told to be rebuilt once, and the absence of a record is never read
 as "the four bundles of those releases": what the container holds is found by the second half of
 the verification, a probe for the commands of every bundle, selected and not, in the container
@@ -172,10 +172,10 @@ def test_a_different_ref_prints_a_tilde_and_never_the_value(tmp_path: Path) -> N
     ("wanted", "held", "line"),
     [
         pytest.param(
-            "devcontainer--v1.1.0", "", f"+ tool ref {REMEDY}", id="pinned, built unpinned"
+            "devcontainer--v2.0.0", "", f"+ tool ref {REMEDY}", id="pinned, built unpinned"
         ),
         pytest.param(
-            "", "devcontainer--v1.1.0", f"- tool ref {REMEDY}", id="unpinned, built pinned"
+            "", "devcontainer--v2.0.0", f"- tool ref {REMEDY}", id="unpinned, built pinned"
         ),
     ],
 )
@@ -221,9 +221,9 @@ def test_none_is_not_the_default_set_and_each_default_bundle_is_added(tmp_path: 
 
 
 def test_a_container_built_as_the_profile_says_matches_once_pushed(tmp_path: Path) -> None:
-    mac, container = _world(tmp_path, bundles=("aws", "terraform"), tool_ref="devcontainer--v1.1.0")
+    mac, container = _world(tmp_path, bundles=("aws", "terraform"), tool_ref="devcontainer--v2.0.0")
     profile = profile_of(
-        (("bundles",), ["terraform", "aws"]), (("tool_ref",), "devcontainer--v1.1.0"), name=NAME
+        (("bundles",), ["terraform", "aws"]), (("tool_ref",), "devcontainer--v2.0.0"), name=NAME
     )
     push_profile(profile, container, mac)
 

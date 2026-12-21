@@ -28,7 +28,7 @@ Six scans over what `git ls-files` lists keep that true:
   code sets it from a tool ref, every document that names it says commit, and the label a build
   records is made from it alone;
 - no tracked file says a container was built by release 1.0.0 as the one that records no bundles:
-  it is any container built before bundles were recorded, which is every release before 1.1.0;
+  it is any container built before bundles were recorded, which is every release before 2.0.0;
 - no tracked file names the framework whose CLI the `node` bundle dropped: the bundle is
   TypeScript and ESLint, and the framework's name, the feature, the package, the command and the
   editor extension for its templates that the core listed are gone from every file. They are
@@ -395,7 +395,7 @@ def test_the_scan_finds_a_container_scoped_to_release_1_0_0_alone(text: str) -> 
     "text",
     [
         pytest.param("a container built before bundles were recorded", id="before-bundles"),
-        pytest.param("a container of any release before 1.1.0 records none", id="before-1-1-0"),
+        pytest.param("a container of any release before 2.0.0 records none", id="before-2-0-0"),
         pytest.param("a push of release 1.0.0 revoked a token", id="the-token"),
         pytest.param("a container built from the 1.0.0 content", id="from-content"),
         pytest.param("built by 1.0.1 and 1.0.0", id="other-release-first"),
@@ -417,7 +417,7 @@ def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release
     assert hits == [], (
         "a file names release 1.0.0 alone as the builder of a container that records no bundles. "
         "A container of release 1.0.1 records none either, so say built before bundles were "
-        "recorded, or any release before 1.1.0:\n" + "\n".join(hits)
+        "recorded, or any release before 2.0.0:\n" + "\n".join(hits)
     )
 
 

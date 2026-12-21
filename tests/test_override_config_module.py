@@ -193,7 +193,7 @@ def test_the_bundle_an_ec2_engine_needs_is_the_one_that_puts_the_aws_cli_on_the_
 
 def test_the_override_installs_the_core_and_the_bundles_it_is_given_and_records_them() -> None:
     override = override_for(
-        bundles=("aws", "terraform"), tool_ref="devcontainer--v1.1.0", config_dir=REAL
+        bundles=("aws", "terraform"), tool_ref="devcontainer--v2.0.0", config_dir=REAL
     )
 
     features = override["features"]
@@ -205,7 +205,7 @@ def test_the_override_installs_the_core_and_the_bundles_it_is_given_and_records_
         *bundle_features("terraform"),
     ]
     assert environment[BUNDLES_ENV] == "aws,terraform"
-    assert environment[TOOL_REF_ENV] == "devcontainer--v1.1.0"
+    assert environment[TOOL_REF_ENV] == "devcontainer--v2.0.0"
 
 
 def test_a_profile_that_pins_nothing_records_an_empty_tool_ref_and_not_none() -> None:

@@ -372,7 +372,7 @@ def test_every_entry_that_is_wrong_is_reported_in_one_error(tmp_path: Path) -> N
 # ---------------------------------------------------------------------------
 
 _REFS_THAT_ARE_NAMES = [
-    pytest.param("devcontainer--v1.1.0", id="a-release-tag"),
+    pytest.param("devcontainer--v2.0.0", id="a-release-tag"),
     pytest.param("feature/x", id="a-branch-with-a-slash"),
     pytest.param("main", id="a-branch"),
     pytest.param("v1", id="short"),

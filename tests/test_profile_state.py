@@ -227,8 +227,8 @@ def test_the_tool_is_empty_without_a_ref_and_names_the_ref_with_one() -> None:
     module = profile_module()
 
     assert dict(module.desired_state(_profile()).tool) == {}
-    assert dict(module.desired_state(_profile((("tool_ref",), "devcontainer--v1.1.0"))).tool) == {
-        "ref": "devcontainer--v1.1.0"
+    assert dict(module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0"))).tool) == {
+        "ref": "devcontainer--v2.0.0"
     }
 
 
@@ -334,7 +334,7 @@ def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
 
 def test_a_different_provider_and_a_different_ref_are_changes() -> None:
     module = profile_module()
-    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v1.1.0")))
+    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
     drifted = dataclasses.replace(
         desired,
         provider="zai",
@@ -429,7 +429,7 @@ def test_a_ref_only_the_profile_holds_is_added_and_one_only_the_container_holds_
     None
 ):
     module = profile_module()
-    pinned = module.desired_state(_profile((("tool_ref",), "devcontainer--v1.1.0")))
+    pinned = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
     unpinned = module.desired_state(_profile())
 
     assert _entries(module.diff(pinned, unpinned).added) == [("tool", "ref")]

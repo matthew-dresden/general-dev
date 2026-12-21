@@ -57,7 +57,7 @@ FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
 SEED_UID_GID = "4242:4343"
 
 # A release tag a profile pins, and what the resolver says when origin does not hold it.
-REF = "devcontainer--v1.1.0"
+REF = "devcontainer--v2.0.0"
 REFUSAL = f"ERROR: tool_ref '{REF}' is not on origin ({ORIGIN})\nCheck the spelling, or push it.\n"
 
 # A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,

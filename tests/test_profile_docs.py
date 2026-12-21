@@ -99,7 +99,7 @@ def _documents() -> list[dict[str, Any]]:
         changed(
             fixture_document(),
             (("bundles",), ["aws"]),
-            (("tool_ref",), "devcontainer--v1.1.0"),
+            (("tool_ref",), "devcontainer--v2.0.0"),
         ),
     ]
 

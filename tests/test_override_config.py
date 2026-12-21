@@ -694,7 +694,7 @@ REAL_CONFIG = {"CONFIG_DIR": str(REPO_CONFIG_DIR)}
 
 # A pinned release of the tooling, and a commit id of the shape a profile may pin on a developer's
 # machine; neither is read by the override, which only records the text.
-RELEASE_TAG = "devcontainer--v1.1.0"
+RELEASE_TAG = "devcontainer--v2.0.0"
 
 
 def features_of(override: Mapping[str, object]) -> dict[str, object]:

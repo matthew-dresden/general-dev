@@ -45,7 +45,7 @@ DIFF_LINE = re.compile(r"^[+~-] [a-z.]+ \S+( \(needs a rebuild: .+\))?$")
 # A container built from one release of the tooling, and a profile that pins another: the one
 # difference only a rebuild changes, which a push reports and never writes.
 _BUILT_WITH = "devcontainer--v1.0.0"
-_PINNED_TO = "devcontainer--v1.1.0"
+_PINNED_TO = "devcontainer--v2.0.0"
 
 
 def _pinned_profile(tmp_path: Path) -> Path:

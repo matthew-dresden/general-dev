@@ -10,7 +10,7 @@ cannot read as a name: it is found by comparing the managed settings with the re
 profile's own provider, so a file that differs is a changed provider and no stamp is kept beside
 it. The bundles are read in three states, which are different facts: a set, none (the variable is
 there and empty) and not recorded (the variable is not there, as in a container built before
-bundles were recorded, by any release before 1.1.0).
+bundles were recorded, by any release before 2.0.0).
 
 The container is a folder and the script is the real one (`profile_push_support`).
 """
@@ -302,7 +302,7 @@ def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writ
     ("built_with", "tool_ref", "expected"),
     [
         pytest.param(
-            ("aws",), "devcontainer--v1.1.0", {"ref": "devcontainer--v1.1.0"}, id="pinned"
+            ("aws",), "devcontainer--v2.0.0", {"ref": "devcontainer--v2.0.0"}, id="pinned"
         ),
         pytest.param(("aws",), "", {}, id="recorded as unpinned: present and empty"),
         pytest.param(None, "", {}, id="built before the record: the variable is not there"),

@@ -160,7 +160,7 @@ def test_the_readme_leaves_what_a_bundle_holds_to_the_profile_reference() -> Non
 # ---------------------------------------------------------------------------
 
 
-_UPGRADE = "## Upgrading from a release before 1.1.0"
+_UPGRADE = "## Upgrading from a release before 2.0.0"
 _NOT_RECORDED = "### A container built before bundles were recorded"
 
 

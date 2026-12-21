@@ -349,7 +349,7 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
     bare = profile_of(
         (("github", "gh"), False),
         (("aws",), {"profiles": {}, "export": []}),
-        (("tool_ref",), "devcontainer--v1.1.0"),
+        (("tool_ref",), "devcontainer--v2.0.0"),
     )
 
     planned = push.plan(bare, observed, "{}\n", "demo-project")

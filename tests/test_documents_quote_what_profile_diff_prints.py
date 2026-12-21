@@ -170,7 +170,7 @@ def _ref_differs(tmp_path: Path) -> str:
         bundles=("aws", "azure", "k8s", "terraform"),
         installed=("aws", "azure", "k8s", "terraform"),
         tool_ref="devcontainer--v1.0.0",
-        wants_ref="devcontainer--v1.1.0",
+        wants_ref="devcontainer--v2.0.0",
     )
 
 

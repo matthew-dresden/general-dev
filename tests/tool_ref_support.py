@@ -47,7 +47,7 @@ FLOOR = SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]
 # What comes before the version of a release tag of the series the floor is in, and a release tag of
 # that series that is later than the floor, for the cases that need a tag a profile may pin.
 RELEASE_PREFIX = FLOOR.rstrip("0123456789.")
-RELEASE = f"{RELEASE_PREFIX}1.1.0"
+RELEASE = f"{RELEASE_PREFIX}2.0.0"
 
 CONFIG = ".devcontainer"
 

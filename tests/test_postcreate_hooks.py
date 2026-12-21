@@ -1015,6 +1015,65 @@ def test_configure_github_mcp_server_is_installed_by_postcreate() -> None:
     assert re.search(r"^\s*configure_github_mcp_server\s*$", _main_body(), re.MULTILINE)
 
 
+def _run_configure_github_mcp_server(
+    tmp_path: Path, *, version: str | None
+) -> subprocess.CompletedProcess[str]:
+    """The real `configure_github_mcp_server`, run in bash with the repository's own shared
+    functions, a `USER_BIN` that holds no binary, and `version` as the only thing `shell.env` says
+    about the server (None leaves the variable out of the environment)."""
+    functions = _repo_root() / ".devcontainer" / "devcontainer-functions.sh"
+    export = (
+        "unset GITHUB_MCP_SERVER_VERSION"
+        if version is None
+        else f"export GITHUB_MCP_SERVER_VERSION='{version}'"
+    )
+    script = "\n".join(
+        [
+            "set -eo pipefail",
+            f"source '{functions}'",
+            "WARNINGS=()",
+            f"USER_BIN='{tmp_path / 'bin'}'",
+            f"configure_github_mcp_server() {{{_function_body('configure_github_mcp_server')}}}",
+            "dpkg() { echo 'dpkg was asked, so the download was attempted' >&2; return 1; }",
+            export,
+            "configure_github_mcp_server",
+            'printf "WARNINGS=%s\\n" "${#WARNINGS[@]}"',
+            'for warning in "${WARNINGS[@]}"; do printf "WARNING: %s\\n" "$warning"; done',
+        ]
+    )
+    return subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=60
+    )
+
+
+def test_a_shell_env_that_names_no_github_mcp_server_version_skips_the_download(
+    tmp_path: Path,
+) -> None:
+    """shell.env says the MCP values are optional ("a wrapper whose values are absent simply
+    fails at first use, and the postcreate prints a provisioning-time notice"), and a container
+    built from a profile on a CI runner has the example's shell.env, which names no version. The
+    download is skipped and the notice says why, instead of the whole postCreate failing."""
+    done = _run_configure_github_mcp_server(tmp_path, version=None)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "dpkg was asked" not in done.stderr, "nothing is downloaded without a version"
+    assert "WARNINGS=1" in done.stdout, done.stdout
+    notice = next(line for line in done.stdout.splitlines() if line.startswith("WARNING: "))
+    assert "github-mcp-server" in notice
+    assert "GITHUB_MCP_SERVER_VERSION" in notice, "the notice names the variable that is missing"
+    assert not (tmp_path / "bin" / "github-mcp-server").exists()
+
+
+def test_a_shell_env_that_names_a_github_mcp_server_version_goes_on_to_the_download(
+    tmp_path: Path,
+) -> None:
+    done = _run_configure_github_mcp_server(tmp_path, version="9.9.9")
+
+    assert "dpkg was asked" in done.stderr, "the version is there, so the next step was reached"
+    assert "GITHUB_MCP_SERVER_VERSION" not in done.stdout, done.stdout
+    assert "SKIPPED" not in done.stdout
+
+
 def test_configure_github_mcp_server_asset_name_matches_upstream() -> None:
     """The release asset is named the way upstream names it: a case-sensitive
     `Linux` prefix and `x86_64` where dpkg says `amd64` (`Linux_x86_64.tar.gz`

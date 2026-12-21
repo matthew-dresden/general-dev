@@ -519,16 +519,21 @@ configure_opencode_aliases() {
 # (GITHUB_MCP_SERVER_VERSION in shell.env, the gitignored host config) rather
 # than a hardcoded value, so an update is an edit there plus a rebuild, and
 # the download is skipped when the binary already exists (a manual rerun of
-# provisioning, since a rebuild starts from an empty home).
+# provisioning, since a rebuild starts from an empty home). Like every other
+# value of the MCP group in shell.env, the version is optional: a container
+# whose shell.env names none (the example's own, which is what a CI runner
+# builds from) gets no server binary and a provisioning-time notice, and the
+# wrapper fails at first use.
 configure_github_mcp_server() {
   if [ -x "${USER_BIN}/github-mcp-server" ]; then
     log_section_skipped "github-mcp-server" "already present at ${USER_BIN}/github-mcp-server"
     return 0
   fi
-  [ -n "${GITHUB_MCP_SERVER_VERSION:-}" ] || exit_with_error "$(printf '%s\n' \
-    "GITHUB_MCP_SERVER_VERSION is not set, so the github MCP's server binary cannot" \
-    "be downloaded. Add the version (a github/github-mcp-server release tag, without" \
-    "the leading v) to shell.env (the gitignored host config), then rebuild.")"
+  if [ -z "${GITHUB_MCP_SERVER_VERSION:-}" ]; then
+    log_section_skipped "github-mcp-server" \
+      "GITHUB_MCP_SERVER_VERSION is not set in shell.env (the gitignored host config), so the github MCP has no server binary. Enable step: add the version (a github/github-mcp-server release tag, without the leading v) and rebuild."
+    return 0
+  fi
   local arch asset_arch
   arch="$(dpkg --print-architecture)" \
     || exit_with_error "dpkg did not report the container architecture, so the github-mcp-server release asset cannot be selected"

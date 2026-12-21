@@ -1049,7 +1049,8 @@ deliberately.
 
 A profile that sets [`tool_ref`](profiles.md#tool_ref) is built from the
 `.devcontainer` folder of that git ref on origin, and not from this checkout.
-The build above changes in these ways and no others:
+[ADR 0004](adr/0004-bundles-and-tool-ref.md) records why. The build above
+changes in these ways and no others:
 
 - The build asks the resolver, `python3 -m devcontainer_config.cli
   tool-resolve`, for the ref once per run, with origin on its standard input.

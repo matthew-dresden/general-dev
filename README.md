@@ -17,7 +17,7 @@ What that buys you, and why you would use it:
   - List every profile and its container with `make profile-list`, and every
     container on every engine at once with `make list-containers`.
 - **Work survives the laptop.** Every container works in its own clone of this
-  checkout, in a volume on its engine. Remote containers live on an engine
+  repository, in a volume on its engine. Remote containers live on an engine
   reached over the network, and keep running through sleeps, restarts and
   offline stretches.
   - **EC2 engine.** Reached through an SSM port forward carrying the docker API
@@ -84,6 +84,11 @@ make reopen PROFILE=<name>
   exists. A new profiles repository holds none, so its first profile is
   written by hand and committed:
   [The first profile](docs/profiles.md#the-first-profile).
+- Two optional keys of the profile choose what its image holds: `bundles` the
+  tools it installs on top of the core
+  ([`bundles`](docs/profiles.md#bundles)), and `tool_ref` the release of this
+  repository it is built from ([`tool_ref`](docs/profiles.md#tool_ref)). A
+  profile that sets neither is built from this checkout.
 - Before `make creds-init PROFILE=<name>`, commit the profile on a branch of
   the profiles repository: a selection stops with `has no commit yet` for a
   folder no commit has touched. Before `make build PROFILE=<name>`, replace
@@ -399,8 +404,10 @@ clones under clones visible: the Definition section of
   [docs/devcontainer.md](docs/devcontainer.md#claude-code).
 - Shift+Enter inserts a newline in every VS Code terminal, tmux or not, once
   `make keybindings` has run on the machine.
-- kubectl + helm installed (minikube removed); Python 3.14, Node 25, AWS CLI,
-  docker-in-docker via devcontainer features.
+- Python 3.14, Node 25 and docker-in-docker are in every image, by devcontainer
+  features. The AWS CLI, the Azure CLI, kubectl + helm (minikube removed) and
+  Terraform are there by bundle, which the profile's `bundles` key chooses
+  ([`bundles`](docs/profiles.md#bundles)).
 
 ## Caveats
 
@@ -424,8 +431,8 @@ clones under clones visible: the Definition section of
 
 ## Layout
 
-- `.devcontainer/`: Devcontainer definition (image + features), postcreate
-  setup, shared shell functions
+- `.devcontainer/`: Devcontainer definition (image + the core features, and a
+  file for each bundle in `bundles/`), postcreate setup, shared shell functions
 - `.devcontainer/remote-docker/`: Remote engines, EC2 and azure: the transports
   (SSM forward, relay forward), certificate and secret entry points, instance
   config, see its [README](.devcontainer/remote-docker/README.md)
@@ -480,8 +487,9 @@ clones under clones visible: the Definition section of
   and the targets that write, check and select a profile
 - `docs/adr/`: Decision records: the shared package
   ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge
-  ([0002](docs/adr/0002-autonomous-merge.md)) and profiles
-  ([0003](docs/adr/0003-profiles.md))
+  ([0002](docs/adr/0002-autonomous-merge.md)), profiles
+  ([0003](docs/adr/0003-profiles.md)) and bundles and the pinned tool ref
+  ([0004](docs/adr/0004-bundles-and-tool-ref.md))
 - `docs/opencode.md`: The opencode install in the container: providers and
   toggles, the eight shipped MCP servers, the generated agent harness, the
   keep-alive model and the per-user seam

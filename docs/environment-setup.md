@@ -472,8 +472,9 @@ make build PROFILE=<name>
   the commits reachable from the checked-out branch are in the container whether
   or not they are pushed; a remote engine clones origin, so only what is pushed
   is.
-- The image installs the core and the `bundles` the profile lists, and the
-  container records both.
+- The image installs the core and the `bundles` the profile selects, which are
+  the four that release 1.0.0 installed when it lists none, and the container
+  records both.
 - A profile that sets `tool_ref` is built from that ref of origin on every
   engine, so the clone is of origin at the ref, this machine's engine
   included, and the build needs an `origin` remote and this machine's
@@ -690,14 +691,23 @@ out](profiles.md#signing-an-account-out)).
   `gh auth login --hostname github.com`, then run
   `make push-creds PROFILE=<name>`, which writes the credentials again.
 
+A profile that leaves `bundles` out gets the four bundles that release 1.0.0
+installed in every container, so it builds the image it always did, and the
+bundle added since, `node-extra`, is installed only when a profile lists it
+([ADR 0004](adr/0004-bundles-and-tool-ref.md) records why).
+
 A container that release 1.0.0 built records no bundles and no `tool_ref`, since
 that release had neither. The records are
 [`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
 which a build of a later release sets in every container.
 
-- What is seen: `make profile-diff PROFILE=<name>` and
-  `make verify-container PROFILE=<name>` say that the container was built
-  before bundles and that it needs a rebuild.
+- What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
+  recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,
+  and `make verify-container PROFILE=<name>` fails with `FAIL bundles (not
+  recorded): the container was built before bundles were recorded, and only a
+  rebuild records them`. [Entries that need a
+  rebuild](profiles.md#entries-that-need-a-rebuild) says what the two lines
+  mean.
 - What ends it: rebuild once with `make rebuild PROFILE=<name>`, which gives the
   container the bundles of its profile and the record of them.
 

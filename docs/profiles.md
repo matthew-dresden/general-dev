@@ -6,7 +6,8 @@ GitHub accounts it commits as, the names of its secrets, the AWS profiles it can
 use and the provider Claude Code and opencode call. A profile holds names only,
 never a value: it names a secret and says where its value is kept.
 [ADR 0003](adr/0003-profiles.md) records why profiles exist and what they
-decide.
+decide, and [ADR 0004](adr/0004-bundles-and-tool-ref.md) why a profile chooses
+its bundles and pins its tool ref.
 
 The `gd_kit.profile` package reads a profile into a typed, frozen `Profile`,
 refuses a file that breaks the schema with one error that lists every problem,
@@ -292,6 +293,19 @@ tag, a branch or a commit, and whether it is no older than
 is not a schema rule. `gd_kit.profile.model.SCHEMA_FIRST_RELEASE` holds that
 release for each schema version.
 
+A build clones origin at the ref, so the workspace of the container is a clone
+with `HEAD` detached at the commit the ref names. The [unpushed-work
+guard](devcontainer.md#guarding-unpushed-work) counts a detached commit as
+pushed when a branch of the clone holds it, and the clone holds every branch of
+origin. A release tag on a commit that a branch of origin contains is therefore
+not unpushed work. A tag that no branch of origin contains is: the guard reports
+the detached `HEAD`, `make check PROFILE=<name>` fails, and
+`make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` refuse until
+`FORCE=1` is given. A commit pinned with `DEV=1` is read the same way.
+`tests/test_workspace_guard_pinned_clone.py` runs the guard over a clone at a
+tag a branch holds and over one at a tag none holds, each made with the git
+commands the seed runs.
+
 ## Cross-field rules
 
 A field that depends on another is checked against it, and a problem in the
@@ -310,6 +324,13 @@ field it depends on does not hide a problem in this one.
 - `bundles` and `tool_ref` are each checked on their own and against no other
   key. A rule that needs more than the file, such as whether a ref is on origin,
   is not a rule of this page.
+- Two rules need the build and not the file, and a build that breaks one stops
+  before it makes anything and says how to fix it. A container on an EC2 engine
+  needs the `aws` bundle, so a profile on one that leaves it out is refused. A
+  `tool_ref` whose release holds no bundle files predates bundles, and its
+  container always holds the four bundles release 1.0.0 installed, so a profile
+  that pins one lists exactly those four or leaves `bundles` out.
+  [ADR 0004](adr/0004-bundles-and-tool-ref.md) records both.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is

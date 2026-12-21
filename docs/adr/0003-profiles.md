@@ -30,8 +30,9 @@ decisions behind it.
   remove. It does not say how to get there.
 - Validation is complete and strict. A profile that is not valid is refused with
   one error that lists every problem, a key the schema does not know is a
-  problem, and nothing is given a default, so a field that is missing is a
-  mistake to fix and not a value to guess.
+  problem. A key the schema requires has no default, so a field that is missing
+  is a mistake to fix and not a value to guess. The optional `bundles` is the
+  one key that has one, which [0004](0004-bundles-and-tool-ref.md) records.
 - The rules for a secret entry are written once, in the shared package, and both
   a profile and the push that turns a secret into a file read them, so two lists
   of reserved names cannot disagree. A profile reserves two names more than that

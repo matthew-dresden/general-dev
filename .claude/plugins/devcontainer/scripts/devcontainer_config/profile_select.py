@@ -3,10 +3,11 @@
 A container is built from one profile (`docs/profiles.md`), kept at
 `$GD_PROFILES_DIR/profiles/<name>/profile.json` in a private git repository. `resolve` turns the
 three inputs a make target is given, `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`, into a `Selection`:
-the profile's file and git ref, the engine and instance it runs on, the names of its container and
-volumes, and the opencode toggles. `render` prints a selection as the `KEY=VALUE` lines bash reads,
-the way `resolve-instance` prints its address block, so the decisions are made here, in Python with
-an injected `Runner`, and the shell only reads the answer.
+the profile's file and git ref, the git ref its tooling is pinned to (empty when it pins none), the
+engine and instance it runs on, the names of its container and volumes, and the opencode toggles.
+`render` prints a selection as the `KEY=VALUE` lines bash reads, the way `resolve-instance` prints
+its address block, so the decisions are made here, in Python with an injected `Runner`, and the
+shell only reads the answer.
 
 `resolve` refuses, with a failure that names the variable and says how to fix it, everything a
 build must not start without, in this order:
@@ -113,11 +114,17 @@ class Selection:
 
     The container and volume names are derived from the pinned project name and the profile, by the
     functions of `repo` that the override configuration reads too, so they cannot disagree.
+
+    `profile_ref` is the commit of the profile's own folder, and `tool_ref` is the git ref the
+    profile pins the container's tooling to: the profile's text of it, and empty when the profile
+    pins none, so a build that reads the key tells a pinned profile from one that is not. The two
+    are named apart because they are two things.
     """
 
     profile: str
     profile_file: Path
     profile_ref: str
+    tool_ref: str
     engine: str
     instance: str
     opencode_toggles: Mapping[str, str]
@@ -149,6 +156,7 @@ class Selection:
             ("PROFILE", self.profile),
             ("PROFILE_FILE", str(self.profile_file)),
             ("PROFILE_REF", self.profile_ref),
+            ("TOOL_REF", self.tool_ref),
             ("ENGINE", self.engine),
             ("INSTANCE", self.instance),
             ("CONTAINER_NAME", self.container_name),
@@ -705,6 +713,7 @@ def resolve(
         profile=name,
         profile_file=path,
         profile_ref=_profile_ref(runner, root, name),
+        tool_ref=loaded.tool_ref or "",
         engine=profile_engine,
         instance="" if instance is None else instance,
         opencode_toggles=render_opencode_toggles(loaded),

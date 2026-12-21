@@ -63,6 +63,7 @@ from conftest import _makefile_text
 from devcontainer_config import helpline
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from markdown_blocks import collapse
 from test_makefile_contract import _phony_targets
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "data"
@@ -429,7 +430,7 @@ def test_make_help_has_one_row_for_dev_1_that_says_what_it_widens_and_that_an_in
         if not line.startswith(" " * 8):
             break
         block.append(line)
-    text = " ".join(" ".join(block).split())
+    text = collapse(" ".join(block))
 
     for phrase in ("tool_ref", "release tag", "branch", "commit", "inherited", "widens"):
         assert phrase in text, f"the DEV=1 row does not say {phrase!r}: {text}"

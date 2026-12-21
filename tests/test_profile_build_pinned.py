@@ -16,6 +16,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -267,6 +268,43 @@ def test_a_resolver_that_does_not_answer_is_ended_by_the_timeout_the_environment
     assert TIMEOUT_SETTING in done.stderr, "the message names the setting that bounds the call"
     assert f"within {SHORT_TIMEOUT}s" in done.stderr, done.stderr
     assert REF in done.stderr, "and the ref that was being resolved"
+    _no_engine_change_was_made(build)
+
+
+INCOMPLETE_ANSWER = "without a commit, a kind and a folder that holds .devcontainer"
+
+
+@pytest.mark.parametrize("missing", ["TOOL_KIND", "TOOL_COMMIT", "TOOL_CONFIG_ROOT"])
+def test_an_answer_that_lacks_a_line_the_build_reads_is_refused_and_makes_nothing(
+    tmp_path: Path, missing: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    kept = [
+        line for line in build.resolution.lines.splitlines() if not line.startswith(f"{missing}=")
+    ]
+    build.python.answer(TOOL_RESOLVE, stdout="\n".join(kept) + "\n")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert INCOMPLETE_ANSWER in done.stderr, done.stderr
+    _no_engine_change_was_made(build)
+
+
+def test_an_answer_that_names_a_folder_with_no_devcontainer_is_refused_and_makes_nothing(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    empty = tmp_path / "an-export-with-nothing-in-it"
+    empty.mkdir()
+    build.python.answer(TOOL_RESOLVE, stdout=replace(build.resolution, config_root=empty).lines)
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert INCOMPLETE_ANSWER in done.stderr, done.stderr
     _no_engine_change_was_made(build)
 
 

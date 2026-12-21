@@ -123,6 +123,7 @@ OPTIONS
   PROFILE=<name>                  The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none.
   GD_PROFILES_DIR=<dir>           Root of your clone of the profiles repository. Set in the environment; there is no default.
   FORCE=1                         Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes.
+  DEV=1                           Let a profile's tool_ref name a branch or a commit, not only a release tag. A DEV=1 inherited from the environment widens that gate too.
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
   NO_CACHE=1                      What the no-cache targets set. Works with build and rebuild directly.
 
@@ -131,6 +132,7 @@ TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
+  a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
   lint                    uv                                      brew install uv
   test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)

@@ -246,6 +246,10 @@ resolved commit into a cache folder that the build then reads.
 - `TOOL_CACHE_DIR`: `~/.devcontainer-tool`, set in
   `.devcontainer/remote-docker/config.env` and overridden by exporting it before
   the build. It must be an absolute path.
+- `TOOL_RESOLVE_TIMEOUT`: `120` seconds, set and overridden the same way. It
+  bounds the call that resolves the ref, and
+  [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref) says what a build does
+  at the limit.
 - The layout under it:
   - `origin.git` is a bare repository the commits are fetched into, never your
     checkout.

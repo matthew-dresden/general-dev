@@ -373,6 +373,7 @@ def test_the_page_names_every_key_profile_resolve_prints() -> None:
         profile="demo",
         profile_file=Path("profile.json"),
         profile_ref="ref",
+        tool_ref="tool",
         engine="local",
         instance="",
         opencode_toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
@@ -380,7 +381,7 @@ def test_the_page_names_every_key_profile_resolve_prints() -> None:
 
     printed = [key for key, _ in selection.keys()]
 
-    assert len(printed) == len(set(printed)) == 11
+    assert len(printed) == len(set(printed)) == 12
     assert [key for key in printed if f"`{key}`" not in page] == []
 
 

@@ -287,6 +287,12 @@ the `secrets` of the profile ([profiles.md](profiles.md#secrets)), and the
 session its `aws.export` names. The profile is a JSON file that names where each
 value lives.
 
+The copy also keeps what its source chose for the tools of the container, which
+this step leaves as it is unless the container needs other tools:
+[`bundles`](profiles.md#bundles) names the optional sets of tools the image
+installs, and [`tool_ref`](profiles.md#tool_ref) names the release of this
+repository its image is built from.
+
 - No value is ever written into the profile.
 - The profile names where each value lives, and the push resolves it.
 
@@ -466,6 +472,15 @@ make build PROFILE=<name>
   the commits reachable from the checked-out branch are in the container whether
   or not they are pushed; a remote engine clones origin, so only what is pushed
   is.
+- The image installs the core and the `bundles` the profile lists, and the
+  container records both.
+- A profile that sets `tool_ref` is built from that ref of origin on every
+  engine, so the clone is of origin at the ref, this machine's engine
+  included, and the build needs an `origin` remote and this machine's
+  credential for it. It also needs `timeout`, or `gtimeout` from
+  `brew install coreutils` on macOS. What else a pinned build changes is in
+  [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref), and `DEV=1`, which
+  lets the ref be a branch or a commit, is there too.
 - The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
   each value on this machine, writes one `<NAME>.env` fragment per secret into
   `~/.hostcreds/` inside the container, writes the git and `gh` accounts, the
@@ -674,6 +689,17 @@ out](profiles.md#signing-an-account-out)).
 - What ends it: sign the account in again on this machine with
   `gh auth login --hostname github.com`, then run
   `make push-creds PROFILE=<name>`, which writes the credentials again.
+
+A container that release 1.0.0 built records no bundles and no `tool_ref`, since
+that release had neither. The records are
+[`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
+which a build of a later release sets in every container.
+
+- What is seen: `make profile-diff PROFILE=<name>` and
+  `make verify-container PROFILE=<name>` say that the container was built
+  before bundles and that it needs a rebuild.
+- What ends it: rebuild once with `make rebuild PROFILE=<name>`, which gives the
+  container the bundles of its profile and the record of them.
 
 ## Remote engines
 

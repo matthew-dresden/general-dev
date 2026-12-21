@@ -67,6 +67,7 @@ def selection(profile: str) -> profile_select.Selection:
         profile=profile,
         profile_file=Path("profile.json"),
         profile_ref=REF,
+        tool_ref="",
         engine="local",
         instance="",
         opencode_toggles={},

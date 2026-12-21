@@ -464,6 +464,7 @@ help:
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
 	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
 	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
+	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch or a commit, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
@@ -471,6 +472,7 @@ help:
 	@printf '  %-23s %s\n' "container targets"     "docker"
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
 	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, python3          make devcontainer-cli"
+	@printf '  %-23s %s\n' "a pinned tool_ref"     "timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)"
 	@printf '  %-23s %s\n' "up and reopen"         "jq                                      $(TEST_INSTALL_HINT_jq)"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
 	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
@@ -784,7 +786,10 @@ disconnect:
 # to whatever runs next, so $(CONTAINER_SH) is told the profile, the pinned
 # project name, the names of its container and volumes and its opencode
 # toggles, and every docker call it makes is aimed at the engine the profile
-# names. container.sh derives the instance from ENGINE, and refuses a caller's
+# names. The selection holds TOOL_REF beside PROFILE_REF: the profile's tool_ref,
+# empty when it pins none. DEV is not part of it: it reaches $(CONTAINER_SH) as the
+# caller gave it, and a build asks the resolver for --dev only when it is 1.
+# container.sh derives the instance from ENGINE, and refuses a caller's
 # INSTANCE that names another engine as it always has, because the recipe hands
 # it INSTANCE as the caller gave it, whatever the selection exported. $(1) is
 # UNSAVED_PROFILE_OK for a target that acts on a container that exists and

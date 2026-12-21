@@ -972,6 +972,10 @@ these keys, in this order, for the shell to read.
   commit the guard below checked, so a commit that touches only another
   profile does not move it, and a tag on a later commit is not the ref. A
   container records it.
+- `TOOL_REF`: The profile's [`tool_ref`](#tool_ref) as the profile writes it,
+  and empty when the profile has none. It is a different value from
+  `PROFILE_REF`: that one names a commit of the profiles repository, and this
+  one names the release of this repository a container is built from.
 - `ENGINE`: `local`, or the instance the profile's `engine` field names.
 - `INSTANCE`: The instance the profile's `engine` field names, and empty for a
   profile on the local engine.

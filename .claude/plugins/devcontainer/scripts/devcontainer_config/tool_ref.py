@@ -9,10 +9,14 @@ reads its configuration there and not from the checkout.
 The rules, each of which fails with a message that says what to do, and none of which falls back
 to another ref or guesses:
 
-- A tag is accepted. A branch moves and a commit is not a release, so either is accepted only when
-  `dev` is set, which is `DEV=1` of a make target. A ref of 40 or 64 hexadecimal digits is a
-  commit; any other ref is a name that origin must hold as a tag or as a branch, and a name that
-  is both is refused as ambiguous. A commit must be reached by a branch or a tag of origin.
+- A release tag is accepted: a tag named `<prefix><major>.<minor>.<patch>`, where the prefix is the
+  one of `FLOOR` and the numbers follow the strict form of `gd_kit.semver`. A branch moves, a commit
+  is not a release and any other tag is not one either, so each is accepted only when `dev` is set,
+  which is `DEV=1` of a make target. A ref of 40 or 64 lower-case hexadecimal digits is a commit;
+  any other ref is a name that origin must hold as a tag or as a branch, and a name that is both is
+  refused as ambiguous. A hexadecimal name that origin does not hold is refused with the form a
+  commit is given in, since a short or upper-case id is a typing mistake and not a missing tag. A
+  commit must be reached by a branch or a tag of origin.
 - The ref must contain the first release that reads profiles (`FLOOR`, from the table gd-kit keeps
   for each schema version), and origin must hold that release as a tag, since nothing can be
   judged without it.
@@ -29,6 +33,14 @@ The cache is the folder `TOOL_CACHE_DIR` names (`docs/environment-files.md`):
   it is whole, so an entry is complete or absent. A partial folder that a crash left is never used:
   the next export of that commit deletes it and starts again.
 
+A build runs what the cache holds as root, so the cache is private to the user who runs it. A
+folder this resolve makes is mode 0700 whatever the umask is. The cache folder, `export/` and
+`origin.git` are each refused when another user owns them or when their group or others may write
+them, and the check is made before anything is fetched into the cache. One resolve at a time uses a
+cache: it holds an exclusive lock on `.lock` in the cache folder from the first write to the last,
+so two builds that start together cannot write one partial folder, and the second finds the entry
+the first made and verifies it.
+
 An existing entry is verified on every use against the tree of its commit, file by file (the id of
 the bytes, the permission bits, no file added and none missing, no link). It is built as root, so
 it is checked and not trusted: a difference is an error that names the file and the folder to
@@ -36,15 +48,20 @@ delete. An intact entry is used without fetching or writing anything. Origin is 
 resolve, which is one `git ls-remote` for a tag or a branch, so a name is never served from a
 remembered answer.
 
-The URL of origin may carry credentials. They are never put in an argument of any process and never
-in a message: git is given the URL without them, and for an http or https URL they are written to a
-git credential store file that only this user can read, in a temporary folder that is removed when
-the call ends, and git is told to read that store alone. Every git call goes through an injected
-`Runner`, so a case drives the real git against a bare repository or stands in for one command.
+The URL of origin may carry credentials, and a password is never put in an argument of any process
+and never in a message: git is given the URL without it, and for an http or https URL it is
+written to a git credential store file that only this user can read, in a temporary folder that is
+removed when the call ends, and git is told to read that store alone. A user name with no
+password stays in the URL git is given, because git asks the credential helpers of the machine
+for the password of a user it is told, and without the name no helper is asked; that name (a token
+may be given as the user) is kept out of every message, which shows the URL with no user-info. Every
+git call goes through an injected `Runner`, so a case drives the real git against a bare repository
+or stands in for one command.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import re
@@ -61,22 +78,28 @@ from urllib.parse import urlsplit, urlunsplit
 
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
+from gd_kit.semver import series_prefix, version_of
 
 KIND_TAG = "tag"
 KIND_BRANCH = "branch"
 KIND_COMMIT = "commit"
 
-# The first release that reads profiles, which no ref may be older than.
+# The first release that reads profiles, which no ref may be older than, and the prefix of the tags
+# of its series: a tag a profile may pin without DEV=1 is that prefix and a strict version.
 FLOOR = SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]
+RELEASE_PREFIX = series_prefix(FLOOR)
 
 # What an export holds, and where the cache keeps what it makes.
 CONFIG_FOLDER = ".devcontainer"
 REPOSITORY_FOLDER = "origin.git"
 EXPORT_FOLDER = "export"
 PARTIAL_PREFIX = ".partial-"
+LOCK_FILE = ".lock"
 
 # A commit is named by all of its digits; a shorter hexadecimal string is a name like any other.
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# A name made of hexadecimal digits only is one a person may have meant as a commit.
+_HEXADECIMAL = re.compile(r"[0-9a-fA-F]+")
 _OBJECT_FORMATS = {40: "sha1", 64: "sha256"}
 _SHOWN_DIGITS = 12
 
@@ -94,10 +117,20 @@ _PLAIN_PERMISSION = 0o644
 _CREDENTIAL_SCHEMES = ("http", "https")
 _STORE_FILE_MODE = 0o600
 
+# A folder the cache makes is for this user alone; one that its group or others may write is not
+# used, because what the cache holds is built as root.
+_PRIVATE_FOLDER_MODE = 0o700
+_LOCK_FILE_MODE = 0o600
+_WRITABLE_BY_OTHERS = stat.S_IWGRP | stat.S_IWOTH
+
 _EXPORT_RULE = (
     "An export holds regular files under .devcontainer/ only, so that no path leads out of the "
     "folder that is built."
 )
+
+# What a message tells a person to run to build from a ref that is not a release tag.
+_DEV_FLAG = "DEV=1"
+_DEV_BUILD = f"make build PROFILE=<name> {_DEV_FLAG}"
 
 
 class ToolRefError(RuntimeError):
@@ -129,19 +162,28 @@ class Remote:
 
     `url` is what git is given, and holds no password. `display` is what a message says, and holds
     no user-info at all. `credentials` is the one line of a git credential store that carries the
-    user-info of an http or https URL, or None; it is kept out of the repr so no log shows it.
+    user-info of an http or https URL that has a password, or None; `login` is the user name that
+    stays in `url` for git (a token may be given as the user name), or empty. Both are kept out of
+    the repr so no log shows them.
     """
 
     url: str
     display: str
     credentials: str | None = field(default=None, repr=False)
+    login: str = field(default="", repr=False)
+
+    def without_login(self, text: str) -> str:
+        """`text`, which git printed, with the user name of `url` taken out of any URL in it."""
+        return text.replace(f"//{self.login}@", "//") if self.login else text
 
 
 def parse_origin(text: str) -> Remote:
     """The `Remote` that the URL of origin in `text` is.
 
     A path, an scp-like address and a URL with no user-info are used as they are. Surrounding white
-    space is dropped, so what `git remote get-url` printed is accepted as it came.
+    space is dropped, so what `git remote get-url` printed is accepted as it came. A user name with
+    no password, or with an empty one, stays in the URL for every scheme, so that git asks the
+    credential helpers of the machine for the password of that user.
 
     Raises:
         ToolRefError: the text is empty, starts with `-` (which git would read as an option), holds
@@ -177,11 +219,11 @@ def parse_origin(text: str) -> Remote:
     if not at:
         return Remote(url, url)
     display = urlunsplit(parts._replace(netloc=host))
-    if parts.scheme in _CREDENTIAL_SCHEMES:
+    user, _, password = userinfo.partition(":")
+    if parts.scheme in _CREDENTIAL_SCHEMES and password:
         return Remote(display, display, f"{parts.scheme}://{userinfo}@{host}\n")
-    user = userinfo.partition(":")[0]
     login = f"{user}@{host}" if user else host
-    return Remote(urlunsplit(parts._replace(netloc=login)), display)
+    return Remote(urlunsplit(parts._replace(netloc=login)), display, login=user)
 
 
 @contextmanager
@@ -278,7 +320,8 @@ class _Git:
     def _unreadable(self, done: subprocess.CompletedProcess[str]) -> ToolRefError:
         return ToolRefError(
             _message(
-                f"cannot read origin ({self._remote.display}): {_first_line(done.stderr)}",
+                f"cannot read origin ({self._remote.display}): "
+                f"{self._remote.without_login(_first_line(done.stderr))}",
                 "Check the network and this machine's git credentials for origin.",
             )
         )
@@ -390,6 +433,13 @@ def _not_on_origin(ref: str, remote: Remote) -> ToolRefError:
             "holds it."
         )
         listing = "git ls-remote origin"
+    elif _HEXADECIMAL.fullmatch(ref):
+        what = (
+            "It is neither a tag nor a branch there, and it is not a full commit id: a commit is "
+            f"given as {' or '.join(map(str, _OBJECT_FORMATS))} lower-case hexadecimal digits, and "
+            f"is built only with {_DEV_FLAG}."
+        )
+        listing = "git ls-remote origin"
     else:
         what = "It is neither a tag nor a branch there. Check the spelling, or push it."
         listing = "git ls-remote --tags origin"
@@ -408,13 +458,23 @@ def _needs_dev(ref: str, kind: str) -> ToolRefError:
     else:
         first = (
             f"tool_ref '{_shown(ref)}' is a commit, and only a release tag may be pinned "
-            "without DEV=1"
+            f"without {_DEV_FLAG}"
         )
     return ToolRefError(
         _message(
             first,
             f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit "
-            "while developing the tooling:  make build PROFILE=<name> DEV=1",
+            f"while developing the tooling:  {_DEV_BUILD}",
+        )
+    )
+
+
+def _not_a_release_tag(ref: str) -> ToolRefError:
+    return ToolRefError(
+        _message(
+            f"tool_ref '{ref}' is a tag on origin, but not a release tag",
+            f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such as "
+            f"{FLOOR}. To build from any other tag while developing the tooling:  {_DEV_BUILD}",
         )
     )
 
@@ -457,8 +517,10 @@ def _locate(git: _Git, remote: Remote, ref: str, dev: bool) -> tuple[str, str, s
         patterns += [f"refs/tags/{ref}", f"refs/tags/{ref}^{{}}", f"refs/heads/{ref}"]
     advertised = git.advertised(patterns)
     kind, commit = _classify(ref, advertised, remote)
-    if kind != KIND_TAG and not dev:
+    if not dev and kind != KIND_TAG:
         raise _needs_dev(ref, kind)
+    if not dev and version_of(ref, RELEASE_PREFIX) is None:
+        raise _not_a_release_tag(ref)
     floor = _peeled(advertised, floor_name)
     if floor is None:
         raise ToolRefError(
@@ -529,6 +591,34 @@ def _present(root: Path) -> dict[str, os.stat_result]:
     return found
 
 
+def _require_private(folder: Path) -> None:
+    """Refuse `folder` unless this user owns it and neither its group nor others may write it.
+
+    Raises:
+        ToolRefError: another user owns the folder, or its group or others can write to it.
+    """
+    status = folder.stat()
+    if status.st_uid != os.geteuid():
+        raise ToolRefError(
+            _message(
+                f"the tool cache folder {folder} is owned by another user",
+                "A build runs what the cache holds as root, so only the user who runs the build "
+                "may own it.",
+                "Set TOOL_CACHE_DIR to a folder this user owns.",
+            )
+        )
+    if status.st_mode & _WRITABLE_BY_OTHERS:
+        raise ToolRefError(
+            _message(
+                f"the tool cache folder {folder} can be written by its group or by others "
+                f"(mode {stat.S_IMODE(status.st_mode):04o})",
+                "A build runs what the cache holds as root, so only the user who runs the build "
+                "may write it.",
+                f"Remove that access:  chmod go-w {shlex.quote(str(folder))}",
+            )
+        )
+
+
 def _changed(cache: Path, commit: str, path: str) -> ToolRefError:
     return ToolRefError(
         _message(
@@ -560,9 +650,31 @@ class _Cache:
         self.repository = root / REPOSITORY_FOLDER
         self._exports = root / EXPORT_FOLDER
 
-    def prepare(self) -> None:
+    @contextmanager
+    def locked(self) -> Iterator[None]:
+        """Make the cache folders, check them, and hold the cache's lock until the block ends.
+
+        A folder this makes is private to this user whatever the umask is. A folder that is
+        there already must be owned by this user and not writable by its group or by others. The
+        lock is exclusive and is on a file in the cache folder, so a resolve that starts while
+        another is using the cache waits for it; the system drops it when this process ends, however
+        it ends.
+        """
         with _using(self.root):
-            self._exports.mkdir(parents=True, exist_ok=True)
+            self.root.mkdir(mode=_PRIVATE_FOLDER_MODE, parents=True, exist_ok=True)
+            self._exports.mkdir(mode=_PRIVATE_FOLDER_MODE, exist_ok=True)
+            for folder in (self.root, self._exports, self.repository):
+                if folder.exists():
+                    _require_private(folder)
+            descriptor = os.open(
+                self.root / LOCK_FILE, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, _LOCK_FILE_MODE
+            )
+        try:
+            with _using(self.root):
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(descriptor)
 
     def entry(self, commit: str) -> Path:
         return self._exports / commit
@@ -700,14 +812,14 @@ def resolve(
     with _credentials_for(remote) as network:
         git = _Git(runner, remote, cache.repository, network)
         kind, commit, floor = _locate(git, remote, ref, dev)
-        cache.prepare()
-        git.ensure_repository(_OBJECT_FORMATS[len(floor)])
-        _fetch(git, remote, ref, kind, commit, floor)
-        if not git.is_ancestor(floor, commit):
-            raise _older_than_the_floor(ref)
-        manifest = _manifest(git, ref, commit)
-        if cache.entry(commit).exists():
-            cache.verify(commit, manifest)
-        else:
-            cache.export(git, commit, manifest)
+        with cache.locked():
+            git.ensure_repository(_OBJECT_FORMATS[len(floor)])
+            _fetch(git, remote, ref, kind, commit, floor)
+            if not git.is_ancestor(floor, commit):
+                raise _older_than_the_floor(ref)
+            manifest = _manifest(git, ref, commit)
+            if cache.entry(commit).exists():
+                cache.verify(commit, manifest)
+            else:
+                cache.export(git, commit, manifest)
     return Resolution(ref, kind, commit, cache.entry(commit))

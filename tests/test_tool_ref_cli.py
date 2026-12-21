@@ -18,6 +18,7 @@ from markdown_blocks import collapse
 from tool_ref_support import (
     CONFIG,
     FLOOR,
+    RELEASE,
     Origin,
     run_cli,
     run_module,
@@ -38,7 +39,7 @@ def cache(tmp_path: Path) -> Path:
     return generated_root(tmp_path)
 
 
-def a_release(origin: Origin, tag: str = "release-1") -> str:
+def a_release(origin: Origin, tag: str = RELEASE) -> str:
     commit = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "later"}\n'})
     origin.tag(tag)
     return commit
@@ -62,7 +63,7 @@ def test_a_tag_prints_the_four_lines_and_exits_zero(
     run = run_cli(
         capsys,
         monkeypatch,
-        ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)],
+        ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)],
         origin.url + "\n",
     )
 
@@ -70,7 +71,7 @@ def test_a_tag_prints_the_four_lines_and_exits_zero(
     assert run.stderr == ""
     assert list(lines_of(run.stdout)) == list(KEYS)
     assert lines_of(run.stdout) == {
-        "TOOL_REF": "release-1",
+        "TOOL_REF": RELEASE,
         "TOOL_KIND": "tag",
         "TOOL_COMMIT": commit,
         "TOOL_CONFIG_ROOT": str(cache / "export" / commit),
@@ -84,7 +85,7 @@ def test_the_same_run_works_as_a_child_process_the_way_make_runs_it(
     commit = a_release(origin)
 
     done = run_module(
-        ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)], origin.url + "\n"
+        ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)], origin.url + "\n"
     )
 
     assert done.returncode == 0, done.stderr
@@ -179,7 +180,7 @@ def test_an_origin_without_the_floor_tag_exits_one_naming_it(
     run = run_cli(
         capsys,
         monkeypatch,
-        ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)],
+        ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)],
         origin.url,
     )
 
@@ -194,7 +195,7 @@ def test_a_cache_entry_that_was_changed_exits_one_naming_the_folder_to_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     commit = a_release(origin)
-    arguments = ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)]
+    arguments = ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)]
     assert run_cli(capsys, monkeypatch, arguments, origin.url).code == 0
     (cache / "export" / commit / CONFIG / "devcontainer.json").write_text(
         "changed", encoding="utf-8"
@@ -215,7 +216,7 @@ def test_an_empty_ref_or_cache_folder_exits_one(
     monkeypatch: pytest.MonkeyPatch,
     empty: str,
 ) -> None:
-    ref = "" if empty == "ref" else "release-1"
+    ref = "" if empty == "ref" else RELEASE
     folder = "" if empty == "cache folder" else str(cache)
 
     run = run_cli(
@@ -234,7 +235,7 @@ def test_an_empty_standard_input_exits_one_saying_origin_is_needed(
     run = run_cli(
         capsys,
         monkeypatch,
-        ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)],
+        ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)],
         "",
     )
 
@@ -252,7 +253,7 @@ def test_a_missing_argument_is_a_usage_error(
     monkeypatch: pytest.MonkeyPatch,
     missing: str,
 ) -> None:
-    given = {"--ref": "release-1", "--cache-dir": str(cache)}
+    given = {"--ref": RELEASE, "--cache-dir": str(cache)}
     arguments = ["tool-resolve"]
     for flag, value in given.items():
         if flag != missing:
@@ -272,7 +273,7 @@ def test_the_credentials_of_an_origin_are_in_neither_stream(
     secret = f"s3cr3t{uuid.uuid4().hex}"
     port = unused_port()
     url = f"https://user:{secret}@127.0.0.1:{port}/repo.git"
-    arguments = ["tool-resolve", "--ref", "release-1", "--cache-dir", str(cache)]
+    arguments = ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)]
 
     in_process = run_cli(capsys, monkeypatch, arguments, url + "\n")
     child = run_module(arguments, url + "\n")

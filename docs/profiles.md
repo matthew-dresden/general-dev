@@ -274,7 +274,11 @@ default.
 
 `tool_ref` is a git ref name as plain text: a release tag such as
 `devcontainer--v1.1.0`, a branch, or the 40 or 64 hexadecimal digits of a
-commit. A profile that leaves it out uses the checkout it is run from.
+commit, all of them and in lower case. A release tag is `devcontainer--v` and a
+version, `<major>.<minor>.<patch>`, with no leading zero, so
+`devcontainer--v1.2.3-rc1` and a tag of any other name are not releases. Only a
+release tag is built without `DEV=1`. A profile that leaves it out uses the
+checkout it is run from.
 
 ```json
 {

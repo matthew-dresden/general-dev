@@ -464,7 +464,7 @@ help:
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
 	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
 	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
-	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch or a commit, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
+	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'

@@ -266,6 +266,18 @@ resolved commit into a cache folder that the build then reads.
 - An entry is written to `export/.partial-<commit>/` and renamed when it is
   whole, so it is complete or absent. A partial folder that a crash left is never
   used, and the next export of that commit deletes it.
+- The folder is built as root, so the cache is private to the user who runs the
+  build. A folder the resolver makes is for its owner alone whatever the umask
+  is. The cache folder, `export` and `origin.git` are each refused, with the
+  message naming the folder, when another user owns them or when their group or
+  others may write them, and nothing is fetched into a folder that is refused.
+  The fix is a folder this user owns, or `chmod go-w` on the one named.
+- One resolve at a time uses a cache. It holds an exclusive lock on `.lock` in
+  the cache folder while it fetches, exports or verifies, so two builds that
+  start together do not write one partial folder: the second waits, then finds
+  the entry the first made and verifies it. The wait is inside
+  `TOOL_RESOLVE_TIMEOUT`, and a resolve that ends, however it ends, gives the
+  lock back.
 - An export holds the regular files under `.devcontainer/` and nothing else. A
   symlink, a submodule and any path outside that folder are refused.
 - Nothing expires. To reclaim the space, delete `TOOL_CACHE_DIR`, and the next

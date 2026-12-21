@@ -1065,10 +1065,15 @@ changes in these ways and no others:
   bound is `timeout`, or `gtimeout` where coreutils installs that name, and a
   machine with neither is refused with the install command. Git is told not to
   prompt, so a credential that origin asks for and this machine does not give
-  is a refusal and not a wait.
+  is a refusal and not a wait. A password in the URL of origin is read from a
+  private file and is in no argument or message. A user name with no password is
+  kept in the URL git is given, so that git asks this machine's credential
+  helpers for that user's password, and every message shows the URL with no
+  user-info.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. Without it only
-  a release tag is accepted. With it a branch or a commit is too. A ref that
+  a release tag, `devcontainer--v<major>.<minor>.<patch>`, is accepted. With it a
+  branch, a commit or a tag of any other name is too. A ref that
   does not contain `devcontainer--v1.0.0`, the first release that reads a
   profile, is refused either way. An inherited `DEV=1` widens the gate for every
   build of that shell, so unset it unless you mean it.

@@ -84,7 +84,8 @@ engine the profile names, and refused otherwise.
     `tool_ref` is built from that ref of origin on every engine, not from this
     checkout: the clone is of origin at the ref, the build needs this machine's
     credential for origin and the coreutils `timeout` (`gtimeout` on macOS), and
-    `DEV=1` lets the ref be a branch or a commit instead of a release tag.
+    `DEV=1` lets the ref be a branch, a commit or a tag that is not a release
+    instead of a release tag.
 
 ## Checks
 

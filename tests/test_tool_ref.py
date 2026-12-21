@@ -29,6 +29,8 @@ from tool_ref_support import (
     CONFIG_FILES,
     EXECUTABLE,
     FLOOR,
+    RELEASE,
+    RELEASE_PREFIX,
     Origin,
     RecordingRunner,
     Resolved,
@@ -134,7 +136,7 @@ def cache(tmp_path: Path) -> Path:
     return generated_root(tmp_path)
 
 
-def new_release(origin: Origin, tag: str = "release-1", *, annotated: bool = False) -> str:
+def new_release(origin: Origin, tag: str = RELEASE, *, annotated: bool = False) -> str:
     """A commit after the seed that changes the config folder, tagged `tag`; its id."""
     commit = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "later"}\n'})
     origin.tag(tag, annotated=annotated)
@@ -152,21 +154,21 @@ def test_a_tag_resolves_to_its_commit_and_exports_the_config_folder(
 ) -> None:
     commit = new_release(origin, annotated=annotated)
 
-    resolution = resolve(origin.url, "release-1", cache)
+    resolution = resolve(origin.url, RELEASE, cache)
 
     assert resolution.kind == "tag"
-    assert resolution.ref == "release-1"
-    assert resolution.commit == commit == origin.rev("release-1^{commit}")
+    assert resolution.ref == RELEASE
+    assert resolution.commit == commit == origin.rev(f"{RELEASE}^{{commit}}")
     assert resolution.config_root == cache / "export" / commit
     assert exported(resolution.config_root) == archived(origin, commit)
-    assert (origin.rev("release-1") != commit) is annotated
+    assert (origin.rev(RELEASE) != commit) is annotated
 
 
 def test_the_export_keeps_every_byte_and_the_executable_bit(origin: Origin, cache: Path) -> None:
     commit = origin.rev("HEAD")
-    origin.tag("release-1")
+    origin.tag(RELEASE)
 
-    root = resolve(origin.url, "release-1", cache).config_root
+    root = resolve(origin.url, RELEASE, cache).config_root
 
     files = exported(root)
     for relative, content in CONFIG_FILES.items():
@@ -181,7 +183,7 @@ def test_the_cache_holds_a_bare_repository_and_one_export_folder_per_commit(
 ) -> None:
     commit = new_release(origin)
 
-    resolve(origin.url, "release-1", cache)
+    resolve(origin.url, RELEASE, cache)
 
     assert (cache / "origin.git" / "HEAD").is_file()
     assert not (cache / "origin.git" / ".git").exists()
@@ -196,7 +198,7 @@ def test_the_commit_and_the_floor_are_pinned_so_that_a_clean_up_keeps_them(
     origin = seeded_origin(tmp_path, annotated_floor=annotated_floor)
     commit = new_release(origin)
     floor = origin.rev(f"{FLOOR}^{{commit}}")
-    resolve(origin.url, "release-1", cache)
+    resolve(origin.url, RELEASE, cache)
     repository = cache / "origin.git"
 
     git(repository, "gc", "--quiet", "--prune=now")
@@ -210,7 +212,7 @@ def test_a_cache_folder_that_does_not_exist_yet_is_made(origin: Origin, cache: P
     new_release(origin)
     nested = cache / "not" / "made" / "yet"
 
-    resolution = resolve(origin.url, "release-1", nested)
+    resolution = resolve(origin.url, RELEASE, nested)
 
     assert resolution.config_root.is_dir()
     assert nested in resolution.config_root.parents
@@ -223,19 +225,19 @@ def test_the_checkout_the_command_runs_in_is_never_fetched_into(
     refs_before = git(origin.work, "for-each-ref")
     monkeypatch.chdir(origin.work)
 
-    resolve(origin.url, "release-1", cache)
+    resolve(origin.url, RELEASE, cache)
 
     assert git(origin.work, "for-each-ref") == refs_before
     assert not (origin.work / ".git" / "FETCH_HEAD").exists()
 
 
 def test_a_moved_tag_gets_a_new_folder_and_the_old_one_stays(origin: Origin, cache: Path) -> None:
-    first = new_release(origin, "moving")
-    one = resolve(origin.url, "moving", cache)
+    first = new_release(origin, RELEASE)
+    one = resolve(origin.url, RELEASE, cache)
     second = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "moved"}\n'})
-    origin.tag("moving", at=second)
+    origin.tag(RELEASE, at=second)
 
-    two = resolve(origin.url, "moving", cache)
+    two = resolve(origin.url, RELEASE, cache)
 
     assert (one.commit, two.commit) == (first, second)
     assert one.config_root != two.config_root
@@ -252,23 +254,23 @@ def test_a_tag_that_is_not_on_origin_is_refused_with_where_to_look(
 
 
 def test_a_name_that_matches_only_part_of_a_ref_is_not_found(origin: Origin, cache: Path) -> None:
-    new_release(origin, "release-10")
+    new_release(origin, f"{RELEASE_PREFIX}1.10.0")
 
-    assert refusal(lambda: resolve(origin.url, "release-1", cache)) == not_on_origin(
-        "release-1", origin.url
+    assert refusal(lambda: resolve(origin.url, RELEASE, cache)) == not_on_origin(
+        RELEASE, origin.url
     )
-    assert refusal(lambda: resolve(origin.url, "release-*", cache)) == not_on_origin(
-        "release-*", origin.url
+    assert refusal(lambda: resolve(origin.url, f"{RELEASE_PREFIX}1.*", cache)) == not_on_origin(
+        f"{RELEASE_PREFIX}1.*", origin.url
     )
 
 
-def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_name_like_any_other(
+def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_tag_name_like_any_other(
     origin: Origin, cache: Path
 ) -> None:
     name = uuid.uuid4().hex[:12]
     commit = new_release(origin, name)
 
-    resolution = resolve(origin.url, name, cache)
+    resolution = resolve(origin.url, name, cache, dev=True)
 
     assert (resolution.ref, resolution.kind, resolution.commit) == (name, "tag", commit)
 
@@ -300,8 +302,6 @@ def test_a_hexadecimal_ref_that_is_not_a_full_lower_case_id_says_how_a_commit_is
 # ---------------------------------------------------------------------------
 # a tag that is not a release, a branch and a commit
 # ---------------------------------------------------------------------------
-
-RELEASE_PREFIX = FLOOR.rstrip("0123456789.")
 
 
 def not_a_release_tag(ref: str) -> str:
@@ -457,7 +457,7 @@ def test_the_floor_release_and_a_release_after_it_both_pass(
     later = new_release(origin)
 
     at_the_floor = resolve(origin.url, FLOOR, cache)
-    after_it = resolve(origin.url, "release-1", cache)
+    after_it = resolve(origin.url, RELEASE, cache)
 
     assert at_the_floor.commit == origin.rev(f"{FLOOR}^{{commit}}")
     assert after_it.commit == later
@@ -491,7 +491,7 @@ def test_an_origin_with_no_floor_tag_is_refused_naming_it(tmp_path: Path, cache:
     origin = seeded_origin(tmp_path, floor=False)
     new_release(origin)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
     assert message == (
         f"ERROR: origin has no tag {FLOOR}, so tool_ref cannot be checked against it\n"
@@ -504,9 +504,9 @@ def test_a_ref_that_is_not_on_origin_is_reported_before_the_missing_floor(
 ) -> None:
     origin = seeded_origin(tmp_path, floor=False)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == not_on_origin("release-1", origin.url)
+    assert message == not_on_origin(RELEASE, origin.url)
 
 
 def test_a_branch_is_refused_for_dev_before_the_floor_is_looked_for(
@@ -528,21 +528,21 @@ def test_a_symlink_in_the_config_folder_is_refused_and_nothing_is_kept(
     origin: Origin, cache: Path
 ) -> None:
     commit = origin.commit_symlink(f"{CONFIG}/link", f"{CONFIG}/devcontainer.json")
-    origin.tag("linked", at=commit)
+    origin.tag(RELEASE, at=commit)
 
-    message = refusal(lambda: resolve(origin.url, "linked", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export("linked", f"{CONFIG}/link is a symlink")
+    assert message == cannot_export(RELEASE, f"{CONFIG}/link is a symlink")
     assert not list((cache / "export").glob("*"))
 
 
 def test_a_submodule_in_the_config_folder_is_refused(origin: Origin, cache: Path) -> None:
     commit = origin.commit_submodule(f"{CONFIG}/vendored")
-    origin.tag("vendored", at=commit)
+    origin.tag(RELEASE, at=commit)
 
-    message = refusal(lambda: resolve(origin.url, "vendored", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export("vendored", f"{CONFIG}/vendored is a submodule")
+    assert message == cannot_export(RELEASE, f"{CONFIG}/vendored is a submodule")
 
 
 def test_a_config_entry_that_is_a_file_is_not_a_folder_and_is_refused(
@@ -551,11 +551,11 @@ def test_a_config_entry_that_is_a_file_is_not_a_folder_and_is_refused(
     commit = origin.commit(
         {**{path: None for path in CONFIG_FILES}, CONFIG: b"a file where the folder was\n"}
     )
-    origin.tag("flat", at=commit)
+    origin.tag(RELEASE, at=commit)
 
-    message = refusal(lambda: resolve(origin.url, "flat", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export("flat", f"{CONFIG} is not a path inside {CONFIG}/")
+    assert message == cannot_export(RELEASE, f"{CONFIG} is not a path inside {CONFIG}/")
 
 
 @pytest.mark.parametrize("name", [".", ".."], ids=["dot", "dotdot"])
@@ -563,20 +563,20 @@ def test_a_path_that_climbs_out_of_the_config_folder_is_refused(
     origin: Origin, cache: Path, name: str
 ) -> None:
     crafted = origin.commit_with_entry(name.encode(), parent=origin.rev("HEAD"))
-    origin.publish(crafted, "refs/tags/climbing")
+    origin.publish(crafted, f"refs/tags/{RELEASE}")
 
-    message = refusal(lambda: resolve(origin.url, "climbing", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export("climbing", f"{CONFIG}/{name} is not a path inside {CONFIG}/")
+    assert message == cannot_export(RELEASE, f"{CONFIG}/{name} is not a path inside {CONFIG}/")
 
 
 def test_a_file_stored_with_other_permission_bits_is_exported_as_a_plain_file(
     origin: Origin, cache: Path
 ) -> None:
     crafted = origin.commit_with_entry(b"odd", parent=origin.rev("HEAD"), mode=b"100664")
-    origin.publish(crafted, "refs/tags/odd-mode")
+    origin.publish(crafted, f"refs/tags/{RELEASE}")
 
-    root = resolve(origin.url, "odd-mode", cache).config_root
+    root = resolve(origin.url, RELEASE, cache).config_root
 
     assert exported(root) == archived(origin, crafted)
     assert exported(root)[f"{CONFIG}/odd"][1] == 0o644
@@ -584,20 +584,20 @@ def test_a_file_stored_with_other_permission_bits_is_exported_as_a_plain_file(
 
 def test_a_ref_with_no_config_folder_is_refused(origin: Origin, cache: Path) -> None:
     commit = origin.commit({path: None for path in CONFIG_FILES})
-    origin.tag("bare", at=commit)
+    origin.tag(RELEASE, at=commit)
 
-    message = refusal(lambda: resolve(origin.url, "bare", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
-    assert message == cannot_export("bare", f"it has no {CONFIG} folder", NO_FOLDER_RULE)
+    assert message == cannot_export(RELEASE, f"it has no {CONFIG} folder", NO_FOLDER_RULE)
 
 
 def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback(
     origin: Origin, cache: Path
 ) -> None:
     crafted = origin.commit_with_entry(b"\xff\xfe", parent=origin.rev("HEAD"))
-    origin.publish(crafted, "refs/tags/not-utf8")
+    origin.publish(crafted, f"refs/tags/{RELEASE}")
 
-    message = refusal(lambda: resolve(origin.url, "not-utf8", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
     assert message == (
         "ERROR: git ls-tree printed text that is not valid UTF-8\n"
@@ -624,7 +624,7 @@ def test_a_failed_export_leaves_neither_an_entry_nor_a_partial_folder(
                 return subprocess.CompletedProcess(list(argv), 128, "", "fatal: disk is full")
         return subprocess_runner(argv, stdin)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
     assert message == "ERROR: git unpack-file failed: fatal: disk is full"
     assert len(unpacked) == 2
@@ -638,7 +638,7 @@ def test_a_cache_repository_that_cannot_be_made_is_a_named_git_failure(
     new_release(origin)
     (cache / "origin.git").write_text("a file where the repository goes", encoding="utf-8")
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
     assert message.startswith("ERROR: git init failed: ")
 
@@ -651,7 +651,7 @@ def test_a_partial_folder_left_by_a_crash_is_never_used_and_is_replaced(
     (partial / CONFIG).mkdir(parents=True)
     (partial / CONFIG / "left-by-a-crash.txt").write_text("half an export", encoding="utf-8")
 
-    resolution = resolve(origin.url, "release-1", cache)
+    resolution = resolve(origin.url, RELEASE, cache)
 
     assert exported(resolution.config_root) == archived(origin, commit)
     assert not partial.exists()
@@ -661,13 +661,13 @@ def test_an_intact_entry_is_reused_without_fetching_or_exporting_again(
     origin: Origin, cache: Path
 ) -> None:
     new_release(origin)
-    first = resolve(origin.url, "release-1", cache)
+    first = resolve(origin.url, RELEASE, cache)
     stamps = {
         path: path.stat().st_mtime_ns for path in first.config_root.rglob("*") if path.is_file()
     }
     runner = RecordingRunner()
 
-    second = resolve(origin.url, "release-1", cache, runner=runner)
+    second = resolve(origin.url, RELEASE, cache, runner=runner)
 
     assert second == first
     assert "ls-remote" in runner.subcommands()
@@ -733,20 +733,20 @@ def test_a_cached_entry_that_was_changed_names_the_file_and_the_folder_to_delete
     origin: Origin, cache: Path, tamper: Callable[[Path], str]
 ) -> None:
     commit = new_release(origin)
-    root = resolve(origin.url, "release-1", cache).config_root
+    root = resolve(origin.url, RELEASE, cache).config_root
     path = tamper(root)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
     assert message == changed_export(cache, commit, path)
 
 
 def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Path) -> None:
     commit = new_release(origin)
-    root = resolve(origin.url, "release-1", cache).config_root
+    root = resolve(origin.url, RELEASE, cache).config_root
     shutil.rmtree(root)
 
-    resolution = resolve(origin.url, "release-1", cache)
+    resolution = resolve(origin.url, RELEASE, cache)
 
     assert exported(resolution.config_root) == archived(origin, commit)
 
@@ -756,16 +756,9 @@ def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Pa
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "template",
-    ["user:{secret}", "{secret}"],
-    ids=["user and password", "token as the user"],
-)
-def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
-    cache: Path, template: str
-) -> None:
+def test_the_password_in_an_https_origin_is_in_no_message_and_no_argument(cache: Path) -> None:
     secret = secret_text()
-    userinfo = template.format(secret=secret)
+    userinfo = f"user:{secret}"
     port = unused_port()
     seen: list[tuple[str, int, str]] = []
     helpers: list[list[str]] = []
@@ -784,7 +777,7 @@ def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
     url = f"https://{userinfo}@127.0.0.1:{port}/repo.git"
     shown = f"https://127.0.0.1:{port}/repo.git"
 
-    message = refusal(lambda: resolve(url, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
     lines = message.splitlines()
     assert lines[0].startswith(f"ERROR: cannot read origin ({shown}): ")
@@ -802,6 +795,30 @@ def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
         assert len(options) == 2
 
 
+def test_a_token_as_the_user_name_is_in_no_message_even_when_git_quotes_the_url(
+    cache: Path,
+) -> None:
+    """A stand-in git answers with the URL it was given, which git does for some failures."""
+    token = secret_text()
+    port = unused_port()
+    url = f"https://{token}@127.0.0.1:{port}/repo.git"
+
+    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        given = next(word for word in argv if word.startswith("https://"))
+        assert token in given, "git is given the user name, which lets it ask for a password"
+        stderr = f"fatal: unable to access '{given}/': Could not resolve host\n"
+        return subprocess.CompletedProcess(argv, 128, "", stderr)
+
+    message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
+
+    assert token not in message
+    assert message == (
+        f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): "
+        f"fatal: unable to access 'https://127.0.0.1:{port}/repo.git/': Could not resolve host\n"
+        f"{ORIGIN_REMEDY}"
+    )
+
+
 def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resolves(
     origin: Origin, cache: Path
 ) -> None:
@@ -810,7 +827,7 @@ def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resol
     runner = RecordingRunner()
 
     resolution = resolve(
-        f"file://user:{secret}@localhost{origin.bare}", "release-1", cache, runner=runner
+        f"file://user:{secret}@localhost{origin.bare}", RELEASE, cache, runner=runner
     )
 
     assert resolution.kind == "tag"
@@ -841,10 +858,10 @@ def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resol
             "https://user:{secret}@github.com\n",
         ),
         (
-            "http://{secret}@github.com:8080/owner/repo.git",
+            "http://:{secret}@github.com:8080/owner/repo.git",
             "http://github.com:8080/owner/repo.git",
             "http://github.com:8080/owner/repo.git",
-            "http://{secret}@github.com:8080\n",
+            "http://:{secret}@github.com:8080\n",
         ),
         (
             "ssh://git@github.com/owner/repo.git",
@@ -936,7 +953,7 @@ def test_an_origin_that_is_empty_or_unsafe_is_refused_before_git_runs(
 ) -> None:
     runner = RecordingRunner()
 
-    message = refusal(lambda: resolve(text, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(text, RELEASE, cache, runner=runner))
 
     assert message == problem
     assert runner.calls == []
@@ -950,7 +967,7 @@ def test_an_origin_that_is_empty_or_unsafe_is_refused_before_git_runs(
 def test_an_origin_that_cannot_be_read_says_what_git_said(tmp_path: Path, cache: Path) -> None:
     missing = tmp_path / "no-such-origin.git"
 
-    message = refusal(lambda: resolve(str(missing), "release-1", cache))
+    message = refusal(lambda: resolve(str(missing), RELEASE, cache))
 
     assert message == (
         f"ERROR: cannot read origin ({missing}): "
@@ -972,7 +989,7 @@ def test_an_empty_ref_is_refused(origin: Origin, cache: Path) -> None:
 
 @pytest.mark.parametrize("folder", ["", "relative/cache"])
 def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: str) -> None:
-    message = refusal(lambda: resolve(origin.url, "release-1", Path(folder)))
+    message = refusal(lambda: resolve(origin.url, RELEASE, Path(folder)))
 
     assert message == (
         f"ERROR: the tool cache folder '{Path(folder)}' is not an absolute path\n"
@@ -981,7 +998,7 @@ def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: 
 
 
 def test_a_cache_folder_with_a_control_character_is_refused(origin: Origin) -> None:
-    message = refusal(lambda: resolve(origin.url, "release-1", Path("/cache/with\nnewline")))
+    message = refusal(lambda: resolve(origin.url, RELEASE, Path("/cache/with\nnewline")))
 
     assert message == (
         "ERROR: the tool cache folder holds a control character\n"
@@ -996,7 +1013,7 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
     blocked = cache / "a-file"
     blocked.write_text("in the way", encoding="utf-8")
 
-    message = refusal(lambda: resolve(origin.url, "release-1", blocked))
+    message = refusal(lambda: resolve(origin.url, RELEASE, blocked))
 
     assert message.startswith(f"ERROR: cannot use the tool cache ({blocked}): ")
     assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can read and write.")
@@ -1090,7 +1107,7 @@ def test_a_git_that_cannot_be_started_is_a_named_failure(origin: Origin, cache: 
     def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         raise PermissionError("denied")
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
     assert message == "ERROR: cannot run git: denied"
 
@@ -1101,7 +1118,7 @@ def test_git_that_is_not_installed_is_a_named_failure(
     nowhere = generated_root(tmp_path)
     monkeypatch.setenv("PATH", str(nowhere))
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache))
 
     assert message == "ERROR: git is not installed or not on PATH"
 
@@ -1130,7 +1147,7 @@ def test_a_git_command_that_fails_after_its_objects_were_found_is_reported_by_na
             )
         return subprocess_runner(argv, stdin)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
     assert message == f"ERROR: git {command} failed: fatal: the object database is damaged"
 
@@ -1144,7 +1161,7 @@ def test_a_failed_fetch_is_reported_as_an_unreadable_origin(origin: Origin, cach
             return subprocess.CompletedProcess(list(argv), 128, "", "fatal: early EOF\nmore")
         return subprocess_runner(argv, stdin)
 
-    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+    message = refusal(lambda: resolve(origin.url, RELEASE, cache, runner=runner))
 
     assert message == f"ERROR: cannot read origin ({origin.url}): fatal: early EOF\n{ORIGIN_REMEDY}"
 
@@ -1160,7 +1177,7 @@ def test_an_origin_that_hashes_with_sha256_resolves_and_exports(
     origin = seeded_origin(tmp_path, object_format="sha256")
     commit = new_release(origin)
 
-    resolution = resolve(origin.url, "release-1", cache)
+    resolution = resolve(origin.url, RELEASE, cache)
 
     assert len(resolution.commit) == 64
     assert resolution.commit == commit
@@ -1187,11 +1204,11 @@ def test_the_resolution_prints_four_key_value_lines_in_a_fixed_order(
 ) -> None:
     commit = new_release(origin)
 
-    resolution = resolve(origin.url, "release-1", cache)
+    resolution = resolve(origin.url, RELEASE, cache)
     text = tool_ref_module().render(resolution)
 
     assert text == (
-        "TOOL_REF=release-1\n"
+        f"TOOL_REF={RELEASE}\n"
         "TOOL_KIND=tag\n"
         f"TOOL_COMMIT={commit}\n"
         f"TOOL_CONFIG_ROOT={cache / 'export' / commit}\n"

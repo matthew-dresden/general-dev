@@ -141,7 +141,8 @@ are never an argument of any process), takes `--ref`, `--cache-dir` and `--dev`,
 against origin, checks that it contains the first release that reads profiles and exports its
 `.devcontainer/` folder into a cache folder named for the commit. It prints `TOOL_REF`, `TOOL_KIND`,
 `TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints nothing to stdout and exits 1
-on any refusal.
+on any refusal. SIGTERM, which `timeout` sends, unwinds it like a refusal, so what it made in a
+temporary folder is removed, and it exits 143, the status a shell shows for that signal.
 
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
@@ -172,11 +173,14 @@ import inspect
 import json
 import re
 import shlex
+import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from types import FrameType
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.profile import Profile, ProfileError, load_profile
@@ -1453,16 +1457,47 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     return done.returncode
 
 
+class _Terminated(Exception):
+    """The process was asked to end by a signal; `status` is what a shell shows for that."""
+
+    def __init__(self, number: int) -> None:
+        super().__init__(f"ended by {signal.Signals(number).name}")
+        self.status = 128 + number
+
+
+@contextmanager
+def _ended_by_sigterm() -> Iterator[None]:
+    """Make SIGTERM raise `_Terminated` in the block, and give the handler that was there back.
+
+    A process that the default action of SIGTERM ends runs none of the `finally` blocks or context
+    managers on its stack, so the files a command made are left behind. Raised as an exception, the
+    signal unwinds the stack like any other failure, and `main` turns it into the exit status.
+    """
+
+    def end(number: int, frame: FrameType | None) -> None:
+        raise _Terminated(number)
+
+    previous = signal.signal(signal.SIGTERM, end)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _run_tool_resolve(args: argparse.Namespace) -> int:
     """Resolve `--ref` against the origin URL on stdin and print where its config is exported.
 
     The URL is read from standard input so that credentials in it are in no argument of this
     process or of git, and the decisions are `tool_ref.resolve`'s. Nothing is printed to stdout
     unless the whole export is there, so a caller that reads the lines never reads half an answer.
+    The command ends on SIGTERM, which `timeout` sends when the resolve takes too long, through the
+    same clean-up as a failure, so the credential file of a call is gone when the process is.
     """
-    resolution = tool_ref.resolve(
-        args.ref, origin=sys.stdin.read(), cache_dir=Path(args.cache_dir), dev=args.dev
-    )
+    origin = sys.stdin.read()
+    with _ended_by_sigterm():
+        resolution = tool_ref.resolve(
+            args.ref, origin=origin, cache_dir=Path(args.cache_dir), dev=args.dev
+        )
     print(tool_ref.render(resolution), end="")
     return 0
 
@@ -2343,6 +2378,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         # These name an item or a container and carry no prefix of their own.
         print(f"ERROR: {exc}", file=sys.stderr)
         exit_code = 1
+    except _Terminated as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        exit_code = exc.status
     sys.exit(exit_code)
 
 

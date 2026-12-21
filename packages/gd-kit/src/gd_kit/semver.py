@@ -5,7 +5,9 @@ able to hold several release series side by side: `demo--v1.2.0` and `core--v3.0
 of different things, and each is found and bumped on its own. Only a tag of exactly that shape and
 that prefix is a release of the series, so a tag of another prefix, a pre-release, or a tag that
 merely starts the same way is ignored, and the newest is chosen by value (0.10.0 is newer than
-0.9.0), never by text.
+0.9.0), never by text. `version_of` reads one tag against a prefix with that same rule, and
+`series_prefix` finds the prefix of a release tag, so a caller that knows one release of a series
+can tell whether another tag is a release of it.
 
 A pull request merges by squash with its title as the commit's subject, so the subjects on the
 default branch since the last release tag are the titles merged since then, and
@@ -40,6 +42,9 @@ Version = tuple[int, int, int]
 INITIAL_VERSION: Version = (0, 1, 0)
 
 _VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+# A release tag split at its version. The prefix is the shortest text that leaves a strict version,
+# so `app-v10.0.0` has the prefix `app-v` and not `app-v1`.
+_RELEASE = re.compile(f"(.+?){_VERSION.pattern}")
 
 # A prefix is literal text git is asked to match with a trailing `*`, so it holds no glob
 # character, no space and no leading hyphen that git would read as an option. It does not end in a
@@ -70,6 +75,31 @@ def parse_version(text: str) -> Version | None:
     """
     match = _VERSION.fullmatch(text)
     return None if match is None else (int(match[1]), int(match[2]), int(match[3]))
+
+
+def version_of(tag: str, prefix: str) -> Version | None:
+    """The version of `tag` when it is a release tag of the series `prefix`, else None.
+
+    The tag is the prefix and then a strict version and nothing more, so `<prefix>1.2.3-rc1`,
+    `<prefix>1.2` and a tag that holds the prefix in the middle are not releases of the series.
+    """
+    return parse_version(tag.removeprefix(prefix)) if tag.startswith(prefix) else None
+
+
+def series_prefix(tag: str) -> str:
+    """The prefix of the release tag `tag`: the text before its `major.minor.patch` version.
+
+    Raises:
+        SemverError: the tag does not end in a strict version, or what comes before it is not a
+            usable prefix.
+    """
+    match = _RELEASE.fullmatch(tag)
+    if match is None:
+        raise SemverError(
+            f"ERROR: {tag!r} is not a release tag; it must be a prefix and then a version, "
+            "major.minor.patch, with no leading zero in a number"
+        )
+    return validate_prefix(match[1])
 
 
 def format_version(numbers: Version) -> str:
@@ -204,11 +234,7 @@ def latest_release(runner: Runner, root: Path, prefix: str) -> Release | None:
     """
     validate_prefix(prefix)
     listed = run_checked(runner, ["git", "-C", str(root), "tag", "--list", f"{prefix}*"])
-    versions = [
-        version
-        for tag in listed.split()
-        if tag.startswith(prefix) and (version := parse_version(tag.removeprefix(prefix)))
-    ]
+    versions = [version for tag in listed.split() if (version := version_of(tag, prefix))]
     return Release(prefix, max(versions)) if versions else None
 
 

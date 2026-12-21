@@ -251,7 +251,7 @@ make keybindings
 ```
 
 - Makes Shift+Enter insert a newline in every VS Code terminal, which Claude
-  Code and opencode prompts need.
+  Code prompts need.
 - It must run on the host because the VS Code window resolves keybindings where
   it runs, not inside the container; reload the window afterwards.
 - Running `/terminal-setup` from a container terminal writes the binding where
@@ -347,20 +347,16 @@ A credential's name has a grammar and some names are refused:
 [Credential names and keychain
 items](environment-files.md#credential-names-and-keychain-items).
 
-The provider keys the committed configuration interpolates, both optional per
-provider: add a keychain secret for each provider the profile lists in
-`opencode.providers`, which the container sees as the `ZAI_ENABLED` /
-`OPENROUTER_ENABLED` toggles.
+The provider keys the Claude providers read, both optional per provider: add a
+keychain secret for the key of the provider `claude.provider` names.
 
-- `ZAI_API_KEY`: the `zai-max` provider block reads it through
-  `{env:ZAI_API_KEY}`.
-- `OPENROUTER_API_KEY`: the `openrouter` provider block reads it through
-  `{env:OPENROUTER_API_KEY}`.
-- An enabled provider whose key secret is absent leaves opencode in the
-  container authenticating with nothing; both keys and the toggle story are in
-  [opencode.md](opencode.md).
-- A Claude provider that reads a key needs its secret too, which
-  [profiles.md](profiles.md#cross-field-rules) lists.
+- `ZAI_API_KEY`: the `zai` provider's template runs `printenv ZAI_API_KEY` as
+  its `apiKeyHelper`.
+- `OPENROUTER_API_KEY`: the `openrouter` provider's template runs
+  `printenv OPENROUTER_API_KEY` as its `apiKeyHelper`.
+- A provider whose key secret is absent fails the request instead of falling
+  back; [profiles.md](profiles.md#cross-field-rules) lists which Claude
+  providers need a secret.
 
 The schema is [profiles.md](profiles.md#schema-reference), and no key has a
 default. The scanner that compares each keychain value with what is about to be

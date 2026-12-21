@@ -210,12 +210,8 @@ a container on this machine's engine or on a remote instance's.
     that: it takes no value from the folder of the checkout or from the host,
     so it is the same on every machine, and the project's name in it is the one
     `devcontainer_config.repo.PROJECT_NAME` defines.
-  - It sets no `ZAI_ENABLED` or `OPENROUTER_ENABLED` either. The profile sets
-    them, so a container built without one stops provisioning and names
-    `make build PROFILE=<name>`.
   - The label is what the Makefile targets match on. A container VS Code makes
-    from this file alone has no profile, so it stops provisioning (above) and no
-    target selects it by profile.
+    from this file alone has no profile, so no target selects it by profile.
   - `make build PROFILE=<name>` renames the container `general-dev-<name>` in
     the override it lays over the file, and stamps `devcontainer.profile` and
     `devcontainer.profile.ref` beside the project label.
@@ -581,11 +577,6 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
      credential-startup block appended to both: `python3` with `PYTHONPATH`
      holding the plugin scripts directory and `packages/gd-kit/src`, required
    - `ccd` / `ccdr` aliases: `claude-code` feature
-   - opencode installed globally, `~/.config/opencode/opencode.json` written
-     from `.devcontainer/opencode.json` (GLM 5.3 flagship + GLM 5.3 Flash; the
-     z.ai key is injected at run time through `{env:ZAI_API_KEY}`, supplied by
-     the hostcreds startup block from a `ZAI_API_KEY` secret of the profile):
-     the node feature + `jq`
    - `tm-*` commands sourced into both shells: `tmux`
    - `resmon-disks.py` linked into `~/.local/bin` for postAttach: `python3`,
      required
@@ -665,8 +656,7 @@ main-screen renderer.
   declaring it both picks the renderer and retires the prompt and the tip that
   advertises it.
 
-Both templates also map Claude Code's model tiers onto GLM models, the same
-models opencode uses.
+Both templates also map Claude Code's model tiers onto GLM models.
 
 - `ANTHROPIC_BASE_URL` selects the Anthropic-compatible endpoint.
 - The `ANTHROPIC_DEFAULT_*_MODEL` entries map Claude Code's model tiers onto

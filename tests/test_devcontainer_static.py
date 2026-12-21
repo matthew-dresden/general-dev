@@ -8,9 +8,7 @@ lists. The file itself names the project, so it has to agree with the one defini
 project's name
 (`devcontainer_config.repo.PROJECT_NAME`, decision D16), and it takes no value from the machine that
 builds it: not the folder a checkout sits in, not the id the devcontainer CLI makes for a folder,
-not the environment of the host. The two opencode toggles in particular are not defaulted here
-(decision D15), so a container built without a profile has no toggle and refuses to provision,
-naming `make build PROFILE=<name>` (`tests/test_postcreate_hooks.py`).
+not the environment of the host.
 """
 
 from __future__ import annotations
@@ -36,8 +34,6 @@ _CONFIG = Path(__file__).resolve().parents[1] / ".devcontainer" / "devcontainer.
 # machine that builds; `${devcontainerId}` is made from that machine's folder. `${containerEnv:...}`
 # reads the container itself and is not one of them.
 _HOST_VARIABLE = re.compile(r"\$\{(local\w*|devcontainerId)\b")
-
-TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
 
 
 def _text() -> str:
@@ -105,14 +101,6 @@ def test_no_feature_of_a_bundle_is_in_the_file(bundle: str) -> None:
 
     leaked = sorted(held & set(bundle_features(bundle)))
     assert leaked == [], f"{leaked} belong to the {bundle} bundle, and the file holds the core only"
-
-
-@pytest.mark.parametrize("toggle", TOGGLES)
-def test_an_opencode_toggle_has_no_default_here(toggle: str) -> None:
-    assert toggle not in _text(), (
-        f"{toggle} comes from the profile, through the override; a default here would let a "
-        "container built without a profile provision as if it had one"
-    )
 
 
 # ---------------------------------------------------------------------------

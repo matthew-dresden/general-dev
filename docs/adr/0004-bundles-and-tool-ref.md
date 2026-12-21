@@ -156,10 +156,9 @@ name and carry no value.
   contain it is refused. The resolver checks it, since that needs origin, and
   the schema checks only the shape of the text, so a profile is valid offline.
 - An EC2 engine needs the `aws` bundle. The postCreate of the container reads
-  the store of its configuration with the AWS CLI, and the opencode wrappers
-  read their credentials with it. A profile on that engine that leaves the
-  bundle out is refused with a message that names the fix, and `aws` is never
-  added for it, since adding it would change what the profile says.
+  the store of its configuration with the AWS CLI. A profile on that engine that
+  leaves the bundle out is refused with a message that names the fix, and `aws`
+  is never added for it, since adding it would change what the profile says.
 - A container built before bundles were recorded, which is one of any release
   before 1.1.0 (1.0.0 and 1.0.1), records no bundles. `profile-diff` says
   `(not recorded)` and that a rebuild records them, and `verify-container` fails

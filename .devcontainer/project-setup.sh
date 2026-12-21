@@ -15,28 +15,10 @@ log_info "Running project-specific setup..."
 #
 # Per-user overrides this seam supports, with the shape each takes:
 #
-# - Model/default-agent: edit the installed opencode config
-#   (~/.config/opencode/opencode.json) after the postcreate resolved the
-#   provider toggles, e.g.:
-#
-#     jq '.default_agent = "build-zai-max-glm-5.3-flash"' \
-#       ~/.config/opencode/opencode.json > /tmp/oc.json \
-#       && mv /tmp/oc.json ~/.config/opencode/opencode.json
-#
-#   The value must name a generated agent: see
-#   ~/.config/opencode/lib/generated-agents.json for the set.
-#
-# - MCP toggles: enable/disable one MCP server for this user only, e.g.:
-#
-#     jq '.mcp.playwright.enabled = false' \
-#       ~/.config/opencode/opencode.json > /tmp/oc.json \
-#       && mv /tmp/oc.json ~/.config/opencode/opencode.json
-#
-# - Provider API keys: do NOT set them here. Keys reach opencode only through
-#   the {env:...} interpolations the shipped config carries, and the
-#   hostcreds startup block exports the values; add the key to the "secrets"
-#   section of the profile instead and run 'make creds-init PROFILE=<name>' /
-#   'make push-creds PROFILE=<name>'. See project-setup.local.sh.example.
+# - Credentials: do NOT set them here. The hostcreds startup block exports
+#   each one from the "secrets" section of the profile; add the credential
+#   there and run 'make creds-init PROFILE=<name>' / 'make push-creds
+#   PROFILE=<name>'. See project-setup.local.sh.example.
 #
 # - gws state restore: the gws CLI keeps its OAuth refresh token in
 #   ~/.config/gws; a fresh container starts without it. Restore it from a

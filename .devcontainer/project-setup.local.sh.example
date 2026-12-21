@@ -12,61 +12,30 @@
 #
 # The commands below are the examples of both. One committed to
 # project-setup.sh runs as the container user with WORK_DIR and shell.env
-# exported and the workspace on PATH, after the postcreate resolved the opencode
-# config, so it overrides provisioning.
+# exported and the workspace on PATH, after the postcreate finished, so it
+# overrides provisioning.
 #
 # The same three rules that govern shell.env apply here: no committed values,
 # no secrets (a credential belongs in the "secrets" section of the profile; see
 # below), and anything you leave commented stays untouched.
 
 ########################
-# Model and default agent
+# Credentials
 ########################
-# The postcreate resolves the provider toggles (ZAI_ENABLED /
-# OPENROUTER_ENABLED, set from the profile) into
-# enabled_providers and the model matrix. Override the result here, for this
-# user only. Every value must name a generated agent or a provider/model
-# pair the installed config defines; the generated set is listed in
-# ~/.config/opencode/lib/generated-agents.json.
+# Do NOT export a credential here. The values are exported automatically by
+# the hostcreds startup block -- the profile's secrets name the entry,
+# 'make creds-init PROFILE=<name>' stores it in the keychain, and
+# 'make push-creds PROFILE=<name>' delivers it into the container:
 #
-# Pin the session driver to the openrouter flagship:
-#   jq '.model = "openrouter/glm-5.3" | .small_model = "openrouter/glm-5.3-flash"' \
-#     ~/.config/opencode/opencode.json > /tmp/oc.json \
-#     && mv /tmp/oc.json ~/.config/opencode/opencode.json
-#
-# Make a generated build driver the default agent:
-#   jq '.default_agent = "build-zai-max-glm-5.3-flash"' \
-#     ~/.config/opencode/opencode.json > /tmp/oc.json \
-#     && mv /tmp/oc.json ~/.config/opencode/opencode.json
-
-########################
-# MCP toggles
-########################
-# Disable one MCP server for this user only:
-#   jq '.mcp.playwright.enabled = false' \
-#     ~/.config/opencode/opencode.json > /tmp/oc.json \
-#     && mv /tmp/oc.json ~/.config/opencode/opencode.json
-
-########################
-# Provider API keys
-########################
-# Do NOT export a provider key here. opencode reads keys only through the
-# {env:ZAI_API_KEY} / {env:OPENROUTER_API_KEY} interpolations the shipped
-# config carries, and the values are exported automatically by the hostcreds
-# startup block -- the profile's secrets name the entry, 'make creds-init PROFILE=<name>'
-# stores it in the keychain, and 'make push-creds PROFILE=<name>' delivers it into the
-# container:
-#
-#   OPENROUTER_API_KEY -> add to the secrets of the profile:
-#     "OPENROUTER_API_KEY": { "source": "keychain" }
-#   then: make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin OPENROUTER_API_KEY'
+#   ZAI_API_KEY -> add to the secrets of the profile:
+#     "ZAI_API_KEY": { "source": "keychain" }
+#   then: make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin ZAI_API_KEY'
 #         make push-creds PROFILE=<name>
 #
-# (ZAI_API_KEY follows the same shape.) Nothing here is needed for that
-# flow -- the block below exists only if you must re-read an exported key for
-# a non-opencode consumer in this same environment:
+# Nothing here is needed for that flow -- the line below exists only if you
+# must fail fast on an exported key that is missing, in this same environment:
 #
-# : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not exported; add it to the profile's secrets and run make creds-init PROFILE=<name> then make push-creds PROFILE=<name>}"
+# : "${ZAI_API_KEY:?ZAI_API_KEY is not exported; add it to the profile's secrets and run make creds-init PROFILE=<name> then make push-creds PROFILE=<name>}"
 
 ########################
 # gws state restore

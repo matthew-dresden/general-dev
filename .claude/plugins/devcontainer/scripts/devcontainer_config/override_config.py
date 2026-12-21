@@ -24,8 +24,8 @@ for one profile knows:
   whatever the profile says, so it accepts only those four and its features and customizations are
   carried unchanged, once the features are known to be there: the absent folder is the only sign of
   the layout, so a `devcontainer.json` that lacks one of `LEGACY_FEATURE_IDS` is refused, naming the
-  ids. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its store and the
-  opencode wrappers run the AWS CLI;
+  ids. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its store runs the
+  AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to. The bundles of the profile
   are also passed to the image build as the build argument `GD_BUNDLES`, which gates the steps of
@@ -121,8 +121,8 @@ CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 # before the record, which has no variable.
 
 # The bundle that puts the AWS CLI on the path, found by the command and not by its name, which is
-# gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, and so do the opencode
-# wrappers, so a profile on that engine cannot leave it out.
+# gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, so a profile on that
+# engine cannot leave it out.
 (AWS_BUNDLE,) = [name for name, commands in BUNDLE_COMMANDS.items() if "aws" in commands]
 
 # What a workspaces root cannot hold, each with its name for the message. The root is written into
@@ -490,9 +490,8 @@ def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> N
     raise OverrideConfigError(
         f"ERROR: an {KIND_EC2} engine needs the {AWS_BUNDLE} bundle, and this profile's bundles "
         f"are {', '.join(bundles) or 'none'}\n"
-        "The container's postCreate reads the store of its configuration with the AWS CLI, and the "
-        "opencode wrappers read their credentials with it, so the bundle that installs it cannot "
-        "be left out.\n"
+        "The container's postCreate reads the store of its configuration with the AWS CLI, so the "
+        "bundle that installs it cannot be left out.\n"
         f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, which installs '
         f"{', '.join(DEFAULT_BUNDLES)}."
     )

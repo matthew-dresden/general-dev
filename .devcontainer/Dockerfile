@@ -73,10 +73,8 @@ rmdir "${workdir}"
 INSTALL_SESSION_MANAGER_PLUGIN
 
 # Install the Google Cloud SDK from Google's own apt repository at build
-# time, so `gcloud` ships inside the immutable image: the g-whiz GCP MCP
-# server drives gcloud, and the login-state notice the postcreate prints
-# (notify_opencode_mcp_credentials) tells the operator to run 'gcloud auth
-# login' in the container. No trusted registry Feature installs the SDK from
+# time, so `gcloud` ships inside the immutable image for work on Google
+# Cloud. No trusted registry Feature installs the SDK from
 # Google's repository (the terraform feature ships neither the SDK nor its
 # signing key), so this RUN step follows the sanctioned session-manager-
 # plugin pattern above: the signing key is fetched over TLS from Google's

@@ -1,22 +1,20 @@
 """What a profile replaces on the container side is gone, and what survives is still there.
 
-A profile decides the container's git identity, its AWS profiles, its Claude settings and its
-opencode toggles, and a push writes them (`docs/profiles.md`). So the container no longer carries a
-second way to decide each of those: the postCreate steps that merged a Claude settings file and
+A profile decides the container's git identity, its AWS profiles and its Claude settings, and a
+push writes them (`docs/profiles.md`). So the container no longer carries a second way to decide
+each of those: the postCreate steps that merged a Claude settings file and
 rendered `~/.aws/config` from a map of AWS profiles, the `[user]` section of the global git
 config, the profile map that every engine published and fetched, the answers and private files that
 held the identity and the AWS profiles, and the GCP secret that held the profile map.
 
 The names of what was removed are not written here. `tests/data/superseded-references.txt` lists
 them, and `tests/test_superseded_references.py` fails on one in any tracked file. What stays here
-is what a scan of text cannot see: the settings the one shell fragment writes, the toggle check
-that a profile still depends on, the fields the interview declares, the files the render produces,
-the ids the code composes, and what survives the removal, so a later change cannot remove it
-unnoticed.
+is what a scan of text cannot see: the settings the one shell fragment writes, the fields the
+interview declares, the files the render produces, the ids the code composes, and what survives the
+removal, so a later change cannot remove it unnoticed.
 
 These cases read the files as text, run the one shell fragment that holds a decision (the git
-settings written into the global config, and the opencode toggle check), or call a function of
-`devcontainer_config`.
+settings written into the global config), or call a function of `devcontainer_config`.
 """
 
 from __future__ import annotations
@@ -39,8 +37,6 @@ _REMOTE_DOCKER = _DEVCONTAINER / "remote-docker"
 _POSTCREATE = _DEVCONTAINER / ".devcontainer.postcreate.sh"
 _FUNCTIONS = _DEVCONTAINER / "devcontainer-functions.sh"
 _TESTS = Path(__file__).resolve().parent
-
-_TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
 
 
 def _text(path: Path) -> str:
@@ -121,83 +117,7 @@ def test_configure_git_asks_the_environment_for_the_provider_url_alone() -> None
 
 
 # ---------------------------------------------------------------------------
-# 2. the opencode toggles (survives the removal)
-# ---------------------------------------------------------------------------
-
-
-def _toggle_check() -> str:
-    """The loop of `configure_opencode` that refuses a toggle that is not `0` or `1`."""
-    body = _function_body("configure_opencode")
-    start = body.index("local toggle value")
-    end = body.index("\n  done\n", start) + len("\n  done")
-    return body[start:end]
-
-
-def _run_toggle_check(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    script = "\n".join(
-        [
-            "set -euo pipefail",
-            f"source '{_FUNCTIONS}'",
-            "check() {",
-            _toggle_check(),
-            "}",
-            "check",
-        ]
-    )
-    return subprocess.run(
-        ["bash", "-c", script],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={"PATH": "/usr/bin:/bin", **environment},
-        timeout=command_timeout(),
-    )
-
-
-@pytest.mark.parametrize("zai", ["0", "1"])
-@pytest.mark.parametrize("openrouter", ["0", "1"])
-def test_configure_opencode_still_requires_the_toggles_to_be_zero_or_one(
-    zai: str, openrouter: str
-) -> None:
-    done = _run_toggle_check({"ZAI_ENABLED": zai, "OPENROUTER_ENABLED": openrouter})
-
-    assert done.returncode == 0, done.stdout
-
-
-@pytest.mark.parametrize("toggle", _TOGGLES)
-@pytest.mark.parametrize("value", [None, "", "2", "true", "yes", "01"])
-def test_a_toggle_that_is_not_zero_or_one_stops_the_build_naming_the_toggle_and_the_command(
-    toggle: str, value: str | None
-) -> None:
-    environment = {name: "1" for name in _TOGGLES}
-    if value is None:
-        del environment[toggle]
-    else:
-        environment[toggle] = value
-
-    done = _run_toggle_check(environment)
-
-    assert done.returncode != 0, "a toggle that is not 0 or 1 must stop provisioning"
-    assert toggle in done.stdout
-    assert "make build PROFILE=<name>" in done.stdout, "the fix is named"
-
-
-# ---------------------------------------------------------------------------
-# 3. devcontainer.json
-# ---------------------------------------------------------------------------
-
-
-def test_devcontainer_json_has_no_zai_or_openrouter_default() -> None:
-    text = _text(_DEVCONTAINER / "devcontainer.json")
-    document = json.loads(text)
-
-    for toggle in _TOGGLES:
-        assert toggle not in text, f"devcontainer.json still defaults {toggle}"
-    assert not set(_TOGGLES) & set(document.get("containerEnv", {}))
-
-
-# ---------------------------------------------------------------------------
-# 4. the private files
+# 2. the private files
 # ---------------------------------------------------------------------------
 
 
@@ -225,7 +145,7 @@ def test_the_provider_templates_the_push_renders_are_shipped() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. the interview
+# 3. the interview
 # ---------------------------------------------------------------------------
 
 
@@ -272,7 +192,7 @@ def test_render_all_writes_two_files_and_neither_carries_an_identity_or_aws_vari
 
 
 # ---------------------------------------------------------------------------
-# 6. the shell.env on every engine (the profile map is gone from all of them)
+# 4. the shell.env on every engine (the profile map is gone from all of them)
 # ---------------------------------------------------------------------------
 
 
@@ -290,7 +210,7 @@ def test_the_shell_env_is_still_published_and_fetched_on_every_engine() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 7. the GCP platform module (decision D12)
+# 5. the GCP platform module (decision D12)
 # ---------------------------------------------------------------------------
 
 
@@ -311,7 +231,7 @@ def test_the_gcp_secret_ids_the_code_composes_are_the_secrets_that_stay() -> Non
 
 
 # ---------------------------------------------------------------------------
-# 8. the AWS golden (survives the removal)
+# 6. the AWS golden (survives the removal)
 # ---------------------------------------------------------------------------
 
 

@@ -436,19 +436,19 @@ def test_creds_init_output_claims_quoted_in_the_runbook_appear_in_cli_source(
     )
 
 
-# The secrets section's provider-key story: the committed config
-# interpolates BOTH provider keys, each optional per provider (needed only
-# while its toggle leaves that provider enabled), and the old one-key
-# prescriptive claim ("the one entry this repository's committed
-# configuration expects") is retired: it predates the openrouter provider
-# and would mislead a reader into shipping an incomplete profile.
+# The secrets section's provider-key story: the two Claude providers that
+# read a key each run `printenv` on it as their `apiKeyHelper`, each key is
+# optional per provider (needed only while `claude.provider` names that
+# provider), and the old one-key prescriptive claim ("the one entry this
+# repository's committed configuration expects") is retired: it predates the
+# openrouter provider and would mislead a reader into shipping an incomplete
+# profile.
 _SECRETS_PROVIDER_KEY_FACTS: tuple[tuple[str, str], ...] = (
     ("zai_key_named", "ZAI_API_KEY"),
     ("openrouter_key_named", "OPENROUTER_API_KEY"),
-    ("zai_interpolation_form", "{env:ZAI_API_KEY}"),
-    ("openrouter_interpolation_form", "{env:OPENROUTER_API_KEY}"),
-    ("zai_toggle_named", "ZAI_ENABLED"),
-    ("openrouter_toggle_named", "OPENROUTER_ENABLED"),
+    ("zai_key_helper", "printenv ZAI_API_KEY"),
+    ("openrouter_key_helper", "printenv OPENROUTER_API_KEY"),
+    ("provider_named", "claude.provider"),
     ("optional_per_provider_wording", "optional per provider"),
 )
 
@@ -461,15 +461,16 @@ _SECRETS_RETIRED_ONE_KEY_CLAIM = "The one entry this repository's committed conf
     ids=[fact_id for fact_id, _ in _SECRETS_PROVIDER_KEY_FACTS],
 )
 def test_secrets_section_states_both_provider_keys_as_optional(fact_id: str, needle: str) -> None:
-    """The secrets section names both provider keys, both interpolation forms,
-    both toggles and the optional-per-provider story.
+    """The secrets section names both provider keys, the helper each Claude
+    provider reads its key with, the setting that makes a key necessary and the
+    optional-per-provider story.
 
-    The shipped opencode config carries two `{env:...}` interpolations since
-    the openrouter provider landed, and each entry's need is conditional on
-    its provider's toggle. Pinning each fact separately (the
-    `_SECRETS_FACTS` discipline of `test_docs_environment_files.py`) means a
-    future edit that drops one name, one interpolation form, or the
-    optionality qualifier fails the one assertion that names it.
+    The `zai` and `openrouter` templates each run `printenv` on their key as
+    their `apiKeyHelper`, and each entry's need is conditional on
+    `claude.provider`. Pinning each fact separately (the `_SECRETS_FACTS`
+    discipline of `test_docs_environment_files.py`) means a future edit that
+    drops one name, one helper, or the optionality qualifier fails the one
+    assertion that names it.
     """
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert needle in section, (
@@ -481,16 +482,16 @@ def test_secrets_section_states_both_provider_keys_as_optional(fact_id: str, nee
 def test_secrets_section_does_not_claim_one_expected_entry() -> None:
     """The retired one-key prescriptive claim is absent from the runbook.
 
-    The claim predates the openrouter provider: the committed config now
-    interpolates two keys, each optional per provider, so a surviving
-    "one entry" statement would contradict the secrets section's own
-    parametrized facts above.
+    The claim predates the openrouter provider: two Claude providers now read
+    a key, each optional per provider, so a surviving "one entry" statement
+    would contradict the secrets section's own parametrized facts above.
     """
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert _SECRETS_RETIRED_ONE_KEY_CLAIM not in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section still carries "
-        f"the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the committed "
-        "config interpolates ZAI_API_KEY and OPENROUTER_API_KEY, both optional per provider."
+        f"the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the zai and "
+        "openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both optional per "
+        "provider."
     )
 
 

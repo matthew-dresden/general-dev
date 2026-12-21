@@ -396,18 +396,14 @@ itself holds no AWS credential for this path.
   profile name upper-cased, every character outside letters and digits an
   underscore.
 
-The provider keys this repository's committed configuration interpolates, both
-optional per provider:
+The provider keys the Claude providers read, both optional per provider:
 
-- `ZAI_API_KEY` from the keychain: the `zai-max` provider block reads it through
-  `{env:ZAI_API_KEY}`.
-- `OPENROUTER_API_KEY` from the keychain: the `openrouter` provider block reads
-  it through `{env:OPENROUTER_API_KEY}`.
-- Each is a secret of the profile, needed only while the profile's
-  `opencode.providers` enables its provider, which the container sees as the
-  `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles; an enabled provider whose
-  variable is absent leaves opencode in the container authenticating with
-  nothing, and the full story is in [opencode.md](opencode.md).
+- `ZAI_API_KEY` from the keychain: the `zai` provider's template runs
+  `printenv ZAI_API_KEY` as its `apiKeyHelper`.
+- `OPENROUTER_API_KEY` from the keychain: the `openrouter` provider's template
+  runs `printenv OPENROUTER_API_KEY` as its `apiKeyHelper`.
+- Each is a secret of the profile, needed only while `claude.provider` names its
+  provider; with the variable absent the request fails instead of falling back.
 
 #### Rotating a credential
 

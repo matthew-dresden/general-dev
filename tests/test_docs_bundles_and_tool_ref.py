@@ -6,8 +6,7 @@ The profile reference, the container page and the runbook were written with the 
 other document tests do:
 
 - `docs/gd-kit.md` names the `bundles` module and every name it exports, each read from the module;
-- `docs/opencode.md` says the MCP wrappers that read AWS through SSM need the `aws` bundle, and the
-  README says the tools of a bundle are there by bundle and where a profile chooses them;
+- the README says the tools of a bundle are there by bundle and where a profile chooses them;
 - the runbook's upgrade note is for every release before bundles were recorded, says what the one
   rebuild removes and what to run first, and quotes, exactly, what such a container prints, which
   `tests/test_documents_quote_what_profile_diff_prints.py` reads from the code;
@@ -42,7 +41,6 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 
 _README = "README.md"
 _KIT_PAGE = "docs/gd-kit.md"
-_OPENCODE = "docs/opencode.md"
 _PROFILES = "docs/profiles.md"
 _CONTAINER_PAGE = "docs/devcontainer.md"
 _RUNBOOK = "docs/environment-setup.md"
@@ -133,15 +131,8 @@ def test_the_kit_page_names_the_bundles_module_and_everything_it_exports() -> No
 
 
 # ---------------------------------------------------------------------------
-# docs/opencode.md and the README
+# the README
 # ---------------------------------------------------------------------------
-
-
-def test_the_opencode_page_says_the_ssm_wrappers_need_the_aws_bundle() -> None:
-    entry = _block_that(_OPENCODE, "`github`", "`azure-devops`", "`context7`", "aws ssm")
-
-    assert "[`aws` bundle](profiles.md#bundles)" in entry
-    assert "`azure` bundle" in entry, "the azure server's login needs the azure bundle"
 
 
 def test_the_readme_says_where_a_profile_chooses_the_tools_and_the_release_of_its_image() -> None:
@@ -426,7 +417,7 @@ def test_each_fact_the_bundle_and_pinned_build_documents_share_is_stated_in_one_
     )
 
 
-@pytest.mark.parametrize("relative", [_CONTAINER_PAGE, _OPENCODE, _ADR])
+@pytest.mark.parametrize("relative", [_CONTAINER_PAGE, _ADR])
 def test_the_pages_that_meet_the_two_build_rules_link_the_reference_that_holds_them(
     relative: str,
 ) -> None:

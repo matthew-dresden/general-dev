@@ -43,7 +43,6 @@ What that buys you, and why you would use it:
 
 - [Quick start, local](#quick-start-local)
 - [Quick start, remote](#quick-start-remote)
-- [The opencode MCP servers](docs/opencode.md#the-mcp-servers)
 - [Daily use](#daily-use)
 - [Working on projects](#working-on-projects)
 - [Conveniences](#conveniences)
@@ -373,15 +372,6 @@ clones under clones visible: the Definition section of
 
 - `ccd`, `claude --dangerously-skip-permissions`
 - `ccdr`, `claude --dangerously-skip-permissions --resume`
-- opencode, installed by postCreate (no devcontainer feature ships it): a
-  generic install against the neutral committed config, no vendor default, with
-  the providers optional and toggleable and the full provider, MCP and
-  agent-harness story in [docs/opencode.md](docs/opencode.md).
-  - The z.ai coding plan's GLM 5.3 flagship and GLM 5.3 Flash are one example of
-    what a toggle can enable; each enabled provider reads its key at request
-    time through the `{env:ZAI_API_KEY}` or `{env:OPENROUTER_API_KEY}`
-    interpolation, supplied by the hostcreds startup block, never committed and
-    never in `shell.env`.
 - The skills suite: `make skills-install`, `make skills-remove` and
   `make skills-list` wire, unwire and report this repo's `.agents/skills` roster
   in opencode on this Mac, selected by `AGENT=opencode|claude|both` and
@@ -498,8 +488,5 @@ clones under clones visible: the Definition section of
   ([0002](docs/adr/0002-autonomous-merge.md)), profiles
   ([0003](docs/adr/0003-profiles.md)) and bundles and the pinned tool ref
   ([0004](docs/adr/0004-bundles-and-tool-ref.md))
-- `docs/opencode.md`: The opencode install in the container: providers and
-  toggles, the seven shipped MCP servers, the generated agent harness, the
-  keep-alive model and the per-user seam
-- `CLAUDE.md`: Engineering standards for AI-assisted work in this repo (opencode
-  reads the same content as `AGENTS.md`, a symlink to it)
+- `CLAUDE.md`: Engineering standards for AI-assisted work in this repo
+  (`AGENTS.md` is a symlink to it, for the agents that read that name)

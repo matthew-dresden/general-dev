@@ -23,13 +23,44 @@ name and carry no value.
   the features of a container are rebuilt as the core plus the bundles of the
   profile, and the override sets `features` to that. A bundle that is left out
   is not installed.
+- A bundle owns what exists because of its tools. It is the tools, and the VS
+  Code extensions and settings that are there only because of them, so a profile
+  that leaves a bundle out has none of the three. What is there for every
+  container is the core's. [A table on the container
+  page](../devcontainer.md#what-owns-each-tool-extension-and-setting) says who
+  owns each tool, extension and group of settings and why, and tests read it
+  against the files. They fail a setting that no namespace or extension
+  explains, two sources that disagree, an exclusion that excludes nothing, and
+  a tool that no probe looks for, so a part of a container cannot be added or
+  kept after its reason is gone without its owner being said.
 - The core and the bundle files. `.devcontainer/devcontainer.json` holds the
   core, the features every container has. Each bundle is a file of its own,
-  `.devcontainer/bundles/<name>.json`, that holds the feature ids and options of
-  that bundle and nothing else, so an id is written in one place. The names,
-  their canonical order and the commands each puts on the path are written once,
-  in `gd_kit.profile.bundles` ([gd-kit](../gd-kit.md)), and what each bundle
-  holds is in [the profile reference](../profiles.md#bundles).
+  `.devcontainer/bundles/<name>.json`, that holds up to three keys and no other:
+  `features` (the feature ids and options, so an id is written in one place),
+  `pipx` (its pipx tools, by name) and `customizations.vscode` (its `extensions`
+  and `settings`). A file with any other key is refused naming the file. The
+  names, their canonical order and the commands each puts on the path are
+  written once, in `gd_kit.profile.bundles` ([gd-kit](../gd-kit.md)), and what
+  each bundle holds is in [the profile reference](../profiles.md#bundles).
+- Pipx tools are named by the bundle and installed by the core's Python feature.
+  Installing a pipx tool through a feature of its own failed every image build,
+  and the Python feature already installs a list of tools into the same place.
+  So a bundle names its tools, never a version, and the override sets the
+  feature's `toolsToInstall` to the sorted union of those of the profile's
+  bundles and its `installTools` to `"true"`, or to `"false"` when no bundle
+  adds one. The core names no tool of its own.
+- Extensions and settings are merged by rule. The extensions are the core's list
+  and then each bundle's, each once. An entry that starts with `-` excludes an
+  extension and is dropped when the core or a selected bundle lists it, so the
+  core can exclude what only a bundle uses, as the ESLint extension that the
+  `node` feature adds, and that bundle claims it. A setting that two sources give
+  different values is refused naming both and the key, and equal values are one.
+- The `node` bundle. Release 1.1.0 named the bundle of TypeScript and ESLint
+  with a suffix that marked it as an extra of the Node runtime. Every bundle
+  after the four of release 1.0.0 is an extra, so the suffix said nothing, and
+  the bundle is `node`, beside `python`. Both are also names of core features,
+  and a name that is a bundle is read as the bundle, so listing either asks for
+  the bundle and only a core feature that is no bundle is refused as a core name.
 - A tool no feature installs is installed by a step the build gates. The AWS
   session manager plugin and the Google Cloud CLI have no registry feature, so
   steps of the Dockerfile install them. The override passes the bundles of the
@@ -45,7 +76,10 @@ name and carry no value.
   the same options, so a profile written before bundles asks for what it always
   got ([which they are](../profiles.md#bundles) is in the profile reference).
   The other bundles are opt-in, so no profile gets a tool that it did not ask
-  for. A release before bundles has no `bundles` folder, and its
+  for. The tools that release 1.0.0's Python feature installed, other than
+  `aws-sso-util`, are the `python` bundle's now, so a profile that leaves
+  `bundles` out no longer gets them, and one that wants them lists `python`. A
+  release before bundles has no `bundles` folder, and its
   `devcontainer.json` holds every feature. The layout is told apart by that
   folder, not by the name of a release, since the name of a tag is no proof of
   what it holds, and the absent folder is the only sign of it, so such a config
@@ -55,12 +89,13 @@ name and carry no value.
   reference).
 - The order of `features`. The override writes the core first and then the
   bundles in canonical order, where release 1.0.0 listed its features in one
-  run, so the default has the ids and options of release 1.0.0's block and
-  another order. The Dev Containers CLI reads `features` as a mapping and orders
-  installation by dependency, and within a round by the resource name of each
-  feature, so the order of the keys changes nothing in the image. A test
-  compares the default with that block as a mapping, and another pins the order
-  the override writes.
+  run, so the default has the ids of release 1.0.0's block in another order. The
+  Dev Containers CLI reads `features` as a mapping and orders installation by
+  dependency, and within a round by the resource name of each feature, so the
+  order of the keys changes nothing in the image. A test holds the options of
+  the four bundles' features to that block byte for byte, and another pins the
+  order the override writes. The Python feature is the one entry that differs,
+  since its tool list moved to the bundles.
 - `schema` stays `1`. Both keys are optional and additive, so a profile that
   holds neither is the profile it was. A release from before the keys refuses a
   profile that holds either, as a key it does not know, so a profiles repository

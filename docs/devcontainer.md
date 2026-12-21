@@ -75,9 +75,9 @@ a container on this machine's engine or on a remote instance's.
     given no bundles installs neither tool, and the override passes the bundles
     of the profile as `build.args.GD_BUNDLES`, comma separated. Each layer
     begins, right after `set -euo pipefail`, with a one-line gate that exits
-    successfully unless that list names its bundle as a whole word, so `aws` does
-    not select a layer for `awsx`. The signature and fingerprint checks that
-    follow the gate are unchanged.
+    successfully unless that list names its bundle as a whole word, so `aws`
+    does not select a layer for `awsx`. The signature and fingerprint checks
+    that follow the gate are unchanged.
   - `devcontainer_config.dockerfile_steps` reads the Dockerfile on every build
     of a config folder that has bundles. It refuses a layer that uses the
     argument in any other way, a layer that names a word that is not a bundle,
@@ -441,6 +441,107 @@ a container on this machine's engine or on a remote instance's.
     is declared as a whole directory, so anything cloned there later is still
     picked up immediately, while a repository cloned later *inside another
     clone* waits for the next window open.
+
+## What owns each tool, extension and setting
+
+Every tool, every extension and every group of settings of a container has one
+owner, the core or a bundle, and a reason to be there. The table lists them all,
+and `tests/test_bundle_ownership.py` reads it against the files: an entry that
+a file holds and the table lacks fails, and so does an entry that no file backs.
+
+- A tool is what a feature, a pipx entry or a Dockerfile step installs. What
+  each feature installs, and which extensions it adds, is in
+  `tests/data/feature-contents.json`, so a feature nothing describes fails. The
+  tools of a bundle are the commands its probe looks for
+  ([`BUNDLE_COMMANDS`](gd-kit.md)), so a tool added to a bundle with no probe
+  fails too. What postCreate installs into a running container is not in the
+  image and is not listed.
+- A group of settings is a namespace that VS Code owns or one that an extension
+  owns, as `tests/data/settings-namespaces.json` says. A setting of an
+  extension is kept only by a source that lists or excludes that extension, in
+  itself or in the core, so a setting cannot outlive its extension.
+- Two sources that disagree fail: an extension that two of them list, a setting
+  that two of them give different values, and an extension that a bundle
+  excludes and another source lists. The core excluding an extension that a
+  bundle lists is the claim the bundle makes, so it passes.
+- An exclusion has to exclude something: a feature of its own source adds the
+  extension, or another source lists it.
+
+| Kind | Item | Owner | Reason |
+| --- | --- | --- | --- |
+| tool | `python` | core | language runtime |
+| tool | `node` | core | language runtime |
+| tool | `zsh` | core | login shell |
+| tool | `oh-my-zsh` | core | shell setup |
+| tool | `gh` | core | GitHub CLI |
+| tool | `docker` | core | docker in docker |
+| tool | `claude` | core | Claude Code CLI |
+| tool | `uv` | core | runs the linters |
+| tool | `tmux` | core | persistent terminals |
+| tool | `vim` | core | editor in the shell |
+| tool | `bc` | core | calculator |
+| tool | `nmap` | core | network checks |
+| tool | `sipcalc` | core | subnet arithmetic |
+| tool | `netcat-openbsd` | core | port checks |
+| tool | `jq` | core | JSON in the shell |
+| tool | `aws` | aws | AWS CLI |
+| tool | `aws-sso-util` | aws | SSO login helper |
+| tool | `session-manager-plugin` | aws | SSM tunnel |
+| tool | `az` | azure | Azure CLI |
+| tool | `gcloud` | gcp | Google Cloud CLI |
+| tool | `gws` | google-workspace | Workspace CLI |
+| tool | `kubectl` | k8s | Kubernetes CLI |
+| tool | `helm` | k8s | Kubernetes charts |
+| tool | `eslint` | node | JavaScript linter |
+| tool | `tsc` | node | TypeScript compiler |
+| tool | `ruff` | python | linter and formatter |
+| tool | `mypy` | python | type checker |
+| tool | `pytest` | python | test runner |
+| tool | `bandit` | python | security scan |
+| tool | `pipenv` | python | Python environments |
+| tool | `virtualenv` | python | Python environments |
+| tool | `terraform` | terraform | infrastructure as code |
+| tool | `terragrunt` | terraform | Terraform wrapper |
+| tool | `tflint` | terraform | Terraform linter |
+| extension | `-ms-python.autopep8` | core | Ruff formats instead |
+| extension | `-dbaeumer.vscode-eslint` | core | only node uses it |
+| extension | `ms-python.debugpy` | core | Python debugger |
+| extension | `ms-python.python` | core | Python support |
+| extension | `ms-python.vscode-pylance` | core | Python language server |
+| extension | `ms-python.vscode-python-envs` | core | Python environments |
+| extension | `ms-azuretools.vscode-containers` | core | container tools |
+| extension | `redhat.vscode-yaml` | core | YAML support |
+| extension | `streetsidesoftware.code-spell-checker` | core | spelling |
+| extension | `wayou.vscode-todo-highlight` | core | TODO marks |
+| extension | `anthropic.claude-code` | core | Claude Code |
+| extension | `mutantdino.resourcemonitor` | core | resource monitor |
+| extension | `wholroyd.jinja` | core | Jinja templates |
+| extension | `bierner.markdown-mermaid` | core | Mermaid in Markdown |
+| extension | `-AmazonWebServices.aws-toolkit-vscode` | aws | not used here |
+| extension | `aws-scripting-guy.cform` | aws | CloudFormation |
+| extension | `ms-vscode.azurecli` | azure | Azure CLI commands |
+| extension | `dbaeumer.vscode-eslint` | node | ESLint |
+| extension | `charliermarsh.ruff` | python | Ruff |
+| extension | `HashiCorp.terraform` | terraform | Terraform support |
+| setting | `resmon.*` | core | mutantdino.resourcemonitor |
+| setting | `terminal.*` | core | built-in |
+| setting | `git.*` | core | built-in |
+| setting | `python.*` | core | ms-python.python |
+| setting | `editor.*` | core | built-in |
+| setting | `files.*` | core | built-in |
+| setting | `docker.*` | core | ms-azuretools.vscode-containers |
+| setting | `claude-code.*` | core | anthropic.claude-code |
+| setting | `chat.*` | core | built-in |
+| setting | `inlineChat.*` | core | built-in |
+| setting | `workbench.*` | core | built-in |
+| setting | `github.copilot.*` | core | built-in |
+| setting | `telemetry.*` | core | built-in |
+| setting | `remote.*` | core | built-in |
+| setting | `[typescript]` | node | dbaeumer.vscode-eslint |
+| setting | `[javascript]` | node | dbaeumer.vscode-eslint |
+| setting | `eslint.*` | node | dbaeumer.vscode-eslint |
+| setting | `python.*` | python | ms-python.python |
+| setting | `[python]` | python | charliermarsh.ruff |
 
 ## Provisioning flow (postCreate)
 

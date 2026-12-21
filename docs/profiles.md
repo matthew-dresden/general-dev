@@ -278,11 +278,12 @@ definition](devcontainer.md#definition).
 A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
 the four bundles that release `devcontainer--v1.0.0` installed in every
 container, so a profile written before bundles existed asks for what it always
-got. `gcp`, `google-workspace`, `node` and `python` are installed only when the
-profile lists them. `"bundles": []` is the core only. A list gets exactly the
-bundles it names on top of the core, kept in alphabetical order whatever order
-the file gives, so listing `terraform` before `aws` is the same profile as
-listing `aws` first.
+got, except for the Python tools that release's Python feature installed, which
+are the `python` bundle's now. `gcp`, `google-workspace`, `node` and `python`
+are installed only when the profile lists them. `"bundles": []` is the core
+only. A list gets exactly the bundles it names on top of the core, kept in
+alphabetical order whatever order the file gives, so listing `terraform` before
+`aws` is the same profile as listing `aws` first.
 
 A name that is no bundle, a name listed twice and the name of a core feature
 that is no bundle are each a problem, and a list with a problem is refused and

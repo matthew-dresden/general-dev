@@ -274,6 +274,12 @@ A name that is no bundle, a name listed twice and the name of a core feature are
 each a problem, and a list with a problem is refused and never read as the
 default.
 
+The Angular CLI of `node-extra` supports only even-numbered Node releases, and
+the core installs Node 25, so `ng` prints a warning about the Node release on
+every run. The bundle probe still passes, since it asks whether `ng` is on the
+path and not whether it is quiet. No release of the Angular CLI supports an
+odd-numbered Node release, so another pin would not remove the warning.
+
 ### `tool_ref`
 
 `tool_ref` is a git ref name as plain text, and it names one of three things on
@@ -348,12 +354,20 @@ field it depends on does not hide a problem in this one.
   key. A rule that needs more than the file, such as whether a ref is on origin,
   is not a rule of this page.
 - Two rules need the build and not the file, and a build that breaks one stops
-  before it makes anything and says how to fix it. A container on an EC2 engine
-  needs the `aws` bundle, so a profile on one that leaves it out is refused. A
-  `tool_ref` whose release holds no bundle files predates bundles, and its
-  container always holds the four bundles release 1.0.0 installed, so a profile
-  that pins one lists exactly those four or leaves `bundles` out.
+  before it makes anything and says how to fix it.
   [ADR 0004](adr/0004-bundles-and-tool-ref.md) records both.
+  - A container on an EC2 engine needs the `aws` bundle, since the bootstrap
+    that reads its store and the opencode wrappers run the AWS CLI, so a profile
+    on one that leaves it out is refused, and `aws` is never added for it.
+  - A config with no `bundles` folder predates bundles, as the config of a
+    `tool_ref` older than release 1.1.0 does, and its `devcontainer.json` holds
+    every feature. Its container therefore always holds the four bundles release
+    1.0.0 installed, so a profile on it lists exactly those four or leaves
+    `bundles` out, and any other selection is refused with a message that names
+    the four. The absent folder is the only sign of that layout, so a build also
+    refuses such a config whose `devcontainer.json` lacks a feature that the four
+    bundle files of this checkout install, comparing the ids without their
+    version tags, and names the ids it lacks.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is
@@ -1129,9 +1143,13 @@ can build.
 - `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it
-  ([`tool_ref`](#tool_ref)). The release holds no bundle files, and a layout
-  without them accepts only the four bundles it installed, so the profile lists
-  them instead of leaving the choice to the default.
+  ([`tool_ref`](#tool_ref)). The release holds no bundle files, so the profile
+  lists the four bundles it installed instead of leaving the choice to the
+  default ([the rule](#cross-field-rules)). It ties a required check to the
+  frozen content of that release, and [what to do when that content stops
+  building, and what a fork without the tag
+  sees](adr/0004-bundles-and-tool-ref.md#consequences), is in the decision
+  record.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
   SSH engine job stands in for.
 

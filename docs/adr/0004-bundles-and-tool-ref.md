@@ -33,14 +33,23 @@ name and carry no value.
 - The default and the legacy layout. A profile that leaves `bundles` out gets
   `aws`, `azure`, `k8s` and `terraform`, the four bundles release
   `devcontainer--v1.0.0` installed in every container, with the same options, so
-  a profile written before bundles builds the image it always did. `node-extra`
-  is opt-in: it is installed only when a profile lists it. A release before
-  bundles has no `bundles` folder, and its `devcontainer.json` holds every
-  feature. The layout is told apart by that folder, not by the name of a
-  release, since the name of a tag is no proof of what it holds. Such a layout
-  accepts a profile that leaves `bundles` out or lists exactly those four, and
-  refuses every other selection with a message that names the four. Reading
-  another selection as the four would be a fallback, so it is refused.
+  a profile written before bundles asks for what it always got. `node-extra` is
+  opt-in: it is installed only when a profile lists it. A release before bundles
+  has no `bundles` folder, and its `devcontainer.json` holds every feature. The
+  layout is told apart by that folder, not by the name of a release, since the
+  name of a tag is no proof of what it holds, and the absent folder is the only
+  sign of it, so such a config must also hold the features of the four. A
+  selection other than the four is refused there, and never read as the four,
+  since that would be a fallback ([the rules](../profiles.md#cross-field-rules)
+  are in the profile reference).
+- The order of `features`. The override writes the core first and then the
+  bundles in canonical order, where release 1.0.0 listed its features in one
+  run, so the default has the ids and options of release 1.0.0's block and
+  another order. The Dev Containers CLI reads `features` as a mapping and orders
+  installation by dependency, and within a round by the resource name of each
+  feature, so the order of the keys changes nothing in the image. A test
+  compares the default with that block as a mapping, and another pins the order
+  the override writes.
 - `schema` stays `1`. Both keys are optional and additive, so a profile that
   holds neither is the profile it was. A release from before the keys refuses a
   profile that holds either, as a key it does not know, so a profiles repository
@@ -58,22 +67,44 @@ name and carry no value.
   repository, and a container records it as a label. A tool ref names a release
   of this repository, which is another thing, so it has a key of its own and
   each name keeps one meaning.
-- The one rule of `tool_ref`: the orchestrator is always the checkout. The
+- The orchestrator is always the checkout, and the ref is trusted like it. The
   Makefile, `container.sh` and gd-kit that run are the ones of the checkout the
-  person is in. The ref controls only what goes into the container, which is its
-  `.devcontainer` folder, exported at the ref, and the clone in its workspace
-  volume ([`tool_ref`](../profiles.md#tool_ref)).
+  person is in. The ref controls what the container is built from: its
+  `.devcontainer` folder, exported at the ref and read whole, and the clone in
+  its workspace volume ([`tool_ref`](../profiles.md#tool_ref)). That is more than
+  what goes into the container, because the override carries every key of the
+  `devcontainer.json` of the ref, the host-side keys included. `initializeCommand`
+  runs on this machine as this user, and `runArgs` and `mounts` reach the
+  engine, so a pinned ref is trusted exactly as this checkout's own
+  `.devcontainer/` is. Refusing those keys in a pinned export was considered and
+  not done: the checkout's own file holds the same keys, and a refusal would
+  break their legitimate use. The review of a profiles repository sees the name
+  of a ref and not what it does, which is the reason the trust is written here.
 - `DEV=1` is the only switch that widens the refs a profile may pin. A release
-  tag is the pinned form. A branch moves and a commit names no release, so both
-  are refused unless `DEV=1` is given, for work on the tooling itself. The tag
-  rules and the floor below still apply.
+  tag, `devcontainer--v<major>.<minor>.<patch>`, is the pinned form, and a tag of
+  any other name is refused without it. A branch moves and a commit names no
+  release, so both are refused too unless `DEV=1` is given, for work on the
+  tooling itself. The floor below still applies.
 - A pinned build clones origin at the ref on every engine, the local one
   included. The ref must exist on origin, so there is nothing to clone from the
   checkout, and the build needs this machine's credential for origin, which the
-  clone of a remote engine already needed. The two checks that are about this
-  checkout's `.devcontainer` are skipped, since the container no longer holds
-  it. [A pinned `tool_ref`](../devcontainer.md#a-pinned-tool_ref) lists what
-  changes.
+  clone of a remote engine already needed. The seed stores that credential as an
+  https one, so an origin that is not an https URL is refused before anything is
+  made, an ssh address and an http URL included. The two checks that are about
+  this checkout's `.devcontainer` are skipped, since the container no longer
+  holds it. [A pinned `tool_ref`](../devcontainer.md#a-pinned-tool_ref) lists
+  what changes.
+- The ref is resolved once per run, before any volume exists, so a refusal makes
+  nothing and a rebuild destroys nothing. The resolver exports the folder into a
+  cache keyed by the commit, since the image build runs what the cache holds as
+  root. An entry is verified against the tree of its commit on every use,
+  written to `.partial-<commit>` and renamed when whole, written by one resolve
+  at a time under `.lock`, and kept in a folder of mode `0700` that is refused
+  when another user owns it or others can write it. An export refuses a
+  symlink, a submodule and a path outside `.devcontainer/`, and a name that is
+  both a tag and a branch on origin is refused, since a profile cannot say which
+  it means. [The tool cache](../environment-files.md#the-tool-cache) holds the
+  layout.
 - The floor is `devcontainer--v1.0.0`, the first release that reads profiles,
   held for each schema version in `SCHEMA_FIRST_RELEASE`. A ref that does not
   contain it is refused. The resolver checks it, since that needs origin, and
@@ -93,22 +124,37 @@ name and carry no value.
 ## Consequences
 
 - A profile can choose its tools and be built from a release, and a profile that
-  holds neither key builds what it did.
+  holds neither key is the profile it was.
 - An existing container needs one rebuild to get its record. A rebuild removes
   the container and its workspace volume behind the unpushed-work guard, as
   every rebuild does, and [the upgrade
   note](../environment-setup.md#a-container-built-before-bundles-were-recorded)
   says to run `make check PROFILE=<name>` first.
-- The container records the ref text, not the commit, so a moved tag is
-  invisible to `profile-diff` until a rebuild resolves it again. That is
-  deliberate: a record of the commit would be a value nobody asked for.
+- The container records what the profile says and no value that nobody asked
+  for. An absent `bundles` key therefore records the four defaults explicitly,
+  and the ref is recorded as the text the profile holds, not the commit it
+  resolved to, so a moved tag is invisible to `profile-diff` until a rebuild
+  resolves it again. This is a decision and not an oversight.
 - A tag that no branch of origin contains reads as unpushed work in the clone,
   so a rebuild of it needs `FORCE=1`.
   [The profile reference](../profiles.md#tool_ref) says what was proved.
 - A bundle is a file in `.devcontainer/bundles` and a name in
   `gd_kit.profile.bundles`, and tests keep the two equal, so a name cannot be in
   one and not the other.
-- A pinned build on the local engine needs an `origin` remote, this machine's
-  credential for it, and the coreutils `timeout`, which is `gtimeout` on macOS.
+- A pinned build on the local engine needs what a remote engine's build needs
+  and the coreutils `timeout`, which is `gtimeout` on macOS, since the call that
+  resolves the ref is bounded.
+- `node-extra` is pinned by tag and not by digest: each of its three features by
+  the tag of its registry entry, and each npm package by version. The
+  `nanolayer` tool those features use and the transitive dependencies of the npm
+  packages are not pinned, as the apt-packages feature of release 1.0.0 was not.
 - The tools the Dockerfile installs, `gcloud` and the AWS session manager
   plugin, are in every container whatever its bundles are.
+- `ci-pinned` ties a required check to the frozen content of release 1.0.0,
+  whose Dockerfile downloads the session manager plugin from a path that moves
+  and whose features are major tags and `latest`. A release cannot be patched, so
+  when that content stops building, the profile is re-pointed at the first
+  release of a later schema, which `SCHEMA_FIRST_RELEASE` holds for each schema
+  version. A repository or fork whose origin has no `devcontainer--v1.0.0` tag
+  sees the resolver's refusal, `origin has no tag devcontainer--v1.0.0`, and not
+  a build.

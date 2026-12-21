@@ -80,8 +80,8 @@ a container on this machine's engine or on a remote instance's.
     disabled via `"minikube": "none"`). `terraform` is
     `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
     tflint, each pinned `latest`). `node-extra` is TypeScript, ESLint and the
-    Angular CLI, each feature and each version pinned to an exact release in the
-    file.
+    Angular CLI, each feature pinned by tag and each npm package by version in
+    the file ([what is not pinned](adr/0004-bundles-and-tool-ref.md#consequences)).
   - A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and
     `terraform`, the features and options release 1.0.0 installed in every
     container. `node-extra` is installed only when the profile lists it. The
@@ -1058,8 +1058,17 @@ deliberately.
 
 A profile that sets [`tool_ref`](profiles.md#tool_ref) is built from the
 `.devcontainer` folder of that git ref on origin, and not from this checkout.
-[ADR 0004](adr/0004-bundles-and-tool-ref.md) records why. The build above
-changes in these ways and no others:
+[ADR 0004](adr/0004-bundles-and-tool-ref.md) records why. The Makefile,
+`container.sh` and kit code that run are still this checkout's, and the build
+above changes as the list below says.
+
+A pinned ref is trusted exactly as this checkout's own `.devcontainer/` is, and
+that includes the host-side keys of its `devcontainer.json`. The override is the
+whole resolved configuration of the ref, so `initializeCommand` runs on this
+machine as this user, and `runArgs` and `mounts` reach the engine. `tool_ref`
+therefore controls what the container is built from, and not only what goes
+into it, and a profile that names a ref names something trusted with this
+machine. The decision record says why those keys are not refused.
 
 - The build asks the resolver, `python3 -m devcontainer_config.cli
   tool-resolve`, for the ref once per run, with origin on its standard input.
@@ -1106,9 +1115,10 @@ changes in these ways and no others:
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
   image is built from the files of the ref.
-- The two checks that are about this checkout's `.devcontainer` are skipped: it
-  need not be committed, and the branch need not be on origin with nothing
-  unpushed, on a remote engine. A profile that pins nothing keeps both.
+- The two checks that are about this checkout's `.devcontainer` are skipped,
+  since the build reads the export of the ref and clones origin at it: it need
+  not be committed, and the branch need not be on origin with nothing unpushed,
+  on a remote engine. A profile that pins nothing keeps both.
 - The seed clones origin at the ref on every engine, the local one included.
   A tag or a branch is cloned with `git clone --branch <ref>`, and a commit is
   cloned by no name. Each is then detached at the commit the resolver found, so

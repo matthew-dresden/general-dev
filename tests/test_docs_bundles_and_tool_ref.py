@@ -429,13 +429,48 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ("schema stays", (f"`schema` stays `{SCHEMA_VERSION}`", "optional")),
         ("environment variables", (f"`{kit.BUNDLES_ENV}`", f"`{kit.TOOL_REF_ENV}`")),
         ("the selection key", ("`TOOL_REF`", "`PROFILE_REF`")),
-        ("the one rule", ("always the checkout", "what goes into the container")),
+        ("the one rule", ("always the checkout", "what the container is built from")),
+        (
+            "the trust boundary",
+            ("`initializeCommand`", "`runArgs`", "`mounts`", "trusted exactly as", "not done"),
+        ),
         ("DEV=1", ("`DEV=1`", "branch", "commit")),
+        ("the release tag grammar", (f"`{tool_ref.RELEASE_PREFIX}<major>.<minor>.<patch>`",)),
         ("clones origin on every engine", ("every engine", "credential")),
+        ("an https origin", ("an origin that is not an https URL is refused", "an ssh address")),
+        ("resolved once, before anything exists", ("once per run", "before any volume exists")),
+        (
+            "the cache",
+            (
+                "keyed by the commit",
+                "verified against the tree of its commit on every use",
+                f"`{tool_ref.PARTIAL_PREFIX}<commit>`",
+                f"`{tool_ref.LOCK_FILE}`",
+                "`0700`",
+            ),
+        ),
+        ("the export and ambiguity refusals", ("symlink", "submodule", "both a tag and a branch")),
         ("the floor", (f"`{SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]}`", "`SCHEMA_FIRST_RELEASE`")),
         ("an ec2 engine needs aws", ("EC2", "`aws`", "never added")),
+        (
+            "the order of features",
+            ("as a mapping", "installation by dependency", "changes nothing"),
+        ),
         ("not recorded", ("(not recorded)", "rebuild")),
+        (
+            "the record is what the profile says",
+            ("records what the profile says", "four defaults explicitly", "not an oversight"),
+        ),
         ("what is not done", ("moved tag", "not the commit")),
+        ("node-extra is pinned by tag", ("pinned by tag and not by digest", "`nanolayer`")),
+        (
+            "ci-pinned is frozen",
+            (
+                "`ci-pinned`",
+                "frozen content of release 1.0.0",
+                f"origin has no tag {tool_ref.FLOOR}",
+            ),
+        ),
     ]
 
 
@@ -446,6 +481,60 @@ def test_the_record_carries_each_decision(decision: str, words: tuple[str, ...])
 
     missing = [word for word in words if word not in flat]
     assert missing == [], f"the record does not carry {decision!r}: it lacks {missing}"
+
+
+# What a pinned ref is trusted with: the override carries every key of its devcontainer.json, so the
+# host-side keys run on this machine. A page that says the ref controls only what goes into the
+# container, or that a pinned build changes in "these ways and no others", says what is not so.
+_TRUST_CLAIMS = ("controls only what goes into the container", "in these ways and no others")
+
+
+@pytest.mark.parametrize("relative", [_ADR, _CONTAINER_PAGE, _PROFILES, _README])
+@pytest.mark.parametrize("claim", _TRUST_CLAIMS)
+def test_no_page_says_a_ref_controls_only_what_goes_into_the_container(
+    relative: str, claim: str
+) -> None:
+    assert claim not in _flat(relative), f"{relative} says {claim!r}, which the override refutes"
+
+
+def test_the_container_page_names_the_host_side_keys_a_pinned_ref_is_trusted_with() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    for key in ("`initializeCommand`", "`runArgs`", "`mounts`"):
+        assert key in flat, (
+            f"the container page does not name {key} among what a ref is trusted with"
+        )
+    assert "trusted exactly as this checkout's own `.devcontainer/` is" in flat
+    assert "(adr/0004-bundles-and-tool-ref.md)" in flat, "the page does not link the decision"
+
+
+def test_the_container_page_does_not_call_a_node_extra_pin_exact() -> None:
+    flat = _flat(_CONTAINER_PAGE)
+
+    assert "pinned to an exact release" not in flat, "nanolayer and npm dependencies are not pinned"
+    assert "each feature pinned by tag and each npm package by version" in flat
+    assert "(adr/0004-bundles-and-tool-ref.md#consequences)" in flat, "what is not pinned is linked"
+
+
+def test_the_profile_reference_says_the_angular_cli_warns_on_the_node_the_core_installs() -> None:
+    section = collapse(_section(_PROFILES, "### `bundles`"))
+
+    assert "supports only even-numbered Node releases" in section
+    assert "the core installs Node 25" in section, "the page does not say which Node the core has"
+    assert "`ng` prints a warning" in section
+    assert "The bundle probe still passes" in section
+
+
+def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_check() -> None:
+    rules = collapse(_section(_PROFILES, "## Cross-field rules"))
+    ci_pinned = collapse(_item_starting(_PROFILES, "- `ci-pinned`", "## Building a profile in CI"))
+
+    assert "A container on an EC2 engine needs the `aws` bundle" in rules
+    assert "A config with no `bundles` folder predates bundles" in rules
+    assert "the ids without their version tags" in rules
+    assert "frozen content of that release" in ci_pinned
+    assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
+    assert "(#cross-field-rules)" in ci_pinned
 
 
 def test_the_record_links_the_documents_that_hold_the_detail_and_each_link_resolves() -> None:

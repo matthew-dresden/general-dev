@@ -1151,7 +1151,7 @@ What the override holds:
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
   build. A container built before bundles were recorded, which is one of any
-  release before 1.1.0, has neither variable, so it is told from one built with
+  release before 2.0.0, has neither variable, so it is told from one built with
   no bundles ([A container built before bundles were
   recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - The committed file is untouched. The override is written to a temp file, and

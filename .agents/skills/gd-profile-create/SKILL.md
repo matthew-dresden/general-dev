@@ -34,7 +34,7 @@ tools on top of the core, and `tool_ref`, the release of the tooling. A build
 applies them and a push cannot, so once the profile is merged and its container
 exists, `make profile-diff PROFILE=<name>` lists a change to either as needing
 `make rebuild PROFILE=<name>`, and a container built before bundles were
-recorded, which is one of any release before 1.1.0, shows
+recorded, which is one of any release before 2.0.0, shows
 `~ bundles (not recorded)` until it is rebuilt once. The skill leaves both keys
 as the source had them unless the operator asks for a change.
 

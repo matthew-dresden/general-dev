@@ -100,7 +100,7 @@ make reopen PROFILE=<name>
   ([The first profile](docs/profiles.md#the-first-profile)).
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
-- Containers built before bundles were recorded, by any release before 1.1.0,
+- Containers built before bundles were recorded, by any release before 2.0.0,
   need one rebuild: [A container built before bundles were
   recorded](docs/environment-setup.md#a-container-built-before-bundles-were-recorded).
 - On release 1.0.0 and removed an account from a profile: [A token revoked by

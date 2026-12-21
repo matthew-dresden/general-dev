@@ -13,7 +13,7 @@ The environment records what a container was built with in two variables, and ea
 `printenv`, which tells a variable that is set and empty from one that is not set. That difference
 is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and empty) and not
 recorded (it is not there, as in a container built before bundles were recorded, by any release
-before 1.1.0), which the state holds as None and never as a guess. A bundle name that
+before 2.0.0), which the state holds as None and never as a guess. A bundle name that
 is not in the vocabulary is held as `UNRECOGNIZED`, since the record is read out of the container
 like every name. The ref is held as text and compared, and no report prints it; an unset variable
 and an empty one both mean no ref.

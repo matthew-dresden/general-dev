@@ -52,7 +52,7 @@ Pushing a profile sections.
     or remove (`-`), with its section and name, such as
     `+ secrets EXAMPLE_API_TOKEN` or `- secrets RETIRED_TOKEN`. A container
     that records no bundles, which is one built before bundles were recorded
-    (any release before 1.1.0), prints `~ bundles (not recorded) (needs a
+    (any release before 2.0.0), prints `~ bundles (not recorded) (needs a
     rebuild: make rebuild PROFILE=<name>, which records it)`. When the
     container already matches it prints the one line
     `the container matches the profile <name>`. It accepts a profile that is
@@ -94,7 +94,7 @@ Pushing a profile sections.
   - Failure message: `make verify-container PROFILE=<name>` prints
     `FAIL bundles (not recorded): the container was built before bundles were
     recorded, and only a rebuild records them` for a container built before
-    bundles were recorded (any release before 1.1.0), or a line such as
+    bundles were recorded (any release before 2.0.0), or a line such as
     `FAIL no bundle azure: 'az' is in the container and the profile does not
     select the bundle`, after which the verify prints
     `For <items>: only a rebuild applies it, then check again:` and `make

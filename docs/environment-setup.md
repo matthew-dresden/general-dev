@@ -681,7 +681,7 @@ none of them needs more than these steps.
   give the secret the old `service` in the profile ([Credential names and
   keychain items](environment-files.md#credential-names-and-keychain-items)).
 
-## Upgrading from a release before 1.1.0
+## Upgrading from a release before 2.0.0
 
 The releases before this one are 1.0.0 and 1.0.1. A container built by either
 records no bundles, which the first item below says how to end, and a push of
@@ -690,10 +690,10 @@ release 1.0.0 revoked a token, which the second item says how to repair.
 ### A container built before bundles were recorded
 
 A container built before bundles were recorded, which is a container of any
-release before 1.1.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
+release before 2.0.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
 since those releases had neither. The records are
 [`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
-which a build of release 1.1.0 or a later one sets in every container. A profile
+which a build of release 2.0.0 or a later one sets in every container. A profile
 that leaves `bundles` out gets what those releases installed
 ([`bundles`](profiles.md#bundles)).
 

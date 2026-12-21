@@ -55,7 +55,7 @@ name and carry no value.
   core can exclude what only a bundle uses, as the ESLint extension that the
   `node` feature adds, and that bundle claims it. A setting that two sources give
   different values is refused naming both and the key, and equal values are one.
-- The `node` bundle. Release 1.1.0 named the bundle of TypeScript and ESLint
+- The `node` bundle. Release 2.0.0 named the bundle of TypeScript and ESLint
   with a suffix that marked it as an extra of the Node runtime. Every bundle
   after the four of release 1.0.0 is an extra, so the suffix said nothing, and
   the bundle is `node`, beside `python`. Both are also names of core features,
@@ -160,7 +160,7 @@ name and carry no value.
   leaves the bundle out is refused with a message that names the fix, and `aws`
   is never added for it, since adding it would change what the profile says.
 - A container built before bundles were recorded, which is one of any release
-  before 1.1.0 (1.0.0 and 1.0.1), records no bundles. `profile-diff` says
+  before 2.0.0 (1.0.0 and 1.0.1), records no bundles. `profile-diff` says
   `(not recorded)` and that a rebuild records them, and `verify-container` fails
   it with the same remedy until it is rebuilt once. The bundles are not read as
   the default from the absence of a record, since an absence says nothing of

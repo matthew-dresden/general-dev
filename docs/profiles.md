@@ -289,7 +289,7 @@ never read as the default.
 origin. A profile that leaves it out uses the checkout it is run from.
 
 - A release tag, `devcontainer--v<major>.<minor>.<patch>`, with no leading zero,
-  such as `devcontainer--v1.1.0`. It is the pinned form, and the only kind that
+  such as `devcontainer--v2.0.0`. It is the pinned form, and the only kind that
   is built without `DEV=1`.
 - A branch. A branch moves, so a build of one is refused without `DEV=1`.
 - A commit, written as the 40 or 64 lower-case hexadecimal digits of its id. A
@@ -305,7 +305,7 @@ either, and is built only with `DEV=1`.
 ```json
 {
   "bundles": ["aws", "node", "terraform"],
-  "tool_ref": "devcontainer--v1.1.0"
+  "tool_ref": "devcontainer--v2.0.0"
 }
 ```
 
@@ -362,7 +362,7 @@ field it depends on does not hide a problem in this one.
   - A container on an EC2 engine needs the `aws` bundle, so a profile on one
     that leaves it out is refused, and `aws` is never added for it.
   - A config with no `bundles` folder predates bundles, as the config of a
-    `tool_ref` older than release 1.1.0 does, and its `devcontainer.json` holds
+    `tool_ref` older than release 2.0.0 does, and its `devcontainer.json` holds
     every feature. Its container therefore always holds the four bundles release
     1.0.0 installed, so a profile on it lists exactly those four or leaves
     `bundles` out, and any other selection is refused with a message that names
@@ -686,7 +686,7 @@ use it.
   longer selects is removed (`- bundles <name>`).
 - A ref that differs, or that only one side has, is `tool ref`. It is compared
   and never printed. An unset `DEVCONTAINER_TOOL_REF` and an empty one both mean
-  no ref, since a release before 1.1.0 had no `tool_ref` and pinned nothing.
+  no ref, since a release before 2.0.0 had no `tool_ref` and pinned nothing.
 
 Each line of `profile-diff` names the profile in the command that fixes it:
 
@@ -715,7 +715,7 @@ The bundles are read in three states, which are different facts:
 - None: the variable is there and empty. A profile with `"bundles": []` matches
   it, and a profile that selects a bundle adds each one it selects.
 - Not recorded: the variable is not there, which is how a container built before
-  bundles were recorded is, any release before 1.1.0 (`devcontainer--v1.0.0` and
+  bundles were recorded is, any release before 2.0.0 (`devcontainer--v1.0.0` and
   `devcontainer--v1.0.1`). It is not read as the bundles those releases
   installed or as any other set, since the absence of a record says nothing of
   what the container holds.

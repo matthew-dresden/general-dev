@@ -87,7 +87,7 @@ behind is exactly the case where the exit code and the truth disagree.
     since a push cannot change what a container was built with, and
     `make profile-diff PROFILE=<name>` prints it as needing a rebuild. A
     container built before bundles were recorded, which is one of any release
-    before 1.1.0, records no bundles and prints `~ bundles (not recorded)`, so
+    before 2.0.0, records no bundles and prints `~ bundles (not recorded)`, so
     its first rebuild records them once. That rebuild removes the container and
     its workspace volume and keeps the Claude state volume, and the
     `make check PROFILE=<name>` of the inventory runs first

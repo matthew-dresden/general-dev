@@ -44,7 +44,7 @@ the push step.
     so, as in
     `+ bundles terraform (needs a rebuild: make rebuild PROFILE=<name>)`. A
     container that records no bundles, which is one built before bundles were
-    recorded (any release before 1.1.0), prints `~ bundles (not recorded)
+    recorded (any release before 2.0.0), prints `~ bundles (not recorded)
     (needs a rebuild: make rebuild
     PROFILE=<name>, which records it)`. When the container already matches it
     prints the one line `the container matches the profile <name>`.

@@ -13,7 +13,11 @@ for one profile knows:
   of the profile's `-claude` volume (decision D17), carries the opencode toggles from the profile
   (decision D6), and carries what the engine kind's postCreate bootstrap reads;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
-  file and not from the folder the paths in the base are relative to.
+  file and not from the folder the paths in the base are relative to;
+- `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
+  host. The build hands the workspace and the Claude volume to that uid, and they are named volumes
+  and not binds of the host's files; the Dev Containers CLI on a Linux host would otherwise change
+  the user's uid to the host user's and leave the user with files it does not own.
 
 The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...` with
 `devcontainer read-configuration`'s output on standard input and the override on standard output.
@@ -342,6 +346,7 @@ def build_override(
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
     )
     override["workspaceFolder"] = repo.container_workspace(Path(config_dir), workspaces_root)
+    override["updateRemoteUserUID"] = False
     override["containerEnv"] = {
         **_object_of(configuration, "containerEnv"),
         CLAUDE_CONFIG_DIR_VARIABLE: repo.CLAUDE_STATE_DIR,

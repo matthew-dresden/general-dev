@@ -412,6 +412,32 @@ def test_what_the_base_sets_and_the_build_does_not_own_is_carried_through(tmp_pa
     assert override["postCreateCommand"] == "bash .devcontainer/postcreate-wrapper.sh"
 
 
+@pytest.mark.parametrize("kind", sorted(ENGINE_PATCHES))
+@pytest.mark.parametrize(
+    "in_the_base",
+    [None, True, False],
+    ids=["the base says nothing", "the base says true", "the base says false"],
+)
+def test_the_container_user_keeps_the_images_uid_on_every_engine(
+    tmp_path: Path, kind: str, in_the_base: bool | None
+) -> None:
+    """The workspace is a named volume this build seeds, owned by the image's uid and not by a
+    bind of the host. The Dev Containers CLI, on a Linux host, changes the uid of `remoteUser` to
+    the host user's unless `updateRemoteUserUID` is false, and then the seeded files belong to
+    someone else: with the seed's umask nobody else can read them, so postCreate cannot even read
+    its own script. Whatever the host and whatever the base says, the override says false."""
+    said: dict[str, object] = {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
+
+    override = override_of(
+        tmp_path, base=base_configuration(**said), kind=kind, values=ENGINE_VALUES
+    )
+
+    assert override["updateRemoteUserUID"] is False, (
+        "the host's uid must not matter to a container whose files a named volume holds"
+    )
+    assert override["remoteUser"] == "vscode", "the setting is about the user the base names"
+
+
 @pytest.mark.parametrize(
     ("kind", "missing"),
     [

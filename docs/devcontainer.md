@@ -948,6 +948,14 @@ What the override holds:
   `/workspaces/general-dev`, and a mount of the claude volume at
   `/home/vscode/.claude-state`, which is also the value of `CLAUDE_CONFIG_DIR`
   (`devcontainer_config.repo.CLAUDE_STATE_DIR`, one constant for both).
+- `updateRemoteUserUID` is `false`, so `vscode` keeps the uid its image gives it
+  on every host. The build hands the workspace volume and the Claude volume to
+  that uid (`CONTAINER_UID_GID`), and they are volumes the build owns and not
+  binds of the host's files, so the host's uid must not matter. Left at its
+  default, the Dev Containers CLI changes the uid of `vscode` to the host
+  user's on a Linux host (it skips that step on macOS), and `vscode` then owns
+  none of the seeded files, which the seed leaves readable by their owner
+  alone.
 - `runArgs` carries `--name general-dev-<name>` and the labels
   `devcontainer.project`, `devcontainer.profile` and `devcontainer.profile.ref`.
   The VS Code server and extension volumes are the shared pair of the base

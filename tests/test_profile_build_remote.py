@@ -201,6 +201,7 @@ def test_a_remote_build_is_one_override_config_with_the_profiles_names(
     assert build.done.returncode == 0, build.done.stderr[-800:]
     override = build.override()
     assert override["workspaceMount"] == f"source={WORKSPACE_VOLUME},target=/workspaces,type=volume"
+    assert override["updateRemoteUserUID"] is False, "a Linux host's uid must not move the user"
     assert override["runArgs"] == [
         "--name",
         WORKSPACE_VOLUME,

@@ -223,6 +223,9 @@ def test_the_local_engine_uses_an_override_config_and_never_a_bind_mount(tmp_pat
     override = build.override()
     assert override["workspaceMount"] == f"source={WORKSPACE_VOLUME},target=/workspaces,type=volume"
     assert "bind" not in json.dumps(override), "nothing in the container is a bind of this checkout"
+    assert override["updateRemoteUserUID"] is False, (
+        "the files of the volume belong to the image's user, whoever runs the CLI on a Linux host"
+    )
     for call in build.kit.docker.calls():
         for word in call.argv:
             if word.startswith(f"{build.root}:"):

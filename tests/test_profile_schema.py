@@ -4,7 +4,8 @@ A profile is one JSON file that names everything a container is built with and h
 secret, no token, no password. The loader returns a frozen, typed `Profile`, or it raises one
 `ProfileError` that lists every problem in the file, so a person fixes the whole file in one pass.
 Every field is required, no default is invented for one, and a key the schema does not know is a
-problem wherever it sits.
+problem wherever it sits. The two optional keys, `bundles` and `tool_ref`, are the exception, and
+`tests/test_profile_bundles.py` holds their cases.
 
 Every case starts from the fixture profile (`tests/data/fixture-root/profiles/fixture/profile.json`
 with its account numbers swapped in), which is valid, and changes the one thing the case is about.
@@ -110,6 +111,8 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         (profile.claude, "provider"),
         (profile.opencode, "providers"),
         (profile.engine, "instance"),
+        (profile, "bundles"),
+        (profile, "tool_ref"),
     ):
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(target, attribute, "changed")
@@ -120,6 +123,7 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         profile.aws.profiles,
         profile.aws.export,
         profile.opencode.providers,
+        profile.bundles,
     ):
         assert isinstance(collection, tuple)
 
@@ -540,11 +544,25 @@ def test_parse_profile_refuses_a_document_that_is_not_an_object(document: object
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", [0, 2, 99, "1", 1.0, True, None, [1]])
+@pytest.mark.parametrize("version", [0, -1, "1", 1.0, 2.0, True, None, [1]])
 def test_only_schema_version_one_is_read(tmp_path: Path, version: object) -> None:
     problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
 
     assert mentioning(problems, "schema", "must be the integer 1")
+
+
+@pytest.mark.parametrize("version", [2, 3, 99, 10**6])
+def test_a_schema_version_newer_than_the_one_this_tool_reads_says_so(
+    tmp_path: Path, version: int
+) -> None:
+    """A newer number is a profile for a newer tool, so the remedy is a newer tool, not an edit."""
+    problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
+
+    assert problems == (
+        "schema: is newer than the 1 this tool reads; update this checkout, or pin the "
+        "profile's gd-kit to a release that reads it",
+    )
+    assert str(version) not in problems[0]
 
 
 @pytest.mark.parametrize("engine", ["remote", "Local", "", None, 5, [], {}, {"instance": 5}])

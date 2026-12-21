@@ -698,8 +698,8 @@ release before 1.1.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
 since those releases had neither. The records are
 [`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
 which a build of release 1.1.0 or a later one sets in every container. A profile
-that leaves `bundles` out gets the same four bundles that those releases
-installed ([`bundles`](profiles.md#bundles)).
+that leaves `bundles` out gets what those releases installed
+([`bundles`](profiles.md#bundles)).
 
 - What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
   recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,

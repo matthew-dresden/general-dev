@@ -82,23 +82,15 @@ a container on this machine's engine or on a remote instance's.
     tflint, each pinned `latest`). `node-extra` is TypeScript and ESLint, each
     feature pinned by tag and each npm package by version in the file ([what is
     not pinned](adr/0004-bundles-and-tool-ref.md#consequences)).
-  - A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and
-    `terraform`, the features and options release 1.0.0 installed in every
-    container. `node-extra` is installed only when the profile lists it. The
-    [`bundles` key](profiles.md#bundles) is how a profile chooses.
+  - The [`bundles` key](profiles.md#bundles) is how a profile chooses, and says
+    what a profile that leaves it out gets.
   - The Dev Containers CLI reads the override config in place of this file and
     does not merge the two, so the override sets `features` to the core and the
     bundles of the profile, and a bundle left out is not installed. A config
     folder with no `bundles` folder, which is release 1.0.0's, holds every
-    feature in `devcontainer.json` and so installs the four whatever the profile
-    says: it accepts only those four, and the override carries its features
-    unchanged. The absent folder is the only sign of that layout, so a build
-    refuses such a config whose `devcontainer.json` lacks a feature that this
-    checkout's four bundle files install, comparing the ids without their
-    version tags, and names the ids it lacks.
-  - A container on an EC2 engine needs the `aws` bundle, since the bootstrap
-    that reads its store and the opencode wrappers run the AWS CLI, so a profile
-    on that engine that leaves it out is refused.
+    feature in `devcontainer.json`, and the override carries its features
+    unchanged. [The two rules a build adds](profiles.md#cross-field-rules), one
+    for such a config and one for an EC2 engine, are in the profile reference.
   - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
     plugin, are in every container, whatever the bundles are.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
@@ -1104,9 +1096,8 @@ machine. The decision record says why those keys are not refused.
   message names the kind of address and not the address, and gives the
   `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
 - `DEV=1`, given on the command line or inherited from the environment, is
-  passed to the resolver as `--dev`, and any other value is not. Without it only
-  a release tag, `devcontainer--v<major>.<minor>.<patch>`, is accepted. With it a
-  branch, a commit or a tag of any other name is too. A ref that
+  passed to the resolver as `--dev`, and any other value is not. [The profile
+  reference](profiles.md#tool_ref) says which refs it lets through. A ref that
   does not contain `devcontainer--v1.0.0`, the first release that reads a
   profile, is refused either way, and so is an origin that holds no tag of that
   name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged

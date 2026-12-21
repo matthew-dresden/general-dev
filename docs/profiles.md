@@ -300,9 +300,10 @@ either, and is built only with `DEV=1`.
 ```
 
 The schema checks the shape of the text and nothing else, so a profile is
-checked with no network, and `make profile-check` and `make profile-validate`
-pass a profile whose `tool_ref` is a branch or a commit that `make build` then
-refuses. The text is at most 200 characters of letters, digits, `.`, `_`, `-`
+checked with no network, and `make profile-check PROFILE_FILE=<path>` and
+`make profile-validate PROFILE=<name>` pass a profile whose `tool_ref` is a
+branch or a commit that `make build PROFILE=<name>` then refuses. The text is at
+most 200 characters of letters, digits, `.`, `_`, `-`
 and `/`, starts with a letter or digit, and has no `..`, no `//`, no trailing
 `/` or `.`, no part between slashes that starts with `.`, and no part that ends
 with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
@@ -348,10 +349,9 @@ field it depends on does not hide a problem in this one.
   is not a rule of this page.
 - Two rules need the build and not the file, and a build that breaks one stops
   before it makes anything and says how to fix it.
-  [ADR 0004](adr/0004-bundles-and-tool-ref.md) records both.
-  - A container on an EC2 engine needs the `aws` bundle, since the bootstrap
-    that reads its store and the opencode wrappers run the AWS CLI, so a profile
-    on one that leaves it out is refused, and `aws` is never added for it.
+  [ADR 0004](adr/0004-bundles-and-tool-ref.md) records why for both.
+  - A container on an EC2 engine needs the `aws` bundle, so a profile on one
+    that leaves it out is refused, and `aws` is never added for it.
   - A config with no `bundles` folder predates bundles, as the config of a
     `tool_ref` older than release 1.1.0 does, and its `devcontainer.json` holds
     every feature. Its container therefore always holds the four bundles release
@@ -505,10 +505,11 @@ says `tool ref` and never the ref.
 - `identity` maps a scope to the account it commits as: each organization by
   name, and the default under `(default)`, which GitHub does not allow as an
   organization name, so no organization can collide with it.
-- `bundles` is the set of bundles the profile resolves to: the default four when
-  the key is left out, and the empty set for `[]`. The state of a container has
-  a third value, which is no set at all: a container built before the build
-  recorded its bundles has no record, and its `bundles` is unknown.
+- `bundles` is the set of bundles the profile resolves to: [the
+  default](#bundles) when the key is left out, and the empty set for `[]`. The
+  state of a container has a third value, which is no set at all: a container
+  built before the build recorded its bundles has no record, and its `bundles`
+  is unknown.
 - `tool` is `ref` mapped to the profile's `tool_ref`, and empty when the profile
   has none.
 - `files` always holds `/etc/claude-code/managed-settings.json`,
@@ -703,7 +704,7 @@ The bundles are read in three states, which are different facts:
   it, and a profile that selects a bundle adds each one it selects.
 - Not recorded: the variable is not there, which is how a container built before
   bundles were recorded is, any release before 1.1.0 (`devcontainer--v1.0.0` and
-  `devcontainer--v1.0.1`). It is not read as the four bundles those releases
+  `devcontainer--v1.0.1`). It is not read as the bundles those releases
   installed or as any other set, since the absence of a record says nothing of
   what the container holds.
 
@@ -1129,8 +1130,8 @@ can build.
   writes neither `bundles` nor `tool_ref`, so it builds this checkout's own
   `.devcontainer` with the default bundles.
 - `ci-bundles` is `ci-local` with `"bundles": ["node-extra", "terraform"]`. It
-  builds this checkout too, with `terraform`, one of the four default bundles,
-  and `node-extra`, which no default holds, so [the bundle probe](#verifying)
+  builds this checkout too, with `terraform`, one of the default bundles, and
+  `node-extra`, which no default holds, so [the bundle probe](#verifying)
   has the other three to expect absent and has `tsc` and `eslint`, the commands
   of the opt-in bundle, to find in a login shell.
 - `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and

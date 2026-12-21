@@ -317,11 +317,11 @@ It changes no container, volume or image, so the confirmation is still not
 asked for it, and it can refuse with the resolver's own text: the ref is not on
 origin, is a branch or a commit without `DEV=1`, is a tag that is not a release
 tag without `DEV=1`, or is older than the first release that reads profiles. It
-can also refuse because origin is not an https URL, because this machine holds
-no credential for it, or because neither `timeout` nor `gtimeout` is installed.
-This skill states such a refusal unchanged, as a missing prerequisite and not as
-one of the guards, waits for the operator to fix it, and never sets `DEV=1` or
-`FORCE=1` on the operator's behalf.
+can also refuse for a prerequisite of a pinned build that this machine lacks
+(`docs/devcontainer.md`, A pinned `tool_ref`). This skill states such a refusal
+unchanged, as a missing prerequisite and not as one of the guards, waits for the
+operator to fix it, and never sets `DEV=1` or `FORCE=1` on the operator's
+behalf.
 
 ## Scope
 

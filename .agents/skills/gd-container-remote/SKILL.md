@@ -82,10 +82,9 @@ engine the profile names, and refused otherwise.
     remote context the profile names. A build seeds the profile's volume from
     origin and ends by pushing what the profile declares. A profile that sets
     `tool_ref` is built from that ref of origin on every engine, not from this
-    checkout: the clone is of origin at the ref, the build needs this machine's
-    credential for origin and the coreutils `timeout` (`gtimeout` on macOS), and
-    `DEV=1` lets the ref be a branch, a commit or a tag that is not a release
-    instead of a release tag.
+    checkout, and `DEV=1` lets the ref be a branch, a commit or a tag that is not
+    a release instead of a release tag. What such a build asks of this machine
+    is in `docs/devcontainer.md`, A pinned `tool_ref`.
 
 ## Checks
 

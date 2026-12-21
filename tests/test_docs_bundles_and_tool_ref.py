@@ -303,7 +303,8 @@ def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_give
     assert f"`{tool_ref.RELEASE_PREFIX}<major>.<minor>.<patch>`" in flat
     assert flat.count("`DEV=1`") >= 3, "a branch, a commit and another tag each need DEV=1"
     assert "40 or 64 lower-case hexadecimal digits" in flat
-    assert "`make profile-check`" in flat and "`make build`" in flat, "it passes, then is refused"
+    assert "`make profile-check PROFILE_FILE=<path>`" in flat, "the check that passes it"
+    assert "`make build PROFILE=<name>` then refuses" in flat, "the build that refuses it"
     assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
 
 
@@ -354,6 +355,56 @@ def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:
     assert "(adr/0004-bundles-and-tool-ref.md)" in flat
 
 
+# Four facts each have one home, and every other page points at it. A page that states one in full
+# again is a second place to keep true, and the copies of it had drifted before this was a rule.
+_PAGES = (
+    [_README, ".devcontainer/remote-docker/README.md"]
+    + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / "docs").glob("*.md"))
+    + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / _ADR_DIRECTORY).glob("*.md"))
+    + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / _SKILLS).glob("*/SKILL.md"))
+)
+
+# fact: (what states it in full, the pages that may hold it)
+_ONE_HOME = {
+    "the default bundles": (
+        "`aws`, `azure`, `k8s` and `terraform`",
+        {_PROFILES},
+    ),
+    "the rule for a config with no bundles folder": (
+        "lacks a feature that",
+        {_PROFILES},
+    ),
+    "the rule for an EC2 engine": (
+        "on an EC2 engine needs the `aws` bundle",
+        {_PROFILES},
+    ),
+    "what a pinned build asks of this machine": (
+        "the credential the seed writes for the clone is an https one",
+        {_CONTAINER_PAGE},
+    ),
+}
+
+
+@pytest.mark.parametrize("fact", sorted(_ONE_HOME))
+def test_each_fact_the_bundle_and_pinned_build_documents_share_is_stated_in_one_page(
+    fact: str,
+) -> None:
+    statement, homes = _ONE_HOME[fact]
+
+    holders = {relative for relative in _PAGES if statement in _flat(relative)}
+
+    assert holders == homes, (
+        f"{fact!r} is stated in {sorted(holders)}, and its home is {sorted(homes)}"
+    )
+
+
+@pytest.mark.parametrize("relative", [_CONTAINER_PAGE, _OPENCODE, _ADR])
+def test_the_pages_that_meet_the_two_build_rules_link_the_reference_that_holds_them(
+    relative: str,
+) -> None:
+    assert "profiles.md#cross-field-rules" in _flat(relative)
+
+
 # ---------------------------------------------------------------------------
 # the skills
 # ---------------------------------------------------------------------------
@@ -378,19 +429,31 @@ def test_the_lifecycle_skill_names_a_bundle_or_ref_change_as_a_reason_to_rebuild
     assert "records them once" in flat
 
 
-def test_the_remote_skill_says_a_pinned_build_clones_origin_and_what_it_needs() -> None:
-    entry = _block_that(_REMOTE, "`tool_ref`", "`DEV=1`", "`timeout`")
+_PINNED_BUILD_HOME = "`docs/devcontainer.md`, A pinned `tool_ref`"
+
+
+def test_the_remote_skill_says_a_pinned_build_clones_origin_and_where_what_it_needs_is() -> None:
+    entry = _block_that(_REMOTE, "`tool_ref`", "`DEV=1`", _PINNED_BUILD_HOME)
     flat = collapse(_text(_REMOTE))
 
     assert "origin" in entry
-    assert "`gtimeout`" in entry
     assert "never set `DEV=1`" in flat, "the skill does not widen the gate on the operator's behalf"
 
 
-def test_the_help_skill_names_the_pinned_build_dev_and_the_timeout_it_needs() -> None:
-    entry = _block_that(_HELP, "`DEV=1`", "`tool_ref`", "`timeout`")
+def test_the_help_skill_names_the_pinned_build_and_dev_and_where_the_rest_is() -> None:
+    entry = _block_that(_HELP, "`DEV=1`", "`tool_ref`", _PINNED_BUILD_HOME)
 
-    assert "`gtimeout`" in entry
+    assert "origin" in entry
+
+
+@pytest.mark.parametrize("relative", [_LOCAL, _LIFECYCLE, _REMOTE, _HELP])
+def test_no_skill_lists_what_a_pinned_build_asks_of_this_machine(relative: str) -> None:
+    """The requirements are stated once, in the container page, and a skill points at them."""
+    flat = _flat(relative)
+
+    assert _PINNED_BUILD_HOME in flat, f"{relative} does not point at where a pinned build is"
+    for restated in ("coreutils `timeout`", "(`gtimeout` on macOS)", "needs an `origin` remote"):
+        assert restated not in flat, f"{relative} restates what the container page says"
 
 
 def test_the_variable_the_skills_name_for_a_pinned_build_is_a_row_of_make_help() -> None:
@@ -424,7 +487,10 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
     return [
         ("the override replaces the file", ("does not merge", "`features`")),
         ("core and bundle files", ("`.devcontainer/bundles/<name>.json`", "core")),
-        ("the default", tuple(f"`{name}`" for name in kit.DEFAULT_BUNDLES) + ("`node-extra`",)),
+        (
+            "the default is what release 1.0.0 installed",
+            (f"release `{tool_ref.FLOOR}` installed in every container", "`node-extra` is opt-in"),
+        ),
         ("the legacy layout", ("no `bundles` folder", "not by the name of a release")),
         ("schema stays", (f"`schema` stays `{SCHEMA_VERSION}`", "optional")),
         ("environment variables", (f"`{kit.BUNDLES_ENV}`", f"`{kit.TOOL_REF_ENV}`")),
@@ -459,7 +525,7 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ("not recorded", ("(not recorded)", "rebuild")),
         (
             "the record is what the profile says",
-            ("records what the profile says", "four defaults explicitly", "not an oversight"),
+            ("records what the profile says", "default bundles explicitly", "not an oversight"),
         ),
         ("what is not done", ("moved tag", "not the commit")),
         (

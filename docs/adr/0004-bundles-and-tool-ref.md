@@ -31,17 +31,17 @@ name and carry no value.
   in `gd_kit.profile.bundles` ([gd-kit](../gd-kit.md)), and what each bundle
   holds is in [the profile reference](../profiles.md#bundles).
 - The default and the legacy layout. A profile that leaves `bundles` out gets
-  `aws`, `azure`, `k8s` and `terraform`, the four bundles release
-  `devcontainer--v1.0.0` installed in every container, with the same options, so
-  a profile written before bundles asks for what it always got. `node-extra` is
-  opt-in: it is installed only when a profile lists it. A release before bundles
-  has no `bundles` folder, and its `devcontainer.json` holds every feature. The
-  layout is told apart by that folder, not by the name of a release, since the
-  name of a tag is no proof of what it holds, and the absent folder is the only
-  sign of it, so such a config must also hold the features of the four. A
-  selection other than the four is refused there, and never read as the four,
-  since that would be a fallback ([the rules](../profiles.md#cross-field-rules)
-  are in the profile reference).
+  the bundles release `devcontainer--v1.0.0` installed in every container, with
+  the same options, so a profile written before bundles asks for what it always
+  got ([which they are](../profiles.md#bundles) is in the profile reference).
+  `node-extra` is opt-in, so no profile gets a tool that it did not ask for. A
+  release before bundles has no `bundles` folder, and its `devcontainer.json`
+  holds every feature. The layout is told apart by that folder, not by the name
+  of a release, since the name of a tag is no proof of what it holds, and the
+  absent folder is the only sign of it, so such a config must also hold the
+  features of that default. A selection other than the default is refused there,
+  and never read as the default, since that would be a fallback ([the
+  rule](../profiles.md#cross-field-rules) is in the profile reference).
 - The order of `features`. The override writes the core first and then the
   bundles in canonical order, where release 1.0.0 listed its features in one
   run, so the default has the ids and options of release 1.0.0's block and
@@ -118,8 +118,8 @@ name and carry no value.
   before 1.1.0 (1.0.0 and 1.0.1), records no bundles. `profile-diff` says
   `(not recorded)` and that a rebuild records them, and `verify-container` fails
   it with the same remedy until it is rebuilt once. The bundles are not read as
-  the four from the absence of a record, since an absence says nothing of what
-  the container holds.
+  the default from the absence of a record, since an absence says nothing of
+  what the container holds.
 
 ## Consequences
 
@@ -131,10 +131,10 @@ name and carry no value.
   note](../environment-setup.md#a-container-built-before-bundles-were-recorded)
   says to run `make check PROFILE=<name>` first.
 - The container records what the profile says and no value that nobody asked
-  for. An absent `bundles` key therefore records the four defaults explicitly,
-  and the ref is recorded as the text the profile holds, not the commit it
-  resolved to, so a moved tag is invisible to `profile-diff` until a rebuild
-  resolves it again. This is a decision and not an oversight.
+  for. An absent `bundles` key therefore records the default bundles
+  explicitly, and the ref is recorded as the text the profile holds, not the
+  commit it resolved to, so a moved tag is invisible to `profile-diff` until a
+  rebuild resolves it again. This is a decision and not an oversight.
 - A tag that no branch of origin contains reads as unpushed work in the clone,
   so a rebuild of it needs `FORCE=1`.
   [The profile reference](../profiles.md#tool_ref) says what was proved.

@@ -53,9 +53,9 @@ Each module has one job. The import name is `gd_kit`.
   builds a container and the checks that read one back all import, so no other
   module spells a name. `CORE` is the features every container has, and
   `BUNDLES` the five bundles in their canonical order: `aws`, `azure`, `k8s`,
-  `node-extra` and `terraform`. `LEGACY_BUNDLES` is the four release 1.0.0
+  `node-extra` and `terraform`. `LEGACY_BUNDLES` is the bundles release 1.0.0
   installed in every container, and `DEFAULT_BUNDLES` is what a profile that
-  leaves `bundles` out gets, which is those four. `BUNDLE_COMMANDS` is the
+  leaves `bundles` out gets, which is the same set. `BUNDLE_COMMANDS` is the
   commands each bundle puts on the path, which the check of a built container
   looks for. `BUNDLES_ENV` and `TOOL_REF_ENV` are the names of the two
   environment variables a build records its selection in,

@@ -163,12 +163,11 @@ combination of container present or absent and running or stopped:
     general-dev into the profile's own volume, so on the local engine the commits
     of this checkout travel into the container, unless the profile sets
     `tool_ref`, which clones origin at that ref on every engine. That build
-    needs, on the local engine too, an `origin` remote, this machine's
-    credential for it and the coreutils `timeout` (`gtimeout` on macOS), and it
-    resolves the ref once before it makes anything (`docs/devcontainer.md`, A
-    pinned `tool_ref`). A refusal there is the target's own: this skill states
-    its text and the command it names, waits, and never sets `DEV=1`. The target
-    ends by pushing what the profile declares.
+    asks more of this machine, the local engine included, and resolves the ref
+    once before it makes anything (`docs/devcontainer.md`, A pinned `tool_ref`).
+    A refusal there is the target's own: this skill states its text and the
+    command it names, waits, and never sets `DEV=1`. The target ends by pushing
+    what the profile declares.
 - A container exists and is not running
   - Target: `make start PROFILE=<name>`
   - Reason: Resumes the same container against the same image with no re-clone

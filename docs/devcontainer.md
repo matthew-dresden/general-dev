@@ -1463,9 +1463,12 @@ machine. The decision record says why those keys are not refused.
   named and not passed on bare. Git is told not to prompt, so a credential that
   origin asks for and this machine does not give is a refusal and not a wait. A
   password in the URL of origin is read from a private file and is in no
-  argument or message. A user name with no password is kept in the URL git is
-  given, so that git asks this machine's credential helpers for that user's
-  password. Every message, and the clone the seed runs, shows the URL with no
+  argument or message. A user name with no password is given to git in a
+  private file too, and not in the URL, so that git asks this machine's
+  credential helpers for that user's password and the name is in no argument or
+  message. Git sends no login before it has a password for a user named that
+  way, so a token goes in the password position (`user:token`) and not as the
+  user name. Every message, and the clone the seed runs, shows the URL with no
   user-info, and that holds for a remote build that pins nothing too.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind

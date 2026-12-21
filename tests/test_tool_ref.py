@@ -907,6 +907,7 @@ def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_sec
     assert origin.url == git_url.format(**fill)
     assert origin.display == shown.format(**fill)
     assert origin.credentials == (None if store is None else store.format(**fill))
+    assert origin.username_config is None, "no user name here is without a password to ask for"
     assert secret not in origin.url
     assert secret not in origin.display
 

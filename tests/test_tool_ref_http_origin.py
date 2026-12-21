@@ -9,7 +9,8 @@ server saw for each way a clone URL can name its account:
 
 - a user name and no password (`https://user@host/...`, the form Azure DevOps hands out): git needs
   the user name to ask the machine's helper for the password;
-- a token as the user name and no password, which a host takes with an empty password;
+- a token as the user name and no password, which is in no argument of git or of any process git
+  starts and which git does not send as a login with an empty password;
 - a user name and a password, which are the credentials and the machine's helper is not asked.
 """
 
@@ -80,16 +81,23 @@ def test_a_user_name_and_no_password_lets_the_machines_helper_give_the_password(
     )
 
 
-def test_a_token_as_the_user_name_with_no_password_is_taken_by_a_host_that_allows_it(
+def test_a_token_as_the_user_name_with_no_password_is_not_sent_with_an_empty_one(
     origin: Origin, cache: Path
 ) -> None:
+    """The user name reaches git as a setting and not in the address, so git asks the machine's
+    helpers for the password of that user and sends nothing before it has one. A host that would
+    take the token with an empty password is not asked with it; a token is given as the password
+    (`user:token`), which is read from a private file."""
     token = secret_text()
 
     with HttpOrigin(origin, {token: None}) as server:
-        resolution = resolved(server.url(token), cache)
+        with pytest.raises(tool_ref_module().ToolRefError) as raised:
+            resolved(server.url(token), cache)
 
-    assert resolution.kind == "tag"
-    assert (token, "") in server.seen, "git sent the token as the user and an empty password"
+    message = str(raised.value)
+    assert message.startswith("ERROR: cannot read origin (")
+    assert token not in message
+    assert server.seen == [], "git sent no credentials, the token as the user name included"
 
 
 def test_a_token_as_the_user_name_is_in_no_argument_of_git_or_of_what_git_starts(
@@ -97,16 +105,17 @@ def test_a_token_as_the_user_name_is_in_no_argument_of_git_or_of_what_git_starts
 ) -> None:
     """git's own trace names every process it starts, with its arguments, the remote helper that
     makes the request among them."""
-    token = secret_text()
+    token, password = secret_text(), secret_text()
+    a_helper_that_holds(monkeypatch, tmp_path, password)
     trace = tmp_path / "git-trace.log"
     monkeypatch.setenv("GIT_TRACE", str(trace))
     runner = RecordingRunner()
 
-    with HttpOrigin(origin, {token: None}) as server:
+    with HttpOrigin(origin, {token: password}) as server:
         resolution = resolved(server.url(token), cache, runner)
 
     assert resolution.kind == "tag"
-    assert (token, "") in server.seen, "git still sent the token as the user name"
+    assert (token, password) in server.seen, "git still sent the token as the user name"
     assert runner.calls
     assert all(token not in word for word in runner.words())
     traced = trace.read_text(encoding="utf-8")
@@ -126,15 +135,16 @@ def test_a_token_as_the_user_name_is_in_no_argument_of_git_or_of_what_git_starts
     ids=["an at sign", "a space", "a quote", "a backslash", "a percent sign"],
 )
 def test_a_user_name_that_is_percent_encoded_in_origin_reaches_the_host_as_it_is_written(
-    origin: Origin, cache: Path, login: str
+    origin: Origin, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, login: str
 ) -> None:
-    user = login.format(uuid=uuid.uuid4().hex)
+    user, password = login.format(uuid=uuid.uuid4().hex), secret_text()
+    a_helper_that_holds(monkeypatch, tmp_path, password)
 
-    with HttpOrigin(origin, {user: None}) as server:
+    with HttpOrigin(origin, {user: password}) as server:
         resolution = resolved(server.url(quote(user, safe="")), cache)
 
     assert resolution.kind == "tag"
-    assert (user, "") in server.seen
+    assert (user, password) in server.seen
 
 
 def test_a_user_name_and_a_password_in_origin_are_the_credentials_and_the_helper_is_not_asked(

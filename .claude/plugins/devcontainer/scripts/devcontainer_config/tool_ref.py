@@ -49,15 +49,18 @@ lacks, while a commit fetches every branch and tag on every resolve. Origin is a
 resolve, which is one `git ls-remote` for a tag or a branch, so a name is never served from a
 remembered answer.
 
-The URL of origin may carry credentials, and a password is never put in an argument of any process
-and never in a message: git is given the URL without it, and for an http or https URL it is
-written to a git credential store file that only this user can read, in a temporary folder that is
-removed when the call ends, and git is told to read that store alone. A user name with no
-password stays in the URL git is given, because git asks the credential helpers of the machine
-for the password of a user it is told, and without the name no helper is asked; that name (a token
-may be given as the user) is kept out of every message, which shows the URL with no user-info. Every
-git call goes through an injected `Runner`, so a case drives the real git against a bare repository
-or stands in for one command.
+The URL of origin may carry credentials, and no part of them that is secret is put in an argument of
+any process or in a message: git is given the URL with no user-info, and for an http or https URL
+the credentials are written to a file that only this user can read, in a temporary folder that is
+removed when the call ends, and git is told the path of that file. A password goes to a git
+credential store file that git is told to read alone. A user name with no password goes to a git
+config file that names it for that host, because git asks the credential helpers of the machine
+for the password of a user it is told, and without the name no helper is asked. Git sends no
+login before it has a password for a user named that way, so a token is given as the password and
+not as the user name. The user name of any other scheme is a login the transport needs, so it
+stays in the URL. Every message shows the URL with no user-info. Every git call goes through an
+injected `Runner`, so a case drives the real git against a bare repository or stands in for one
+command.
 """
 
 from __future__ import annotations
@@ -75,7 +78,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
@@ -161,21 +164,31 @@ def _first_line(text: str) -> str:
 class Remote:
     """Origin's URL split by what may be done with each part of it.
 
-    `url` is what git is given, and holds no password. `display` is what a message says, and holds
-    no user-info at all. `credentials` is the one line of a git credential store that carries the
-    user-info of an http or https URL that has a password, or None; `login` is the user name that
-    stays in `url` for git (a token may be given as the user name), or empty. Both are kept out of
-    the repr so no log shows them.
+    `url` is what git is given, and holds no password; an http or https URL holds no user name
+    either. `display` is what a message says, and holds no user-info at all. `credentials` is the
+    one line of a git credential store that carries the user-info of an http or https URL that has
+    a password, or None. `username_config` is the text of a git config file that names the user
+    of an http or https URL that has a user name and no password, or None. `login` is the user
+    name as the URL spelled it, or empty: it stays in `url` only for a scheme other than http and
+    https. The three are kept out of the repr so no log shows them.
     """
 
     url: str
     display: str
     credentials: str | None = field(default=None, repr=False)
+    username_config: str | None = field(default=None, repr=False)
     login: str = field(default="", repr=False)
 
     def without_login(self, text: str) -> str:
-        """`text`, which git printed, with the user name of `url` taken out of any URL in it."""
-        return text.replace(f"//{self.login}@", "//") if self.login else text
+        """`text`, which git printed, with the user name of origin taken out of any URL in it.
+
+        git names a user in an address as the URL spelled it, or percent-encoded when it asks for
+        the password of a user it was told, so both spellings are taken out.
+        """
+        for name in dict.fromkeys((self.login, quote(unquote(self.login), safe=""))):
+            if name:
+                text = text.replace(f"//{name}@", "//")
+        return text
 
 
 def parse_origin(text: str) -> Remote:
@@ -183,12 +196,15 @@ def parse_origin(text: str) -> Remote:
 
     A path, an scp-like address and a URL with no user-info are used as they are. Surrounding white
     space is dropped, so what `git remote get-url` printed is accepted as it came. A user name with
-    no password, or with an empty one, stays in the URL for every scheme, so that git asks the
-    credential helpers of the machine for the password of that user.
+    no password, or with an empty one, is the login of the URL for a scheme other than http and
+    https and stays in it. For http and https it is taken out of the URL and given to git in a
+    config file (`username_config`), decoded as git decodes it, so that git asks the credential
+    helpers of the machine for the password of that user and the name is in no argument.
 
     Raises:
         ToolRefError: the text is empty, starts with `-` (which git would read as an option), holds
-            a control character or is not a URL that can be read.
+            a control character, is not a URL that can be read, or names an http or https user
+            whose name decodes to a control character or to text that is not UTF-8.
     """
     url = text.strip()
     if not url:
@@ -221,34 +237,86 @@ def parse_origin(text: str) -> Remote:
         return Remote(url, url)
     display = urlunsplit(parts._replace(netloc=host))
     user, _, password = userinfo.partition(":")
-    if parts.scheme in _CREDENTIAL_SCHEMES and password:
+    if parts.scheme not in _CREDENTIAL_SCHEMES:
+        login = f"{user}@{host}" if user else host
+        return Remote(urlunsplit(parts._replace(netloc=login)), display, login=user)
+    if password:
         return Remote(display, display, f"{parts.scheme}://{userinfo}@{host}\n")
-    login = f"{user}@{host}" if user else host
-    return Remote(urlunsplit(parts._replace(netloc=login)), display, login=user)
+    return Remote(
+        display,
+        display,
+        username_config=_username_config(parts.scheme, host, _decoded(user)) if user else None,
+        login=user,
+    )
+
+
+def _decoded(user: str) -> str:
+    """The user name of a URL as git reads it: percent-decoded, and fit to be written to a file.
+
+    Raises:
+        ToolRefError: the name is not UTF-8 text once decoded, or holds a control character.
+    """
+    try:
+        name = unquote(user, errors="strict")
+    except UnicodeDecodeError as error:
+        raise ToolRefError(
+            _message("the URL of origin is not usable: its user name is not valid UTF-8")
+        ) from error
+    if not name.isprintable():
+        raise ToolRefError(
+            _message("the URL of origin is not usable: its user name holds a control character")
+        )
+    return name
+
+
+# A git config file reads these two characters of a quoted name as the start of an escape.
+_CONFIG_ESCAPES = str.maketrans({"\\": "\\\\", '"': '\\"'})
+
+
+def _username_config(scheme: str, host: str, name: str) -> str:
+    """The text of a git config file that makes `name` the user git asks the helpers about for the
+    hosts `scheme://host` names: git reads `credential.<url>.username` when a URL names no user."""
+    section, value = (
+        f"{scheme}://{host}".translate(_CONFIG_ESCAPES),
+        name.translate(_CONFIG_ESCAPES),
+    )
+    return f'[credential "{section}"]\n\tusername = "{value}"\n'
+
+
+@contextmanager
+def _private_file(name: str, text: str) -> Iterator[Path]:
+    """A file called `name` that holds `text`, which this user alone can read, in a folder that
+    only this user can enter and that is removed when the block ends, however it ended."""
+    with tempfile.TemporaryDirectory(prefix="tool-ref-") as folder:
+        path = Path(folder) / name
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _STORE_FILE_MODE)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        yield path
 
 
 @contextmanager
 def _credentials_for(remote: Remote) -> Iterator[tuple[str, ...]]:
     """The `-c` options that make git read the credentials of `remote`, or none when it has none.
 
-    The store file is made readable by this user alone, inside a folder only this user can enter,
-    and the folder is removed when the block ends, whether it ended well or not.
+    What is secret is in a private file and the options carry its path alone, so it is in no
+    argument of any process git starts.
     """
-    if remote.credentials is None:
+    if remote.credentials is not None:
+        with _private_file("credentials", remote.credentials) as store:
+            # The empty value first drops the helpers this machine configures: the store is alone.
+            yield (
+                "-c",
+                "credential.helper=",
+                "-c",
+                f"credential.helper=store --file={shlex.quote(str(store))}",
+            )
+    elif remote.username_config is not None:
+        # The helpers of the machine stay, since the password is theirs to give.
+        with _private_file("username.config", remote.username_config) as config:
+            yield ("-c", f"include.path={config}")
+    else:
         yield ()
-        return
-    with tempfile.TemporaryDirectory(prefix="tool-ref-") as folder:
-        store = Path(folder) / "credentials"
-        descriptor = os.open(store, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _STORE_FILE_MODE)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(remote.credentials)
-        # The empty value first drops the helpers this machine configures, so the store is alone.
-        yield (
-            "-c",
-            "credential.helper=",
-            "-c",
-            f"credential.helper=store --file={shlex.quote(str(store))}",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -345,13 +413,20 @@ class _Git:
         return refs
 
     def ensure_repository(self, object_format: str) -> None:
-        """Make the cache's bare repository, in the object format of origin, if it is missing."""
+        """Make the cache's bare repository, in the object format of origin, if it is missing.
+
+        The folder is private to this user, whatever the umask is.
+        """
         if (self._repository / "HEAD").is_file():
             return
         argv = ["git", "init", "--quiet", "--bare", f"--object-format={object_format}"]
         done = self._call("init", [*argv, str(self._repository)])
         if done.returncode != 0:
             raise _git_failure("init", done)
+        # git makes the folder with the mode the umask leaves, and the next resolve refuses a cache
+        # folder that its group or others may write.
+        with _using(self._repository.parent):
+            self._repository.chmod(_PRIVATE_FOLDER_MODE)
 
     def fetch(self, refspecs: Sequence[str], *, prune: bool = False) -> None:
         """Fetch `refspecs` from origin into the cache repository; `prune` drops what it lost."""

@@ -55,12 +55,10 @@ name and carry no value.
   core can exclude what only a bundle uses, as the ESLint extension that the
   `node` feature adds, and that bundle claims it. A setting that two sources give
   different values is refused naming both and the key, and equal values are one.
-- The `node` bundle. Release 2.0.0 named the bundle of TypeScript and ESLint
-  with a suffix that marked it as an extra of the Node runtime. Every bundle
-  after the four of release 1.0.0 is an extra, so the suffix said nothing, and
-  the bundle is `node`, beside `python`. Both are also names of core features,
-  and a name that is a bundle is read as the bundle, so listing either asks for
-  the bundle and only a core feature that is no bundle is refused as a core name.
+- The `node` bundle holds TypeScript and ESLint, and sits beside `python`. Both
+  are also names of core features, and a name that is a bundle is read as the
+  bundle, so listing either asks for the bundle and only a core feature that is
+  no bundle is refused as a core name.
 - The base is the latest Ubuntu LTS and every version is the latest. The image
   is built from `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag that
   moves to each new LTS, and every feature is at its `latest` tag, with options

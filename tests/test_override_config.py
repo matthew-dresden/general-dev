@@ -708,9 +708,11 @@ def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path
     assert list(features_of(override)) == [*local, *core_features(), *bundle_features("aws")]
 
 
-def test_a_profile_without_bundles_gets_the_four_of_release_1_0_0_and_the_image_it_always_had(
+def test_a_profile_without_bundles_gets_release_1_0_0s_features_as_a_mapping_in_any_order(
     tmp_path: Path,
 ) -> None:
+    """Equal as mappings: the ids and the options of every feature, and not the order of the keys,
+    which differs from the block of release 1.0.0 and which `devcontainer` reads as a set."""
     override = override_of(tmp_path, values=REAL_CONFIG)
 
     features = features_of(override)
@@ -723,6 +725,27 @@ def test_a_profile_without_bundles_gets_the_four_of_release_1_0_0_and_the_image_
     assert not set(features) & set(bundle_features("node-extra")), (
         "node-extra is installed only when a profile lists it"
     )
+
+
+def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_canonical_order(
+    tmp_path: Path,
+) -> None:
+    """The order of the keys is not release 1.0.0's, and nothing reads it, so it is pinned here as
+    what it is: the core in the file's order and then the features of each default bundle, in the
+    order of `BUNDLES`, each bundle's own in the order of its file."""
+    override = override_of(tmp_path, values=REAL_CONFIG)
+
+    expected = [
+        *core_features(),
+        *(
+            feature
+            for name in BUNDLES
+            if name in DEFAULT_BUNDLES
+            for feature in bundle_features(name)
+        ),
+    ]
+
+    assert list(features_of(override)) == expected
 
 
 def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path) -> None:
@@ -925,6 +948,57 @@ def test_a_pinned_tool_ref_is_named_when_its_config_folder_is_before_bundles(
 
     assert "devcontainer--v1.0.0" in stderr, stderr
     assert ", ".join(LEGACY_BUNDLES) in stderr, stderr
+
+
+def _ids_of_the_four() -> dict[str, list[str]]:
+    """The feature ids of each of the four bundles of release 1.0.0, from this checkout's files."""
+    return {name: list(bundle_features(name)) for name in LEGACY_BUNDLES}
+
+
+def test_a_config_folder_with_no_bundles_folder_and_only_the_core_is_refused_naming_the_four(
+    tmp_path: Path,
+) -> None:
+    """The layout from before bundles is told by the absent folder alone, so a folder that lost
+    its `bundles` and holds the core is not one: building it would install none of the four."""
+    config = a_config_folder_before_bundles(tmp_path)
+
+    stderr = refused(tmp_path, base=base_configuration(), CONFIG_DIR=str(config))
+
+    assert f"the container definition in {config} has no bundles folder" in stderr, stderr
+    for name, ids in _ids_of_the_four().items():
+        for feature_id in ids:
+            assert feature_id in stderr, f"the message does not name {feature_id} of {name}"
+    assert "Restore the bundles folder" in stderr, f"and what to do: {stderr!r}"
+
+
+def test_a_config_folder_before_bundles_that_lacks_one_bundles_features_names_only_those(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+    missing = set(bundle_features("terraform"))
+    features = {key: value for key, value in golden_features().items() if key not in missing}
+
+    stderr = refused(tmp_path, base=base_configuration(features=features), CONFIG_DIR=str(config))
+
+    for feature_id in missing:
+        assert feature_id in stderr, stderr
+    for feature_id in set(golden_features()) - missing:
+        assert feature_id not in stderr, f"{feature_id} is there and is named as missing"
+
+
+def test_a_pinned_tool_ref_with_no_bundles_folder_and_only_the_core_is_refused_naming_it(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    stderr = refused(
+        tmp_path,
+        base=base_configuration(),
+        tool_ref="devcontainer--v1.0.0",
+        CONFIG_DIR=str(config),
+    )
+
+    assert "tool_ref 'devcontainer--v1.0.0' has no bundles folder" in stderr, stderr
 
 
 def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> None:

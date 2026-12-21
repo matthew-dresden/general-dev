@@ -127,7 +127,10 @@ def test_a_legacy_bundle_holds_the_entries_release_1_0_0_held_byte_for_byte(name
         )
 
 
-def test_the_core_and_the_four_legacy_bundles_are_the_whole_1_0_0_features_block() -> None:
+def test_the_core_and_the_four_legacy_bundles_are_release_1_0_0s_features_block_as_a_mapping() -> (
+    None
+):
+    """Equal as mappings, so a case that wants the order of the keys says so on its own."""
     legacy: dict[str, object] = {}
     for name in LEGACY_BUNDLES:
         legacy.update(bundle_features(name))

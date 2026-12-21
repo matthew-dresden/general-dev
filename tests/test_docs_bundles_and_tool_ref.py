@@ -25,6 +25,7 @@ The cases read files and run nothing but the code that holds the names.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -304,6 +305,37 @@ def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_give
     assert "40 or 64 lower-case hexadecimal digits" in flat
     assert "`make profile-check`" in flat and "`make build`" in flat, "it passes, then is refused"
     assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
+
+
+def test_the_container_page_says_node_extra_is_the_one_bundle_of_three_features() -> None:
+    sizes = {
+        path.stem: len(json.loads(path.read_text(encoding="utf-8"))["features"])
+        for path in sorted((_ROOT / ".devcontainer/bundles").glob("*.json"))
+    }
+
+    assert [name for name, size in sizes.items() if size != 1] == ["node-extra"]
+    assert sizes["node-extra"] == 3
+    assert "one feature for each bundle but `node-extra`, which is three" in _flat(_CONTAINER_PAGE)
+
+
+def test_the_cache_page_says_a_commit_is_fetched_on_every_resolve() -> None:
+    entry = _item_starting(
+        "docs/environment-files.md", "- An entry is verified every time", "### The tool cache"
+    )
+    flat = collapse(entry)
+
+    assert "is not written again" in flat
+    assert "every branch and tag of origin on every resolve" in flat, "a commit pin fetches"
+    assert "without fetching again" not in flat
+
+
+def test_the_container_page_holds_the_refusals_the_cache_page_does_not() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "a name that is both a tag and a branch on origin" in flat
+    assert "a commit that no branch or tag of origin reaches" in flat
+    assert f"origin has no tag {tool_ref.FLOOR}" in flat
+    assert "says what the resolver checks" not in flat, "the cache page says where, not what"
 
 
 def test_the_profile_reference_says_every_kind_of_ref_is_detached_at_the_resolved_commit() -> None:

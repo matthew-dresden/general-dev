@@ -44,7 +44,8 @@ the first made and verifies it.
 An existing entry is verified on every use against the tree of its commit, file by file (the id of
 the bytes, the permission bits, no file added and none missing, no link). It is built as root, so
 it is checked and not trusted: a difference is an error that names the file and the folder to
-delete. An intact entry is used without fetching or writing anything. Origin is asked on every
+delete. An intact entry is not written again, and a tag or a branch fetches only what the cache
+lacks, while a commit fetches every branch and tag on every resolve. Origin is asked on every
 resolve, which is one `git ls-remote` for a tag or a branch, so a name is never served from a
 remembered answer.
 

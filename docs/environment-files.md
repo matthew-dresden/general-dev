@@ -272,7 +272,11 @@ resolved commit into a cache folder that the build then reads.
   the bytes and the permission bits of every file, no file added and none
   missing, no link. The folder is built as root, so a changed or removed file is
   an error that names the file and the folder to delete, and an entry that is
-  intact is used without fetching again.
+  intact is not written again. What is fetched depends on the ref: for a tag or
+  a branch only what the cache lacks, which is its commit or the first release
+  that reads profiles, and for a commit, which only `DEV=1` allows, every branch
+  and tag of origin on every resolve, since a commit cannot be asked for by name
+  and has to be shown to be reached by one of them.
 - An entry is written to `export/.partial-<commit>/` and renamed when it is
   whole, so it is complete or absent. A partial folder that a crash left is never
   used, and the next export of that commit deletes it.

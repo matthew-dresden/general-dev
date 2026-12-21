@@ -1010,11 +1010,12 @@ What the override holds:
   `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
   `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH
   engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
-- `features` is the core of the base configuration and the profile's
-  [`bundles`](profiles.md#bundles), one feature for each. The CLI reads the
-  override in place of `devcontainer.json` and does not merge the two, so a
-  bundle the profile leaves out is not installed. `containerEnv` also records
-  the selection, as `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
+- `features` is the core of the base configuration and the features of each of
+  the profile's [`bundles`](profiles.md#bundles): one feature for each bundle
+  but `node-extra`, which is three. The CLI reads the override in place of
+  `devcontainer.json` and does not merge the two, so a bundle the profile leaves
+  out is not installed. `containerEnv` also records the selection, as
+  `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
   build. A container built before bundles were recorded, which is one of any
   release before 1.1.0, has neither variable, so it is told from one built with
@@ -1064,9 +1065,13 @@ changes in these ways and no others:
   tool-resolve`, for the ref once per run, with origin on its standard input.
   The call is among the checks, so a build that cannot resolve the ref makes
   nothing, and a rebuild asks before it removes anything and so destroys nothing.
-  A refusal ends the run with exit code 1 and the resolver's own message.
-  [The tool cache](environment-files.md#the-tool-cache) says what the resolver
-  checks and where it keeps the export, which is the folder the build reads.
+  A refusal ends the run with exit code 1 and the resolver's own message. The
+  resolver refuses a ref that origin holds neither as a tag nor as a branch, a
+  commit that no branch or tag of origin reaches, and a name that is both a tag
+  and a branch on origin, since a profile cannot say which one it means.
+  [The tool cache](environment-files.md#the-tool-cache) says where the resolver
+  keeps the export, which is the folder the build reads, and how it keeps it
+  intact.
 - `TOOL_RESOLVE_TIMEOUT`, in seconds, is set in
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
   not finished by then ends the build and the message names the setting. The
@@ -1094,8 +1099,10 @@ changes in these ways and no others:
   a release tag, `devcontainer--v<major>.<minor>.<patch>`, is accepted. With it a
   branch, a commit or a tag of any other name is too. A ref that
   does not contain `devcontainer--v1.0.0`, the first release that reads a
-  profile, is refused either way. An inherited `DEV=1` widens the gate for every
-  build of that shell, so unset it unless you mean it.
+  profile, is refused either way, and so is an origin that holds no tag of that
+  name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged
+  without it. An inherited `DEV=1` widens the gate for every build of that
+  shell, so unset it unless you mean it.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
   image is built from the files of the ref.

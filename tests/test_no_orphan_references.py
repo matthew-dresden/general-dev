@@ -29,9 +29,10 @@ Six scans over what `git ls-files` lists keep that true:
   records is made from it alone;
 - no tracked file says a container was built by release 1.0.0 as the one that records no bundles:
   it is any container built before bundles were recorded, which is every release before 1.1.0;
-- no tracked file names the CLI that `node-extra` dropped: the bundle is TypeScript and ESLint, and
-  the feature, the package, the name and the command of that CLI are gone from every file. They
-  are written in two parts here, so this file is not a hit of itself.
+- no tracked file names the framework whose CLI `node-extra` dropped: the bundle is TypeScript and
+  ESLint, and the framework's name, the feature, the package, the command and the editor extension
+  for its templates that the core listed are gone from every file. They are written in two parts
+  here, so this file is not a hit of itself.
 
 The scans are tested on text planted in them first, so a pass is not a scan that read nothing.
 """
@@ -421,17 +422,17 @@ def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release
 
 
 # ---------------------------------------------------------------------------
-# node-extra is TypeScript and ESLint, and the CLI it once held is not in it
+# node-extra is TypeScript and ESLint, and the framework it once held is in no file
 # ---------------------------------------------------------------------------
 
-# What names the CLI that `node-extra` dropped: its feature, its package, its name and the command
-# it put on the path. The framework and the command are written in two parts, so this file is not
-# a hit of itself. The editor extension for the framework's templates that the core lists is not
-# the CLI, and is not matched.
+# What names the framework whose CLI `node-extra` dropped: its name in any file, the feature, the
+# package, the command it put on the path and the editor extension for its templates that the core
+# listed. The framework and the command are written in two parts, so this file is not a hit of
+# itself.
 _FRAMEWORK = "ang" + "ular"
 _COMMAND = "n" + "g"
-_DROPPED_CLI = re.compile(
-    rf"{_FRAMEWORK}-cli|@{_FRAMEWORK}/cli|{_FRAMEWORK}\s+cli|[`'\"]{_COMMAND}[`'\"]",
+_DROPPED = re.compile(
+    rf"{_FRAMEWORK}|{_COMMAND}-template|[`'\"]{_COMMAND}[`'\"]",
     re.IGNORECASE,
 )
 
@@ -445,35 +446,38 @@ _DROPPED_CLI = re.compile(
         pytest.param(f"the {_FRAMEWORK.capitalize()}\nCLI of the bundle", id="wrapped"),
         pytest.param(f"as `tsc`, `eslint` and `{_COMMAND}`", id="command-in-prose"),
         pytest.param(f'"node-extra": ("tsc", "eslint", "{_COMMAND}")', id="command-in-code"),
+        pytest.param(f'"{_FRAMEWORK.capitalize()}.{_COMMAND}-template",', id="editor-extension"),
+        pytest.param(f"a project built on {_FRAMEWORK.capitalize()}", id="name-alone"),
     ],
 )
-def test_the_scan_finds_a_mention_of_the_dropped_cli(text: str) -> None:
-    assert _DROPPED_CLI.search(collapse(text))
+def test_the_scan_finds_a_mention_of_the_dropped_framework(text: str) -> None:
+    assert _DROPPED.search(collapse(text))
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        pytest.param(f"{_FRAMEWORK.capitalize()}.{_COMMAND}-template", id="the-editor-extension"),
         pytest.param("as `tsc` and `eslint`", id="the-two-commands"),
+        pytest.param('"dbaeumer.vscode-eslint",', id="the-eslint-extension"),
         pytest.param("the string is long enough", id="a-word-that-ends-in-the-command"),
         pytest.param(f"a {_COMMAND}-container tag", id="a-tag-name"),
     ],
 )
-def test_the_scan_leaves_what_is_not_the_dropped_cli(text: str) -> None:
-    assert not _DROPPED_CLI.search(collapse(text))
+def test_the_scan_leaves_what_is_not_the_dropped_framework(text: str) -> None:
+    assert not _DROPPED.search(collapse(text))
 
 
-def test_no_tracked_file_names_the_cli_node_extra_dropped() -> None:
+def test_no_tracked_file_names_the_framework_node_extra_dropped() -> None:
     hits = [
         f"{name}: {match.group(0)}"
         for name, text in _texts()
-        for match in _DROPPED_CLI.finditer(collapse(text))
+        for match in _DROPPED.finditer(collapse(text))
     ]
 
     assert hits == [], (
-        "a file names the CLI that `node-extra` no longer installs: the bundle is TypeScript and "
-        "ESLint, as `tsc` and `eslint`:\n" + "\n".join(hits)
+        "a file names the framework whose CLI `node-extra` no longer installs, and whose editor "
+        "extension the core no longer lists: the bundle is TypeScript and ESLint, as `tsc` and "
+        "`eslint`:\n" + "\n".join(hits)
     )
 
 

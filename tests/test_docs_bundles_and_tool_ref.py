@@ -389,6 +389,14 @@ _ONE_HOME = {
         "`aws`, `azure`, `k8s` and `terraform`",
         {_PROFILES},
     ),
+    "what a profile that leaves the bundles out does not get": (
+        "no Python tool, no TypeScript and no ESLint",
+        {_PROFILES},
+    ),
+    "what a plain devcontainer up installs": (
+        "`devcontainer up` with no override installs neither",
+        {_CONTAINER_PAGE},
+    ),
     "the rule for a config with no bundles folder": (
         "lacks a feature that",
         {_PROFILES},
@@ -555,7 +563,33 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
             (
                 "Nothing pins a feature, `node` included",
                 "each of its two features and each npm package is at `latest`",
-                "pins it with its `tool_ref`",
+                "pins the definition of the container and not the image",
+            ),
+        ),
+        (
+            "the base is the latest Ubuntu LTS",
+            (
+                "`mcr.microsoft.com/devcontainers/base:ubuntu`",
+                "the latest Ubuntu LTS",
+                "latest at build time",
+                "(../devcontainer.md#versions)",
+            ),
+        ),
+        (
+            "npm is the one exception",
+            (
+                "`npmVersion`",
+                "the npm that ships with Node",
+                "to be revisited",
+                "(../devcontainer.md#npm-is-the-one-that-ships-with-node)",
+            ),
+        ),
+        (
+            "a setting stays only if it is read",
+            (
+                "registered with a scope the machine settings honor",
+                "a key the audit calls dead or ineffective",
+                "(../devcontainer.md#audit-of-the-settings)",
             ),
         ),
         (

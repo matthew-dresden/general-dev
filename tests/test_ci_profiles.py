@@ -14,6 +14,8 @@ profile (`docs/profiles.md`):
 - each asks for nothing a runner lacks: one GitHub account to commit as, no secret, no AWS profile,
   no `gh` sign-in and a Claude provider that signs in on its own;
 - no profile the workflow does not use is tracked beside them, so a CI profile is never dead;
+- every bundle is selected by a profile the workflow builds from this checkout, so a bundle added
+  to `gd_kit.profile.bundles` is built by CI or fails here;
 - the profiles the workflow builds on the local engine each prove one kind of image: `ci-local`
   leaves the image to its defaults, so it builds this checkout's own `.devcontainer` with every
   default bundle; `ci-bundles` selects some of the bundles, every one the default lacks among them,
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 from devcontainer_config import repo
@@ -181,6 +184,37 @@ def test_the_workflow_builds_a_profile_pinned_to_the_first_release_with_its_four
         "the profile lists the four bundles of the release it pins, because that layout accepts "
         "no other selection and a later release may move the default"
     )
+
+
+def _unbuilt(bundles: Iterable[str], selections: Iterable[Collection[str]]) -> list[str]:
+    """The bundles that none of `selections` holds, in the order of `bundles`."""
+    built: set[str] = set()
+    for selection in selections:
+        built |= set(selection)
+    return [name for name in bundles if name not in built]
+
+
+def test_every_bundle_is_built_from_this_checkout_by_a_profile_the_workflow_builds() -> None:
+    """A profile that pins a ref builds that release's bundles, so it covers none of this
+    checkout's: only the profiles that pin nothing count."""
+    selections = [_load(name).bundles for name in sorted(_used()) if _load(name).tool_ref is None]
+
+    assert _unbuilt(BUNDLES, selections) == [], (
+        f"these bundles are built by no profile of {WORKFLOW} that builds this checkout: select "
+        f"them in a profile of {PROFILES_RELATIVE}"
+    )
+
+
+def test_a_bundle_no_profile_selects_is_found() -> None:
+    assert _unbuilt(("aws", "gcp", "node"), [("aws",), ("node",)]) == ["gcp"]
+
+
+def test_a_bundle_that_any_one_profile_selects_is_built() -> None:
+    assert _unbuilt(("aws", "gcp"), [("aws", "gcp"), ()]) == []
+
+
+def test_a_profile_that_selects_the_core_only_builds_no_bundle() -> None:
+    assert _unbuilt(("aws", "gcp"), [()]) == ["aws", "gcp"]
 
 
 def test_every_ci_profile_tracked_is_one_the_workflow_builds() -> None:

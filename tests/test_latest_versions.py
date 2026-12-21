@@ -190,6 +190,25 @@ def test_the_page_records_the_npm_exception_once_with_its_evidence_and_says_to_r
     assert "%" not in section, "the section names no percentage"
 
 
+def test_the_page_says_a_tool_ref_pins_the_definition_of_the_container_and_not_its_image() -> None:
+    """A feature at `latest` resolves when the image is built, so a pinned release gives the same
+    files and not the same image, and the page must not say it gives the image."""
+    section = _versions_section()
+
+    assert "pins the definition" in section
+    assert "not the image" in section
+    assert "same image" not in section, "a pinned release does not give the same image again"
+
+
+def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:
+    """A version that a build resolved drifts and nothing guarantees it, so the section that says
+    everything is the latest names none, and only the evidence of the exception names two."""
+    section = _versions_section()
+    before_the_subsections = section.split("\n### ", 1)[0]
+
+    assert re.search(r"\d+\.\d+", before_the_subsections) is None
+
+
 def test_no_document_names_the_codename_base_the_image_was_built_on_before() -> None:
     named = sorted(
         str(path.relative_to(_ROOT))

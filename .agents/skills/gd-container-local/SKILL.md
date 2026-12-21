@@ -125,11 +125,15 @@ absent container is read as a normal, actionable state rather than as a failure:
 
 Whenever a container already exists (stage 2 step 2 resolved one), this skill
 also reports whether the image behind it is stale, that is whether the
-Dockerfile or feature list `.devcontainer/devcontainer.json` names has changed
-since that image was built. No primitive in this repository computes that
-comparison today; this skill reports it as `NOT RUN`, naming that no `rdc_*`
-function of this name exists yet, the same convention `gd-instance-list` and
-`gd-env-doctor` already use for a probe that has no owner. A stale image is never
+Dockerfile, the core features of `.devcontainer/devcontainer.json` or a bundle
+file under `.devcontainer/bundles` has changed since that image was built. No
+primitive in this repository computes that comparison today; this skill reports
+it as `NOT RUN`, naming that no `rdc_*` function of this name exists yet, the
+same convention `gd-instance-list` and `gd-env-doctor` already use for a probe
+that has no owner. A change to the profile's own `bundles` or `tool_ref` is not
+part of that comparison: the container records both, and
+`make profile-diff PROFILE=<name>` prints a difference as needing a rebuild,
+which this skill passes on and never acts on. A stale image is never
 acted on by this skill: rebuilding replaces the container and its volumes, which
 is the destructive path `## Invocation map` never takes, and which the
 confirmation of the `gd-container-lifecycle` skill that Section 4.2's roster

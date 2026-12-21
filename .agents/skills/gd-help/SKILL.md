@@ -49,7 +49,9 @@ invocation map: each family's make targets, beside its members.
     `make rebuild PROFILE=<name>`, `make list-containers`; `PROFILE=<name>`
     selects the container, `ALL=1` takes the fleet forms of `start`, `stop`,
     `restart`, `check` and `clean`, and `make status` and
-    `make list-containers` list every profile
+    `make list-containers` list every profile; a build of a profile that sets
+    `tool_ref` clones origin at that ref, takes `DEV=1` to let the ref be a
+    branch or a commit, and needs the coreutils `timeout` (`gtimeout` on macOS)
 - creds-
   - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
   - Drives: `make creds-init PROFILE=<name>`, `make push-creds PROFILE=<name>`,

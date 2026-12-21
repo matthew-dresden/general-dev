@@ -80,7 +80,11 @@ engine the profile names, and refused otherwise.
     `make reopen PROFILE=<name>`
   - Notes: The same state diagnosis `gd-container-local` performs, on the
     remote context the profile names. A build seeds the profile's volume from
-    origin and ends by pushing what the profile declares.
+    origin and ends by pushing what the profile declares. A profile that sets
+    `tool_ref` is built from that ref of origin on every engine, not from this
+    checkout: the clone is of origin at the ref, the build needs this machine's
+    credential for origin and the coreutils `timeout` (`gtimeout` on macOS), and
+    `DEV=1` lets the ref be a branch or a commit instead of a release tag.
 
 ## Checks
 
@@ -104,6 +108,16 @@ engine the profile names, and refused otherwise.
   - Remedy: State the push the refusal names (`git push -u origin <branch>`),
     wait for the operator, then re-run `make build PROFILE=<name>`; never set
     `FORCE=1` on the operator's behalf, because it builds without those commits.
+- the profile's tool_ref resolves on origin, for a profile that sets one
+  - Prevents: a build from a ref that origin does not have, or from one that
+    moves
+  - Failure message: `tool_ref '<ref>' is not on origin`,
+    `tool_ref '<ref>' is a branch on origin, and a branch moves`, or
+    `Neither timeout nor gtimeout is installed`
+  - Remedy: State the refusal's own text and the command it names, wait for the
+    operator, then re-run `make build PROFILE=<name>`; never set `DEV=1` on the
+    operator's behalf, because it lets a branch or a commit be built, and for a
+    missing timer name the install it prints, `brew install coreutils` on macOS.
 - no unpushed work would be stranded by a rebuild
   - Prevents: a rebuild re-cloning from origin and discarding container-only
     commits

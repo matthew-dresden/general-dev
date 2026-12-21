@@ -175,6 +175,14 @@ missing:
   and prints a provisioning-time warning naming the enable step on a miss,
   because opencode starts an MCP server lazily and a wrapper whose credential
   source is absent would otherwise fail mid-session instead.
+- The `github`, `azure-devops` and `context7` wrappers read their parameters
+  with `aws ssm get-parameter`, so the container needs the [`aws`
+  bundle](profiles.md#bundles) for them. A profile that leaves `bundles` out has
+  it, and one on an EC2 engine is refused without it. In a container built
+  without it the postcreate probe says that the aws CLI is unavailable, and the
+  wrappers have no `aws` to call. The `azure` server signs in with `az login`,
+  which needs the `azure` bundle, and its postcreate notice is given only when
+  `az` is there.
 
 ### The exclusions
 

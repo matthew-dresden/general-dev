@@ -77,6 +77,14 @@ behind is exactly the case where the exit code and the truth disagree.
 - Rebuild in place
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Confirmation: Confirmation, always.
+- Rebuild for a changed selection
+  - What this skill runs: `make rebuild PROFILE=<name>`
+  - Confirmation: Confirmation, always, the same gate as rebuild in place. A
+    change to the profile's `bundles` or `tool_ref` is a reason to rebuild,
+    since a push cannot change what a container was built with, and
+    `make profile-diff PROFILE=<name>` prints it as needing a rebuild. A
+    container built by release 1.0.0 records no bundles and prints
+    `~ bundles (not recorded)`, so its first rebuild records them once.
 - Rebuild from scratch
   - What this skill runs: `make build-no-cache PROFILE=<name>` or
     `make rebuild-no-cache PROFILE=<name>`

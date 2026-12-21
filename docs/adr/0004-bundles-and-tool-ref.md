@@ -144,7 +144,7 @@ name and carry no value.
 - A pinned build on the local engine needs what a remote engine's build needs
   and the coreutils `timeout`, which is `gtimeout` on macOS, since the call that
   resolves the ref is bounded.
-- `node-extra` is pinned by tag and not by digest: each of its three features by
+- `node-extra` is pinned by tag and not by digest: each of its two features by
   the tag of its registry entry, and each npm package by version. The
   `nanolayer` tool those features use and the transitive dependencies of the npm
   packages are not pinned, as the apt-packages feature of release 1.0.0 was not.

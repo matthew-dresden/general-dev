@@ -46,7 +46,7 @@ _LEGACY_COMMANDS: Mapping[str, tuple[str, ...]] = {
     "terraform": ("terraform", "terragrunt", "tflint"),
 }
 _OPT_IN_COMMANDS: Mapping[str, tuple[str, ...]] = {
-    "node-extra": ("tsc", "eslint", "ng"),
+    "node-extra": ("tsc", "eslint"),
 }
 
 LEGACY_BUNDLES: tuple[str, ...] = tuple(sorted(_LEGACY_COMMANDS))

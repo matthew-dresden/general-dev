@@ -259,8 +259,7 @@ the bundles the container gets, each at most once:
 - `azure`: The Azure CLI, `az`.
 - `k8s`: `kubectl` and `helm`.
 - `terraform`: `terraform`, `terragrunt` and `tflint`.
-- `node-extra`: TypeScript, ESLint and the Angular CLI, as `tsc`, `eslint` and
-  `ng`.
+- `node-extra`: TypeScript and ESLint, as `tsc` and `eslint`.
 
 A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
 the four bundles that release `devcontainer--v1.0.0` installed in every
@@ -273,12 +272,6 @@ before `aws` is the same profile as listing `aws` first.
 A name that is no bundle, a name listed twice and the name of a core feature are
 each a problem, and a list with a problem is refused and never read as the
 default.
-
-The Angular CLI of `node-extra` supports only even-numbered Node releases, and
-the core installs Node 25, so `ng` prints a warning about the Node release on
-every run. The bundle probe still passes, since it asks whether `ng` is on the
-path and not whether it is quiet. No release of the Angular CLI supports an
-odd-numbered Node release, so another pin would not remove the warning.
 
 ### `tool_ref`
 
@@ -1138,8 +1131,8 @@ can build.
 - `ci-bundles` is `ci-local` with `"bundles": ["node-extra", "terraform"]`. It
   builds this checkout too, with `terraform`, one of the four default bundles,
   and `node-extra`, which no default holds, so [the bundle probe](#verifying)
-  has the other three to expect absent and has `tsc`, `eslint` and `ng`, the
-  commands of the opt-in bundle, to find in a login shell.
+  has the other three to expect absent and has `tsc` and `eslint`, the commands
+  of the opt-in bundle, to find in a login shell.
 - `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it

@@ -301,8 +301,9 @@ jobs:
   # before the next:
   #   ci-local    leaves the image to its defaults and builds this checkout's own
   #               .devcontainer with every default bundle;
-  #   ci-bundles  selects one bundle, so the verification finds the others
-  #               absent;
+  #   ci-bundles  selects one default bundle and the opt-in node-extra, so the
+  #               verification finds the other default bundles absent and the
+  #               commands of node-extra in a login shell;
   #   ci-pinned   pins the first release that reads profiles, so the build reads
   #               its .devcontainer from origin at that tag and clones origin at
   #               it, and the four bundles of that release are the only ones its
@@ -390,10 +391,11 @@ jobs:
         shell: bash
         run: make clean PROFILE=ci-local CONFIRM=destroy FORCE=1
 
-      # A profile that selects one bundle, built from this checkout like the
-      # first. The verification asks for the commands of every bundle, so it
-      # fails if the bundle is missing and if any other bundle is there.
-      - name: Build the container of the profile that selects one bundle
+      # A profile that selects two bundles, one default and the opt-in
+      # node-extra, built from this checkout like the first. The verification
+      # asks for the commands of every bundle, so it fails if a selected bundle
+      # is missing and if any other bundle is there.
+      - name: Build the container of the profile that selects two bundles
         shell: bash
         run: make build PROFILE=ci-bundles FORCE=1
 

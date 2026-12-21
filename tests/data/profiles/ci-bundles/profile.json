@@ -23,5 +23,5 @@
   "opencode": {
     "providers": []
   },
-  "bundles": ["terraform"]
+  "bundles": ["node-extra", "terraform"]
 }

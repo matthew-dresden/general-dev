@@ -132,6 +132,12 @@ name and `make keybindings` all assume it.
   - Needed by: `make up PROFILE=<name>` and `make reopen PROFILE=<name>`,
     which read the workspace folder with it. A build does not need it.
   - Verify: `jq --version`
+- coreutils, for `timeout`
+  - Install: `brew install coreutils`, which on macOS installs it as `gtimeout`
+  - Needed by: a build of a profile that sets `tool_ref`, which bounds the call
+    that resolves the ref, and `make test` and `make coverage`, which run the
+    tests of that build. Either name satisfies them.
+  - Verify: `timeout --version` or `gtimeout --version`
 
 Two of those need one more step beyond installation:
 

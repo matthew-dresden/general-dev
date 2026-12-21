@@ -435,6 +435,10 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
     support on the machine running the test. The returned text may still
     carry `$(NAME)` Make-variable references; pass it through
     `_resolve_make_refs` before asserting on its rendered content.
+
+    A row too long for one line goes on in the lines that follow it with an empty first column,
+    which the reader sees as the same row, so they are joined to it with the three spaces the row
+    puts between its parts.
     """
     help_body = _help_recipe_body(makefile_text)
     pattern = re.compile(
@@ -443,7 +447,13 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
     )
     match = pattern.search(help_body)
     assert match is not None, f"no PREREQUISITES row found for {label!r} in the help recipe"
-    return match.group(1)
+    continuation = re.compile(r"\t@printf '  %-23s %s\\n' \"\"\s+\"([^\"]*)\"\n")
+    row = match.group(1)
+    position = match.end() + 1
+    while (more := continuation.match(help_body, position)) is not None:
+        row += "   " + more.group(1)
+        position = more.end()
+    return row
 
 
 def _row_tool_names(row: str) -> list[str]:

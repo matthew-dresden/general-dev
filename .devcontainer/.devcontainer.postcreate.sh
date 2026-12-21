@@ -456,8 +456,15 @@ notify_opencode_mcp_credentials() {
   # NAME only (no --with-decryption), so no credential value is ever read,
   # and a failure means the parameter or the SSO session backing it is
   # absent -- the same failure the wrapper itself would hit at first use.
+  # Two things stop the probe, and each has its own remedy: the aws CLI is the aws bundle's, so a
+  # profile that leaves the bundle out has none however AWS_REGION is set, and a build with the
+  # CLI and no region needs the region.
   local mcps=() params=()
-  if container_user_has aws && [ -n "${AWS_REGION:-}" ]; then
+  if ! container_user_has aws; then
+    WARNINGS+=("the github, azure-devops and context7 MCPs' credential sources could not be probed: the aws CLI is not in this container, because the profile does not select the aws bundle. Enable step: add \"aws\" to the \"bundles\" of the profile, then run 'make rebuild PROFILE=<name>'.")
+  elif [ -z "${AWS_REGION:-}" ]; then
+    WARNINGS+=("the github, azure-devops and context7 MCPs' credential sources could not be probed: AWS_REGION is not set in this build. Enable step: set AWS_REGION in shell.env and rebuild.")
+  else
     if [ -n "${SSM_ORG_PREFIX:-}" ]; then
       mcps=("github" "azure-devops")
       params=("${SSM_ORG_PREFIX}/github/github-app/app-id" "${SSM_ORG_PREFIX}/azure-devops/opencode-pat")
@@ -477,8 +484,6 @@ notify_opencode_mcp_credentials() {
         --query Parameter.Name --output text" > /dev/null 2>&1 \
         || WARNINGS+=("the ${mcps[$i]} MCP's credential source is absent: the parameter ${params[$i]} is not readable in ${AWS_REGION} (the read is SSO-gated). Enable step: run 'aws sso login' on the host, then 'make push-creds PROFILE=<name>', and rebuild.")
     done
-  else
-    WARNINGS+=("the github, azure-devops and context7 MCPs' credential sources could not be probed: the aws CLI or AWS_REGION is unavailable in this build. Enable step: set AWS_REGION in shell.env and rebuild.")
   fi
 
   if [ ! -d "${USER_HOME}/.config/gws" ]; then

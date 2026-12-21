@@ -135,7 +135,8 @@ TARGETS                   REQUIREMENTS
   a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
   lint                    uv                                      brew install uv
-  test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+  test                    uv, zsh, jq, timeout   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
+                          jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)   timeout (or gtimeout): brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
 
   Every target checks what it needs and fails with the command that installs it.
 

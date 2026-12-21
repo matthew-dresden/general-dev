@@ -1098,9 +1098,11 @@ can build.
 - `ci-local` runs on the local engine, which on a runner is its own docker. It
   writes neither `bundles` nor `tool_ref`, so it builds this checkout's own
   `.devcontainer` with the default bundles.
-- `ci-bundles` is `ci-local` with `"bundles": ["terraform"]`. It builds this
-  checkout too, with one bundle of the four, so
-  [the bundle probe](#verifying) has the other bundles to expect absent.
+- `ci-bundles` is `ci-local` with `"bundles": ["node-extra", "terraform"]`. It
+  builds this checkout too, with `terraform`, one of the four default bundles,
+  and `node-extra`, which no default holds, so [the bundle probe](#verifying)
+  has the other three to expect absent and has `tsc`, `eslint` and `ng`, the
+  commands of the opt-in bundle, to find in a login shell.
 - `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it
@@ -1156,8 +1158,9 @@ another, before the next profile starts:
 - `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
-  to be absent, and for `ci-pinned` it checks a container built from the 1.0.0
-  content against the verification of this checkout.
+  to be absent and where the commands of `node-extra` are found in a login
+  shell, and for `ci-pinned` it checks a container built from the 1.0.0 content
+  against the verification of this checkout.
 - `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
 

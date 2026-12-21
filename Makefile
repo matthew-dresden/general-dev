@@ -291,11 +291,15 @@ PYTEST ?= uv run --group dev pytest
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
-# can never document or print different remediation for the same tool.
-TEST_PREREQUISITE_TOOLS := uv zsh jq
+# can never document or print different remediation for the same tool. The
+# tests bound the commands they run with `timeout`, which coreutils installs as
+# `gtimeout` where Homebrew leaves the name `timeout` alone, so the guard
+# accepts either.
+TEST_PREREQUISITE_TOOLS := uv zsh jq timeout
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
 TEST_INSTALL_HINT_jq := brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+TEST_INSTALL_HINT_timeout := brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
 # Every linter is handed every file git tracks of its kind, so there is no exclusion
 # list and no path is left out. A clone under repos/, a node_modules tree or any other
 # untracked directory is not part of this repository and is never listed. A shell
@@ -472,10 +476,11 @@ help:
 	@printf '  %-23s %s\n' "container targets"     "docker"
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
 	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, python3          make devcontainer-cli"
-	@printf '  %-23s %s\n' "a pinned tool_ref"     "timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)"
+	@printf '  %-23s %s\n' "a pinned tool_ref"     "timeout or gtimeout                     $(TEST_INSTALL_HINT_timeout)"
 	@printf '  %-23s %s\n' "up and reopen"         "jq                                      $(TEST_INSTALL_HINT_jq)"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
-	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
+	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq, timeout   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)"
+	@printf '  %-23s %s\n' ""                      "jq: $(TEST_INSTALL_HINT_jq)   timeout (or gtimeout): $(TEST_INSTALL_HINT_timeout)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
 	@printf '\n'
 
@@ -1705,10 +1710,12 @@ test:
 	@printf '\033[0;36m[TEST]\033[0m running pytest suite\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
+		case "$$tool" in timeout) command -v gtimeout > /dev/null 2>&1 && continue ;; esac; \
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
 			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
+			timeout) hint="$(TEST_INSTALL_HINT_timeout)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
@@ -1724,10 +1731,12 @@ coverage:
 	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config and gd_kit\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
+		case "$$tool" in timeout) command -v gtimeout > /dev/null 2>&1 && continue ;; esac; \
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
 			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
+			timeout) hint="$(TEST_INSTALL_HINT_timeout)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \

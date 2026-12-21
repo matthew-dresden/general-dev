@@ -84,7 +84,9 @@ Pushing a profile sections.
   - Failure message: `make verify-container PROFILE=<name>` names each item that
     is missing
   - Remedy: Name `gd-profile-apply`, which pushes and verifies; for a single
-    credential that expired, name `gd-creds-doctor`.
+    credential that expired, name `gd-creds-doctor`. An item the verify groups
+    under `only a rebuild applies it` is not this check's: it is the next
+    check's, and a push does not clear it.
 - the container was built with the bundles and the ref the profile selects
   - Prevents: a container that lacks a tool the profile selects, or holds one
     it leaves out, which no push can fix because only a build installs a tool
@@ -92,7 +94,9 @@ Pushing a profile sections.
     `FAIL bundles (not recorded): the container was built before bundles were
     recorded, and only a rebuild records them` for a container built by release
     1.0.0, or a line such as `FAIL no bundle azure: 'az' is in the container
-    and the profile does not select the bundle`
+    and the profile does not select the bundle`, after which the verify prints
+    `For <items>: only a rebuild applies it, then check again:` and `make
+    rebuild PROFILE=<name>`
   - Remedy: Name the finding and `gd-container-lifecycle`, which owns the
     rebuild that records what a container was built with and installs what the
     profile selects. The skill does not read a container that records no

@@ -74,6 +74,9 @@ _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
 _HOSTCREDS_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/hostcreds.py"
 _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
+_PROFILE_PUSH_RELATIVE_PATH = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_push.py"
+)
 _PROFILE_SELECT_RELATIVE_PATH = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_select.py"
 )
@@ -169,14 +172,17 @@ _FLAG_LOCATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 # The build-output lines the runbook's step 11 tells the reader to expect,
-# each with the substring `container.sh` must carry.
-_BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str], ...] = (
+# each with the file that prints it and the substring that file must carry: the push's closing line
+# is the engine's (`profile_push.py`), since which of its two closing lines is true is a fact of
+# what the push found, and the script only runs it.
+_BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str, str], ...] = (
     (
         "profile_pushed",
         "the profile is in the container",
+        _PROFILE_PUSH_RELATIVE_PATH,
         "the profile is in the container",
     ),
-    ("container_is_up", "container is up", "container is up"),
+    ("container_is_up", "container is up", _CONTAINER_SH_RELATIVE_PATH, "container is up"),
 )
 
 # The steps the runbook numbers, in order: the numbered headings must run from
@@ -243,10 +249,6 @@ def _cli_text() -> str:
 
 def _hostcreds_source_text() -> str:
     return _read_repo_text(_HOSTCREDS_RELATIVE_PATH)
-
-
-def _container_sh_text() -> str:
-    return _read_repo_text(_CONTAINER_SH_RELATIVE_PATH)
 
 
 def _section_text(heading: str) -> str:
@@ -708,27 +710,26 @@ def test_expiry_notice_names_the_profile_so_the_command_it_prints_works() -> Non
 
 
 @pytest.mark.parametrize(
-    "claim_id,runbook_needle,container_sh_needle",
+    "claim_id,runbook_needle,source_path,source_needle",
     _BUILD_OUTPUT_CLAIMS,
-    ids=[claim_id for claim_id, _, _ in _BUILD_OUTPUT_CLAIMS],
+    ids=[claim_id for claim_id, _, _, _ in _BUILD_OUTPUT_CLAIMS],
 )
-def test_build_output_claims_quoted_in_the_runbook_appear_in_container_sh(
-    claim_id: str, runbook_needle: str, container_sh_needle: str
+def test_build_output_claims_quoted_in_the_runbook_appear_in_the_source_that_prints_them(
+    claim_id: str, runbook_needle: str, source_path: str, source_needle: str
 ) -> None:
     """Step 11's verify quotes (`the profile is in the container`, `container is up`) print.
 
-    The build's success output lives in `container.sh`, one refactor away
-    from disagreeing with the runbook's step 11 verify line; both sides are
-    read here so the drift fails whichever file moved.
+    The build's success output lives in `container.sh` and in the push's closing line, one
+    refactor away from disagreeing with the runbook's step 11 verify line; both sides are read
+    here so the drift fails whichever file moved.
     """
     section = _section_text_normalized(_BUILD_SECTION_HEADING)
     assert runbook_needle in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_BUILD_SECTION_HEADING!r} section no longer quotes "
         f"the build output {runbook_needle!r} (claim {claim_id!r})."
     )
-    source = _container_sh_text()
-    assert container_sh_needle in source, (
-        f"{_CONTAINER_SH_RELATIVE_PATH} no longer prints {container_sh_needle!r}, which "
+    assert source_needle in _read_repo_text(source_path), (
+        f"{source_path} no longer prints {source_needle!r}, which "
         f"the runbook's step 11 verify line tells the reader to expect (claim {claim_id!r})."
     )
 

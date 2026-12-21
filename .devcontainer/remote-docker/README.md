@@ -567,10 +567,12 @@ What `build` does:
    it does.
 4. Runs `devcontainer up` against it.
 5. Pushes the profile into the container, the same push as
-   `make push-creds PROFILE=<name>`, and ends by saying
-   `the profile is in the container`. A credential that cannot be resolved fails
-   this step and the build exits non-zero, with the container up and the profile
-   not in it.
+   `make push-creds PROFILE=<name>`, and ends with the push's closing line,
+   `the profile is in the container` unless an entry waits for a rebuild
+   ([Entries that need a
+   rebuild](../../docs/profiles.md#entries-that-need-a-rebuild)). A credential
+   that cannot be resolved fails this step and the build exits non-zero, with
+   the container up and the profile not in it.
 
 It refuses to start, before anything is made or removed, when:
 

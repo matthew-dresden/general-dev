@@ -663,6 +663,13 @@ which only a rebuild changes`. A bundle name in the container's record that this
 checkout does not know is read as `(unrecognized)`, since the record is read out
 of the container like every name.
 
+A push ends with one line that says which of two things is true, and exits 0
+for both. When no entry waits for a rebuild it is `the profile is in the
+container`. When some do, it is `the profile's files and credentials are in the
+container, and the entries listed above wait for a rebuild: make rebuild
+PROFILE=<name>`, so the last line of a push is never a claim that the profile
+is in the container while an entry above it says it is not.
+
 The bundles are read in three states, which are different facts:
 
 - A set: `DEVCONTAINER_BUNDLES` lists them, such as `aws,terraform`.
@@ -776,9 +783,16 @@ and no value is ever on its command line.
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
-  fails when any check failed. A `github.com` line of the credential file whose
-  user part is not a GitHub user name fails as `git.accounts (unrecognized)`,
-  since the container holds an account the profile does not declare
+  fails when any check failed. After the count of failed checks it prints what
+  to run, in two groups so that no item is sent to a command that cannot fix
+  it: `For <items>: push the profile again, then check again:` with `make
+  push-creds` and `make verify-container` for what a push writes, and `For
+  <items>: only a rebuild applies it, then check again:` with `make rebuild`
+  and `make verify-container` for a toggle, a bundle, the ref and every
+  bundle probe, a probe that could not be run included. A `github.com` line of
+  the credential file whose user part is not a GitHub user name fails as
+  `git.accounts (unrecognized)`, since the container holds an account the
+  profile does not declare
   ([what a push observes](#pushing-a-profile)). A bundle whose commands are not
   as the profile says fails as `bundle <name>` or `no bundle <name>`
   ([Verifying](#verifying)).

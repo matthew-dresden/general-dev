@@ -2117,11 +2117,16 @@ def _run_profile_push(args: argparse.Namespace) -> int:
     )
     for line in report.lines():
         print(line)
+    print(report.closing(profile.name))
     return 0
 
 
 def _run_profile_verify(args: argparse.Namespace) -> int:
-    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1."""
+    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1.
+
+    After the count of failures it says what to run, one command for the items a push fixes and
+    another for the items only a rebuild does, so the script that runs this adds none of its own.
+    """
     profile, templates, container = _profile_and_container(args)
     report = profile_verify.verify(profile, templates_dir=templates, container=container)
     for line in report.passed_lines():
@@ -2132,6 +2137,8 @@ def _run_profile_verify(args: argparse.Namespace) -> int:
         return 0
     failed = len(report.findings)
     print(f"{failed} {'check' if failed == 1 else 'checks'} failed", file=sys.stderr)
+    for line in report.remedy_lines(profile.name):
+        print(line, file=sys.stderr)
     return 1
 
 

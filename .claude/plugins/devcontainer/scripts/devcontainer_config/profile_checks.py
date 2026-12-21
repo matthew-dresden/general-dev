@@ -125,10 +125,15 @@ _GIT_STORE_SCRIPT = (
 
 @dataclass(frozen=True)
 class Finding:
-    """One thing that is wrong: the item and a sentence that names it, never a value."""
+    """One thing that is wrong: the item and a sentence that names it, never a value.
+
+    `rebuild` is True for an item that a push cannot fix and only a rebuild does: the person is
+    told which command to run from it.
+    """
 
     item: str
     problem: str
+    rebuild: bool = False
 
 
 class Check(Protocol):

@@ -13,12 +13,13 @@ counts it. Nothing here writes to the container.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from gd_kit.profile.model import Profile
 from gd_kit.profile.state import Entry
 
+from devcontainer_config import hostcreds
 from devcontainer_config.profile_checks import Finding, bundle_checks, declared_checks, run_checks
 from devcontainer_config.profile_push import (
     compare,
@@ -51,10 +52,34 @@ class VerifyReport:
     def lines(self) -> tuple[str, ...]:
         return (*self.passed_lines(), *self.failed_lines())
 
+    def remedy_lines(self, profile_name: str) -> tuple[str, ...]:
+        """What to run for the findings, in the two groups their fixes make; none when none failed.
+
+        A push writes what the profile declares and removes what it does not, so it fixes those
+        items. It cannot change the container's environment or what the image holds, so the
+        entries that record how the container was built and the probes of the bundles are fixed by
+        a rebuild and never by a push. Each group says to check again.
+        """
+        again = hostcreds.make_command("verify-container", profile_name)
+        groups = (
+            ("push the profile again", "push-creds", False),
+            ("only a rebuild applies it", "rebuild", True),
+        )
+        lines: list[str] = []
+        for how, target, rebuild in groups:
+            items = [finding.item for finding in self.findings if finding.rebuild is rebuild]
+            if items:
+                lines += [
+                    f"For {', '.join(items)}: {how}, then check again:",
+                    f"  {hostcreds.make_command(target, profile_name)}",
+                    f"  {again}",
+                ]
+        return tuple(lines)
+
 
 def rebuild_finding(entry: Entry) -> Finding:
     """The finding for an entry that only a rebuild applies: its item, and what is wrong."""
-    return Finding(entry.label, rebuild_problem(entry))
+    return Finding(entry.label, rebuild_problem(entry), rebuild=True)
 
 
 def verify(profile: Profile, *, templates_dir: Path, container: ContainerRunner) -> VerifyReport:
@@ -66,8 +91,15 @@ def verify(profile: Profile, *, templates_dir: Path, container: ContainerRunner)
         CollectError: the container cannot be read as a state.
     """
     settings_text = settings_for(profile, templates_dir)
-    passed, findings = run_checks(
-        (*declared_checks(profile, settings_text), *bundle_checks(profile)), container
+    declared_passed, declared_findings = run_checks(
+        declared_checks(profile, settings_text), container
+    )
+    bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
+    passed = (*declared_passed, *bundle_passed)
+    # What is in the image is not what a push writes, so a bundle's finding is a rebuild's.
+    findings = (
+        *declared_findings,
+        *(replace(finding, rebuild=True) for finding in bundle_findings),
     )
     difference = compare(profile, settings_text, container)
     rebuild = rebuild_entries(difference)

@@ -1285,7 +1285,9 @@ rdc_run_profile_command() {
 
 # The last step of a build, and what `up` does for a container that exists: make the container hold
 # what the profile declares (devcontainer_config.profile_push). It names the commands that repeat
-# it when it fails, since a value the keychain does not hold yet is stored with creds-init.
+# it when it fails, since a value the keychain does not hold yet is stored with creds-init. The
+# closing line of a push is the engine's: which of its two lines is true depends on whether an
+# entry waits for a rebuild, which only the push knows, so this prints none of its own.
 rdc_push_profile() {
   rdc_run_profile_command profile-push push-creds \
     || rd_fail "The profile was not pushed into the container" \
@@ -1293,18 +1295,17 @@ rdc_push_profile() {
       "  ${RD_BOLD}$(rdc_make creds-init)${RD_RESET}" \
       "Then push again:" \
       "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
-  rd_ok "the profile is in the container"
 }
 
 # 'make verify-container': check each item the profile declares inside the container, and that it
 # holds nothing the profile does not declare. One PASS line for each item that passed, and a FAIL
-# line naming each item that did not and why, never a value.
+# line naming each item that did not and why, never a value. What to run for the items is the
+# engine's to say and it says it under the count, since a push fixes some items and only a rebuild
+# the others, so this adds no command of its own.
 rdc_verify_container() {
   rdc_run_profile_command profile-verify verify-container \
     || rd_fail "The container does not match the profile" \
-      "Each item that failed is named above. Push the profile again, then check again:" \
-      "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}" \
-      "  ${RD_BOLD}$(rdc_make verify-container)${RD_RESET}" \
+      "Each item that failed is named above, and what to run for it is under the count." \
       "" \
       "What differs, by section and name:" \
       "  ${RD_BOLD}$(rdc_make profile-diff)${RD_RESET}"

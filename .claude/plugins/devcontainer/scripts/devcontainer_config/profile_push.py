@@ -560,6 +560,15 @@ def rebuild_problem(entry: Entry) -> str:
     return REBUILD_UNRECORDED if entry.unrecorded else REBUILD_DIFFERS
 
 
+# The last line of a push, which says which of two things is true. The first is the line the
+# documents quote as what a build ends with.
+CLOSING_COMPLETE = "the profile is in the container"
+CLOSING_WAITING = (
+    "the profile's files and credentials are in the container, and the entries listed above wait "
+    "for a rebuild: {rebuild}"
+)
+
+
 def compare(profile: Profile, settings_text: str, container: ContainerRunner) -> Diff:
     """What a push of `profile` would add to, change in and remove from `container`.
 
@@ -652,6 +661,16 @@ class PushReport:
             *(f"removed {item}" for item in self.removed),
             *(f"{entry.label}: {rebuild_problem(entry)}" for entry in self.rebuild),
         )
+
+    def closing(self, profile_name: str) -> str:
+        """The last line of a push: what is in the container, and what still waits for a rebuild.
+
+        A push that leaves entries for a rebuild cannot say the profile is in the container, since
+        the lines above it say some of it is not, so it says what is in and what waits.
+        """
+        if not self.rebuild:
+            return CLOSING_COMPLETE
+        return CLOSING_WAITING.format(rebuild=hostcreds.make_command("rebuild", profile_name))
 
 
 def push(

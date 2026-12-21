@@ -1035,9 +1035,11 @@ the container would not contain the config that built it. A profile that pins a
 refusal.
 
 The build ends at the profile push step, which puts the profile's credentials
-in the container (see the Secrets model section below) and prints `the profile
-is in the container`. A credential that fails to resolve fails that step, so the
-build exits non-zero with the container up and the profile not in it.
+in the container (see the Secrets model section below) and ends with the push's
+closing line, `the profile is in the container` unless an entry waits for a
+rebuild ([Entries that need a rebuild](profiles.md#entries-that-need-a-rebuild)).
+A credential that fails to resolve fails that step, so the build exits non-zero
+with the container up and the profile not in it.
 
 - Fix the credential (`make creds-init PROFILE=<name>` stores what is missing),
   and run `make push-creds PROFILE=<name>`; no rebuild is needed.

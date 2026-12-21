@@ -53,15 +53,21 @@ the push step.
     machine. Run only after the operator has seen the preview, and only once
     the profile is saved: it refuses a profile folder with uncommitted
     changes or unpushed commits, which `profile-validate` and `profile-diff`
-    do not.
+    do not. It ends with `the profile is in the container` when nothing waits
+    for a rebuild, and otherwise with a line that says the files and
+    credentials are in and the entries listed above it wait for a rebuild.
 - Verify
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Read-only. Checks each item inside the container and names each
     failure, never a value. It also probes the commands of every bundle in the
     container user's login shell, and a toggle, a bundle or the ref that only a
-    rebuild applies is a failure that says so. A `PASS` proves files, modes,
-    text and git's answers, not that a shell exports a secret or that an AWS
-    session is unexpired (`docs/profiles.md`, Verifying).
+    rebuild applies is a failure that says so. After the count of failures it
+    names, for each group of items, the command that fixes them, with the
+    profile: `make push-creds PROFILE=<name>` for what a push writes and `make
+    rebuild PROFILE=<name>` for a toggle, a bundle, the ref and a bundle's
+    commands, followed by this check again. A `PASS` proves files, modes, text
+    and git's answers, not that a shell exports a secret or that an AWS session
+    is unexpired (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Notes: Only when a runtime change needs it, such as an opencode toggle, a
@@ -97,9 +103,15 @@ the push step.
 - the container holds what the profile declares after the push
   - Prevents: reporting an applied profile while an item did not arrive
   - Failure message: `make verify-container PROFILE=<name>` names each item that
-    is not in the container, never its value
-  - Remedy: Re-run `make push-creds PROFILE=<name>` once; if the same item
-    fails again, hand the finding to `gd-creds-doctor` and stop.
+    is not in the container, never its value, and under the count prints
+    `For <items>: push the profile again, then check again:` or `For <items>:
+    only a rebuild applies it, then check again:` with the commands
+  - Remedy: For the push group, re-run `make push-creds PROFILE=<name>` once; if
+    the same item fails again, hand the finding to `gd-creds-doctor` and stop.
+    For the rebuild group (a `FAIL bundle` line, `FAIL tool ref`, an opencode
+    toggle, `bundles (not recorded)`), do not push again, since a push cannot
+    change it: name `gd-container-lifecycle` for the rebuild, as the check below
+    does.
 - a change that only a rebuild applies is not reported as applied
   - Prevents: an opencode toggle, a bundle or a ref that the profile sets and
     the running container does not yet have

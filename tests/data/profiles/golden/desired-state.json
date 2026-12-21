@@ -12,6 +12,8 @@
     "OPENROUTER_ENABLED": "0",
     "ZAI_ENABLED": "1"
   },
+  "bundles": ["aws", "azure", "k8s", "terraform"],
+  "tool": {},
   "files": [
     ".aws/config",
     ".config/gh/hosts.yml",

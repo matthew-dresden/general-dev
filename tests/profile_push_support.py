@@ -12,6 +12,14 @@ which `FakeGitHub` records and `FakeMac.token_is_valid` reads, and either way th
 credentials leave `~/.git-credentials`. Every call is recorded with its argv, its stdin, its
 stdout and its exit status.
 
+The commands of the bundles are stand-ins too, and they are kept apart on purpose. `login_commands`
+are installed where a login shell finds them: the folder `login-bin`, which is the whole PATH of the
+stand-in login shell (`getent passwd` names it as the container user's shell, as it does in a real
+container). `exec_commands` are installed where a plain `docker exec` finds them and a login shell
+does not, which is where the global npm tools sit when the node feature's PATH is not set for an
+exec. The PATH of the stand-in login shell is `login-bin` alone, so a bundle's command is absent to
+the probe unless a case installs it, whatever the machine running the suite carries.
+
 `FakeMac` answers the four commands that run on the Mac: `git credential fill`, `gh auth token`,
 `security find-generic-password` and `aws configure export-credentials`. Each answer is a
 sentinel, a value generated for the run, so a test can plant a value and then ask where it
@@ -43,6 +51,7 @@ from typing import Protocol
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile import Profile
+from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES_ENV, DEFAULT_BUNDLES, TOOL_REF_ENV
 from profile_support import TEMPLATES, changed, fixture_document, profile_module
 
 _TIMEOUT_ENV_VAR = "PROFILE_PUSH_TEST_TIMEOUT_SECONDS"
@@ -159,6 +168,28 @@ else:
     sys.exit("gh stub: unsupported command")
 '''
 
+# `getent passwd <user>` as the container answers it: the user's line, whose last field is the
+# login shell, here the stand-in below.
+_GETENT_STUB = """#!/bin/sh
+[ "$1" = passwd ] || exit 2
+printf '%s:x:1000:1000::/home/%s:@SHELL@\\n' "$2" "$2"
+"""
+
+# A login shell: given `-lc` and a script, as every shell is, it runs the script with the PATH a
+# login sets up, which here is the folder of the commands installed for a login shell. A login
+# prints what the profile scripts print (a message of the day, a notice), which LOGIN_BANNER is.
+_LOGIN_SHELL_STUB = """#!/bin/sh
+[ "$1" = -lc ] || { echo "login shell stand-in: expected -lc" >&2; exit 2; }
+script=$2
+shift 2
+[ -z "$LOGIN_BANNER" ] || printf '%s\\n' "$LOGIN_BANNER"
+PATH=@LOGIN_BIN@
+export PATH
+exec /bin/sh -c "$script" "$@"
+"""
+
+_COMMAND_STUB = "#!/bin/sh\nexit 0\n"
+
 
 class Finding(Protocol):
     @property
@@ -178,7 +209,7 @@ class PushReported(Protocol):
     def removed(self) -> tuple[str, ...]: ...
 
     @property
-    def rebuild(self) -> tuple[str, ...]: ...
+    def rebuild(self) -> Sequence[object]: ...
 
     def lines(self) -> tuple[str, ...]: ...
 
@@ -354,6 +385,9 @@ class FakeContainer:
     environment: Mapping[str, str] = field(default_factory=dict)
     umask: str = "022"
     gh_unknown_flags: tuple[str, ...] = ()
+    login_commands: Sequence[str] = ()
+    exec_commands: Sequence[str] = ()
+    login_banner: str = ""
     calls: list[ContainerCall] = field(default_factory=list)
     github: FakeGitHub = field(init=False)
 
@@ -367,6 +401,26 @@ class FakeContainer:
         (self.root / "gh-tokens.json").write_text(
             json.dumps(dict(self.gh_tokens)), encoding="utf-8"
         )
+        self.login_bin.mkdir(exist_ok=True)
+        login_shell = self.root / "bin" / "login-shell"
+        self._install("getent", _GETENT_STUB.replace("@SHELL@", str(login_shell)))
+        self._install(
+            login_shell.name, _LOGIN_SHELL_STUB.replace("@LOGIN_BIN@", str(self.login_bin))
+        )
+        for name in self.exec_commands:
+            self._install(name, _COMMAND_STUB)
+        for name in self.login_commands:
+            self._install(name, _COMMAND_STUB, folder=self.login_bin)
+
+    def _install(self, name: str, text: str, *, folder: Path | None = None) -> None:
+        """An executable `name` holding `text`, in `folder` or else in the exec PATH's `bin`."""
+        target = (self.root / "bin" if folder is None else folder) / name
+        target.write_text(text, encoding="utf-8")
+        target.chmod(stat.S_IRWXU)
+
+    @property
+    def login_bin(self) -> Path:
+        return self.root / "login-bin"
 
     @property
     def home(self) -> Path:
@@ -390,6 +444,7 @@ class FakeContainer:
             "GH_STUB_TOKENS": str(self.root / "gh-tokens.json"),
             "GH_STUB_GITHUB": str(self.github.path),
             "GH_STUB_UNKNOWN_FLAGS": ",".join(self.gh_unknown_flags),
+            "LOGIN_BANNER": self.login_banner,
             **self.environment,
         }
 
@@ -476,14 +531,40 @@ def a_mac(
     return mac, values
 
 
+def recorded(bundles: Sequence[str] = DEFAULT_BUNDLES, tool_ref: str = "") -> dict[str, str]:
+    """The two variables a build records in the container's environment, as the override writes
+    them: the canonical comma list of the bundles, present and empty for none, and the profile's
+    ref text, empty when it has none."""
+    return {BUNDLES_ENV: ",".join(bundles), TOOL_REF_ENV: tool_ref}
+
+
+def commands_of(bundles: Sequence[str]) -> tuple[str, ...]:
+    """The commands the bundles put on the path, in the order `BUNDLE_COMMANDS` lists them."""
+    return tuple(command for name in bundles for command in BUNDLE_COMMANDS[name])
+
+
 def a_container(
     root: Path,
     values: Mapping[str, str],
     *,
     environment: Mapping[str, str] | None = None,
     umask: str = "022",
+    bundles: Sequence[str] | None = DEFAULT_BUNDLES,
+    tool_ref: str = "",
+    installed: Sequence[str] | None = None,
+    exec_only: Sequence[str] = (),
+    login_banner: str = "",
 ) -> FakeContainer:
-    """A container that knows the tokens `a_mac` answers with, and runs under `umask`."""
+    """A container that knows the tokens `a_mac` answers with, and runs under `umask`.
+
+    It is built with `bundles` and `tool_ref`, which it records in its environment beside the
+    opencode toggles (`environment` replaces the toggles and never the record), and the commands of
+    the bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
+    a case says otherwise, so the container holds what it recorded. `bundles=None` is a container
+    built before the record existed: it records nothing, and `installed` has to say what it holds.
+    The commands of the bundles in `exec_only` are on the PATH of a plain exec and not on the login
+    shell's, and a login that prints `login_banner` before it runs what it was given.
+    """
     prefix = "gh-"
     tokens = {
         value: key.removeprefix(prefix) for key, value in values.items() if key.startswith(prefix)
@@ -491,7 +572,17 @@ def a_container(
     toggles = (
         {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"} if environment is None else environment
     )
-    return FakeContainer(root, gh_tokens=tokens, environment=toggles, umask=umask)
+    record = {} if bundles is None else recorded(bundles, tool_ref)
+    held = (bundles or ()) if installed is None else installed
+    return FakeContainer(
+        root,
+        gh_tokens=tokens,
+        environment={**toggles, **record},
+        umask=umask,
+        login_commands=commands_of(held),
+        exec_commands=commands_of(exec_only),
+        login_banner=login_banner,
+    )
 
 
 def push_profile(

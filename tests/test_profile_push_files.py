@@ -21,6 +21,7 @@ from profile_push_support import (
     module,
     profile_of,
     push_profile,
+    recorded,
     verify_profile,
 )
 from profile_support import golden, profile_module
@@ -60,7 +61,7 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
         (("opencode", "providers"), []),
         _NO_AWS,
     )
-    container.environment = {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
+    container.environment = {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0", **recorded()}
     report = push_profile(kept, container, mac)
 
     assert sorted(entry.name for entry in container.path(_STORE).iterdir()) == [
@@ -147,7 +148,7 @@ def test_an_opencode_toggle_that_differs_from_the_container_is_reported_as_needi
 
     assert report.rebuild == ("ZAI_ENABLED",)
     assert any("ZAI_ENABLED" in line and "rebuild" in line for line in report.lines())
-    assert container.environment == {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
+    assert container.environment == {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0", **recorded()}
     written = "".join(call.stdin or "" for call in container.calls)
     assert "ZAI_ENABLED" not in written, "a push never writes a toggle"
     found = verify_profile(profile, container).findings

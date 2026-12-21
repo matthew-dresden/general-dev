@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config.repo import find_root
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from gitfixtures import run_cli
 from profile_push_support import Edit, FakeContainer, FakeMac, a_container, a_mac
 from profile_support import changed, fixture_document, write_profile
@@ -95,10 +96,26 @@ class Machines:
         return list(self.values.values())
 
 
-def machines(tmp_path: Path, *, environment: Mapping[str, str] | None = None) -> Machines:
-    """The fixture profile's Mac, and an empty container that knows the tokens the Mac answers."""
+def machines(
+    tmp_path: Path,
+    *,
+    environment: Mapping[str, str] | None = None,
+    bundles: Sequence[str] | None = DEFAULT_BUNDLES,
+    installed: Sequence[str] | None = None,
+) -> Machines:
+    """The fixture profile's Mac, and an empty container that knows the tokens the Mac answers.
+
+    The container records `bundles` (none at all for a container built before the record existed)
+    and holds the commands of the bundles it records, unless `installed` names others.
+    """
     mac, values = a_mac(keychain_project=PROJECT)
-    container = a_container(tmp_path / "container", values, environment=environment)
+    container = a_container(
+        tmp_path / "container",
+        values,
+        environment=environment,
+        bundles=bundles,
+        installed=installed,
+    )
     return Machines(Wire(container, mac), container, mac, values)
 
 

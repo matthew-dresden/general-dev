@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 
 import pytest
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from profile_push_support import sentinel
 from push_wire_support import (
     CONTAINER_ID,
@@ -96,6 +97,56 @@ def test_a_push_writes_what_the_profile_declares_and_prints_names_only(
     assert world.values["keychain-token"] in world.container.read(TOKEN_FRAGMENT)
     assert world.values["git-work-user"] in world.container.read(".git-credentials")
     _no_value_anywhere(world, out, err)
+
+
+def test_a_push_that_leaves_nothing_for_a_rebuild_ends_by_saying_the_profile_is_in_the_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path)
+
+    code, out, err = run_profile_command(
+        monkeypatch, capsys, world.wire, PUSH, profile_file=profile_on_disk(tmp_path)
+    )
+
+    assert code == 0, err
+    assert out.splitlines()[-1] == "the profile is in the container"
+    assert out.count("the profile is in the container") == 1
+
+
+def test_a_push_that_reports_entries_for_a_rebuild_says_so_in_its_last_line_and_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"})
+
+    code, out, err = run_profile_command(
+        monkeypatch, capsys, world.wire, PUSH, profile_file=profile_on_disk(tmp_path)
+    )
+
+    assert code == 0, err
+    lines = out.splitlines()
+    assert (
+        "opencode ZAI_ENABLED: differs from the container's environment, "
+        "which only a rebuild changes"
+    ) in lines
+    assert lines[-1] == (
+        "the profile's files and credentials are in the container, and the entries listed above "
+        "wait for a rebuild: make rebuild PROFILE=demo"
+    )
+    assert "the profile is in the container" not in out
+
+
+def test_a_push_that_fails_prints_no_closing_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path)
+    world.mac.keychain.clear()
+
+    code, out, err = run_profile_command(
+        monkeypatch, capsys, world.wire, PUSH, profile_file=profile_on_disk(tmp_path)
+    )
+
+    assert code == 1
+    assert "in the container" not in out + err
 
 
 def test_a_value_reaches_the_container_on_the_standard_input_of_the_one_write_that_carries_it(
@@ -249,6 +300,113 @@ def test_verify_names_each_failed_item_and_never_a_value(
     assert "FAIL" not in out, "a failure is on standard error, where a script looks for it"
     assert leftover not in out + err
     _no_value_anywhere(world, out, err)
+
+
+def _after_the_count(err: str) -> list[str]:
+    """The lines of standard error after the line that counts the failed checks."""
+    lines = err.splitlines()
+    counts = [n for n, line in enumerate(lines) if re.fullmatch(r"\d+ checks? failed", line)]
+    assert len(counts) == 1, lines
+    return lines[counts[0] + 1 :]
+
+
+def test_verify_says_a_push_fixes_what_a_push_writes_and_a_rebuild_what_it_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path)
+    profile = profile_on_disk(tmp_path)
+    _pushed(world, profile, monkeypatch, capsys)
+    world.container.path(TOKEN_FRAGMENT).chmod(0o644)
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    assert _after_the_count(err) == [
+        "For secret EXAMPLE_API_TOKEN: push the profile again, then check again:",
+        "  make push-creds PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+    ]
+
+
+def test_verify_says_a_rebuild_fixes_a_bundle_the_container_lacks_and_a_push_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path, installed=())
+    profile = profile_on_disk(tmp_path)
+    _pushed(world, profile, monkeypatch, capsys)
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    failed = [line for line in err.splitlines() if line.startswith("FAIL bundle ")]
+    assert failed, err
+    items = ", ".join(line.removeprefix("FAIL ").partition(":")[0] for line in failed)
+    assert _after_the_count(err) == [
+        f"For {items}: only a rebuild applies it, then check again:",
+        "  make rebuild PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+    ]
+    assert "make push-creds" not in err, "a push cannot put a command in the image"
+
+
+def test_verify_names_both_remedies_when_both_kinds_of_item_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"})
+    profile = profile_on_disk(tmp_path)
+    _pushed(world, profile, monkeypatch, capsys)
+    world.container.path(".aws/config").unlink()
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    assert _after_the_count(err) == [
+        "For aws config: push the profile again, then check again:",
+        "  make push-creds PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+        "For opencode ZAI_ENABLED: only a rebuild applies it, then check again:",
+        "  make rebuild PROFILE=demo",
+        "  make verify-container PROFILE=demo",
+    ]
+
+
+def test_verify_names_a_rebuild_for_a_container_that_records_no_bundles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A container built by release 1.0.0 records no bundles, which only a rebuild records.
+    world = machines(tmp_path, bundles=None, installed=DEFAULT_BUNDLES)
+    profile = profile_on_disk(tmp_path)
+    _pushed(world, profile, monkeypatch, capsys)
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 1
+    assert "For bundles (not recorded): only a rebuild applies it, then check again:" in (
+        _after_the_count(err)
+    )
+
+
+def test_verify_that_passes_prints_no_remedy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = machines(tmp_path)
+    profile = profile_on_disk(tmp_path)
+    _pushed(world, profile, monkeypatch, capsys)
+
+    code, _, err = run_profile_command(
+        monkeypatch, capsys, world.wire, VERIFY, profile_file=profile
+    )
+
+    assert code == 0
+    assert err == ""
 
 
 def test_verify_rechecks_the_include_stanza_after_something_else_wrote_gitconfig(

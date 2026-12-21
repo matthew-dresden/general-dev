@@ -91,6 +91,21 @@ def test_push_creds_pushes_the_profile_into_the_selected_container(tmp_path: Pat
     assert build.python.calls("creds-init") == [], "a push does not ask for a value"
 
 
+def test_push_creds_says_what_the_push_said_and_adds_no_closing_line_of_its_own(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_running_container(build)
+    closing = "the closing line the push chose"
+    build.python.answer("profile-push", stdout=f"wrote secret EXAMPLE_API_TOKEN\n{closing}\n")
+
+    done = build.make("push-creds")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.rstrip().splitlines()[-2:] == ["wrote secret EXAMPLE_API_TOKEN", closing]
+    assert "the profile is in the container" not in done.stdout
+
+
 def test_push_creds_names_the_remedies_when_the_push_fails(tmp_path: Path) -> None:
     build = Build(tmp_path)
     a_running_container(build)
@@ -175,7 +190,34 @@ def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
     assert done.returncode != 0
     assert "FAIL secret EXAMPLE_API_TOKEN: is missing" in done.stderr
     assert "FAIL git include stanza: is missing" in done.stderr
-    assert f"make push-creds PROFILE={PROFILE}" in done.stderr, "the remedy is named"
+    assert "named above" in done.stderr, "the footer sends the reader to the lines above it"
+    assert f"make profile-diff PROFILE={PROFILE}" in done.stderr
+    assert "make push-creds" not in done.stderr, (
+        "which command fixes an item is the engine's to say, so the script names none of its own"
+    )
+    assert "make rebuild" not in done.stderr
+
+
+def test_verify_container_prints_the_remedy_the_engine_printed_and_adds_none(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_running_container(build)
+    remedy = (
+        "For bundle aws: only a rebuild applies it, then check again:\n"
+        f"  make rebuild PROFILE={PROFILE}\n"
+    )
+    build.python.answer(
+        "profile-verify",
+        returncode=1,
+        stderr=f"FAIL bundle aws: 'aws' is not in the container\n1 check failed\n{remedy}",
+    )
+
+    done = build.make("verify-container")
+
+    assert done.returncode != 0
+    assert remedy in done.stderr, "the engine's own words reach the person unchanged"
+    assert f"make push-creds PROFILE={PROFILE}" not in done.stderr
 
 
 def test_verify_container_without_a_container_says_so_and_checks_nothing(tmp_path: Path) -> None:

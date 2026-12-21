@@ -18,7 +18,8 @@ import shutil
 import stat
 import subprocess
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -795,27 +796,38 @@ def test_the_password_in_an_https_origin_is_in_no_message_and_no_argument(cache:
         assert len(options) == 2
 
 
-def test_a_token_as_the_user_name_is_in_no_message_even_when_git_quotes_the_url(
+def test_a_token_as_the_user_name_is_in_no_argument_and_no_message_even_when_git_quotes_it(
     cache: Path,
 ) -> None:
-    """A stand-in git answers with the URL it was given, which git does for some failures."""
+    """A stand-in git answers as git does when it has no way to read the password of the user it
+    was told: with the user name in the address it names."""
     token = secret_text()
     port = unused_port()
     url = f"https://{token}@127.0.0.1:{port}/repo.git"
+    configs: list[str] = []
 
     def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        given = next(word for word in argv if word.startswith("https://"))
-        assert token in given, "git is given the user name, which lets it ask for a password"
-        stderr = f"fatal: unable to access '{given}/': Could not resolve host\n"
+        assert all(token not in word for word in argv), "a user name that is a token is no argument"
+        configs.extend(
+            Path(word.removeprefix("include.path=")).read_text(encoding="utf-8")
+            for word in argv
+            if word.startswith("include.path=")
+        )
+        stderr = (
+            f"fatal: could not read Password for 'https://{token}@127.0.0.1:{port}': "
+            "terminal prompts disabled\n"
+        )
         return subprocess.CompletedProcess(argv, 128, "", stderr)
 
     message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
+    assert configs, "git is told the user name by a file, which lets it ask for the password"
+    assert all(token in text for text in configs)
     assert token not in message
     assert message == (
         f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): "
-        f"fatal: unable to access 'https://127.0.0.1:{port}/repo.git/': Could not resolve host\n"
-        f"{ORIGIN_REMEDY}"
+        f"fatal: could not read Password for 'https://127.0.0.1:{port}': "
+        f"terminal prompts disabled\n{ORIGIN_REMEDY}"
     )
 
 
@@ -900,35 +912,48 @@ def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_sec
 
 
 @pytest.mark.parametrize(
-    ("text", "git_url"),
+    ("text", "context", "written"),
     [
-        (
-            "http://{secret}@github.com:8080/owner/repo.git",
-            "http://{secret}@github.com:8080/owner/repo.git",
-        ),
-        (
-            "https://azuser@dev.azure.com/org/project/_git/repo",
-            "https://azuser@dev.azure.com/org/project/_git/repo",
-        ),
-        (
-            "https://azuser:@dev.azure.com/org/project/_git/repo",
-            "https://azuser@dev.azure.com/org/project/_git/repo",
-        ),
+        ("http://{secret}@github.com:8080/owner/repo.git", "http://github.com:8080", "{secret}"),
+        ("https://azuser@dev.azure.com/org/project/_git/repo", "https://dev.azure.com", "azuser"),
+        ("https://azuser:@dev.azure.com/org/project/_git/repo", "https://dev.azure.com", "azuser"),
+        ("https://first%20last%40example.com@host/repo", "https://host", "first last@example.com"),
+        ("https://a%22b%5Cc@host/repo", "https://host", 'a\\"b\\\\c'),
     ],
-    ids=["a token as the user name", "a user name", "a user name and an empty password"],
+    ids=[
+        "a token as the user name",
+        "a user name",
+        "a user name and an empty password",
+        "a user name that is percent-encoded",
+        "a quote and a backslash in the user name",
+    ],
 )
-def test_a_user_name_with_no_password_stays_in_the_url_git_is_given_and_is_never_shown(
-    text: str, git_url: str
+def test_a_user_name_with_no_password_is_in_no_url_and_is_given_to_git_by_a_config_file(
+    text: str, context: str, written: str
 ) -> None:
     secret = secret_text()
     fill = {"secret": secret}
 
     origin = tool_ref_module().parse_origin(text.format(**fill))
 
-    assert origin.url == git_url.format(**fill), "git needs the user name to ask for a password"
+    assert origin.url == origin.display, "git is given the address with no user-info at all"
+    assert "@" not in origin.url
+    assert secret not in origin.url
     assert origin.credentials is None, "there is no password to put in a store"
-    assert "@" not in origin.display, "a message shows the URL with no user-info at all"
-    assert secret not in origin.display
+    assert origin.username_config == (
+        f'[credential "{context}"]\n\tusername = "{written.format(**fill)}"\n'
+    ), "the user name is what git reads for the host, decoded and quoted"
+
+
+def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it() -> None:
+    secret = secret_text()
+    origin = tool_ref_module().parse_origin(f"https://{secret}%2dx%40y@github.com/owner/repo.git")
+    printed = (
+        f"fatal: could not read Password for 'https://{secret}-x%40y@github.com': "
+        "terminal prompts disabled"
+    )
+
+    assert secret not in origin.without_login(printed)
 
 
 @pytest.mark.parametrize(
@@ -942,6 +967,10 @@ def test_a_user_name_with_no_password_stays_in_the_url_git_is_given_and_is_never
             "it starts with '-', which git would read as an option",
         ),
         ("/one\n/two", "ERROR: the URL of origin is not usable: it holds a control character"),
+        (
+            "https://one%0atwo@github.com/owner/repo.git",
+            "ERROR: the URL of origin is not usable: its user name holds a control character",
+        ),
         (
             "http://[::1",
             "ERROR: the URL of origin is not usable: it is not a URL that can be read",
@@ -1034,18 +1063,32 @@ def writable_by_others(folder: Path, mode: int) -> str:
     )
 
 
-def test_a_cache_folder_a_build_makes_is_private_whatever_the_umask(
-    origin: Origin, cache: Path
-) -> None:
-    fresh = cache / "parent" / "tool-cache"
-    previous = os.umask(0o002)
+@contextmanager
+def umask_of(mask: int) -> Iterator[None]:
+    """Run the block with the process umask set to `mask`, and put the old one back."""
+    previous = os.umask(mask)
     try:
-        resolve(origin.url, FLOOR, fresh)
+        yield
     finally:
         os.umask(previous)
 
-    assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
-    assert stat.S_IMODE((fresh / "export").stat().st_mode) == 0o700
+
+@pytest.mark.parametrize("mask", [0o002, 0o000, 0o022], ids=oct)
+def test_a_cache_folder_a_build_makes_is_private_whatever_the_umask(
+    origin: Origin, cache: Path, mask: int
+) -> None:
+    fresh = cache / "parent" / "tool-cache"
+
+    with umask_of(mask):
+        resolve(origin.url, FLOOR, fresh)
+
+    for folder in (fresh, fresh / "export", fresh / "origin.git"):
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700, folder.name
+    with umask_of(mask):
+        again = resolve(
+            origin.url, FLOOR, fresh
+        )  # the folders the first build made are not refused
+    assert again.kind == "tag"
 
 
 @pytest.mark.parametrize("mode", [0o770, 0o775, 0o757, 0o777], ids=oct)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from gd_kit.runner import Runner, subprocess_runner
@@ -91,6 +92,51 @@ def test_a_token_as_the_user_name_with_no_password_is_taken_by_a_host_that_allow
     assert (token, "") in server.seen, "git sent the token as the user and an empty password"
 
 
+def test_a_token_as_the_user_name_is_in_no_argument_of_git_or_of_what_git_starts(
+    origin: Origin, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git's own trace names every process it starts, with its arguments, the remote helper that
+    makes the request among them."""
+    token = secret_text()
+    trace = tmp_path / "git-trace.log"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    runner = RecordingRunner()
+
+    with HttpOrigin(origin, {token: None}) as server:
+        resolution = resolved(server.url(token), cache, runner)
+
+    assert resolution.kind == "tag"
+    assert (token, "") in server.seen, "git still sent the token as the user name"
+    assert runner.calls
+    assert all(token not in word for word in runner.words())
+    traced = trace.read_text(encoding="utf-8")
+    assert "remote-http" in traced, "the trace holds the helper that asked the host"
+    assert token not in traced
+
+
+@pytest.mark.parametrize(
+    "login",
+    [
+        "{uuid}@example.com",
+        "name {uuid}",
+        'quote"{uuid}',
+        "back\\slash{uuid}",
+        "percent%{uuid}",
+    ],
+    ids=["an at sign", "a space", "a quote", "a backslash", "a percent sign"],
+)
+def test_a_user_name_that_is_percent_encoded_in_origin_reaches_the_host_as_it_is_written(
+    origin: Origin, cache: Path, login: str
+) -> None:
+    user = login.format(uuid=uuid.uuid4().hex)
+
+    with HttpOrigin(origin, {user: None}) as server:
+        resolution = resolved(server.url(quote(user, safe="")), cache)
+
+    assert resolution.kind == "tag"
+    assert (user, "") in server.seen
+
+
 def test_a_user_name_and_a_password_in_origin_are_the_credentials_and_the_helper_is_not_asked(
     origin: Origin, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -120,14 +166,15 @@ def test_an_origin_with_no_user_info_is_asked_of_the_machines_helper_alone(
     assert server.seen == []
 
 
+@pytest.mark.parametrize("login", ["{token}", "{token}@example.com"], ids=["plain", "an at sign"])
 def test_a_login_the_host_refuses_names_no_part_of_the_user_info(
-    origin: Origin, cache: Path
+    origin: Origin, cache: Path, login: str
 ) -> None:
     token = secret_text()
 
     with HttpOrigin(origin, {}) as server:
         with pytest.raises(tool_ref_module().ToolRefError) as raised:
-            resolved(server.url(token), cache)
+            resolved(server.url(quote(login.format(token=token), safe="")), cache)
 
     message = str(raised.value)
     assert token not in message

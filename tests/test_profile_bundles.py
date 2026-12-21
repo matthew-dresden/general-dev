@@ -34,7 +34,19 @@ from profile_support import (
 # What release 1.0.0 installed in every container, which is what the user decided a profile
 # without a `bundles` key gets.
 _FIRST_RELEASE_BUNDLES = ("aws", "azure", "k8s", "terraform")
-_OPT_IN_BUNDLE = "node-extra"
+# The bundles after release 1.0.0, each of which a profile installs only by listing it.
+_LATER_BUNDLES = ("gcp", "google-workspace", "node", "python")
+# The core holds the runtimes of Python and Node, and the `python` and `node` bundles hold the tools
+# around them, so these two names are a core feature and a bundle at once.
+_CORE_RUNTIMES_WITH_A_BUNDLE = {"python", "node"}
+
+# The untagged ids of the features of the four legacy bundles, as release 1.0.0 wrote them.
+_LEGACY_FEATURE_IDS = (
+    "ghcr.io/devcontainers/features/aws-cli",
+    "ghcr.io/devcontainers/features/azure-cli",
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube",
+    "ghcr.io/devcontainers/features/terraform",
+)
 
 # The features every container has, by the name that ends the feature's id.
 _CORE = {
@@ -50,12 +62,19 @@ _CORE = {
 
 # The commands `verify-container` looks for, by bundle.
 _COMMANDS = {
-    "aws": ("aws",),
+    "aws": ("aws", "session-manager-plugin", "aws-sso-util"),
     "azure": ("az",),
+    "gcp": ("gcloud",),
+    "google-workspace": ("gws",),
     "k8s": ("kubectl", "helm"),
+    "node": ("tsc", "eslint"),
+    "python": ("ruff", "mypy", "pytest", "bandit", "pipenv", "virtualenv"),
     "terraform": ("terraform", "terragrunt", "tflint"),
-    "node-extra": ("tsc", "eslint"),
 }
+
+# The bundles whose tools a step of the Dockerfile installs, by the command the step puts on the
+# path.
+_DOCKERFILE_STEPS = {"aws": "session-manager-plugin", "gcp": "gcloud"}
 
 _FLOOR = "devcontainer--v1.0.0"
 
@@ -96,12 +115,17 @@ def _shape_problem() -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_the_bundles_are_the_five_in_canonical_order() -> None:
+def test_the_bundles_are_the_eight_in_canonical_order() -> None:
     bundles = _vocabulary().BUNDLES
 
-    assert set(bundles) == {*_FIRST_RELEASE_BUNDLES, _OPT_IN_BUNDLE}
+    assert set(bundles) == {*_FIRST_RELEASE_BUNDLES, *_LATER_BUNDLES}
     assert len(bundles) == len(set(bundles))
     assert list(bundles) == sorted(bundles)
+
+
+def test_there_is_no_microsoft_bundle() -> None:
+    """Nothing in the container belongs to one, so no name is kept for it."""
+    assert "microsoft" not in _vocabulary().BUNDLES
 
 
 def test_the_default_is_the_four_bundles_release_1_0_0_installs() -> None:
@@ -109,7 +133,15 @@ def test_the_default_is_the_four_bundles_release_1_0_0_installs() -> None:
 
     assert vocabulary.LEGACY_BUNDLES == _FIRST_RELEASE_BUNDLES
     assert vocabulary.DEFAULT_BUNDLES == _FIRST_RELEASE_BUNDLES
-    assert _OPT_IN_BUNDLE not in vocabulary.DEFAULT_BUNDLES
+    assert not set(_LATER_BUNDLES) & set(vocabulary.DEFAULT_BUNDLES)
+
+
+def test_the_legacy_features_are_the_four_ids_release_1_0_0_installed_without_their_tags() -> None:
+    legacy = _vocabulary().LEGACY_FEATURE_IDS
+
+    assert legacy == _LEGACY_FEATURE_IDS
+    assert isinstance(legacy, tuple)
+    assert all(":" not in feature_id.rpartition("/")[2] for feature_id in legacy)
 
 
 def test_the_core_is_the_eight_features_every_container_has() -> None:
@@ -117,7 +149,10 @@ def test_the_core_is_the_eight_features_every_container_has() -> None:
 
     assert set(core) == _CORE
     assert len(core) == len(set(core))
-    assert not set(core) & set(_vocabulary().BUNDLES)
+
+
+def test_only_the_two_runtimes_of_the_core_share_a_name_with_a_bundle() -> None:
+    assert set(_vocabulary().CORE) & set(_vocabulary().BUNDLES) == _CORE_RUNTIMES_WITH_A_BUNDLE
 
 
 def test_every_core_name_is_a_feature_the_static_devcontainer_json_holds() -> None:
@@ -142,13 +177,26 @@ def test_no_command_belongs_to_two_bundles() -> None:
     assert len(every) == len(set(every))
 
 
+def test_a_bundle_with_a_dockerfile_step_names_the_command_the_step_puts_on_the_path() -> None:
+    vocabulary = _vocabulary()
+
+    assert dict(vocabulary.DOCKERFILE_STEPS) == _DOCKERFILE_STEPS
+    for name, command in vocabulary.DOCKERFILE_STEPS.items():
+        assert name in vocabulary.BUNDLES
+        assert command in vocabulary.BUNDLE_COMMANDS[name], (
+            f"the {name} bundle's step installs {command}, which the probe must look for"
+        )
+
+
 def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
     vocabulary = _vocabulary()
 
-    for name in ("CORE", "BUNDLES", "LEGACY_BUNDLES", "DEFAULT_BUNDLES"):
+    for name in ("CORE", "BUNDLES", "LEGACY_BUNDLES", "DEFAULT_BUNDLES", "LEGACY_FEATURE_IDS"):
         assert isinstance(getattr(vocabulary, name), tuple), name
     with pytest.raises(TypeError):
         vocabulary.BUNDLE_COMMANDS["aws"] = ("changed",)
+    with pytest.raises(TypeError):
+        vocabulary.DOCKERFILE_STEPS["aws"] = "changed"
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +246,8 @@ def test_an_empty_list_is_the_core_only(tmp_path: Path) -> None:
     [
         pytest.param(["terraform", "aws"], ("aws", "terraform"), id="two-reversed"),
         pytest.param(["aws"], ("aws",), id="one-is-not-the-default-plus-it"),
-        pytest.param(["node-extra"], ("node-extra",), id="the-opt-in-bundle"),
+        pytest.param(["node"], ("node",), id="a-bundle-named-for-a-core-runtime"),
+        pytest.param(["python"], ("python",), id="the-other-bundle-named-for-a-core-runtime"),
         pytest.param(["k8s"], ("k8s",), id="k8s"),
         pytest.param(
             ["terraform", "k8s", "azure", "aws"],
@@ -206,14 +255,23 @@ def test_an_empty_list_is_the_core_only(tmp_path: Path) -> None:
             id="the-default-by-hand",
         ),
         pytest.param(
-            ["terraform", "node-extra", "k8s", "azure", "aws"],
-            ("aws", "azure", "k8s", "node-extra", "terraform"),
-            id="all-five-reversed",
+            ["terraform", "python", "node", "k8s", "google-workspace", "gcp", "azure", "aws"],
+            (
+                "aws",
+                "azure",
+                "gcp",
+                "google-workspace",
+                "k8s",
+                "node",
+                "python",
+                "terraform",
+            ),
+            id="all-eight-reversed",
         ),
         pytest.param(
-            ["node-extra", "aws", "terraform"],
-            ("aws", "node-extra", "terraform"),
-            id="the-opt-in-bundle-sorts-between",
+            ["python", "gcp", "terraform"],
+            ("gcp", "python", "terraform"),
+            id="a-later-bundle-sorts-among-the-others",
         ),
     ],
 )
@@ -250,7 +308,9 @@ def test_an_entry_that_is_not_a_string_is_a_problem_at_its_place(
     assert problems_of(tmp_path, _document(bundles=[entry])) == ("bundles[0]: must be a string",)
 
 
-@pytest.mark.parametrize("name", ["gcloud", "AWS", "node_extra", "aws ", "", "node-extra-2"])
+@pytest.mark.parametrize(
+    "name", ["gcloud", "AWS", "node_extra", "aws ", "", "node-2", "microsoft", "workspace"]
+)
 def test_an_entry_that_is_not_a_bundle_lists_the_bundles(tmp_path: Path, name: str) -> None:
     problems = problems_of(tmp_path, _document(bundles=[name]))
 
@@ -260,17 +320,34 @@ def test_an_entry_that_is_not_a_bundle_lists_the_bundles(tmp_path: Path, name: s
 def test_the_valid_names_are_listed_in_canonical_order_in_the_problem(tmp_path: Path) -> None:
     problems = problems_of(tmp_path, _document(bundles=["gcloud"]))
 
-    assert problems == ("bundles[0]: must be one of aws, azure, k8s, node-extra, terraform",)
+    assert problems == (
+        "bundles[0]: must be one of aws, azure, gcp, google-workspace, k8s, node, python, "
+        "terraform",
+    )
 
 
-def test_a_core_name_is_refused_with_the_reason_and_the_bundles(tmp_path: Path) -> None:
-    for name in sorted(_vocabulary().CORE):
+def test_a_core_name_that_is_no_bundle_is_refused_with_the_reason_and_the_bundles(
+    tmp_path: Path,
+) -> None:
+    refused = sorted(set(_vocabulary().CORE) - set(_vocabulary().BUNDLES))
+    assert refused, "the core has names that are no bundle"
+    for name in refused:
         problems = problems_of(tmp_path, _document(bundles=["aws", name]))
 
         assert problems == (
             f"bundles[1]: {name!r} is part of the core, which every container has, so it is not "
             f"listed; the bundles are {_names()}",
         ), name
+
+
+@pytest.mark.parametrize("name", sorted(_CORE_RUNTIMES_WITH_A_BUNDLE))
+def test_a_name_that_is_a_core_runtime_and_a_bundle_is_the_bundle(
+    tmp_path: Path, name: str
+) -> None:
+    """`python` and `node` are the runtimes the core always has, and also the bundles of the tools
+    around them, so listing one asks for the bundle and is never refused as a core name."""
+    assert problems_of(tmp_path, _document(bundles=[name])) == ()
+    assert load(tmp_path, _document(bundles=[name])).bundles == (name,)
 
 
 def test_a_bundle_listed_twice_is_one_problem_naming_it(tmp_path: Path) -> None:
@@ -280,12 +357,12 @@ def test_a_bundle_listed_twice_is_one_problem_naming_it(tmp_path: Path) -> None:
 
 
 def test_every_entry_that_is_wrong_is_reported_in_one_error(tmp_path: Path) -> None:
-    problems = problems_of(tmp_path, _document(bundles=["gcloud", 1, "python", "aws", "aws"]))
+    problems = problems_of(tmp_path, _document(bundles=["gcloud", 1, "uv", "aws", "aws"]))
 
     assert problems == (
         f"bundles[0]: must be one of {_names()}",
         "bundles[1]: must be a string",
-        f"bundles[2]: 'python' is part of the core, which every container has, so it is not "
+        f"bundles[2]: 'uv' is part of the core, which every container has, so it is not "
         f"listed; the bundles are {_names()}",
         "bundles: 'aws' is listed more than once",
     )

@@ -87,6 +87,22 @@ _CONTAINER_FILES = (
 # The ADR that records the removal lists what was removed, so it names the settings.
 _ADR = f"docs/adr/0005-remove-{_AGENT}.md"
 
+# The files that may name the agent, each for the one reason that outlives the removal. Every other
+# file may name it only on a line that links the ADR, which is how a document says where to read
+# what was removed.
+_MAY_NAME_THE_AGENT = {
+    _ADR: "the record of the removal",
+    "docs/profiles.md": "the refusal of the removed section and the one rule for older roots",
+    "packages/gd-kit/src/gd_kit/profile/validate.py": "the message that refuses the section",
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/override_config.py": (
+        "the one rule for a config root from before the removal"
+    ),
+    "tests/data/superseded-references.txt": (
+        "the comments that say why two variables of the agent may not come back"
+    ),
+}
+_ADR_LINK = f"0005-remove-{_AGENT}.md"
+
 
 @cache
 def _tracked() -> tuple[str, ...]:
@@ -132,6 +148,33 @@ def test_postcreate_defines_no_removed_step_and_main_calls_none(step: str) -> No
 def test_no_tracked_file_names_a_setting_only_the_removed_agent_read(setting: str) -> None:
     offenders = sorted(name for name, text in _texts() if setting in text)
     assert offenders == [], f"{setting} was read only by the removed agent; named in {offenders}"
+
+
+def test_no_tracked_path_names_the_removed_agent_but_its_adr() -> None:
+    offenders = [name for name in _tracked() if _AGENT in name.lower() and name != _ADR]
+    assert offenders == [], f"a path still names {_AGENT}: {offenders}"
+
+
+def test_a_file_names_the_removed_agent_only_with_a_reason_or_to_link_its_adr() -> None:
+    offenders = [
+        f"{name}:{number}: {line.strip()[:80]}"
+        for name, text in _texts()
+        if name not in _MAY_NAME_THE_AGENT
+        for number, line in enumerate(text.splitlines(), start=1)
+        if _AGENT in line.lower() and _ADR_LINK not in line
+    ]
+    assert offenders == [], "a line names the removed agent where nothing says it may:\n" + (
+        "\n".join(offenders)
+    )
+
+
+@pytest.mark.parametrize("name", sorted(_MAY_NAME_THE_AGENT))
+def test_each_file_that_may_name_the_removed_agent_still_does_and_so_still_needs_the_reason(
+    name: str,
+) -> None:
+    """A file that no longer names the agent is taken off the list, so the list stays short."""
+    text = (_ROOT / name).read_text(encoding="utf-8")
+    assert _AGENT in text.lower(), f"{name} no longer names {_AGENT}; remove it from the list"
 
 
 @pytest.mark.parametrize("relative", _CONTAINER_FILES)

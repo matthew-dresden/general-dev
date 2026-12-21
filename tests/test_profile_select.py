@@ -96,23 +96,14 @@ def test_the_tool_ref_key_is_empty_without_a_tool_ref_and_the_profiles_text_with
     assert keys.index("TOOL_REF") == keys.index("PROFILE_REF") + 1, "it follows PROFILE_REF"
 
 
-def test_the_opencode_toggles_come_from_the_profile(tmp_path: Path) -> None:
-    both = changed(
-        fixture_document(),
-        (("opencode", "providers"), ["zai", "openrouter"]),
-        (("secrets", "OPENROUTER_API_KEY"), {"source": "keychain"}),
-    )
-    none = changed(fixture_document(), (("opencode", "providers"), []))
-    root = profiles_repo(tmp_path, {"zai-only": fixture_document(), "both": both, "none": none})
+def test_the_selection_prints_no_provider_toggle(tmp_path: Path) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
 
-    toggles = {}
-    for name in ("zai-only", "both", "none"):
-        done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, FORCE="1")
-        assert done.returncode == 0, done.stderr
-        keys = keys_of(done.stdout)
-        toggles[name] = (keys["ZAI_ENABLED"], keys["OPENROUTER_ENABLED"])
+    done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, FORCE="1")
 
-    assert toggles == {"zai-only": ("1", "0"), "both": ("1", "1"), "none": ("0", "0")}
+    assert done.returncode == 0, done.stderr
+    printed = [name for name in keys_of(done.stdout) if name.endswith("_ENABLED")]
+    assert printed == [], "the profile no longer says which providers an agent may call"
 
 
 def test_the_keys_are_a_function_of_the_selection(tmp_path: Path) -> None:

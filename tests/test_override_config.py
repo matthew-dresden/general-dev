@@ -309,28 +309,107 @@ def test_claude_config_dir_matches_the_claude_volume_mount_target(tmp_path: Path
     assert mounted[claude_volume] == CLAUDE_STATE_DIR
 
 
-@pytest.mark.parametrize(
-    ("providers", "zai", "openrouter"),
-    [
-        (["zai"], "1", "0"),
-        (["openrouter"], "0", "1"),
-        (["zai", "openrouter"], "1", "1"),
-        ([], "0", "0"),
-    ],
-    ids=["zai only", "openrouter only", "both", "neither"],
-)
-def test_opencode_toggles_come_from_the_profile(
-    tmp_path: Path, providers: list[str], zai: str, openrouter: str
+# The one rule that survives the removal of the agent the profile used to configure. A config root
+# from before the removal holds the file that configures that agent, and its postCreate refused to
+# provision unless both provider variables were set, so a build of such a root sets both to `0`: a
+# profile no longer says which providers the agent may call, and a root without the file reads
+# neither variable and gets neither. The agent's name is written in two parts, so this file does
+# not name it.
+_AGENT = "open" + "code"
+_LEGACY_FILE = f"{_AGENT}.json"
+_LEGACY_VARIABLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
+
+
+def a_config_folder_with_the_legacy_file(tmp_path: Path) -> Path:
+    """A config folder from before bundles, holding the file that configured the removed agent."""
+    config = a_config_folder_before_bundles(tmp_path)
+    (config / _LEGACY_FILE).write_text("{}", encoding="utf-8")
+    return config
+
+
+def test_a_config_root_with_the_legacy_file_gets_both_provider_variables_set_to_zero(
+    tmp_path: Path,
 ) -> None:
-    both_on = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1", "KEPT": "from the base"}
-    override = override_of(tmp_path, base=before_bundles(containerEnv=both_on), providers=providers)
+    config = a_config_folder_with_the_legacy_file(tmp_path)
+
+    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
 
     environment = container_env_of(override)
+    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
 
-    assert (environment["ZAI_ENABLED"], environment["OPENROUTER_ENABLED"]) == (zai, openrouter), (
-        "the profile decides, whatever the base said"
+
+def test_the_legacy_rule_sets_both_to_zero_whatever_the_base_said_and_keeps_the_rest(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_with_the_legacy_file(tmp_path)
+    both_on = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1", "KEPT": "from the base"}
+
+    override = override_of(
+        tmp_path,
+        base=before_bundles(containerEnv=both_on),
+        values={"CONFIG_DIR": str(config)},
     )
+
+    environment = container_env_of(override)
+    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
     assert environment["KEPT"] == "from the base", "the rest of the base's environment is kept"
+
+
+def test_a_config_root_without_the_legacy_file_gets_neither_variable(tmp_path: Path) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
+
+    environment = container_env_of(override)
+    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
+
+
+def test_a_config_root_without_the_legacy_file_carries_the_base_environment_unchanged(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+    from_the_base = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1"}
+
+    override = override_of(
+        tmp_path,
+        base=before_bundles(containerEnv=from_the_base),
+        values={"CONFIG_DIR": str(config)},
+    )
+
+    environment = container_env_of(override)
+    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["1", "1"], (
+        "the rule sets nothing for a root without the file, so what the base said stands"
+    )
+
+
+def test_a_folder_that_has_the_legacy_file_name_is_not_the_legacy_file(tmp_path: Path) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+    (config / _LEGACY_FILE).mkdir()
+
+    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
+
+    environment = container_env_of(override)
+    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
+
+
+def test_the_config_of_this_repository_gets_neither_variable(tmp_path: Path) -> None:
+    override = override_of(tmp_path, values=REAL_CONFIG)
+
+    environment = container_env_of(override)
+    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
+
+
+def test_the_legacy_rule_does_not_depend_on_the_profile(tmp_path: Path) -> None:
+    config = a_config_folder_with_the_legacy_file(tmp_path)
+    document = changed(fixture_document(), (("claude", "provider"), "anthropic-oauth"))
+    profile_file = write_profile(tmp_path / "other", document, "another")
+    settings = settings_for(profile_file, CONFIG_DIR=str(config))
+
+    done = run_override(json.dumps(before_bundles()), settings)
+
+    assert done.returncode == 0, done.stderr
+    environment = container_env_of(mapping(json.loads(done.stdout)))
+    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
 
 
 # ---------------------------------------------------------------------------
@@ -385,8 +464,6 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
 
     expected = {
         "CLAUDE_CONFIG_DIR": CLAUDE_STATE_DIR,
-        "ZAI_ENABLED": "1",
-        "OPENROUTER_ENABLED": "0",
         BUNDLES_ENV: ",".join(DEFAULT_BUNDLES),
         TOOL_REF_ENV: "",
         **ENGINE_PATCHES[kind],

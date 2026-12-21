@@ -61,6 +61,25 @@ name and carry no value.
   the bundle is `node`, beside `python`. Both are also names of core features,
   and a name that is a bundle is read as the bundle, so listing either asks for
   the bundle and only a core feature that is no bundle is refused as a core name.
+- The base is the latest Ubuntu LTS and every version is the latest. The image
+  is built from `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag that
+  moves to each new LTS, and every feature is at its `latest` tag, with options
+  that say `latest`, `lts` for Node or `none`. The requirement is the latest
+  Ubuntu LTS and the latest stable of everything else, not a pin, so what a
+  build installs is the latest at build time and no file of this repository
+  names a version ([Versions](../devcontainer.md#versions)).
+- The npm that ships with Node is the one exception. `npmVersion` is `none`, so
+  the container uses the npm that ships with Node LTS and not the latest npm.
+  [The container
+  page](../devcontainer.md#npm-is-the-one-that-ships-with-node) holds the reason
+  and the evidence, and the value is to be revisited.
+- A setting stays only if something reads it. A key of
+  `customizations.vscode.settings` has to be registered with a scope the machine
+  settings honor, since that is the file the settings reach. [The
+  audit](../devcontainer.md#audit-of-the-settings) gives every key a class and
+  the evidence for it, and a test fails a key the audit calls dead or
+  ineffective that a file still holds, a kept key that no file holds, and a key
+  that the audit does not list.
 - A tool no feature installs is installed by a step the build gates. The AWS
   session manager plugin and the Google Cloud CLI have no registry feature, so
   steps of the Dockerfile install them. The override passes the bundles of the
@@ -192,8 +211,9 @@ name and carry no value.
 - Nothing pins a feature, `node` included: each of its two features and each npm
   package is at `latest`, like every other feature of the core and of the
   bundles ([Versions](../devcontainer.md#versions)). A rebuild can therefore
-  pick up a release that breaks something, and a profile that needs the same
-  image again pins it with its `tool_ref`.
+  pick up a release that breaks something. A `tool_ref` pins the definition of
+  the container and not the image, since a feature at `latest` resolves when the
+  image is built.
 - A release from before the gate holds a Dockerfile whose steps always run. The
   override refuses it for a profile that lists `aws` or `gcp`, naming the
   Dockerfile and the bundle, so a `tool_ref` older than the gate cannot be built

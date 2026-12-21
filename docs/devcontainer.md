@@ -72,13 +72,14 @@ a container on this machine's engine or on a remote instance's.
     mismatch fails the build.
   - The second and third layers install the tools of the `aws` and the `gcp`
     bundle, which no feature installs, so each runs only for its bundle. The
-    Dockerfile declares `ARG GD_BUNDLES=""`, the empty default meaning a build
-    given no bundles installs neither tool, and the override passes the bundles
-    of the profile as `build.args.GD_BUNDLES`, comma separated. Each layer
-    begins, right after `set -euo pipefail`, with a one-line gate that exits
-    successfully unless that list names its bundle as a whole word, so `aws`
-    does not select a layer for `awsx`. The signature and fingerprint checks
-    that follow the gate are unchanged.
+    Dockerfile declares `ARG GD_BUNDLES=""`, the empty default meaning a
+    `devcontainer up` with no override installs neither the Session Manager
+    plugin nor `gcloud`, and the override passes the bundles of the profile as
+    `build.args.GD_BUNDLES`, comma separated. Each layer begins, right after
+    `set -euo pipefail`, with a one-line gate that exits successfully unless
+    that list names its bundle as a whole word, so `aws` does not select a
+    layer for `awsx`. The signature and fingerprint checks that follow the gate
+    are unchanged.
   - `devcontainer_config.dockerfile_steps` reads the Dockerfile on every build
     of a config folder that has bundles. It refuses a layer that uses the
     argument in any other way, a layer that names a word that is not a bundle,
@@ -444,8 +445,10 @@ a container on this machine's engine or on a remote instance's.
 
 Everything the container installs is the latest at build time, and nothing in
 this repository pins a version, so what a build resolves is whatever is current
-when it runs and is not recorded here. A profile that needs the same image
-again pins it with its `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)).
+when it runs and is not recorded here. A `tool_ref` pins the definition of the
+container, the files of one release, and not the image, since a feature at
+`latest` still resolves when the image is built ([A pinned
+`tool_ref`](#a-pinned-tool_ref)).
 
 - The base is the latest Ubuntu LTS,
   `mcr.microsoft.com/devcontainers/base:ubuntu`, which is published for arm64
@@ -595,7 +598,7 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 ## Audit of the settings
 
 Every key of `customizations.vscode.settings`, in the core and in each bundle,
-has a row in the table below, with a class and the evidence for it.
+is in the table below, with a class and the evidence for it.
 `tests/test_bundle_ownership.py` reads the table against the files: a key that a
 file holds and the table lacks fails, so does a kept key that no file holds, and
 so does a key the table calls dead or ineffective that a file still holds.

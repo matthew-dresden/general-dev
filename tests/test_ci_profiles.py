@@ -194,15 +194,31 @@ def _unbuilt(bundles: Iterable[str], selections: Iterable[Collection[str]]) -> l
     return [name for name in bundles if name not in built]
 
 
-def test_every_bundle_is_built_from_this_checkout_by_a_profile_the_workflow_builds() -> None:
-    """A profile that pins a ref builds that release's bundles, so it covers none of this
-    checkout's: only the profiles that pin nothing count."""
-    selections = [_load(name).bundles for name in sorted(_used()) if _load(name).tool_ref is None]
+def _selected_from_this_checkout(
+    profiles: Iterable[tuple[Collection[str], str | None]],
+) -> list[Collection[str]]:
+    """The bundles each profile selects of this checkout's: a profile that pins a ref builds that
+    release's bundles and covers none of this checkout's, so only the profiles that pin nothing
+    count. Each profile is its bundles and its `tool_ref`."""
+    return [bundles for bundles, tool_ref in profiles if tool_ref is None]
 
-    assert _unbuilt(BUNDLES, selections) == [], (
+
+def test_every_bundle_is_built_from_this_checkout_by_a_profile_the_workflow_builds() -> None:
+    profiles = [(_load(name).bundles, _load(name).tool_ref) for name in sorted(_used())]
+
+    assert _unbuilt(BUNDLES, _selected_from_this_checkout(profiles)) == [], (
         f"these bundles are built by no profile of {WORKFLOW} that builds this checkout: select "
         f"them in a profile of {PROFILES_RELATIVE}"
     )
+
+
+def test_a_profile_that_pins_a_ref_covers_no_bundle_of_this_checkout() -> None:
+    profiles = [(("gcp",), "devcontainer--v1.0.0"), (("aws",), None)]
+
+    selections = _selected_from_this_checkout(profiles)
+
+    assert selections == [("aws",)]
+    assert _unbuilt(("aws", "gcp"), selections) == ["gcp"]
 
 
 def test_a_bundle_no_profile_selects_is_found() -> None:

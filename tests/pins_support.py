@@ -2,7 +2,7 @@
 
 The container is built from the latest Ubuntu LTS with every feature at its `latest` tag and every
 option that picks a release set to `latest`, to `lts` for Node, or to `none` where the option means
-"what the base or the runtime ships" (`docs/devcontainer.md`, "Versions are latest and unpinned").
+"what the base or the runtime ships" (`docs/devcontainer.md`, "Versions").
 Nothing is pinned, so a number in a feature id or in an option is drift. `pin_problems` finds it and
 returns what it found as lines of text, an empty list when there is none, so a test can hold the
 real files to it and a test can show that it fails when it should.

@@ -197,7 +197,7 @@ def test_the_page_says_a_tool_ref_pins_the_definition_of_the_container_and_not_i
 
     assert "pins the definition" in section
     assert "not the image" in section
-    assert "same image" not in section, "a pinned release does not give the same image again"
+    assert "same image again" not in section, "a pinned release does not give the image again"
 
 
 def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:

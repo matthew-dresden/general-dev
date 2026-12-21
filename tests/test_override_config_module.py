@@ -305,6 +305,20 @@ def _environment_of(config_dir: Path) -> Mapping[str, object]:
     return environment
 
 
+def test_a_config_folder_from_before_bundles_records_its_layout_and_one_with_bundles_does_not(
+    tmp_path: Path,
+) -> None:
+    """The container records the one fact about the image that the bundles it was built with do
+    not say: release 1.0.0 installs gcloud and the Python tools in every container, so a check of
+    what the container holds has to know the layout the image was built from."""
+    legacy = _environment_of(tmp_path / "before-bundles")
+    current = override_for(config_dir=str(REPO_CONFIG_DIR), bundles=("aws",))["containerEnv"]
+    assert isinstance(current, dict)
+
+    assert legacy.get("DEVCONTAINER_LAYOUT") == "legacy"
+    assert "DEVCONTAINER_LAYOUT" not in current
+
+
 def test_a_config_folder_with_the_legacy_file_turns_both_provider_variables_off(
     tmp_path: Path,
 ) -> None:

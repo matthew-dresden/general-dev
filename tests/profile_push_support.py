@@ -552,6 +552,7 @@ def a_container(
     bundles: Sequence[str] | None = DEFAULT_BUNDLES,
     tool_ref: str = "",
     installed: Sequence[str] | None = None,
+    holding: Sequence[str] | None = None,
     exec_only: Sequence[str] = (),
     login_banner: str = "",
 ) -> FakeContainer:
@@ -562,8 +563,11 @@ def a_container(
     bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
     a case says otherwise, so the container holds what it recorded. `bundles=None` is a container
     built before the record existed: it records nothing, and `installed` has to say what it holds.
-    The commands of the bundles in `exec_only` are on the PATH of a plain exec and not on the login
-    shell's, and a login that prints `login_banner` before it runs what it was given.
+    `holding` names the commands on the login shell's PATH one by one in place of those of
+    `installed`, for a container whose contents are not a set of bundles, such as one an older
+    release built. The commands of the bundles in `exec_only` are on the PATH of a plain exec and
+    not on the login shell's, and a login that prints `login_banner` before it runs what it was
+    given.
     """
     prefix = "gh-"
     tokens = {
@@ -576,7 +580,7 @@ def a_container(
         gh_tokens=tokens,
         environment={**(environment or {}), **record},
         umask=umask,
-        login_commands=commands_of(held),
+        login_commands=commands_of(held) if holding is None else tuple(holding),
         exec_commands=commands_of(exec_only),
         login_banner=login_banner,
     )

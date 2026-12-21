@@ -319,6 +319,28 @@ def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
     assert dict(state.tool) == expected
 
 
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        pytest.param("legacy", True, id="the layout from before bundles"),
+        pytest.param(None, False, id="no record: the variable is not there"),
+        pytest.param("", False, id="an empty record"),
+        pytest.param("bundles", False, id="a value that is not the name of that layout"),
+    ],
+)
+def test_the_layout_a_container_records_is_read_back_and_only_that_name_of_it_counts(
+    tmp_path: Path, record: str | None, expected: bool
+) -> None:
+    _, values = a_mac()
+    container = a_container(
+        tmp_path, values, environment={} if record is None else {"DEVCONTAINER_LAYOUT": record}
+    )
+
+    state = _collected(profile_of(), container)
+
+    assert getattr(state, "legacy_layout", None) is expected
+
+
 def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:
     """The record is read out of the container like every name, so a name that is no bundle is
     held as `(unrecognized)`: what a state holds can be printed, and a value there may be a

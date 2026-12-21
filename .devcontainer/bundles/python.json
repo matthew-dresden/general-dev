@@ -4,7 +4,6 @@
     "vscode": {
       "extensions": ["charliermarsh.ruff"],
       "settings": {
-        "python.defaultFormatter": "charliermarsh.ruff",
         "[python]": {
           "editor.defaultFormatter": "charliermarsh.ruff",
           "editor.codeActionsOnSave": {

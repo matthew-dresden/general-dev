@@ -138,7 +138,6 @@ _MOVED_EXTENSIONS = {
     "charliermarsh.ruff",
 }
 _MOVED_SETTINGS = ("aws.", "eslint.", "[python]", "[typescript]", "[javascript]")
-_MOVED_SETTING_KEYS = {"python.defaultFormatter"}
 
 
 def _vscode() -> dict[str, object]:
@@ -187,9 +186,7 @@ def test_no_extension_that_belongs_to_a_bundle_is_listed_in_the_core() -> None:
 def test_no_setting_that_belongs_to_a_bundle_is_in_the_core() -> None:
     settings = _settings()
 
-    moved = sorted(
-        key for key in settings if key.startswith(_MOVED_SETTINGS) or key in _MOVED_SETTING_KEYS
-    )
+    moved = sorted(key for key in settings if key.startswith(_MOVED_SETTINGS))
     assert moved == [], f"these settings belong to a bundle: {moved}"
 
 

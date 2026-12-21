@@ -131,7 +131,6 @@ _SETTINGS: dict[str, dict[str, object]] = {
         "eslint.validate": ["javascript", "typescript"],
     },
     "python": {
-        "python.defaultFormatter": _RUFF,
         "[python]": {
             "editor.defaultFormatter": _RUFF,
             "editor.codeActionsOnSave": {

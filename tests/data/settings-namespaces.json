@@ -15,8 +15,6 @@
     "[javascript]": "dbaeumer.vscode-eslint",
     "[python]": "charliermarsh.ruff",
     "[typescript]": "dbaeumer.vscode-eslint",
-    "claude-code.": "anthropic.claude-code",
-    "docker.": "ms-azuretools.vscode-containers",
     "eslint.": "dbaeumer.vscode-eslint",
     "python.": "ms-python.python",
     "resmon.": "mutantdino.resourcemonitor"

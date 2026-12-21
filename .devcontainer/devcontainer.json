@@ -110,7 +110,6 @@
         "terminal.integrated.enablePersistentSessions": true,
         "terminal.integrated.persistentSessionReviveProcess": "never",
         "terminal.integrated.scrollback": 100000,
-        "terminal.integrated.persistentSessionScrollback": 100000,
         "git.detectSubmodules": true,
         "git.detectSubmodulesLimit": 20,
         "git.repositoryScanMaxDepth": -1,
@@ -129,7 +128,6 @@
         ],
         "git.autoRepositoryDetection": "subFolders",
         "git.openRepositoryInParentFolders": "never",
-        "python.linting.enabled": true,
         "python.defaultInterpreterPath": "/usr/local/python/current/bin/python3",
         "editor.formatOnSave": true,
         "files.autoSave": "afterDelay",
@@ -139,9 +137,6 @@
           "Dockerfile*": "dockerfile",
           "*.sql": "sql"
         },
-        "docker.attachShellCommand.linuxContainer": "/bin/bash",
-        "claude-code.telemetry.enabled": false,
-        "claude-code.shareCodeContext": false,
         "chat.agent.enabled": true,
         "chat.agent.maxRequests": 50,
         "chat.tools.terminal.enableAutoApprove": true,
@@ -152,19 +147,13 @@
         "chat.tools.terminal.blockDetectedFileWrites": "outsideWorkspace",
         "chat.tools.terminal.preventShellHistory": false,
         "chat.tools.terminal.terminalProfile.linux": "zsh",
-        "chat.tools.terminal.autoReplyToPrompts": true,
         "chat.implicitContext.enabled": {
           "panel": "always"
         },
         "chat.instructionsFilesLocations": {
           ".github/instructions": true
         },
-        "chat.promptFilesLocations": {
-          ".github/prompts": true
-        },
-        "chat.useNestedClaudeMdFiles": true,
         "chat.promptFilesRecommendations": [],
-        "chat.edits2.enabled": true,
         "chat.checkpoints.enabled": true,
         "chat.math.enabled": true,
         "chat.mcp.discovery.enabled": false,
@@ -172,7 +161,6 @@
         "chat.mcp.gallery.enabled": true,
         "chat.mcp.assisted.nuget.enabled": false,
         "chat.mcp.serverSampling": true,
-        "chat.customAgentInSubagent.enabled": true,
         "chat.detectParticipant.enabled": true,
         "chat.tools.eligibleForAutoApproval": [
           "Read",
@@ -183,21 +171,12 @@
         "chat.tools.urls.autoApprove": {
           "https://**": true
         },
-        "inlineChat.enableV2": true,
         "inlineChat.notebookAgent": false,
-        "chat.sendElementsToChat.enabled": true,
-        "chat.sendElementsToChat.attachCss": true,
-        "chat.sendElementsToChat.attachImages": true,
         "chat.allowAnonymousAccess": false,
-        "chat.agent.thinkingStyle": "fixedScrolling",
         "chat.agent.codeBlockProgress": true,
-        "chat.agent.thinking.collapsedTools": "always",
         "chat.agent.thinking.generateTitles": true,
         "chat.implicitContext.suggestedContext": true,
-        "chat.renderRelatedFiles": true,
         "chat.editing.autoAcceptDelay": 0,
-        "chat.editing.confirmEditRequestRemoval": false,
-        "chat.editing.confirmEditRequestRetry": false,
         "chat.editor.wordWrap": "on",
         "chat.editRequests": "inline",
         "chat.checkpoints.showFileChanges": true,
@@ -206,15 +185,10 @@
         "chat.viewSessions.enabled": true,
         "chat.viewSessions.orientation": "sideBySide",
         "chat.exitAfterDelegation": true,
-        "chat.commandCenter.enabled": false,
-        "chat.viewTitle.enabled": true,
-        "chat.viewWelcome.enabled": false,
         "chat.notifyWindowOnConfirmation": true,
         "chat.notifyWindowOnResponseReceived": true,
         "chat.tools.todos.showWidget": true,
         "chat.undoRequests.restoreInput": true,
-        "inlineChat.finishOnType": true,
-        "inlineChat.holdToSpeech": true,
         "github.copilot.enable": {
           "*": false
         },

@@ -581,8 +581,6 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | setting | `python.*` | core | ms-python.python |
 | setting | `editor.*` | core | built-in |
 | setting | `files.*` | core | built-in |
-| setting | `docker.*` | core | ms-azuretools.vscode-containers |
-| setting | `claude-code.*` | core | anthropic.claude-code |
 | setting | `chat.*` | core | built-in |
 | setting | `inlineChat.*` | core | built-in |
 | setting | `workbench.*` | core | built-in |
@@ -592,8 +590,174 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | setting | `[typescript]` | node | dbaeumer.vscode-eslint |
 | setting | `[javascript]` | node | dbaeumer.vscode-eslint |
 | setting | `eslint.*` | node | dbaeumer.vscode-eslint |
-| setting | `python.*` | python | ms-python.python |
 | setting | `[python]` | python | charliermarsh.ruff |
+
+## Audit of the settings
+
+Every key of `customizations.vscode.settings`, in the core and in each bundle,
+has a row in the table below, with a class and the evidence for it.
+`tests/test_bundle_ownership.py` reads the table against the files: a key that a
+file holds and the table lacks fails, so does a kept key that no file holds, and
+so does a key the table calls dead or ineffective that a file still holds.
+
+The audit was made against VS Code 1.151.1. These settings reach the machine
+settings of the container ([the definition](#definition) says how), and VS Code
+reads that file without the settings registered with the application scope. A
+key that nothing registers is ignored. The registrations were read in the
+workbench of VS Code, in its built-in extensions and in the manifests of the
+extensions the container installs.
+
+- `KEEP`: registered with a scope the machine settings honor, which is the
+  evidence.
+- `DEAD`: removed, because nothing registers the key or its own message
+  deprecates it.
+- `INEFFECTIVE`: removed, because it is registered with the application scope.
+- `UNSURE`: kept, because the sources could not settle it; the notes under the
+  table say what is open.
+- `window`: the window scope, which is also the scope of a key that gives none.
+- `resource`: the resource scope.
+- `language`: the language-overridable scope, which a `[language]` block holds
+  its settings in.
+- `overridable`: the machine-overridable scope.
+- `unregistered`: no registration of the key in the sources above.
+- `deprecated`: the registration carries a message that deprecates the key.
+- `app`: the application scope.
+- `see below`: the notes under the table.
+
+| Key | Class | Evidence |
+| --- | --- | --- |
+| `[javascript]` | KEEP | language |
+| `[python]` | KEEP | language |
+| `[typescript]` | KEEP | language |
+| `chat.agent.codeBlockProgress` | KEEP | window |
+| `chat.agent.enabled` | KEEP | window |
+| `chat.agent.maxRequests` | KEEP | window |
+| `chat.agent.thinking.collapsedTools` | DEAD | deprecated |
+| `chat.agent.thinking.generateTitles` | KEEP | window |
+| `chat.agent.thinkingStyle` | DEAD | deprecated |
+| `chat.allowAnonymousAccess` | KEEP | window |
+| `chat.checkpoints.enabled` | KEEP | window |
+| `chat.checkpoints.showFileChanges` | KEEP | window |
+| `chat.commandCenter.enabled` | DEAD | unregistered |
+| `chat.customAgentInSubagent.enabled` | DEAD | unregistered |
+| `chat.detectParticipant.enabled` | KEEP | window |
+| `chat.editRequests` | KEEP | window |
+| `chat.editing.autoAcceptDelay` | KEEP | window |
+| `chat.editing.confirmEditRequestRemoval` | INEFFECTIVE | app |
+| `chat.editing.confirmEditRequestRetry` | INEFFECTIVE | app |
+| `chat.editor.wordWrap` | KEEP | window |
+| `chat.edits2.enabled` | DEAD | unregistered |
+| `chat.exitAfterDelegation` | KEEP | window |
+| `chat.extensionUnification.enabled` | KEEP | window |
+| `chat.implicitContext.enabled` | KEEP | window |
+| `chat.implicitContext.suggestedContext` | KEEP | window |
+| `chat.instructionsFilesLocations` | KEEP | window |
+| `chat.math.enabled` | KEEP | window |
+| `chat.mcp.assisted.nuget.enabled` | KEEP | window |
+| `chat.mcp.autostart` | KEEP | window |
+| `chat.mcp.discovery.enabled` | UNSURE | see below |
+| `chat.mcp.gallery.enabled` | KEEP | window |
+| `chat.mcp.serverSampling` | UNSURE | see below |
+| `chat.notifyWindowOnConfirmation` | UNSURE | see below |
+| `chat.notifyWindowOnResponseReceived` | UNSURE | see below |
+| `chat.promptFilesLocations` | DEAD | deprecated |
+| `chat.promptFilesRecommendations` | UNSURE | see below |
+| `chat.renderRelatedFiles` | DEAD | unregistered |
+| `chat.restoreLastPanelSession` | KEEP | window |
+| `chat.sendElementsToChat.attachCss` | DEAD | unregistered |
+| `chat.sendElementsToChat.attachImages` | DEAD | unregistered |
+| `chat.sendElementsToChat.enabled` | DEAD | unregistered |
+| `chat.tools.eligibleForAutoApproval` | UNSURE | see below |
+| `chat.tools.terminal.autoApprove` | KEEP | window |
+| `chat.tools.terminal.autoReplyToPrompts` | DEAD | unregistered |
+| `chat.tools.terminal.blockDetectedFileWrites` | KEEP | window |
+| `chat.tools.terminal.enableAutoApprove` | KEEP | window |
+| `chat.tools.terminal.ignoreDefaultAutoApproveRules` | KEEP | window |
+| `chat.tools.terminal.preventShellHistory` | KEEP | window |
+| `chat.tools.terminal.terminalProfile.linux` | UNSURE | see below |
+| `chat.tools.todos.showWidget` | KEEP | window |
+| `chat.tools.urls.autoApprove` | KEEP | window |
+| `chat.undoRequests.restoreInput` | KEEP | window |
+| `chat.useNestedClaudeMdFiles` | DEAD | unregistered |
+| `chat.viewSessions.enabled` | KEEP | window |
+| `chat.viewSessions.orientation` | KEEP | window |
+| `chat.viewTitle.enabled` | DEAD | unregistered |
+| `chat.viewWelcome.enabled` | DEAD | unregistered |
+| `claude-code.shareCodeContext` | DEAD | unregistered |
+| `claude-code.telemetry.enabled` | DEAD | unregistered |
+| `docker.attachShellCommand.linuxContainer` | DEAD | unregistered |
+| `editor.formatOnSave` | KEEP | language |
+| `eslint.validate` | KEEP | resource |
+| `files.associations` | KEEP | window |
+| `files.autoSave` | KEEP | language |
+| `git.autoRepositoryDetection` | KEEP | window |
+| `git.detectSubmodules` | KEEP | resource |
+| `git.detectSubmodulesLimit` | KEEP | resource |
+| `git.openRepositoryInParentFolders` | KEEP | resource |
+| `git.repositoryScanIgnoredFolders` | KEEP | resource |
+| `git.repositoryScanMaxDepth` | KEEP | resource |
+| `github.copilot.editor.enableAutoCompletions` | UNSURE | see below |
+| `github.copilot.enable` | KEEP | window |
+| `github.copilot.renameSuggestions.triggerAutomatically` | KEEP | window |
+| `inlineChat.enableV2` | DEAD | unregistered |
+| `inlineChat.finishOnType` | DEAD | unregistered |
+| `inlineChat.holdToSpeech` | DEAD | unregistered |
+| `inlineChat.notebookAgent` | KEEP | window |
+| `python.defaultFormatter` | DEAD | unregistered |
+| `python.defaultInterpreterPath` | KEEP | overridable |
+| `python.linting.enabled` | DEAD | unregistered |
+| `remote.autoForwardPorts` | KEEP | window |
+| `remote.autoForwardPortsSource` | KEEP | window |
+| `remote.otherPortsAttributes` | KEEP | window |
+| `remote.restoreForwardedPorts` | KEEP | window |
+| `resmon.disk.format` | KEEP | window |
+| `resmon.show.battery` | KEEP | window |
+| `resmon.show.cputemp` | KEEP | window |
+| `resmon.show.disk` | KEEP | window |
+| `resmon.updatefrequencyms` | KEEP | window |
+| `telemetry.telemetryLevel` | UNSURE | see below |
+| `terminal.integrated.defaultProfile.linux` | KEEP | window |
+| `terminal.integrated.enablePersistentSessions` | KEEP | window |
+| `terminal.integrated.persistentSessionReviveProcess` | KEEP | window |
+| `terminal.integrated.persistentSessionScrollback` | INEFFECTIVE | app |
+| `terminal.integrated.profiles.linux` | KEEP | window |
+| `terminal.integrated.scrollback` | KEEP | window |
+| `workbench.secondarySideBar.defaultVisibility` | KEEP | window |
+
+What the removal of a key changes, and what stays open:
+
+- `chat.agent.thinkingStyle` and `chat.agent.thinking.collapsedTools` carry a
+  message that points to `chat.persistentProgress` and
+  `chat.persistentProgressVerbosity`, and `chat.promptFilesLocations` carries
+  one that announces its removal. The value each held is its registered
+  default, so removing them changes no value.
+- `claude-code.telemetry.enabled` and `claude-code.shareCodeContext` name keys
+  the Claude Code extension does not register, which registers only keys that
+  start with `claudeCode.`.
+- `telemetry.telemetryLevel` has the application scope, so the workbench drops
+  it from the machine settings. The server of the container may read that file
+  on its own, which these sources do not show, so the key stays. Where
+  telemetry must be off for certain, it is set in the user settings of the
+  machine that runs VS Code.
+- `github.copilot.editor.enableAutoCompletions` is registered by neither VS Code
+  nor its built-in Copilot extension. The separate GitHub Copilot extension may
+  register it, and it was not available to read, so the key stays.
+- Six keys hold a value of another type than the one registered:
+  `chat.promptFilesRecommendations` (an array, registered as an object),
+  `chat.notifyWindowOnConfirmation` and `chat.notifyWindowOnResponseReceived`
+  (a boolean, a string), `chat.mcp.discovery.enabled` and
+  `chat.mcp.serverSampling` (a boolean, an object), and
+  `chat.tools.terminal.terminalProfile.linux` (a string, an object or null).
+  What VS Code does with the other type was not settled, so they stay.
+- `chat.tools.eligibleForAutoApproval` holds an array where an object is
+  registered. VS Code looks a tool up as a property of the value, which an
+  array has no property for, so the key reads as absent and every tool stays
+  eligible, as it is by default. It stays until the list it was meant to be is
+  decided.
+
+`git.repositoryScanIgnoredFolders` is matched by folder name, and the scan does
+not enter a folder that matches. A clone named `build`, `dist` or `target`, or
+below a folder with one of those names, is therefore not found.
 
 ## Provisioning flow (postCreate)
 

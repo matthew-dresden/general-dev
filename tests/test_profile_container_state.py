@@ -9,8 +9,8 @@ each file in the container and leaves the rest of it there. The Claude provider 
 cannot read as a name: it is found by comparing the managed settings with the render for the
 profile's own provider, so a file that differs is a changed provider and no stamp is kept beside
 it. The bundles are read in three states, which are different facts: a set, none (the variable is
-there and empty) and not recorded (the variable is not there, as in a container built by release
-1.0.0).
+there and empty) and not recorded (the variable is not there, as in a container built before
+bundles were recorded, by any release before 1.1.0).
 
 The container is a folder and the script is the real one (`profile_push_support`).
 """

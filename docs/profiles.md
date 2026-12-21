@@ -159,7 +159,11 @@ the Claude state volume of the profile `a` is `general-dev-a-claude`, which is
 also the workspace volume of a profile `a-claude`, and one volume cannot be
 both.
 
-- `schema`: The integer `1`, the version this tool reads.
+- `schema`: The integer `1`, the version this tool reads. A number above `1`
+  is a profile for a newer tool, and is refused as `schema: is newer than the 1
+  this tool reads; update this checkout, or pin the profile's gd-kit to a
+  release that reads it`. Any other value is refused as `schema: must be the
+  integer 1, the version this tool reads`.
 - `engine`: `"local"`, or an object with `instance`, the name of a remote
   instance.
 - `github`: The accounts and how they are used, below.
@@ -647,7 +651,7 @@ entries, and `profile-diff`, `push-creds` and `verify-container` all use it.
   longer selects is removed (`- bundles <name>`).
 - A ref that differs, or that only one side has, is `tool ref`. It is compared
   and never printed. An unset `DEVCONTAINER_TOOL_REF` and an empty one both mean
-  no ref, since release 1.0.0 had no `tool_ref` and pinned nothing.
+  no ref, since a release before 1.1.0 had no `tool_ref` and pinned nothing.
 
 Each line of `profile-diff` names the profile in the command that fixes it:
 
@@ -675,16 +679,19 @@ The bundles are read in three states, which are different facts:
 - A set: `DEVCONTAINER_BUNDLES` lists them, such as `aws,terraform`.
 - None: the variable is there and empty. A profile with `"bundles": []` matches
   it, and a profile that selects a bundle adds each one it selects.
-- Not recorded: the variable is not there, which is how a container built by
-  release `devcontainer--v1.0.0` is. It is not read as the four bundles that
-  release installed or as any other set, since the absence of a record says
-  nothing of what the container holds.
+- Not recorded: the variable is not there, which is how a container built before
+  bundles were recorded is, any release before 1.1.0 (`devcontainer--v1.0.0` and
+  `devcontainer--v1.0.1`). It is not read as the four bundles those releases
+  installed or as any other set, since the absence of a record says nothing of
+  what the container holds.
 
 For the last, `profile-diff` prints one line and says a rebuild records the
 bundles: `~ bundles (not recorded) (needs a rebuild: make rebuild
 PROFILE=<name>, which records it)`. `verify-container` fails it the same way
 until the container is rebuilt once. What such a container holds is found by the
-probe under Verifying, which does not read the record.
+probe under Verifying, which does not read the record. [What the rebuild
+removes, and what to run first](environment-setup.md#a-container-built-before-bundles-were-recorded)
+is in the runbook.
 
 ### Verifying
 

@@ -9,7 +9,10 @@ Now `rebuild_entries` lists the toggles, the bundles and the ref. And `PROFILE_R
 commit of a profile's own folder, has a neighbour, `TOOL_REF`, which names the release of this
 repository a container is built from, and the two are never the same thing.
 
-Four scans over what `git ls-files` lists keep that true:
+A container of release 1.0.1 records no bundles either, so no sentence names release 1.0.0 alone as
+the one that built a container that records none.
+
+Five scans over what `git ls-files` lists keep that true:
 
 - no document or skill says that `devcontainer.json` holds every feature, or lists its features
   without saying they are the core. A sentence about the layout of release 1.0.0, which did hold
@@ -23,7 +26,9 @@ Four scans over what `git ls-files` lists keep that true:
   hit of itself;
 - `PROFILE_REF` is read as the commit of the profile's own folder wherever it is used: no line of
   code sets it from a tool ref, every document that names it says commit, and the label a build
-  records is made from it alone.
+  records is made from it alone;
+- no tracked file says a container was built by release 1.0.0 as the one that records no bundles:
+  it is any container built before bundles were recorded, which is every release before 1.1.0.
 
 The scans are tested on text planted in them first, so a pass is not a scan that read nothing.
 """
@@ -353,6 +358,63 @@ def test_the_label_a_build_records_is_made_from_the_profiles_commit_alone() -> N
     assert "(containers.PROFILE_REF_LABEL, profile_ref)" in override
     assert "profile_ref=given[PROFILE_REF]" in override
     assert "PROFILE_REF_LABEL, tool_ref" not in override
+
+
+# ---------------------------------------------------------------------------
+# a container that records no bundles is not one release's
+# ---------------------------------------------------------------------------
+
+# A sentence that scopes the container to release 1.0.0 alone: "built by release 1.0.0", "built by
+# `devcontainer--v1.0.0`" and "that release 1.0.0 built". Release 1.0.1 built containers that record
+# nothing too. The pattern holds regular-expression syntax, so this file is not a hit of itself.
+_BUILT_BY_ONE_RELEASE = re.compile(
+    r"built by (?:release )?`?(?:devcontainer--v)?1\.0\.0\b"
+    r"|release `?(?:devcontainer--v)?1\.0\.0`? built\b"
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("A container built by release 1.0.0 records no bundles.", id="by-release"),
+        pytest.param("a container built by 1.0.0 holds the four", id="by-number"),
+        pytest.param("one built by release `devcontainer--v1.0.0` is", id="by-tag"),
+        pytest.param("A container that release 1.0.0 built records nothing.", id="that-built"),
+        pytest.param("a container built by release\n1.0.0 records none", id="wrapped"),
+    ],
+)
+def test_the_scan_finds_a_container_scoped_to_release_1_0_0_alone(text: str) -> None:
+    assert _BUILT_BY_ONE_RELEASE.search(collapse(text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("a container built before bundles were recorded", id="before-bundles"),
+        pytest.param("a container of any release before 1.1.0 records none", id="before-1-1-0"),
+        pytest.param("a push of release 1.0.0 revoked a token", id="the-token"),
+        pytest.param("a container built from the 1.0.0 content", id="from-content"),
+        pytest.param("built by 1.0.1 and 1.0.0", id="other-release-first"),
+    ],
+)
+def test_the_scan_leaves_a_sentence_that_names_a_release_for_another_reason(text: str) -> None:
+    assert not _BUILT_BY_ONE_RELEASE.search(collapse(text))
+
+
+def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release_1_0_0() -> None:
+    this_file = Path(__file__).resolve().relative_to(_ROOT).as_posix()
+    hits = [
+        f"{name}: {match.group(0)}"
+        for name, text in _texts()
+        if name != this_file
+        for match in _BUILT_BY_ONE_RELEASE.finditer(collapse(text))
+    ]
+
+    assert hits == [], (
+        "a file names release 1.0.0 alone as the builder of a container that records no bundles. "
+        "A container of release 1.0.1 records none either, so say built before bundles were "
+        "recorded, or any release before 1.1.0:\n" + "\n".join(hits)
+    )
 
 
 # ---------------------------------------------------------------------------

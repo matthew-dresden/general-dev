@@ -83,7 +83,8 @@ name and carry no value.
   read their credentials with it. A profile on that engine that leaves the
   bundle out is refused with a message that names the fix, and `aws` is never
   added for it, since adding it would change what the profile says.
-- A container that release 1.0.0 built records no bundles. `profile-diff` says
+- A container built before bundles were recorded, which is one of any release
+  before 1.1.0 (1.0.0 and 1.0.1), records no bundles. `profile-diff` says
   `(not recorded)` and that a rebuild records them, and `verify-container` fails
   it with the same remedy until it is rebuilt once. The bundles are not read as
   the four from the absence of a record, since an absence says nothing of what
@@ -94,7 +95,10 @@ name and carry no value.
 - A profile can choose its tools and be built from a release, and a profile that
   holds neither key builds what it did.
 - An existing container needs one rebuild to get its record. A rebuild removes
-  the workspace volume behind the unpushed-work guard, as every rebuild does.
+  the container and its workspace volume behind the unpushed-work guard, as
+  every rebuild does, and [the upgrade
+  note](../environment-setup.md#a-container-built-before-bundles-were-recorded)
+  says to run `make check PROFILE=<name>` first.
 - The container records the ref text, not the commit, so a moved tag is
   invisible to `profile-diff` until a rebuild resolves it again. That is
   deliberate: a record of the commit would be a value nobody asked for.

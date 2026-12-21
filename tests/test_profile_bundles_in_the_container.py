@@ -5,12 +5,13 @@ a variable of the environment, so a bundle or a ref that differs is a thing only
 as an opencode toggle is. The three commands share one function that picks those entries, and they
 say the same two things of each: the name, and that a rebuild is the remedy.
 
-A container built by release 1.0.0 records nothing. It is reported as `(not recorded)` and told to
-be rebuilt once, and the absence of a record is never read as "the four bundles of 1.0.0": what the
-container holds is found by the second half of the verification, a probe for the commands of every
-bundle, selected and not, in the container user's login shell (the node feature puts the global npm
-tools on a PATH that a plain exec does not have). A selected bundle whose commands are missing
-fails, and so does an unselected bundle whose commands are there.
+A container built before bundles were recorded (by any release before 1.1.0) records nothing. It is
+reported as `(not recorded)` and told to be rebuilt once, and the absence of a record is never read
+as "the four bundles of those releases": what the container holds is found by the second half of
+the verification, a probe for the commands of every bundle, selected and not, in the container
+user's login shell (the node feature puts the global npm tools on a PATH that a plain exec does
+not have). A selected bundle whose commands are missing fails, and so does an unselected bundle
+whose commands are there.
 
 The container is a folder and the scripts are the real ones (`profile_push_support`). Its login
 shell is a stand-in whose PATH is the folder of the commands a case installs, so no command of the
@@ -377,8 +378,9 @@ def test_a_different_ref_is_a_failure_and_the_value_is_in_no_line(tmp_path: Path
 def test_a_container_that_records_nothing_fails_with_the_rebuild_remedy_and_is_not_assumed_legacy(
     tmp_path: Path,
 ) -> None:
-    """A container built by 1.0.0 holds the four bundles, and the probe finds that out: the record
-    is what is missing, so the record is the failure, and the probe passes on what is there."""
+    """A container built before bundles were recorded holds the four bundles, and the probe finds
+    that out: the record is what is missing, so the record is the failure, and the probe passes on
+    what is there."""
     _, container = _world(tmp_path, bundles=None, installed=LEGACY_BUNDLES)
 
     found = _findings(profile_of(name=NAME), container)

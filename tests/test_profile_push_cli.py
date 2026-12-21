@@ -379,7 +379,8 @@ def test_verify_names_both_remedies_when_both_kinds_of_item_failed(
 def test_verify_names_a_rebuild_for_a_container_that_records_no_bundles(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # A container built by release 1.0.0 records no bundles, which only a rebuild records.
+    # A container built before bundles were recorded records no bundles, which only a rebuild
+    # records.
     world = machines(tmp_path, bundles=None, installed=DEFAULT_BUNDLES)
     profile = profile_on_disk(tmp_path)
     _pushed(world, profile, monkeypatch, capsys)

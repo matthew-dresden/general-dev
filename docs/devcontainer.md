@@ -1014,9 +1014,10 @@ What the override holds:
   bundle the profile leaves out is not installed. `containerEnv` also records
   the selection, as `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
-  build. A container built by release 1.0.0 has neither variable, so it is told
-  from one built with no bundles ([Upgrading from release
-  1.0.0](environment-setup.md#upgrading-from-release-100)).
+  build. A container built before bundles were recorded, which is one of any
+  release before 1.1.0, has neither variable, so it is told from one built with
+  no bundles ([A container built before bundles were
+  recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - The committed file is untouched. The override is written to a temp file, and
   the CLI resolves a config's relative paths against the config it was handed,
   so `build.dockerfile` and `build.context` are rewritten absolute against

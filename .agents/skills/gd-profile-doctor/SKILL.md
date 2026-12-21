@@ -51,11 +51,12 @@ Pushing a profile sections.
   - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
     or remove (`-`), with its section and name, such as
     `+ secrets EXAMPLE_API_TOKEN` or `- secrets RETIRED_TOKEN`. A container
-    that records no bundles, which is one built by release 1.0.0, prints
-    `~ bundles (not recorded) (needs a rebuild: make rebuild PROFILE=<name>,
-    which records it)`. When the container already matches it prints the one
-    line `the container matches the profile <name>`. It accepts a profile that
-    is not saved, as `profile-validate` does, while `make push-creds
+    that records no bundles, which is one built before bundles were recorded
+    (any release before 1.1.0), prints `~ bundles (not recorded) (needs a
+    rebuild: make rebuild PROFILE=<name>, which records it)`. When the
+    container already matches it prints the one line
+    `the container matches the profile <name>`. It accepts a profile that is
+    not saved, as `profile-validate` does, while `make push-creds
     PROFILE=<name>` refuses one.
 - The container's state
   - What this skill runs: `make status`
@@ -92,9 +93,10 @@ Pushing a profile sections.
     it leaves out, which no push can fix because only a build installs a tool
   - Failure message: `make verify-container PROFILE=<name>` prints
     `FAIL bundles (not recorded): the container was built before bundles were
-    recorded, and only a rebuild records them` for a container built by release
-    1.0.0, or a line such as `FAIL no bundle azure: 'az' is in the container
-    and the profile does not select the bundle`, after which the verify prints
+    recorded, and only a rebuild records them` for a container built before
+    bundles were recorded (any release before 1.1.0), or a line such as
+    `FAIL no bundle azure: 'az' is in the container and the profile does not
+    select the bundle`, after which the verify prints
     `For <items>: only a rebuild applies it, then check again:` and `make
     rebuild PROFILE=<name>`
   - Remedy: Name the finding and `gd-container-lifecycle`, which owns the

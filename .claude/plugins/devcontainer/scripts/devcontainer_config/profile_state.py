@@ -12,10 +12,11 @@ the account name out of `hosts.yml` in the container, and the rest of those file
 The environment records what a container was built with in two variables, and each is read the way
 a toggle is, with `printenv`, which tells a variable that is set and empty from one that is not
 set. That difference is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and
-empty) and not recorded (it is not there, as in a container built by release 1.0.0), which the
-state holds as None and never as a guess. A bundle name that is not in the vocabulary is held as
-`UNRECOGNIZED`, since the record is read out of the container like every name. The ref is held as
-text and compared, and no report prints it; an unset variable and an empty one both mean no ref.
+empty) and not recorded (it is not there, as in a container built before bundles were recorded, by
+any release before 1.1.0), which the state holds as None and never as a guess. A bundle name that
+is not in the vocabulary is held as `UNRECOGNIZED`, since the record is read out of the container
+like every name. The ref is held as text and compared, and no report prints it; an unset variable
+and an empty one both mean no ref.
 
 A user part is not always a name: a credential line a person or another tool wrote can hold a
 token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when

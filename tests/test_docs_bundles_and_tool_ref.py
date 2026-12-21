@@ -8,8 +8,10 @@ other document tests do:
 - `docs/gd-kit.md` names the `bundles` module and every name it exports, each read from the module;
 - `docs/opencode.md` says the MCP wrappers that read AWS through SSM need the `aws` bundle, and the
   README says the tools of a bundle are there by bundle and where a profile chooses them;
-- the runbook's upgrade note quotes, exactly, what a container built by release 1.0.0 prints, which
+- the runbook's upgrade note is for every release before bundles were recorded, says what the one
+  rebuild removes and what to run first, and quotes, exactly, what such a container prints, which
   `tests/test_documents_quote_what_profile_diff_prints.py` reads from the code;
+- the profile reference quotes the two messages a `schema` value gets, which the validator prints;
 - the profile reference states what the unpushed-work guard does with a clone at a tag, which
   `tests/test_workspace_guard_pinned_clone.py` proves;
 - the container skills name a bundle or `tool_ref` change as a reason to rebuild, the pinned build,
@@ -31,6 +33,7 @@ from devcontainer_config.repo import find_root
 from gd_kit.profile import bundles as kit
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
 from markdown_blocks import blocks, collapse
+from profile_support import changed, fixture_document, problems_of
 
 _ROOT = find_root(Path(__file__).resolve().parent)
 
@@ -152,12 +155,54 @@ def test_the_readme_leaves_what_a_bundle_holds_to_the_profile_reference() -> Non
 # ---------------------------------------------------------------------------
 
 
-def test_the_upgrade_note_says_the_default_is_the_image_release_1_0_0_built() -> None:
-    note = _section(_RUNBOOK, "## Upgrading from release 1.0.0")
-    flat = collapse(note)
+_UPGRADE = "## Upgrading from a release before 1.1.0"
+_NOT_RECORDED = "### A container built before bundles were recorded"
 
-    assert "the four bundles that release 1.0.0 installed" in flat
-    assert "(adr/0004-bundles-and-tool-ref.md)" in flat
+
+def test_the_upgrade_note_is_for_every_release_before_bundles_were_recorded() -> None:
+    flat = collapse(_section(_RUNBOOK, _UPGRADE))
+
+    assert "1.0.0 and 1.0.1" in flat, "a container of release 1.0.1 records no bundles either"
+    assert "(profiles.md#bundles)" in flat, "the default four are stated once, in the reference"
+
+
+def test_the_upgrade_note_says_what_the_rebuild_removes_and_what_to_run_before_it() -> None:
+    flat = collapse(_section(_RUNBOOK, _NOT_RECORDED))
+
+    assert flat.index("`make check PROFILE=<name>`") < flat.index("`make rebuild PROFILE=<name>`")
+    assert "container and its workspace volume" in flat
+    assert "Claude state volume" in flat, "the login survives, which the note says"
+    assert "`FORCE=1`" in flat
+    assert "(devcontainer.md#guarding-unpushed-work)" in flat
+
+
+def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> None:
+    anchors = _anchors(_RUNBOOK)
+    linked = {
+        target.partition("#")[2]
+        for relative in (_README, _PROFILES, _CONTAINER_PAGE, _ADR)
+        for target in re.findall(r"\]\(([^)\s]*environment-setup\.md#[^)\s]*)\)", _text(relative))
+    }
+
+    assert {"a-container-built-before-bundles-were-recorded", "a-token-revoked-by-release-100"} <= (
+        linked
+    ), "no document links either part of the upgrade note"
+    assert linked <= anchors, f"the runbook has no heading for {sorted(linked - anchors)}"
+
+
+# ---------------------------------------------------------------------------
+# docs/profiles.md: what a schema value gets
+# ---------------------------------------------------------------------------
+
+
+def test_the_profile_reference_quotes_what_a_schema_value_gets(tmp_path: Path) -> None:
+    flat = collapse(_item_starting(_PROFILES, "- `schema`:"))
+    newer = problems_of(tmp_path, changed(fixture_document(), (("schema",), SCHEMA_VERSION + 1)))
+    wrong = problems_of(tmp_path, changed(fixture_document(), (("schema",), 0)))
+
+    assert len(newer) == 1 and len(wrong) == 1
+    assert f"`{newer[0]}`" in flat, "the page does not quote the message of a newer schema"
+    assert f"`{wrong[0]}`" in flat, "the page does not quote the message of any other value"
 
 
 # ---------------------------------------------------------------------------

@@ -4,8 +4,9 @@
 and adds the two things only a comparison finds: what the container holds that the profile does
 not declare, and the entries of the container's environment that differ from the profile, which
 are the opencode toggles, the bundles and the ref. A push cannot change those, so a finding for one
-says the container needs a rebuild, and a container that records no bundles (one built by release
-1.0.0) is told the same, since only a rebuild records them.
+says the container needs a rebuild, and a container that records no bundles (one built before
+bundles were recorded, by any release before 1.1.0) is told the same, since only a rebuild records
+them.
 
 A report line is `PASS <item>` or `FAIL <item>: <problem>`, so a person reads it and a script
 counts it. Nothing here writes to the container.

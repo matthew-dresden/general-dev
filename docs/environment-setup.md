@@ -679,14 +679,49 @@ none of them needs more than these steps.
   give the secret the old `service` in the profile ([Credential names and
   keychain items](environment-files.md#credential-names-and-keychain-items)).
 
-## Upgrading from release 1.0.0
+## Upgrading from a release before 1.1.0
 
-On release 1.0.0, a push that dropped an account from a profile signed the
-account out of the container with `gh auth logout`, which revokes the account's
-token on GitHub. The container held a copy of the token that this machine holds
-for the account, so the sign-in of that account on this machine ended with it.
-Later releases sign out locally and revoke nothing ([Signing an account
-out](profiles.md#signing-an-account-out)).
+The releases before this one are 1.0.0 and 1.0.1. A container built by either
+records no bundles, which the first item below says how to end, and a push of
+release 1.0.0 revoked a token, which the second item says how to repair.
+
+### A container built before bundles were recorded
+
+A container built before bundles were recorded, which is a container of any
+release before 1.1.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
+since those releases had neither. The records are
+[`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
+which a build of release 1.1.0 or a later one sets in every container. A profile
+that leaves `bundles` out gets the same four bundles that those releases
+installed ([`bundles`](profiles.md#bundles)).
+
+- What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
+  recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,
+  and `make verify-container PROFILE=<name>` fails with `FAIL bundles (not
+  recorded): the container was built before bundles were recorded, and only a
+  rebuild records them`. [Entries that need a
+  rebuild](profiles.md#entries-that-need-a-rebuild) says what the two lines
+  mean.
+- What ends it: one rebuild, after a check of what it would remove.
+  - Run `make check PROFILE=<name>` first. It lists, in the container's
+    workspace, each change that is not committed, each branch with no upstream
+    and each commit that no remote holds.
+  - Then run `make rebuild PROFILE=<name>`. It removes the container and its
+    workspace volume, which holds the only copy of what the check listed, so it
+    refuses while the check finds work that is not pushed, and `FORCE=1` goes
+    past that guard and discards the work ([Guarding unpushed
+    work](devcontainer.md#guarding-unpushed-work)). The Claude state volume,
+    which holds the login and the history, is kept, and the new container
+    records the bundles of its profile and the record of them.
+
+### A token revoked by release 1.0.0
+
+Only release 1.0.0 did this. A push of that release that dropped an account from
+a profile signed the account out of the container with `gh auth logout`, which
+revokes the account's token on GitHub. The container held a copy of the token
+that this machine holds for the account, so the sign-in of that account on this
+machine ended with it. Release 1.0.1 and the later ones sign out locally and
+revoke nothing ([Signing an account out](profiles.md#signing-an-account-out)).
 
 - What is seen: `gh auth status` on this machine reports `Failed to log in` for
   the account that was dropped, and `gh api user` answers
@@ -696,26 +731,6 @@ out](profiles.md#signing-an-account-out)).
 - What ends it: sign the account in again on this machine with
   `gh auth login --hostname github.com`, then run
   `make push-creds PROFILE=<name>`, which writes the credentials again.
-
-A profile that leaves `bundles` out gets the four bundles that release 1.0.0
-installed in every container, so it builds the image it always did, and the
-bundle added since, `node-extra`, is installed only when a profile lists it
-([ADR 0004](adr/0004-bundles-and-tool-ref.md) records why).
-
-A container that release 1.0.0 built records no bundles and no `tool_ref`, since
-that release had neither. The records are
-[`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
-which a build of a later release sets in every container.
-
-- What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
-  recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,
-  and `make verify-container PROFILE=<name>` fails with `FAIL bundles (not
-  recorded): the container was built before bundles were recorded, and only a
-  rebuild records them`. [Entries that need a
-  rebuild](profiles.md#entries-that-need-a-rebuild) says what the two lines
-  mean.
-- What ends it: rebuild once with `make rebuild PROFILE=<name>`, which gives the
-  container the bundles of its profile and the record of them.
 
 ## Remote engines
 

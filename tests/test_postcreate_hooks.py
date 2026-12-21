@@ -39,6 +39,7 @@ from conftest import (
     _provisioning_flow_steps,
 )
 from devcontainer_config.repo import find_root
+from docker_stub import command_timeout
 from gd_kit.githooks import HOOK_NAMES, hook_body
 
 _FORGIVING_SUFFIXES: tuple[str, ...] = ("|| true", "|| :", "; true", "2>/dev/null", "> /dev/null")
@@ -575,6 +576,7 @@ def generated_agent_tree(tmp_path: Path) -> Path:
         check=True,
         capture_output=True,
         text=True,
+        timeout=command_timeout(),
     )
     return root
 
@@ -815,6 +817,7 @@ def _run_matrix_assertion(config: Mapping[str, object]) -> int:
         input=json.dumps(config),
         capture_output=True,
         text=True,
+        timeout=command_timeout(),
     ).returncode
 
 
@@ -1042,7 +1045,11 @@ def _run_configure_github_mcp_server(
         ]
     )
     return subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=60
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=command_timeout(),
     )
 
 
@@ -1075,26 +1082,34 @@ def test_a_shell_env_that_names_a_github_mcp_server_version_goes_on_to_the_downl
 
 
 def _run_notify_opencode_mcp_credentials(
-    tmp_path: Path, *, az_installed: bool, azure_login: bool
+    tmp_path: Path,
+    *,
+    az_installed: bool,
+    azure_login: bool,
+    aws_installed: bool = False,
+    aws_region: str | None = None,
 ) -> list[str]:
     """The warnings the real `notify_opencode_mcp_credentials` collects, run in bash with the
     repository's own shared functions.
 
-    The container user's path holds a stand-in `az` only when `az_installed`, which is how a
-    container built with or without the azure bundle looks to `container_user_has`, and the home
-    holds an `.azure` folder only when `azure_login`. It holds no gws or gcloud state and the AWS
-    CLI is not on the path, so the function has a notice for each of those too, which is how a
-    case sees that it ran.
+    The container user's path holds a stand-in `az` only when `az_installed` and a stand-in `aws`
+    only when `aws_installed`, which is how a container built with or without the azure or the aws
+    bundle looks to `container_user_has`, and the home holds an `.azure` folder only when
+    `azure_login`. `aws_region` is the `AWS_REGION` the build's `shell.env` gave, or None when it
+    gave none. It holds no gws or gcloud state, so the function has a notice for each of those
+    too, which is how a case sees that it ran.
     """
     functions = _repo_root() / ".devcontainer" / "devcontainer-functions.sh"
     tools = tmp_path / "tools"
     tools.mkdir()
-    if az_installed:
-        az = tools / "az"
-        az.write_text("#!/bin/sh\n", encoding="utf-8")
-        az.chmod(0o755)
+    for installed, name in ((az_installed, "az"), (aws_installed, "aws")):
+        if installed:
+            stand_in = tools / name
+            stand_in.write_text("#!/bin/sh\n", encoding="utf-8")
+            stand_in.chmod(0o755)
     home = tmp_path / "home"
     (home / ".azure" if azure_login else home).mkdir(parents=True)
+    region = "unset AWS_REGION" if aws_region is None else f"export AWS_REGION='{aws_region}'"
     script = "\n".join(
         [
             "set -eo pipefail",
@@ -1102,14 +1117,19 @@ def _run_notify_opencode_mcp_credentials(
             "WARNINGS=()",
             f"USER_HOME='{home}'",
             f"CONTAINER_USER_PATH='{tools}'",
-            "unset AWS_REGION ZAI_ENABLED OPENROUTER_ENABLED",
+            "unset ZAI_ENABLED OPENROUTER_ENABLED",
+            region,
             f"notify() {{{_function_body('notify_opencode_mcp_credentials')}}}",
             "notify",
             'for warning in "${WARNINGS[@]}"; do printf "WARNING: %s\\n" "$warning"; done',
         ]
     )
     done = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=60
+        ["bash", "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=command_timeout(),
     )
     assert done.returncode == 0, done.stdout + done.stderr
     return [line for line in done.stdout.splitlines() if line.startswith("WARNING: ")]
@@ -1141,6 +1161,62 @@ def test_no_azure_login_notice_is_printed_when_the_cli_is_there_and_a_login_is(
 
     assert any("gcloud auth login" in notice for notice in notices), "the function ran"
     assert not [notice for notice in notices if "az login" in notice], notices
+
+
+# The notices of the one probe the aws CLI makes: it is the aws bundle's, so a container can lack
+# it for a reason that setting AWS_REGION does not remove.
+_PROBE_NOTICE = (
+    "WARNING: the github, azure-devops and context7 MCPs' credential sources could not be probed:"
+)
+
+
+@pytest.mark.parametrize("region", [None, "eu-west-1"], ids=["no region", "a region"])
+def test_a_container_without_the_aws_cli_is_told_to_add_the_bundle_and_rebuild(
+    tmp_path: Path, region: str | None
+) -> None:
+    """A profile that leaves the aws bundle out builds a container with no `aws`, and setting
+    `AWS_REGION` in `shell.env` and rebuilding never gives it one."""
+    notices = _run_notify_opencode_mcp_credentials(
+        tmp_path, az_installed=False, azure_login=False, aws_installed=False, aws_region=region
+    )
+
+    probes = [notice for notice in notices if notice.startswith(_PROBE_NOTICE)]
+    assert probes == [
+        f"{_PROBE_NOTICE} the aws CLI is not in this container, because the profile does not "
+        'select the aws bundle. Enable step: add "aws" to the "bundles" of the profile, then run '
+        "'make rebuild PROFILE=<name>'."
+    ]
+    assert "AWS_REGION" not in probes[0]
+
+
+def test_a_container_with_the_aws_cli_and_no_region_is_told_to_set_the_region(
+    tmp_path: Path,
+) -> None:
+    notices = _run_notify_opencode_mcp_credentials(
+        tmp_path, az_installed=False, azure_login=False, aws_installed=True, aws_region=None
+    )
+
+    probes = [notice for notice in notices if notice.startswith(_PROBE_NOTICE)]
+    assert probes == [
+        f"{_PROBE_NOTICE} AWS_REGION is not set in this build. Enable step: set AWS_REGION in "
+        "shell.env and rebuild."
+    ]
+    assert "bundle" not in probes[0]
+
+
+def test_a_container_with_the_aws_cli_and_a_region_is_probed_and_says_nothing_about_either(
+    tmp_path: Path,
+) -> None:
+    notices = _run_notify_opencode_mcp_credentials(
+        tmp_path,
+        az_installed=False,
+        azure_login=False,
+        aws_installed=True,
+        aws_region="eu-west-1",
+    )
+
+    assert not [notice for notice in notices if "could not be probed" in notice], notices
+    assert any("SSM_ORG_PREFIX is not set" in notice for notice in notices), "the probe ran"
 
 
 def test_configure_github_mcp_server_asset_name_matches_upstream() -> None:

@@ -16,8 +16,9 @@ profile (`docs/profiles.md`):
 - no profile the workflow does not use is tracked beside them, so a CI profile is never dead;
 - the profiles the workflow builds on the local engine each prove one kind of image: `ci-local`
   leaves the image to its defaults, so it builds this checkout's own `.devcontainer` with every
-  default bundle; `ci-bundles` selects some of the bundles, so what the others install is shown to
-  be absent; `ci-pinned` pins the first release that reads profiles, with the four bundles that
+  default bundle; `ci-bundles` selects some of the bundles, every one the default lacks among them,
+  so what those install is built and what the others install is shown to be absent; `ci-pinned`
+  pins the first release that reads profiles, with the four bundles that
   release holds, since a layout from before bundles accepts no other selection. Each is `ci-local`
   and the keys that make it that kind, so a profile never differs in anything else.
 """
@@ -156,11 +157,18 @@ def test_the_workflow_builds_a_profile_that_selects_some_of_the_bundles_and_pins
     assert "tool_ref" not in document, "it builds this checkout's own bundles, not a release's"
     assert profile.tool_ref is None
     assert profile.bundles != (), "a core-only profile proves nothing of what a bundle installs"
-    assert set(profile.bundles) < set(DEFAULT_BUNDLES), (
-        f"{BUNDLES_PROFILE} must leave a bundle of the default out, or the verification has no "
-        "bundle to find absent"
+    assert set(profile.bundles) < set(BUNDLES), (
+        f"{BUNDLES_PROFILE} must leave a bundle out, or the verification has no bundle to find "
+        "absent, and select a bundle, or it proves nothing of what a bundle installs"
     )
-    assert set(profile.bundles) <= set(BUNDLES)
+    assert set(BUNDLES) - set(DEFAULT_BUNDLES) <= set(profile.bundles), (
+        "a bundle that is not in the default is one whose pins and login-shell path no other "
+        "profile builds, so this one has to"
+    )
+    assert set(DEFAULT_BUNDLES) - set(profile.bundles), (
+        f"{BUNDLES_PROFILE} must leave a bundle of the default out, which a profile that selects "
+        "nothing of the default would not"
+    )
 
 
 def test_the_workflow_builds_a_profile_pinned_to_the_first_release_with_its_four_bundles() -> None:

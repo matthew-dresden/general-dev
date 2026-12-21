@@ -78,7 +78,12 @@ OFF_MACHINE_TOKENS: tuple[str, ...] = ("docker", "aws", "ssh", "curl", "http")
 # per the `test` PREREQUISITES row. Defined once so the two parametrized
 # suites that exercise each tool (row membership, guard fail-fast behavior)
 # cannot list a different tool set from one another.
-TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq")
+TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq", "timeout")
+
+# The names a prerequisite tool is found under, when it has more than one: coreutils installs the
+# command that ends a process at a time limit as `timeout`, and as `gtimeout` where the name
+# `timeout` is taken, which is what Homebrew does on macOS.
+_NAMES_OF_A_TOOL: dict[str, tuple[str, ...]] = {"timeout": ("timeout", "gtimeout")}
 
 # The `test:` recipe's opening banner line (`@printf ... running pytest
 # suite`) has no shell operators, so this host's `make` runs it by directly
@@ -501,16 +506,32 @@ def _minimal_path_missing_tool(tool: str, tmp_path: Path) -> str:
     for other in (*TEST_PREREQUISITE_TOOLS, *_UNGUARDED_RECIPE_UTILITIES):
         if other == tool:
             continue
-        other_path = shutil.which(other)
-        assert other_path is not None, (
-            f"{other} must be installed on the machine running this test suite"
-        )
-        (bin_dir / other).symlink_to(other_path)
+        _link_one_name_of(bin_dir, other)
     doctored_path = str(bin_dir)
-    assert shutil.which(tool, path=doctored_path) is None, (
-        f"{tool!r} is unexpectedly resolvable inside a minimal PATH built without it"
-    )
+    for name in _names_of(tool):
+        assert shutil.which(name, path=doctored_path) is None, (
+            f"{name!r} is unexpectedly resolvable inside a minimal PATH built without {tool!r}"
+        )
     return doctored_path
+
+
+def _names_of(tool: str) -> tuple[str, ...]:
+    """Every name `tool` is found under, which is the tool's own name unless it has others."""
+    return _NAMES_OF_A_TOOL.get(tool, (tool,))
+
+
+def _link_one_name_of(bin_dir: Path, tool: str) -> str:
+    """A link in `bin_dir` to `tool`, under the first of its names this machine has.
+
+    Returns the name the link has. The machine running the suite must have the tool under one of
+    its names, as `make test` itself requires.
+    """
+    for candidate in _names_of(tool):
+        found = shutil.which(candidate)
+        if found is not None:
+            (bin_dir / candidate).symlink_to(found)
+            return candidate
+    raise AssertionError(f"{tool} must be installed on the machine running this test suite")
 
 
 # The variable and the default of the timeout every real `make` run in this file is
@@ -796,6 +817,44 @@ def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_p
     assert hint in combined, f"the failure output must carry the install command for {tool!r}"
     assert "passed" not in combined and "failed" not in combined, (
         "pytest must never run when a prerequisite tool is missing"
+    )
+
+
+@pytest.mark.parametrize("recipe", ["test", "coverage"])
+@pytest.mark.parametrize("name", _NAMES_OF_A_TOOL["timeout"])
+def test_either_name_of_the_timeout_command_satisfies_the_guard(
+    recipe: str, name: str, tmp_path: Path
+) -> None:
+    """The tests need a command that ends a process at a time limit, which coreutils installs as
+    `timeout` or as `gtimeout`, so a machine that has the one is not refused for lacking the
+    other. `PYTEST` is `true`, so a guard that passes ends the run without starting the suite."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in (*TEST_PREREQUISITE_TOOLS, *_UNGUARDED_RECIPE_UTILITIES, "true"):
+        if tool != "timeout":
+            _link_one_name_of(bin_dir, tool)
+    stand_in = shutil.which("true")
+    assert stand_in is not None, "true must be installed on the machine running this suite"
+    (bin_dir / name).symlink_to(stand_in)
+    for other in set(_names_of("timeout")) - {name}:
+        assert shutil.which(other, path=str(bin_dir)) is None
+    env = {**os.environ, "PATH": str(bin_dir), "PYTEST": "true"}
+
+    result = _run_make(recipe, env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
+
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert "is not installed" not in combined
+
+
+def test_the_help_row_and_the_guard_give_one_install_command_for_the_timeout_command() -> None:
+    makefile_text = _makefile_text()
+    hint = _install_hint(makefile_text, "timeout")
+    row = _resolve_make_refs(makefile_text, _prerequisites_row(makefile_text, "test"))
+
+    assert "coreutils" in hint
+    assert f"timeout (or gtimeout): {hint}" in row, (
+        "the help row says the same command the guard prints, and that either name counts"
     )
 
 

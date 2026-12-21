@@ -190,12 +190,17 @@ def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
     assert done.returncode != 0
     assert "FAIL secret EXAMPLE_API_TOKEN: is missing" in done.stderr
     assert "FAIL git include stanza: is missing" in done.stderr
-    assert "named above" in done.stderr, "the footer sends the reader to the lines above it"
+    assert "named above, and what to run for it is under the count" in done.stderr, (
+        "the footer sends the reader to the lines above it and to the remedy under the count"
+    )
     assert f"make profile-diff PROFILE={PROFILE}" in done.stderr
     assert "make push-creds" not in done.stderr, (
         "which command fixes an item is the engine's to say, so the script names none of its own"
     )
     assert "make rebuild" not in done.stderr
+    assert "push the profile again" not in done.stderr.lower(), (
+        "nor does it tell the reader to push, which cannot fix every item"
+    )
 
 
 def test_verify_container_prints_the_remedy_the_engine_printed_and_adds_none(

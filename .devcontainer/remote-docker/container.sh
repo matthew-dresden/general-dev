@@ -576,7 +576,8 @@ rdc_resolve_tool_ref() {
   [[ "${TOOL_RESOLVE_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] \
     || rd_fail "TOOL_RESOLVE_TIMEOUT is '${TOOL_RESOLVE_TIMEOUT:-}', which is not a whole number of seconds of 1 or more" \
       "It bounds the call that resolves tool_ref '${TOOL_REF}' on origin. Write it as digits with" \
-      "no unit and no leading zero, such as 120: not 0, which would end the limit, nor 10s, nor 1.5." \
+      "no unit and no leading zero, such as 120. A 0 is no limit at all to the timeout command, so it" \
+      "is refused too, as are 10s and 1.5." \
       "" \
       "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make build)${RD_RESET}"
   timer="$(rdc_timeout_command)" || exit $?

@@ -113,12 +113,20 @@ engine the profile names, and refused otherwise.
   - Prevents: a build from a ref that origin does not have, or from one that
     moves
   - Failure message: `tool_ref '<ref>' is not on origin`,
-    `tool_ref '<ref>' is a branch on origin, and a branch moves`, or
-    `Neither timeout nor gtimeout is installed`
+    `tool_ref '<ref>' is a branch on origin, and a branch moves`,
+    `tool_ref '<ref>' is a tag on origin, but not a release tag`,
+    `A pinned tool_ref needs an https origin, and this checkout's origin is
+    <kind>`, `TOOL_RESOLVE_TIMEOUT is '<value>', which is not a whole number of
+    seconds of 1 or more`, `Resolving tool_ref '<ref>' ended with status <N>`,
+    `the tool cache folder <path> is owned by another user`, or `Neither timeout
+    nor gtimeout is installed`
   - Remedy: State the refusal's own text and the command it names, wait for the
     operator, then re-run `make build PROFILE=<name>`; never set `DEV=1` on the
     operator's behalf, because it lets a branch or a commit be built, and for a
     missing timer name the install it prints, `brew install coreutils` on macOS.
+    An origin of another kind than http or https is pointed at the https URL of
+    the repository with the `git remote set-url` the refusal prints, and a
+    timeout is digits with no unit.
 - no unpushed work would be stranded by a rebuild
   - Prevents: a rebuild re-cloning from origin and discarding container-only
     commits

@@ -785,11 +785,12 @@ and no value is ever on its command line.
   and the problem for each that does not to standard error, and the target
   fails when any check failed. After the count of failed checks it prints what
   to run, in two groups so that no item is sent to a command that cannot fix
-  it: `For <items>: push the profile again, then check again:` with `make
-  push-creds` and `make verify-container` for what a push writes, and `For
-  <items>: only a rebuild applies it, then check again:` with `make rebuild`
-  and `make verify-container` for a toggle, a bundle, the ref and every
-  bundle probe, a probe that could not be run included. A `github.com` line of
+  it. `For <items>: push the profile again, then check again:` has
+  `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`,
+  for what a push writes. `For <items>: only a rebuild applies it, then check
+  again:` has `make rebuild PROFILE=<name>` and `make verify-container
+  PROFILE=<name>`, for a toggle, a bundle, the ref and every bundle probe, a
+  probe that could not be run included. A `github.com` line of
   the credential file whose user part is not a GitHub user name fails as
   `git.accounts (unrecognized)`, since the container holds an account the
   profile does not declare

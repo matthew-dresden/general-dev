@@ -6,8 +6,8 @@ reads profiles, and exports the commit's `.devcontainer/` folder into a cache fo
 commit. Every case here makes origin a real bare repository under `tmp_path` and runs real git
 against it (`tests/tool_ref_support.py`), so what is asserted is what git answered.
 
-A stand-in for git appears twice, each time for a failure that git cannot be made to produce on
-purpose, and the case says so.
+A stand-in for git appears in a few cases, each for a failure that git cannot be made to produce
+on purpose, and the case says so.
 """
 
 from __future__ import annotations
@@ -161,7 +161,8 @@ def test_a_tag_resolves_to_its_commit_and_exports_the_config_folder(
 
 
 def test_the_export_keeps_every_byte_and_the_executable_bit(origin: Origin, cache: Path) -> None:
-    commit = new_release(origin)
+    commit = origin.rev("HEAD")
+    origin.tag("release-1")
 
     root = resolve(origin.url, "release-1", cache).config_root
 
@@ -169,6 +170,7 @@ def test_the_export_keeps_every_byte_and_the_executable_bit(origin: Origin, cach
     for relative, content in CONFIG_FILES.items():
         mode = 0o755 if relative in EXECUTABLE else 0o644
         assert files[relative] == (content, mode)
+    assert set(files) == set(CONFIG_FILES)
     assert set(files) == set(archived(origin, commit))
 
 
@@ -183,6 +185,23 @@ def test_the_cache_holds_a_bare_repository_and_one_export_folder_per_commit(
     assert not (cache / "origin.git" / ".git").exists()
     assert sorted(path.name for path in (cache / "export").iterdir()) == [commit]
     assert [path.name for path in (cache / "export" / commit).iterdir()] == [CONFIG]
+
+
+@pytest.mark.parametrize("annotated_floor", [False, True], ids=["lightweight", "annotated"])
+def test_the_commit_and_the_floor_are_pinned_so_that_a_clean_up_keeps_them(
+    tmp_path: Path, cache: Path, annotated_floor: bool
+) -> None:
+    origin = seeded_origin(tmp_path, annotated_floor=annotated_floor)
+    commit = new_release(origin)
+    floor = origin.rev(f"{FLOOR}^{{commit}}")
+    resolve(origin.url, "release-1", cache)
+    repository = cache / "origin.git"
+
+    git(repository, "gc", "--quiet", "--prune=now")
+
+    for pinned in (commit, floor):
+        assert git(repository, "rev-parse", "--verify", f"refs/cache/{pinned}") == pinned
+        git(repository, "cat-file", "-e", f"{pinned}^{{commit}}")
 
 
 def test_a_cache_folder_that_does_not_exist_yet_is_made(origin: Origin, cache: Path) -> None:
@@ -239,6 +258,17 @@ def test_a_name_that_matches_only_part_of_a_ref_is_not_found(origin: Origin, cac
     assert refusal(lambda: resolve(origin.url, "release-*", cache)) == not_on_origin(
         "release-*", origin.url
     )
+
+
+def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_name_like_any_other(
+    origin: Origin, cache: Path
+) -> None:
+    name = uuid.uuid4().hex[:12]
+    commit = new_release(origin, name)
+
+    resolution = resolve(origin.url, name, cache)
+
+    assert (resolution.ref, resolution.kind, resolution.commit) == (name, "tag", commit)
 
 
 # ---------------------------------------------------------------------------
@@ -449,27 +479,28 @@ def test_a_config_entry_that_is_a_file_is_not_a_folder_and_is_refused(
     assert message == cannot_export("flat", f"{CONFIG} is not a path inside {CONFIG}/")
 
 
+@pytest.mark.parametrize("name", [".", ".."], ids=["dot", "dotdot"])
 def test_a_path_that_climbs_out_of_the_config_folder_is_refused(
-    origin: Origin, cache: Path
+    origin: Origin, cache: Path, name: str
 ) -> None:
-    crafted = origin.commit_with_entry(b"..", parent=origin.rev("HEAD"))
+    crafted = origin.commit_with_entry(name.encode(), parent=origin.rev("HEAD"))
     origin.publish(crafted, "refs/tags/climbing")
 
     message = refusal(lambda: resolve(origin.url, "climbing", cache))
 
-    assert message == cannot_export("climbing", f"{CONFIG}/.. is not a path inside {CONFIG}/")
+    assert message == cannot_export("climbing", f"{CONFIG}/{name} is not a path inside {CONFIG}/")
 
 
-def test_a_file_mode_other_than_the_two_git_uses_is_refused(origin: Origin, cache: Path) -> None:
+def test_a_file_stored_with_other_permission_bits_is_exported_as_a_plain_file(
+    origin: Origin, cache: Path
+) -> None:
     crafted = origin.commit_with_entry(b"odd", parent=origin.rev("HEAD"), mode=b"100664")
     origin.publish(crafted, "refs/tags/odd-mode")
 
-    message = refusal(lambda: resolve(origin.url, "odd-mode", cache))
+    root = resolve(origin.url, "odd-mode", cache).config_root
 
-    assert message == cannot_export(
-        "odd-mode",
-        f"{CONFIG}/odd has the mode 100664, and an export holds 100644 and 100755 only",
-    )
+    assert exported(root) == archived(origin, crafted)
+    assert exported(root)[f"{CONFIG}/odd"][1] == 0o644
 
 
 def test_a_ref_with_no_config_folder_is_refused(origin: Origin, cache: Path) -> None:
@@ -498,6 +529,39 @@ def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback
 # ---------------------------------------------------------------------------
 # the cache
 # ---------------------------------------------------------------------------
+
+
+def test_a_failed_export_leaves_neither_an_entry_nor_a_partial_folder(
+    origin: Origin, cache: Path
+) -> None:
+    """A stand-in fails the second `unpack-file`, which git never does for a blob it listed."""
+    commit = new_release(origin)
+    unpacked: list[str] = []
+
+    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        if subcommand(argv) == "unpack-file":
+            unpacked.append(argv[-1])
+            if len(unpacked) == 2:
+                return subprocess.CompletedProcess(list(argv), 128, "", "fatal: disk is full")
+        return subprocess_runner(argv, stdin)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+
+    assert message == "ERROR: git unpack-file failed: fatal: disk is full"
+    assert len(unpacked) == 2
+    assert not (cache / "export" / commit).exists()
+    assert not (cache / "export" / f".partial-{commit}").exists()
+
+
+def test_a_cache_repository_that_cannot_be_made_is_a_named_git_failure(
+    origin: Origin, cache: Path
+) -> None:
+    new_release(origin)
+    (cache / "origin.git").write_text("a file where the repository goes", encoding="utf-8")
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+
+    assert message.startswith("ERROR: git init failed: ")
 
 
 def test_a_partial_folder_left_by_a_crash_is_never_used_and_is_replaced(
@@ -560,10 +624,31 @@ def _swap_for_a_link(root: Path) -> str:
     return f"{CONFIG}/bundles/aws.json"
 
 
+def _swap_a_script_for_a_link_to_the_same_bytes(root: Path) -> str:
+    """A link whose permission bits and whose target's bytes are the file's own.
+
+    Where a link carries the permission bits of an executable file, only the kind of the entry
+    tells it from the file, so the check of the kind cannot be dropped.
+    """
+    path = root / CONFIG / "run.sh"
+    twin = root.parent / "twin-of-run.sh"
+    twin.write_bytes(path.read_bytes())
+    path.unlink()
+    path.symlink_to(twin)
+    return f"{CONFIG}/run.sh"
+
+
 @pytest.mark.parametrize(
     "tamper",
-    [_change, _remove, _add, _make_executable, _swap_for_a_link],
-    ids=["changed", "removed", "added", "mode", "link"],
+    [
+        _change,
+        _remove,
+        _add,
+        _make_executable,
+        _swap_for_a_link,
+        _swap_a_script_for_a_link_to_the_same_bytes,
+    ],
+    ids=["changed", "removed", "added", "mode", "link", "link to the same bytes"],
 )
 def test_a_cached_entry_that_was_changed_names_the_file_and_the_folder_to_delete(
     origin: Origin, cache: Path, tamper: Callable[[Path], str]
@@ -609,6 +694,7 @@ def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
     userinfo = template.format(secret=secret)
     port = unused_port()
     seen: list[tuple[str, int, str]] = []
+    helpers: list[list[str]] = []
 
     def snapshot(argv: Sequence[str]) -> None:
         """What the credential store file held, and how it was protected, while git ran."""
@@ -618,6 +704,7 @@ def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
                 store = Path(helper[1].removeprefix("--file="))
                 mode = store.stat().st_mode & 0o777
                 seen.append((store.read_text(encoding="utf-8"), mode, str(store)))
+                helpers.append([argv[i + 1] for i, item in enumerate(argv) if item == "-c"])
 
     runner = RecordingRunner(before=snapshot)
     url = f"https://{userinfo}@127.0.0.1:{port}/repo.git"
@@ -635,6 +722,10 @@ def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
         assert content == f"https://{userinfo}@127.0.0.1:{port}\n"
         assert mode == 0o600
         assert not Path(store).exists()
+    # The empty value first drops every helper this machine configures, so the store is alone.
+    for options in helpers:
+        assert options[0] == "credential.helper="
+        assert len(options) == 2
 
 
 def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resolves(
@@ -728,6 +819,10 @@ def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_sec
             "it starts with '-', which git would read as an option",
         ),
         ("/one\n/two", "ERROR: the URL of origin is not usable: it holds a control character"),
+        (
+            "http://[::1",
+            "ERROR: the URL of origin is not usable: it is not a URL that can be read",
+        ),
     ],
 )
 def test_an_origin_that_is_empty_or_unsafe_is_refused_before_git_runs(
@@ -779,7 +874,16 @@ def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: 
     )
 
 
-def test_a_cache_folder_that_cannot_be_written_is_refused_naming_it(
+def test_a_cache_folder_with_a_control_character_is_refused(origin: Origin) -> None:
+    message = refusal(lambda: resolve(origin.url, "release-1", Path("/cache/with\nnewline")))
+
+    assert message == (
+        "ERROR: the tool cache folder holds a control character\n"
+        "Set TOOL_CACHE_DIR to a path without one."
+    )
+
+
+def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
     origin: Origin, cache: Path
 ) -> None:
     new_release(origin)
@@ -788,8 +892,19 @@ def test_a_cache_folder_that_cannot_be_written_is_refused_naming_it(
 
     message = refusal(lambda: resolve(origin.url, "release-1", blocked))
 
-    assert message.startswith(f"ERROR: cannot write the tool cache ({blocked}): ")
-    assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can write.")
+    assert message.startswith(f"ERROR: cannot use the tool cache ({blocked}): ")
+    assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can read and write.")
+
+
+def test_a_git_that_cannot_be_started_is_a_named_failure(origin: Origin, cache: Path) -> None:
+    """A stand-in refuses to start git, which cannot be arranged here without changing the host."""
+
+    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        raise PermissionError("denied")
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+
+    assert message == "ERROR: cannot run git: denied"
 
 
 def test_git_that_is_not_installed_is_a_named_failure(
@@ -803,26 +918,33 @@ def test_git_that_is_not_installed_is_a_named_failure(
     assert message == "ERROR: git is not installed or not on PATH"
 
 
+@pytest.mark.parametrize(
+    ("command", "status"),
+    [("merge-base", 128), ("ls-tree", 1), ("update-ref", 1), ("unpack-file", 1)],
+    ids=["merge-base", "ls-tree", "update-ref", "unpack-file"],
+)
 def test_a_git_command_that_fails_after_its_objects_were_found_is_reported_by_name(
-    origin: Origin, cache: Path
+    origin: Origin, cache: Path, command: str, status: int
 ) -> None:
-    """A stand-in answers `merge-base` with a failure, since both commits are known to be here.
+    """A stand-in fails one command, since git holds every object the command asks about.
 
-    Git cannot be made to fail a check of ancestry between two commits it holds, so the runner
-    stands in for that one command and passes every other to git.
+    Git cannot be made to fail a check of ancestry, a listing of a tree, a pin or an unpack of
+    objects it holds, so the runner stands in for that one command and passes every other to git.
+    Only `merge-base` may answer 1 (it means "not an ancestor"); for every other command a status
+    that is not 0 is a failure, whatever the number is.
     """
     new_release(origin)
 
     def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        if subcommand(argv) == "merge-base":
+        if subcommand(argv) == command:
             return subprocess.CompletedProcess(
-                list(argv), 128, "", "fatal: the object database is damaged\nsecond line"
+                list(argv), status, "", "fatal: the object database is damaged\nsecond line"
             )
         return subprocess_runner(argv, stdin)
 
     message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
 
-    assert message == "ERROR: git merge-base failed: fatal: the object database is damaged"
+    assert message == f"ERROR: git {command} failed: fatal: the object database is damaged"
 
 
 def test_a_failed_fetch_is_reported_as_an_unreadable_origin(origin: Origin, cache: Path) -> None:
@@ -934,3 +1056,21 @@ def test_the_cache_setting_and_its_rule_are_documented_once() -> None:
     ]
 
     assert mentions == ["docs/environment-files.md"]
+
+
+def test_the_documented_default_and_layout_are_the_ones_the_code_makes(tmp_path: Path) -> None:
+    module = tool_ref_module()
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
+    home = generated_root(tmp_path)
+    default = Path(sourced_cache_dir(home, {})).relative_to(home).as_posix()
+    names = (
+        f"`~/{default}`",
+        f"`{module.REPOSITORY_FOLDER}`",
+        f"`{module.EXPORT_FOLDER}/<commit>/{module.CONFIG_FOLDER}/`",
+        f"`{module.EXPORT_FOLDER}/{module.PARTIAL_PREFIX}<commit>/`",
+    )
+
+    missing = [name for name in names if name not in text]
+
+    assert missing == []

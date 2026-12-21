@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from gitfixtures import generated_root
+from markdown_blocks import collapse
 from tool_ref_support import (
     CONFIG,
     FLOOR,
@@ -289,7 +290,8 @@ def test_the_credentials_of_an_origin_are_in_neither_stream(
 def test_the_help_says_where_the_origin_url_is_read_from() -> None:
     done = run_module(["tool-resolve", "--help"], "")
 
+    help_text = collapse(done.stdout)
     assert done.returncode == 0
-    assert "standard input" in done.stdout
+    assert "standard input" in help_text
     for flag in ("--ref", "--cache-dir", "--dev"):
-        assert flag in done.stdout
+        assert flag in help_text

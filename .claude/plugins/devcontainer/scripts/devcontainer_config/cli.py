@@ -135,6 +135,14 @@ the override JSON on standard output; it prints nothing to stdout and exits 1 on
 `docker exec -i -u <user> <container> python3 - <workspace>`, so the copy in this checkout runs
 whatever the container was built with, and it ends with the status the guard ended with.
 
+`tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler over
+`devcontainer_config.tool_ref`. It reads the URL of origin from standard input (credentials in it
+are never an argument of any process), takes `--ref`, `--cache-dir` and `--dev`, resolves the ref
+against origin, checks that it contains the first release that reads profiles and exports its
+`.devcontainer/` folder into a cache folder named for the commit. It prints `TOOL_REF`, `TOOL_KIND`,
+`TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints nothing to stdout and exits 1
+on any refusal.
+
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
 the `make skills-install`, `make skills-remove` and `make skills-list`
@@ -192,6 +200,7 @@ from devcontainer_config import (
     profile_verify,
     repo,
     skills_install,
+    tool_ref,
     transport,
     transport_azure,
     transport_gcp,
@@ -312,6 +321,17 @@ _WORKSPACE_GUARD_DESCRIPTION = (
     "contents. Exits 0 when everything is pushed, 1 when something is not and "
     "2 when the workspace could not be looked at; any other status is docker's "
     "own."
+)
+
+_TOOL_RESOLVE_DESCRIPTION = (
+    "Resolves the tool_ref of a profile against origin and exports the .devcontainer/ "
+    "folder at that commit into the cache folder, which a build then reads instead of "
+    "the checkout's own. The URL of origin is read from standard input, as `git remote "
+    "get-url origin` prints it, so that credentials in it are never an argument of any "
+    "process. A tag is accepted; a branch or a commit only with --dev. The ref must be "
+    "on origin and must contain the first release that reads profiles. Prints TOOL_REF, "
+    "TOOL_KIND, TOOL_COMMIT and TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to "
+    "stdout and exits 1 on any refusal."
 )
 
 _PROFILE_LIST_DESCRIPTION = (
@@ -682,6 +702,27 @@ def _build_parser() -> argparse.ArgumentParser:
         "--workspace", required=True, help="The workspace folder inside the container."
     )
     workspace_guard_parser.set_defaults(handler=_run_workspace_guard)
+
+    tool_resolve_parser = subparsers.add_parser(
+        "tool-resolve",
+        help="Resolve a pinned tool ref against origin and export its .devcontainer folder.",
+        description=_TOOL_RESOLVE_DESCRIPTION,
+    )
+    tool_resolve_parser.add_argument(
+        "--ref", required=True, help="The tool_ref: a tag, or with --dev a branch or a commit."
+    )
+    tool_resolve_parser.add_argument(
+        "--cache-dir",
+        required=True,
+        metavar="DIR",
+        help="TOOL_CACHE_DIR, the absolute folder that holds the exports.",
+    )
+    tool_resolve_parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="Accept a branch or a commit as well as a tag (DEV=1 of a make target).",
+    )
+    tool_resolve_parser.set_defaults(handler=_run_tool_resolve)
 
     instance_status_parser = subparsers.add_parser(
         "instance-status",
@@ -1410,6 +1451,20 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode
+
+
+def _run_tool_resolve(args: argparse.Namespace) -> int:
+    """Resolve `--ref` against the origin URL on stdin and print where its config is exported.
+
+    The URL is read from standard input so that credentials in it are in no argument of this
+    process or of git, and the decisions are `tool_ref.resolve`'s. Nothing is printed to stdout
+    unless the whole export is there, so a caller that reads the lines never reads half an answer.
+    """
+    resolution = tool_ref.resolve(
+        args.ref, origin=sys.stdin.read(), cache_dir=Path(args.cache_dir), dev=args.dev
+    )
+    print(tool_ref.render(resolution), end="")
+    return 0
 
 
 def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
@@ -2254,7 +2309,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
     `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
-    `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
+    `tool_ref.ToolRefError`, `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
     `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
     `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
@@ -2277,6 +2332,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         profile_init.ProfileInitError,
         profile_ready.ReadinessError,
         override_config.OverrideConfigError,
+        tool_ref.ToolRefError,
         ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,

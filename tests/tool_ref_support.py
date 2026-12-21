@@ -41,8 +41,9 @@ FLOOR = SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]
 CONFIG = ".devcontainer"
 
 # What the seeded origin holds: a config folder with a nested folder, a script that is executable,
-# a file that keeps its carriage returns and a binary one that is not text, and a file outside the
-# folder, which an export must leave out.
+# a file that keeps its carriage returns and a binary one that is not text, and files outside the
+# folder, which an export must leave out: one at the top and one in a folder whose name only starts
+# like the config folder's.
 CONFIG_FILES: Mapping[str, bytes] = {
     f"{CONFIG}/devcontainer.json": b'{"name": "tool"}\n',
     f"{CONFIG}/Dockerfile": b"FROM scratch\r\nRUN true\r\n",
@@ -50,7 +51,10 @@ CONFIG_FILES: Mapping[str, bytes] = {
     f"{CONFIG}/run.sh": b"#!/bin/sh\nexit 0\n",
     f"{CONFIG}/data.bin": b"\xff\xfe\x00\r\n\r",
 }
-OUTSIDE_FILES: Mapping[str, bytes] = {"README.md": b"outside the config folder\n"}
+OUTSIDE_FILES: Mapping[str, bytes] = {
+    "README.md": b"outside the config folder\n",
+    f"{CONFIG}-extra/notes.txt": b"beside the config folder\n",
+}
 EXECUTABLE = (f"{CONFIG}/run.sh",)
 
 _TIMEOUT_ENV_VAR = "TOOL_REF_TEST_TIMEOUT_SECONDS"
@@ -207,17 +211,23 @@ class Origin:
         reaches origin. The commit is not on any branch.
         """
         blob = git(self.work, "hash-object", "-w", "--stdin", input_bytes=b"entry\n")
-        inner = git(
-            self.work,
-            "mktree",
-            input_bytes=mode + b" blob " + blob.encode() + b"\t" + name + b"\n",
-        )
-        outer = git(
-            self.work,
-            "mktree",
-            input_bytes=b"040000 tree " + inner.encode() + b"\t" + CONFIG.encode() + b"\n",
-        )
+        inner = self._tree(mode, name, blob)
+        outer = self._tree(b"40000", CONFIG.encode(), inner)
         return git(self.work, "commit-tree", outer, "-p", parent, "-m", "crafted")
+
+    def _tree(self, mode: bytes, name: bytes, identifier: str) -> str:
+        """A tree object of one entry, written as bytes because `mktree` would correct the entry."""
+        entry = mode + b" " + name + b"\0" + bytes.fromhex(identifier)
+        return git(
+            self.work,
+            "hash-object",
+            "-t",
+            "tree",
+            "-w",
+            "--literally",
+            "--stdin",
+            input_bytes=entry,
+        )
 
     def _commit_all(self, message: str) -> str:
         git(self.work, "add", "-A")

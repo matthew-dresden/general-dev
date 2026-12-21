@@ -236,6 +236,37 @@ Every target checks its own prerequisites and fails with the install command for
 whatever is missing. What `make devcontainer-cli` installs, and where, is in the
 runbook's [Prerequisites](environment-setup.md#prerequisites).
 
+### The tool cache
+
+A profile that sets `tool_ref` pins the `.devcontainer/` folder its container is
+built from to a git ref on origin, as [Profiles](profiles.md#tool_ref)
+describes. The ref is resolved against origin, and that folder is exported at the
+resolved commit into a cache folder that the build then reads.
+
+- `TOOL_CACHE_DIR`: `~/.devcontainer-tool`, set in
+  `.devcontainer/remote-docker/config.env` and overridden by exporting it before
+  the build. It must be an absolute path.
+- The layout under it:
+  - `origin.git` is a bare repository the commits are fetched into, never your
+    checkout.
+  - `export/<commit>/.devcontainer/` is one complete export of one commit.
+- The commit is the key. A tag that moves resolves to a new commit and gets a
+  new folder, and the old one stays. Nothing is cached by name, so a name never
+  serves content that is not the commit it names. Origin is asked what the ref is
+  on every resolve.
+- An entry is verified every time it is used, against the tree of its commit:
+  the bytes and the permission bits of every file, no file added and none
+  missing, no link. The folder is built as root, so a changed or removed file is
+  an error that names the file and the folder to delete, and an entry that is
+  intact is used without fetching again.
+- An entry is written to `export/.partial-<commit>/` and renamed when it is
+  whole, so it is complete or absent. A partial folder that a crash left is never
+  used, and the next export of that commit deletes it.
+- An export holds the regular files under `.devcontainer/` and nothing else. A
+  symlink, a submodule and any path outside that folder are refused.
+- Nothing expires. To reclaim the space, delete `TOOL_CACHE_DIR`, and the next
+  build fetches what it needs again.
+
 ## Secrets
 
 `shell.env` carries identity and configuration (developer name, git

@@ -871,13 +871,22 @@ which finds no container and no volume and exits 0, so the run proves that the
 removal reaches the engine. `CONFIRM=destroy` is read only with `ALL=1`, so it
 does nothing here.
 `profile-build` builds `ci-local` into a real container, and a pull request has
-no other test of that path. It runs make targets, each with `shell: bash`, in
+no other test of that path. It checks out the head branch of the pull request,
+from the repository it is in, and not the detached merge commit that
+`actions/checkout` checks out by default: the [unpushed-work
+guard](devcontainer.md#guarding-unpushed-work) that `make check PROFILE=ci-local`
+runs reports a commit that no remote ref of the clone holds as unpushed work,
+and a detached merge commit is one, while a branch whose upstream is on origin
+is carried into the container as a pushed branch. Outside a pull request the
+action's defaults apply. It then runs make targets, each with `shell: bash`, in
 this order:
 
 - `make devcontainer-cli` installs the devcontainer CLI at the version the
   Makefile pins ([Prerequisites](environment-setup.md#prerequisites)).
 - `make init` creates the two private files from their examples. A local build
-  seeds `shell.env` into the container, and no build reads the other file.
+  seeds `shell.env` into the container, and no build reads the other file. The
+  example names no version of the github MCP server, so postCreate downloads no
+  server binary and says so in its notices.
 - `make ci-git-credentials PROFILE=ci-local` signs git in, as
   [Running it from make](#running-it-from-make) describes. The token is the
   job's `GITHUB_TOKEN`, given to that one step as an environment variable and
@@ -885,8 +894,8 @@ this order:
   script. The job's token can read the repository and nothing else
   (`permissions: contents: read`).
 - `make build PROFILE=ci-local FORCE=1` builds the container and pushes the
-  profile into it. A runner's checkout is a detached merge commit with no
-  upstream, which the profile guard refuses without `FORCE=1`.
+  profile into it. `FORCE=1` skips the profile guard. The checkout is a pushed
+  branch, so the guard may pass without it, which no run has shown yet.
 - `make verify-container PROFILE=ci-local` and `make check PROFILE=ci-local`
   verify the container against the profile and check its repositories.
 - `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container

@@ -316,7 +316,17 @@ jobs:
       GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
 
     steps:
+      # The head branch of the pull request, from the repository it is in, and
+      # not the merge commit the action checks out by default. The workspace
+      # guard that `make check` runs in the container reports a commit that no
+      # remote ref of the clone holds as unpushed work, and a detached merge
+      # commit is one. A branch with its upstream on origin is what a
+      # developer's checkout is. Both inputs are empty outside a pull request,
+      # which leaves the action's defaults.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
 
       # The build reads its configuration through the devcontainer CLI, which
       # the runner does not ship. The target installs the version the Makefile
@@ -341,8 +351,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: make ci-git-credentials PROFILE=ci-local <<< "$GITHUB_TOKEN"
 
-      # FORCE=1 because the runner's checkout is a detached merge commit with no
-      # upstream, which the profile guard refuses without it.
+      # FORCE=1 skips the profile guard. The checkout is a branch that is pushed,
+      # so the guard may pass without it, which no run has shown yet.
       - name: Build the container
         shell: bash
         run: make build PROFILE=ci-local FORCE=1

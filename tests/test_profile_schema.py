@@ -506,7 +506,7 @@ def _replace(document: Any, path: tuple[str | int, ...], value: object) -> Any:
 def _junk_cases() -> Iterator[Any]:
     runtime = changed(
         fixture_document(),
-        (("bundles",), ["aws", "node-extra"]),
+        (("bundles",), ["aws", "node"]),
         (("tool_ref",), "devcontainer--v1.1.0"),
     )
     for document_id, document in (

@@ -34,14 +34,15 @@ name and carry no value.
   the bundles release `devcontainer--v1.0.0` installed in every container, with
   the same options, so a profile written before bundles asks for what it always
   got ([which they are](../profiles.md#bundles) is in the profile reference).
-  `node-extra` is opt-in, so no profile gets a tool that it did not ask for. A
-  release before bundles has no `bundles` folder, and its `devcontainer.json`
-  holds every feature. The layout is told apart by that folder, not by the name
-  of a release, since the name of a tag is no proof of what it holds, and the
-  absent folder is the only sign of it, so such a config must also hold the
-  features of that default. A selection other than the default is refused there,
-  and never read as the default, since that would be a fallback ([the
-  rule](../profiles.md#cross-field-rules) is in the profile reference).
+  The other bundles are opt-in, so no profile gets a tool that it did not ask
+  for. A release before bundles has no `bundles` folder, and its
+  `devcontainer.json` holds every feature. The layout is told apart by that
+  folder, not by the name of a release, since the name of a tag is no proof of
+  what it holds, and the absent folder is the only sign of it, so such a config
+  must also hold the features of that default. A selection other than the
+  default is refused there, and never read as the default, since that would be a
+  fallback ([the rule](../profiles.md#cross-field-rules) is in the profile
+  reference).
 - The order of `features`. The override writes the core first and then the
   bundles in canonical order, where release 1.0.0 listed its features in one
   run, so the default has the ids and options of release 1.0.0's block and
@@ -144,7 +145,7 @@ name and carry no value.
 - A pinned build on the local engine needs what a remote engine's build needs
   and the coreutils `timeout`, which is `gtimeout` on macOS, since the call that
   resolves the ref is bounded.
-- `node-extra` is pinned by tag and not by digest: each of its two features by
+- `node` is pinned by tag and not by digest: each of its two features by
   the tag of its registry entry, and each npm package by version. The
   `nanolayer` tool those features use and the transitive dependencies of the npm
   packages are not pinned, as the apt-packages feature of release 1.0.0 was not.

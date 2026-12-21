@@ -6,7 +6,7 @@ shaped `{"features": {"<feature id>": {<options>}}}`, so a feature id is written
 nowhere else. The four bundles release 1.0.0 installed in every container carry the ids and the
 options that release's file carried, byte for byte, and the file
 `tests/data/devcontainer-v1.0.0-features.json` is the committed copy of that block (a clone of
-this repository in CI is shallow, so the release's own file cannot be read there). `node-extra` is
+this repository in CI is shallow, so the release's own file cannot be read there). `node` is
 the one bundle after those, and its two features, TypeScript and ESLint, are pinned to exact
 releases.
 
@@ -40,11 +40,11 @@ _MODULE = "devcontainer_config.bundles"
 _BUNDLE_FOLDER = REPO_CONFIG_DIR / "bundles"
 
 # The one bundle that came after release 1.0.0, and the registry its two features come from.
-_OPT_IN = "node-extra"
+_OPT_IN = "node"
 _OPT_IN_REGISTRY = "ghcr.io/devcontainers-extra/features/"
 _OPT_IN_FEATURES = {"typescript", "npm-package"}
 
-# What `node-extra` pins, as reviewed: TypeScript and ESLint, each feature by the tag of its
+# What `node` pins, as reviewed: TypeScript and ESLint, each feature by the tag of its
 # registry entry and each tool by version. A change to a pin is a change to this table, made on
 # purpose.
 _OPT_IN_PINS: dict[str, object] = {
@@ -162,12 +162,12 @@ def test_the_golden_is_the_block_of_release_1_0_0_and_not_of_this_checkout() -> 
 
 
 # ---------------------------------------------------------------------------
-# node-extra: two features, each pinned to an exact release
+# node: two features, each pinned to an exact release
 # ---------------------------------------------------------------------------
 
 
 def _pin_problems(features: Mapping[str, object]) -> list[str]:
-    """What is not an exact `x.y.z` pin in the features of `node-extra`: the tag of each id and
+    """What is not an exact `x.y.z` pin in the features of `node`: the tag of each id and
     its `version` option. `latest`, a range and a prefix such as `^1.0.0` or `1.2` each fail."""
     problems = []
     for feature_id, options in features.items():
@@ -180,11 +180,11 @@ def _pin_problems(features: Mapping[str, object]) -> list[str]:
     return problems
 
 
-def test_node_extra_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> None:
+def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> None:
     features = bundle_features(_OPT_IN)
 
     assert {feature_basename(feature_id) for feature_id in features} == _OPT_IN_FEATURES
-    assert len(features) == len(_OPT_IN_FEATURES), "a feature of node-extra is listed twice"
+    assert len(features) == len(_OPT_IN_FEATURES), "a feature of node is listed twice"
     assert all(feature_id.startswith(_OPT_IN_REGISTRY) for feature_id in features)
     (npm_package,) = [
         options
@@ -196,11 +196,11 @@ def test_node_extra_is_the_typescript_and_eslint_features_of_devcontainers_extra
     )
 
 
-def test_every_node_extra_pin_is_an_exact_release() -> None:
+def test_every_node_pin_is_an_exact_release() -> None:
     assert _pin_problems(bundle_features(_OPT_IN)) == []
 
 
-def test_node_extra_holds_the_pins_that_were_reviewed_and_nothing_else() -> None:
+def test_node_holds_the_pins_that_were_reviewed_and_nothing_else() -> None:
     assert bundle_features(_OPT_IN) == _OPT_IN_PINS
 
 

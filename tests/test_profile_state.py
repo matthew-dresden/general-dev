@@ -205,9 +205,7 @@ def test_the_provider_and_toggles_are_the_profiles() -> None:
             id="a list, whatever its order",
         ),
         pytest.param(((("bundles",), []),), frozenset(), id="none: the core only"),
-        pytest.param(
-            ((("bundles",), ["node-extra"]),), frozenset({"node-extra"}), id="the opt-in one"
-        ),
+        pytest.param(((("bundles",), ["node"]),), frozenset({"node"}), id="an opt-in one"),
     ],
 )
 def test_the_bundles_of_the_desired_state_are_the_ones_the_profile_resolves_to(
@@ -303,7 +301,7 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
         opencode={**desired.opencode, "OLD_ENABLED": "1"},
-        bundles=desired.bundles | {"node-extra"},
+        bundles=desired.bundles | {"node"},
         tool={"ref": "devcontainer--v1.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
     )
@@ -319,7 +317,7 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
             ("git.accounts", "old-user"),
             ("identity", "old-org"),
             ("opencode", "OLD_ENABLED"),
-            ("bundles", "node-extra"),
+            ("bundles", "node"),
             ("tool", "ref"),
             ("files", ".config/old"),
             ("files", "/etc/old.json"),

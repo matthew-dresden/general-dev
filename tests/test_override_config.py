@@ -699,7 +699,7 @@ def test_the_features_are_the_core_and_the_bundles_the_profile_lists(tmp_path: P
         "the core in the order its file holds it, then the bundles in the canonical order, "
         "whatever order the profile listed them in"
     )
-    for left_out in ("azure", "k8s", "node-extra"):
+    for left_out in ("azure", "k8s", "node"):
         installed = sorted(set(features) & set(bundle_features(left_out)))
         assert installed == [], f"the {left_out} bundle is not listed and {installed} is installed"
 
@@ -730,8 +730,8 @@ def test_a_profile_without_bundles_gets_release_1_0_0s_features_as_a_mapping_in_
     )
     assert features == expected_features(*DEFAULT_BUNDLES)
     assert set(DEFAULT_BUNDLES) == set(LEGACY_BUNDLES)
-    assert not set(features) & set(bundle_features("node-extra")), (
-        "node-extra is installed only when a profile lists it"
+    assert not set(features) & set(bundle_features("node")), (
+        "node is installed only when a profile lists it"
     )
 
 
@@ -767,13 +767,13 @@ def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path
     )
 
 
-def test_a_profile_that_lists_node_extra_gets_its_two_features_after_the_others(
+def test_a_profile_that_lists_node_gets_its_two_features_after_the_others(
     tmp_path: Path,
 ) -> None:
-    override = override_of(tmp_path, bundles=["node-extra", "aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=["node", "aws"], values=REAL_CONFIG)
 
-    assert list(features_of(override)) == list(expected_features("aws", "node-extra"))
-    assert len(bundle_features("node-extra")) == 2
+    assert list(features_of(override)) == list(expected_features("aws", "node"))
+    assert len(bundle_features("node")) == 2
 
 
 @pytest.mark.parametrize(
@@ -782,7 +782,7 @@ def test_a_profile_that_lists_node_extra_gets_its_two_features_after_the_others(
         (None, None),
         (["terraform", "aws"], None),
         ([], None),
-        (["node-extra"], RELEASE_TAG),
+        (["node"], RELEASE_TAG),
         (["azure", "k8s"], "feature/pinned-for-a-test"),
         (None, "0123456789abcdef0123456789abcdef01234567"),
     ],
@@ -805,7 +805,7 @@ def test_the_container_is_told_its_bundles_and_its_tool_ref(
     assert environment["KEPT"] == "from the base", "the rest of the environment is kept"
 
 
-@pytest.mark.parametrize("bundles", [["terraform"], [], ["azure", "k8s", "node-extra"]])
+@pytest.mark.parametrize("bundles", [["terraform"], [], ["azure", "k8s", "node"]])
 def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
     tmp_path: Path, bundles: list[str]
 ) -> None:
@@ -925,10 +925,10 @@ def test_a_config_folder_before_bundles_carries_its_features_unchanged_for_the_f
     [
         ["aws", "terraform"],
         [],
-        ["node-extra"],
-        [*LEGACY_BUNDLES, "node-extra"],
+        ["node"],
+        [*LEGACY_BUNDLES, "node"],
     ],
-    ids=["two of the four", "none", "only node-extra", "the four and node-extra"],
+    ids=["two of the four", "none", "only node", "the four and node"],
 )
 def test_a_config_folder_before_bundles_refuses_any_other_selection_naming_the_four(
     tmp_path: Path, listed: list[str]

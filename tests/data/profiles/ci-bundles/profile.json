@@ -23,5 +23,5 @@
   "opencode": {
     "providers": []
   },
-  "bundles": ["node-extra", "terraform"]
+  "bundles": ["gcp", "google-workspace", "node", "python"]
 }

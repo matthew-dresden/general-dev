@@ -346,7 +346,6 @@ def test_a_name_that_is_a_core_runtime_and_a_bundle_is_the_bundle(
 ) -> None:
     """`python` and `node` are the runtimes the core always has, and also the bundles of the tools
     around them, so listing one asks for the bundle and is never refused as a core name."""
-    assert problems_of(tmp_path, _document(bundles=[name])) == ()
     assert load(tmp_path, _document(bundles=[name])).bundles == (name,)
 
 

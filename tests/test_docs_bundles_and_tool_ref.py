@@ -117,7 +117,15 @@ def test_the_kit_page_names_the_bundles_module_and_everything_it_exports() -> No
     assert "`gd_kit.profile.bundles`" in entry
     for name in kit.BUNDLES:
         assert f"`{name}`" in entry, f"the entry does not name the bundle {name}"
-    for constant in ("CORE", "BUNDLES", "LEGACY_BUNDLES", "DEFAULT_BUNDLES", "BUNDLE_COMMANDS"):
+    for constant in (
+        "CORE",
+        "BUNDLES",
+        "LEGACY_BUNDLES",
+        "LEGACY_FEATURE_IDS",
+        "DEFAULT_BUNDLES",
+        "BUNDLE_COMMANDS",
+        "DOCKERFILE_STEPS",
+    ):
         assert f"`{constant}`" in entry, f"the entry does not name {constant}"
     assert f"`{kit.BUNDLES_ENV}`" in entry
     assert f"`{kit.TOOL_REF_ENV}`" in entry
@@ -150,7 +158,10 @@ def test_the_readme_layout_says_what_the_devcontainer_folder_holds_by_bundle() -
 
 
 def test_the_readme_leaves_what_a_bundle_holds_to_the_profile_reference() -> None:
-    assert "node-extra" not in _text(_README), "the README repeats what docs/profiles.md holds"
+    readme = _text(_README)
+
+    for command in kit.BUNDLE_COMMANDS["node"]:
+        assert f"`{command}`" not in readme, "the README repeats what docs/profiles.md holds"
 
 
 # ---------------------------------------------------------------------------
@@ -308,15 +319,15 @@ def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_give
     assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
 
 
-def test_the_container_page_says_node_extra_is_the_one_bundle_of_two_features() -> None:
+def test_the_container_page_says_node_is_the_one_bundle_of_two_features() -> None:
     sizes = {
         path.stem: len(json.loads(path.read_text(encoding="utf-8"))["features"])
         for path in sorted((_ROOT / ".devcontainer/bundles").glob("*.json"))
     }
 
-    assert [name for name, size in sizes.items() if size != 1] == ["node-extra"]
-    assert sizes["node-extra"] == 2
-    assert "one feature for each bundle but `node-extra`, which is two" in _flat(_CONTAINER_PAGE)
+    assert [name for name, size in sizes.items() if size != 1] == ["node"]
+    assert sizes["node"] == 2
+    assert "one feature for each bundle but `node`, which is two" in _flat(_CONTAINER_PAGE)
 
 
 def test_the_cache_page_says_a_commit_is_fetched_on_every_resolve() -> None:
@@ -489,7 +500,10 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ("core and bundle files", ("`.devcontainer/bundles/<name>.json`", "core")),
         (
             "the default is what release 1.0.0 installed",
-            (f"release `{tool_ref.FLOOR}` installed in every container", "`node-extra` is opt-in"),
+            (
+                f"release `{tool_ref.FLOOR}` installed in every container",
+                "other bundles are opt-in",
+            ),
         ),
         ("the legacy layout", ("no `bundles` folder", "not by the name of a release")),
         ("schema stays", (f"`schema` stays `{SCHEMA_VERSION}`", "optional")),
@@ -529,8 +543,12 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ),
         ("what is not done", ("moved tag", "not the commit")),
         (
-            "node-extra is pinned by tag",
-            ("pinned by tag and not by digest", "each of its two features", "`nanolayer`"),
+            "the node bundle is pinned by tag",
+            (
+                "`node` is pinned by tag and not by digest",
+                "each of its two features",
+                "`nanolayer`",
+            ),
         ),
         (
             "ci-pinned is frozen",
@@ -577,7 +595,7 @@ def test_the_container_page_names_the_host_side_keys_a_pinned_ref_is_trusted_wit
     assert "(adr/0004-bundles-and-tool-ref.md)" in flat, "the page does not link the decision"
 
 
-def test_the_container_page_does_not_call_a_node_extra_pin_exact() -> None:
+def test_the_container_page_does_not_call_a_node_pin_exact() -> None:
     flat = _flat(_CONTAINER_PAGE)
 
     assert "pinned to an exact release" not in flat, "nanolayer and npm dependencies are not pinned"
@@ -585,16 +603,16 @@ def test_the_container_page_does_not_call_a_node_extra_pin_exact() -> None:
     assert "(adr/0004-bundles-and-tool-ref.md#consequences)" in flat, "what is not pinned is linked"
 
 
-def test_the_profile_reference_names_the_two_tools_of_node_extra_and_no_third() -> None:
+def test_the_profile_reference_names_the_two_tools_of_the_node_bundle_and_no_third() -> None:
     (item,) = [
         block
         for block in blocks(_section(_PROFILES, "### `bundles`"))
-        if block.startswith("- `node-extra`:")
+        if block.startswith("- `node`:")
     ]
     flat = collapse(item)
 
     assert "TypeScript and ESLint, as `tsc` and `eslint`" in flat
-    assert kit.BUNDLE_COMMANDS["node-extra"] == ("tsc", "eslint"), "the probe looks for these two"
+    assert kit.BUNDLE_COMMANDS["node"] == ("tsc", "eslint"), "the probe looks for these two"
 
 
 def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_check() -> None:

@@ -252,26 +252,37 @@ letters, digits, dots, underscores and hyphens.
 
 A container always has the core: the features `python`, `node`, `common-utils`,
 `github-cli`, `docker-in-docker`, `claude-code`, `uv` and `apt-packages`. A
-bundle is an optional set of tools on top of it, and `bundles` is the list of
-the bundles the container gets, each at most once:
+bundle is a named set of related tools together with the VS Code extensions and
+settings that exist only because of them, and `bundles` is the list of the
+bundles the container gets on top of the core, each at most once:
 
-- `aws`: The AWS CLI, `aws`.
+- `aws`: The AWS CLI, the Session Manager plugin and `aws-sso-util`, as `aws`,
+  `session-manager-plugin` and `aws-sso-util`.
 - `azure`: The Azure CLI, `az`.
+- `gcp`: The Google Cloud CLI, `gcloud`.
+- `google-workspace`: The Google Workspace CLI, `gws`.
 - `k8s`: `kubectl` and `helm`.
+- `node`: TypeScript and ESLint, as `tsc` and `eslint`.
+- `python`: Ruff, mypy, pytest, bandit, pipenv and virtualenv, as `ruff`,
+  `mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv`.
 - `terraform`: `terraform`, `terragrunt` and `tflint`.
-- `node-extra`: TypeScript and ESLint, as `tsc` and `eslint`.
+
+The core holds the Python and Node runtimes, and the `python` and `node` bundles
+hold the tools around them, so listing either name asks for the bundle and is
+never refused as a core name.
 
 A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
 the four bundles that release `devcontainer--v1.0.0` installed in every
 container, so a profile written before bundles existed asks for what it always
-got. `node-extra` is installed only when the profile lists it. `"bundles": []`
-is the core only. A list gets exactly the bundles it names on top of the core,
-kept in alphabetical order whatever order the file gives, so listing `terraform`
-before `aws` is the same profile as listing `aws` first.
+got. `gcp`, `google-workspace`, `node` and `python` are installed only when the
+profile lists them. `"bundles": []` is the core only. A list gets exactly the
+bundles it names on top of the core, kept in alphabetical order whatever order
+the file gives, so listing `terraform` before `aws` is the same profile as
+listing `aws` first.
 
-A name that is no bundle, a name listed twice and the name of a core feature are
-each a problem, and a list with a problem is refused and never read as the
-default.
+A name that is no bundle, a name listed twice and the name of a core feature
+that is no bundle are each a problem, and a list with a problem is refused and
+never read as the default.
 
 ### `tool_ref`
 
@@ -294,7 +305,7 @@ either, and is built only with `DEV=1`.
 
 ```json
 {
-  "bundles": ["aws", "node-extra", "terraform"],
+  "bundles": ["aws", "node", "terraform"],
   "tool_ref": "devcontainer--v1.1.0"
 }
 ```
@@ -1129,11 +1140,13 @@ can build.
 - `ci-local` runs on the local engine, which on a runner is its own docker. It
   writes neither `bundles` nor `tool_ref`, so it builds this checkout's own
   `.devcontainer` with the default bundles.
-- `ci-bundles` is `ci-local` with `"bundles": ["node-extra", "terraform"]`. It
-  builds this checkout too, with `terraform`, one of the default bundles, and
-  `node-extra`, which no default holds, so [the bundle probe](#verifying)
-  has the other three to expect absent and has `tsc` and `eslint`, the commands
-  of the opt-in bundle, to find in a login shell.
+- `ci-bundles` is `ci-local` with `"bundles": ["gcp", "google-workspace",
+  "node", "python"]`. It builds this checkout too, with the four bundles that no
+  default holds, so every other step of the Dockerfile and every other bundle is
+  built, and [the bundle probe](#verifying) has the four default bundles to
+  expect absent and has the commands of these four to find in a login shell.
+  `ci-local` builds the four default bundles, which are the `aws` step of the
+  Dockerfile among them.
 - `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it
@@ -1193,7 +1206,7 @@ another, before the next profile starts:
 - `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
-  to be absent and where the commands of `node-extra` are found in a login
+  to be absent and where the commands of its four bundles are found in a login
   shell, and for `ci-pinned` it checks a container built from the 1.0.0 content
   against the verification of this checkout.
 - `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container

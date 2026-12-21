@@ -681,7 +681,9 @@ def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
     """The bundles `value` lists, in canonical order, or None when it has a problem.
 
     Every entry that is wrong is reported, each at its place. A name from the core is told apart
-    from one that is no bundle at all, since it is the one a person may reasonably try to list.
+    from one that is no bundle at all, since it is the one a person may reasonably try to list. A
+    name that is both, `python` or `node`, is the bundle: the core holds the runtime and the bundle
+    holds the tools around it.
     """
     where = "bundles"
     if not isinstance(value, list):
@@ -692,7 +694,7 @@ def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
         name = reader.string(entry, here)
         if name is None:
             return None
-        if name in CORE:
+        if name in CORE and name not in BUNDLES:
             reader.add(
                 here,
                 f"{quoted(name)} is part of the core, which every container has, so it is not "

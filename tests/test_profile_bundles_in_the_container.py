@@ -431,8 +431,11 @@ def test_every_bundle_is_probed_and_a_container_built_as_the_profile_says_passes
     assert [item for item in report.passed if item.split(" ", 1)[0] in _ABOUT] == [
         "bundle aws",
         "bundle azure",
+        "no bundle gcp",
+        "no bundle google-workspace",
         "bundle k8s",
-        "no bundle node-extra",
+        "no bundle node",
+        "no bundle python",
         "bundle terraform",
     ]
 
@@ -492,7 +495,11 @@ def test_a_bundle_fails_each_way_in_one_report(tmp_path: Path) -> None:
     found = _findings(profile, container)
 
     assert found == [
-        ("bundle aws", "'aws' is not in the container and the profile selects the bundle"),
+        (
+            "bundle aws",
+            "'aws', 'session-manager-plugin', 'aws-sso-util' are not in the container and the "
+            "profile selects the bundle",
+        ),
         ("no bundle azure", "'az' is in the container and the profile does not select the bundle"),
     ]
 
@@ -500,22 +507,20 @@ def test_a_bundle_fails_each_way_in_one_report(tmp_path: Path) -> None:
 def test_the_probe_runs_in_the_login_shell_and_a_plain_exec_does_not_count(
     tmp_path: Path,
 ) -> None:
-    """The commands of `node-extra` are on the PATH of an exec and not of a login in one container
+    """The commands of `node` are on the PATH of an exec and not of a login in one container
     and the other way round in the second, and only the login's PATH decides."""
-    profile = profile_of((("bundles",), ["node-extra"]), name=NAME)
-    _, plain = _world(
-        tmp_path / "plain", bundles=("node-extra",), installed=(), exec_only=("node-extra",)
-    )
-    _, login = _world(tmp_path / "login", bundles=("node-extra",), installed=("node-extra",))
+    profile = profile_of((("bundles",), ["node"]), name=NAME)
+    _, plain = _world(tmp_path / "plain", bundles=("node",), installed=(), exec_only=("node",))
+    _, login = _world(tmp_path / "login", bundles=("node",), installed=("node",))
 
     assert _findings(profile, plain) == [
         (
-            "bundle node-extra",
+            "bundle node",
             "'tsc', 'eslint' are not in the container and the profile selects the bundle",
         )
     ]
     assert _findings(profile, login) == []
-    assert "bundle node-extra" in _passes(profile, login)
+    assert "bundle node" in _passes(profile, login)
 
 
 def test_what_a_login_prints_is_not_taken_for_a_command(tmp_path: Path) -> None:

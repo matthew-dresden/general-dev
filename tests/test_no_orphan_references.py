@@ -29,10 +29,10 @@ Six scans over what `git ls-files` lists keep that true:
   records is made from it alone;
 - no tracked file says a container was built by release 1.0.0 as the one that records no bundles:
   it is any container built before bundles were recorded, which is every release before 1.1.0;
-- no tracked file names the framework whose CLI `node-extra` dropped: the bundle is TypeScript and
-  ESLint, and the framework's name, the feature, the package, the command and the editor extension
-  for its templates that the core listed are gone from every file. They are written in two parts
-  here, so this file is not a hit of itself.
+- no tracked file names the framework whose CLI the `node` bundle dropped: the bundle is
+  TypeScript and ESLint, and the framework's name, the feature, the package, the command and the
+  editor extension for its templates that the core listed are gone from every file. They are
+  written in two parts here, so this file is not a hit of itself.
 
 The scans are tested on text planted in them first, so a pass is not a scan that read nothing.
 """
@@ -422,13 +422,13 @@ def test_no_tracked_file_scopes_the_container_that_records_no_bundles_to_release
 
 
 # ---------------------------------------------------------------------------
-# node-extra is TypeScript and ESLint, and the framework it once held is in no file
+# the node bundle is TypeScript and ESLint, and the framework it once held is in no file
 # ---------------------------------------------------------------------------
 
-# What names the framework whose CLI `node-extra` dropped: its name in any file, the feature, the
-# package, the command it put on the path and the editor extension for its templates that the core
-# listed. The framework and the command are written in two parts, so this file is not a hit of
-# itself.
+# What names the framework whose CLI the `node` bundle dropped: its name in any file, the
+# feature, the package, the command it put on the path and the editor extension for its templates
+# that the core listed. The framework and the command are written in two parts, so this file is
+# not a hit of itself.
 _FRAMEWORK = "ang" + "ular"
 _COMMAND = "n" + "g"
 _DROPPED = re.compile(
@@ -445,7 +445,7 @@ _DROPPED = re.compile(
         pytest.param(f"TypeScript, ESLint and the {_FRAMEWORK.capitalize()} CLI", id="name"),
         pytest.param(f"the {_FRAMEWORK.capitalize()}\nCLI of the bundle", id="wrapped"),
         pytest.param(f"as `tsc`, `eslint` and `{_COMMAND}`", id="command-in-prose"),
-        pytest.param(f'"node-extra": ("tsc", "eslint", "{_COMMAND}")', id="command-in-code"),
+        pytest.param(f'"node": ("tsc", "eslint", "{_COMMAND}")', id="command-in-code"),
         pytest.param(f'"{_FRAMEWORK.capitalize()}.{_COMMAND}-template",', id="editor-extension"),
         pytest.param(f"a project built on {_FRAMEWORK.capitalize()}", id="name-alone"),
     ],
@@ -475,9 +475,9 @@ def test_no_tracked_file_names_the_framework_node_extra_dropped() -> None:
     ]
 
     assert hits == [], (
-        "a file names the framework whose CLI `node-extra` no longer installs, and whose editor "
-        "extension the core no longer lists: the bundle is TypeScript and ESLint, as `tsc` and "
-        "`eslint`:\n" + "\n".join(hits)
+        "a file names the framework whose CLI the `node` bundle no longer installs, and whose "
+        "editor extension the core no longer lists: the bundle is TypeScript and ESLint, as `tsc` "
+        "and `eslint`:\n" + "\n".join(hits)
     )
 
 

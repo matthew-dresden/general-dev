@@ -300,10 +300,13 @@ jobs:
   # The profiles are built one after another, each verified, checked and removed
   # before the next:
   #   ci-local    leaves the image to its defaults and builds this checkout's own
-  #               .devcontainer with every default bundle;
-  #   ci-bundles  selects one default bundle and the opt-in node-extra, so the
-  #               verification finds the other default bundles absent and the
-  #               commands of node-extra in a login shell;
+  #               .devcontainer with every default bundle, the aws bundle's
+  #               Dockerfile step included;
+  #   ci-bundles  selects the four bundles that no default holds, gcp,
+  #               google-workspace, node and python, so every other Dockerfile
+  #               step and every other bundle is built, the verification finds
+  #               the default bundles absent and finds the commands of these in
+  #               a login shell;
   #   ci-pinned   pins the first release that reads profiles, so the build reads
   #               its .devcontainer from origin at that tag and clones origin at
   #               it, and the four bundles of that release are the only ones its
@@ -391,11 +394,11 @@ jobs:
         shell: bash
         run: make clean PROFILE=ci-local CONFIRM=destroy FORCE=1
 
-      # A profile that selects two bundles, one default and the opt-in
-      # node-extra, built from this checkout like the first. The verification
-      # asks for the commands of every bundle, so it fails if a selected bundle
-      # is missing and if any other bundle is there.
-      - name: Build the container of the profile that selects two bundles
+      # A profile that selects the four bundles no default holds, built from
+      # this checkout like the first. The verification asks for the commands of
+      # every bundle, so it fails if a selected bundle is missing and if any
+      # other bundle is there.
+      - name: Build the container of the profile that selects four bundles
         shell: bash
         run: make build PROFILE=ci-bundles FORCE=1
 

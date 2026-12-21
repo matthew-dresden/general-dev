@@ -52,15 +52,19 @@ Each module has one job. The import name is `gd_kit`.
   container, `gd_kit.profile.bundles`, which the validator, the override that
   builds a container and the checks that read one back all import, so no other
   module spells a name. `CORE` is the features every container has, and
-  `BUNDLES` the five bundles in their canonical order: `aws`, `azure`, `k8s`,
-  `node-extra` and `terraform`. `LEGACY_BUNDLES` is the bundles release 1.0.0
-  installed in every container, and `DEFAULT_BUNDLES` is what a profile that
-  leaves `bundles` out gets, which is the same set. `BUNDLE_COMMANDS` is the
-  commands each bundle puts on the path, which the check of a built container
-  looks for. `BUNDLES_ENV` and `TOOL_REF_ENV` are the names of the two
-  environment variables a build records its selection in,
-  `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`. What each bundle holds is
-  in [profiles.md](profiles.md#bundles).
+  `BUNDLES` the eight bundles in their canonical order: `aws`, `azure`, `gcp`,
+  `google-workspace`, `k8s`, `node`, `python` and `terraform`. `LEGACY_BUNDLES`
+  is the bundles release 1.0.0 installed in every container, and
+  `DEFAULT_BUNDLES` is what a profile that leaves `bundles` out gets, which is
+  the same set. `LEGACY_FEATURE_IDS` is the ids, without their tags, of the
+  features those four installed, which say what a `devcontainer.json` from
+  before bundles must hold. `BUNDLE_COMMANDS` is the commands each bundle puts
+  on the path, which the check of a built container looks for. `DOCKERFILE_STEPS`
+  is the bundles whose tools a step of the Dockerfile installs and not a
+  feature, each with the command that step puts on the path. `BUNDLES_ENV` and
+  `TOOL_REF_ENV` are the names of the two environment variables a build records
+  its selection in, `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`. What
+  each bundle holds is in [profiles.md](profiles.md#bundles).
 - `runner` and `gitcmd`: The injected command runner every function that runs
   `git` or `gh` takes, and the one git subprocess wrapper the rest share.
 

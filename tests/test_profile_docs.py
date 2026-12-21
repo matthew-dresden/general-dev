@@ -224,10 +224,13 @@ def test_the_page_says_what_an_absent_list_and_an_empty_list_mean() -> None:
     section = _subsection("### `bundles`")
     vocabulary = profile_module("bundles")
     default = _in_prose(vocabulary.DEFAULT_BUNDLES)
+    later = _in_prose(
+        tuple(name for name in vocabulary.BUNDLES if name not in vocabulary.DEFAULT_BUNDLES)
+    )
 
     assert f"A profile that leaves `bundles` out gets {default}" in section
     assert '`"bundles": []` is the core only' in section
-    assert "`node-extra` is installed only when the profile lists it" in section
+    assert f"{later} are installed only when the profile lists them" in collapse(section)
     assert "never read as the default" in section
 
 

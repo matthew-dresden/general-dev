@@ -79,7 +79,7 @@ a container on this machine's engine or on a remote instance's.
   - `aws` is aws-cli. `azure` is azure-cli. `k8s` is kubectl + helm (minikube
     disabled via `"minikube": "none"`). `terraform` is
     `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
-    tflint, each pinned `latest`). `node-extra` is TypeScript and ESLint, each
+    tflint, each pinned `latest`). `node` is TypeScript and ESLint, each
     feature pinned by tag and each npm package by version in the file ([what is
     not pinned](adr/0004-bundles-and-tool-ref.md#consequences)).
   - The [`bundles` key](profiles.md#bundles) is how a profile chooses, and says
@@ -1004,7 +1004,7 @@ What the override holds:
   engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
 - `features` is the core of the base configuration and the features of each of
   the profile's [`bundles`](profiles.md#bundles): one feature for each bundle
-  but `node-extra`, which is two. The CLI reads the override in place of
+  but `node`, which is two. The CLI reads the override in place of
   `devcontainer.json` and does not merge the two, so a bundle the profile leaves
   out is not installed. `containerEnv` also records the selection, as
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and

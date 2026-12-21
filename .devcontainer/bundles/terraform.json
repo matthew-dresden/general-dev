@@ -5,5 +5,10 @@
       "terragrunt": "latest",
       "tflint": "latest"
     }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["HashiCorp.terraform"]
+    }
   }
 }

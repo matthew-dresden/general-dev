@@ -319,15 +319,32 @@ def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_give
     assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
 
 
-def test_the_container_page_says_node_is_the_one_bundle_of_two_features() -> None:
-    sizes = {
-        path.stem: len(json.loads(path.read_text(encoding="utf-8"))["features"])
-        for path in sorted((_ROOT / ".devcontainer/bundles").glob("*.json"))
+def test_the_container_page_names_each_bundle_and_each_key_a_bundle_file_may_hold() -> None:
+    """A bundle holds features, pipx tools and the customizations of the editor, so the page that
+    defines the container names each bundle by its file and each of the three keys."""
+    folder = _ROOT / ".devcontainer/bundles"
+    keys = {
+        key
+        for path in sorted(folder.glob("*.json"))
+        for key in json.loads(path.read_text(encoding="utf-8"))
     }
+    flat = _flat(_CONTAINER_PAGE)
 
-    assert [name for name, size in sizes.items() if size != 1] == ["node"]
-    assert sizes["node"] == 2
-    assert "one feature for each bundle but `node`, which is two" in _flat(_CONTAINER_PAGE)
+    assert keys == {"features", "pipx", "customizations"}
+    for key in ("features", "pipx", "customizations.vscode"):
+        assert f"`{key}`" in flat, f"the page does not name the key {key}"
+    for path in sorted(folder.glob("*.json")):
+        assert f"`{path.stem}` is " in flat, f"the page does not say what the {path.stem} bundle is"
+
+
+def test_the_container_page_says_the_python_feature_installs_the_pipx_tools_of_the_bundles() -> (
+    None
+):
+    flat = _flat(_CONTAINER_PAGE)
+
+    assert "sets its `toolsToInstall` to the sorted union of the lists of the bundles" in flat
+    assert '`installTools` to `"true"`' in flat
+    assert "a key that two sources set to different values is refused naming both" in flat
 
 
 def test_the_cache_page_says_a_commit_is_fetched_on_every_resolve() -> None:

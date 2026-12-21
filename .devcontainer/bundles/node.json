@@ -7,5 +7,23 @@
     "ghcr.io/devcontainers-extra/features/typescript:2.0.16": {
       "version": "7.1.2"
     }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint"],
+      "settings": {
+        "[typescript]": {
+          "editor.codeActionsOnSave": {
+            "source.fixAll.eslint": "explicit"
+          }
+        },
+        "[javascript]": {
+          "editor.codeActionsOnSave": {
+            "source.fixAll.eslint": "explicit"
+          }
+        },
+        "eslint.validate": ["javascript", "typescript"]
+      }
+    }
   }
 }

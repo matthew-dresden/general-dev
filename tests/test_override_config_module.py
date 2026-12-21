@@ -30,6 +30,7 @@ from gd_kit.profile.bundles import (
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     LEGACY_BUNDLES,
+    LEGACY_FEATURE_IDS,
     TOOL_REF_ENV,
 )
 
@@ -45,7 +46,6 @@ def override_for(
     bundles: Sequence[str] = DEFAULT_BUNDLES,
     tool_ref: str | None = None,
     config_dir: str = CONFIG_DIR,
-    own_bundles: Path = REPO_CONFIG_DIR / "bundles",
 ) -> override_config.JsonObject:
     """The override for `profile`, by default over a config folder that does not exist, which holds
     no `bundles` folder and so is one from before bundles, and the four bundles that folder has.
@@ -69,7 +69,6 @@ def override_for(
         tool_ref=tool_ref,
         engine=engine,
         config_dir=config_dir,
-        own_bundles=own_bundles,
         workspaces_root=WORKSPACES_ROOT,
     )
 
@@ -252,21 +251,20 @@ def test_a_config_folder_before_bundles_holds_the_four_whatever_version_they_are
 def test_a_config_folder_before_bundles_that_lacks_a_feature_of_the_four_is_refused_by_name() -> (
     None
 ):
-    missing = next(iter(bundle_features("k8s")))
-    held = {key: value for key, value in golden_features().items() if key != missing}
+    (missing,) = [
+        feature_id
+        for feature_id in LEGACY_FEATURE_IDS
+        if feature_id.endswith("kubectl-helm-minikube")
+    ]
+    held = {
+        key: value for key, value in golden_features().items() if not key.startswith(f"{missing}:")
+    }
 
     with pytest.raises(override_config.OverrideConfigError) as error:
         override_for({"features": held}, bundles=LEGACY_BUNDLES)
 
     assert f"lacks: {missing}\n" in str(error.value)
     assert "no bundles folder" in str(error.value)
-
-
-def test_a_config_before_bundles_is_refused_when_this_checkouts_bundle_files_cannot_be_read(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(override_config.OverrideConfigError, match="does not exist"):
-        override_for(own_bundles=tmp_path / "no-bundles-here")
 
 
 def test_a_config_folder_before_bundles_refuses_the_core_only() -> None:

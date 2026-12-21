@@ -71,26 +71,52 @@ a container on this machine's engine or on a remote instance's.
     mismatch fails the build.
 - Features: the file holds the core, the features every container has: Python
   3.14, Node 25, common-utils, github-cli, docker-in-docker, claude-code, uv and
-  apt-packages (`jq` is in its list). The bundles are the optional features a
-  profile adds on top of the core, and each is a file of its own,
-  `.devcontainer/bundles/<name>.json`, shaped
-  `{"features": {"<feature id>": {<options>}}}`, so a feature id is written in
-  one file only.
-  - `aws` is aws-cli. `azure` is azure-cli. `k8s` is kubectl + helm (minikube
-    disabled via `"minikube": "none"`). `terraform` is
+  apt-packages (`jq` is in its list). The core's Python feature installs no tool
+  of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
+  The bundles are the optional groups of tools a profile adds on top of the
+  core. A bundle owns its tools and the VS Code extensions and settings that
+  exist only because of them, and each is a file of its own,
+  `.devcontainer/bundles/<name>.json`, that holds up to three keys and no other:
+  - `features` are the features that install its tools, as
+    `{"<feature id>": {<options>}}`, so a feature id is written in one file
+    only.
+  - `pipx` lists the pipx tools it adds, by package name and never by version.
+    The core's Python feature installs them: the override sets its
+    `toolsToInstall` to the sorted union of the lists of the bundles the
+    profile selects, and its `installTools` to `"true"`, or leaves it `"false"`
+    when no selected bundle adds a tool.
+  - `customizations.vscode` holds the `extensions` the bundle owns and the
+    `settings` that exist only because of its tools. An extension entry that
+    starts with `-` excludes that extension.
+  - A bundle whose only tool a Dockerfile step installs has nothing to say in
+    its file, which is then `{}`.
+  - `aws` is aws-cli, the Session Manager plugin (a Dockerfile step) and
+    `aws-sso-util` (a pipx tool). `azure` is azure-cli. `gcp` is the Google
+    Cloud CLI (a Dockerfile step). `google-workspace` is the `gws` CLI,
+    installed from its GitHub release by the `gh-release` feature. `k8s` is
+    kubectl + helm (minikube disabled via `"minikube": "none"`). `node` is
+    TypeScript and ESLint, each feature pinned by tag and each npm package by
+    version in the file ([what is not
+    pinned](adr/0004-bundles-and-tool-ref.md#consequences)). `python` is ruff,
+    mypy, pytest, bandit, pipenv and virtualenv, all pipx tools. `terraform` is
     `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
-    tflint, each pinned `latest`). `node` is TypeScript and ESLint, each
-    feature pinned by tag and each npm package by version in the file ([what is
-    not pinned](adr/0004-bundles-and-tool-ref.md#consequences)).
+    tflint, each pinned `latest`).
   - The [`bundles` key](profiles.md#bundles) is how a profile chooses, and says
     what a profile that leaves it out gets.
   - The Dev Containers CLI reads the override config in place of this file and
     does not merge the two, so the override sets `features` to the core and the
-    bundles of the profile, and a bundle left out is not installed. A config
-    folder with no `bundles` folder, which is release 1.0.0's, holds every
-    feature in `devcontainer.json`, and the override carries its features
-    unchanged. [The two rules a build adds](profiles.md#cross-field-rules), one
-    for such a config and one for an EC2 engine, are in the profile reference.
+    bundles of the profile, and a bundle left out is not installed. It also
+    merges what the bundles own into `customizations.vscode`: the extensions
+    are the core's list and then each bundle's, in the canonical order of the
+    bundles and each once; a `-` entry is dropped when the core or a selected
+    bundle lists that extension, so a bundle can claim an extension the core
+    excludes; and the settings are merged key by key, where a key that two
+    sources set to different values is refused naming both sources and the key.
+    A config folder with no `bundles` folder, which is release 1.0.0's, holds
+    every feature in `devcontainer.json`, and the override carries its features
+    and customizations unchanged. [The two rules a
+    build adds](profiles.md#cross-field-rules), one for such a config and one
+    for an EC2 engine, are in the profile reference.
   - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
     plugin, are in every container, whatever the bundles are.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
@@ -132,13 +158,17 @@ a container on this machine's engine or on a remote instance's.
   `devcontainer.metadata` label records which feature added which.
   - The aws-cli feature contributes `AmazonWebServices.aws-toolkit-vscode`,
     which nothing here uses: nobody signs into it, so its explorer sat on a Sign
-    in button, and it shows a telemetry notice on first activation regardless of
-    the `aws.telemetry` setting, on every rebuild anew because the
-    acknowledgment lives in `data/`, which is deliberately not persisted.
-  - The `-`-prefixed entry in the extensions list is the spec's opt-out and
-    keeps the feature (the CLI is used) while dropping its extension.
-  - `aws.telemetry: false` stays in the settings so a manual install of the
-    toolkit still collects nothing.
+    in button, and it shows a telemetry notice on first activation, on every
+    rebuild anew because the acknowledgment lives in `data/`, which is
+    deliberately not persisted.
+  - The `-`-prefixed entry in the extensions of the `aws` bundle is the spec's
+    opt-out and keeps the feature (the CLI is used) while dropping its
+    extension. The entry is the bundle's because the feature is, and the
+    toolkit's `aws.*` settings are gone with the extension.
+  - The `node` feature adds the ESLint extension, which only the `node` bundle
+    uses, so the core excludes it with a `-` entry and the `node` bundle lists
+    it, which a container that selects the bundle reads as a claim. The core
+    excludes `ms-python.autopep8` in the same way, because Ruff formats.
 - `devcontainer-lock.json` is not tracked.
   - The CLI writes it when it resolves a feature it has no entry for, so a
     tracked copy left `.devcontainer` dirty after the first build with a new
@@ -1002,11 +1032,14 @@ What the override holds:
   `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
   `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH
   engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
-- `features` is the core of the base configuration and the features of each of
-  the profile's [`bundles`](profiles.md#bundles): one feature for each bundle
-  but `node`, which is two. The CLI reads the override in place of
-  `devcontainer.json` and does not merge the two, so a bundle the profile leaves
-  out is not installed. `containerEnv` also records the selection, as
+- `features` is the core of the base configuration, whose Python feature
+  installs the pipx tools of the profile's bundles, and the features of each of
+  those [`bundles`](profiles.md#bundles). `customizations` is the base's, with
+  the extensions and the settings of the bundles merged into `vscode`
+  ([Definition](#definition) says the rules). The CLI reads the override in
+  place of `devcontainer.json` and does not merge the two, so a bundle the
+  profile leaves out is not installed. `containerEnv` also records the
+  selection, as
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
   build. A container built before bundles were recorded, which is one of any

@@ -3,5 +3,11 @@
     "ghcr.io/devcontainers/features/aws-cli:1": {
       "version": "latest"
     }
+  },
+  "pipx": ["aws-sso-util"],
+  "customizations": {
+    "vscode": {
+      "extensions": ["-AmazonWebServices.aws-toolkit-vscode", "aws-scripting-guy.cform"]
+    }
   }
 }

@@ -17,13 +17,15 @@ for one profile knows:
 - the features are the core, which the base holds, and the bundles the profile lists, from the
   files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
   `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
-  bundle left out is not installed. A config folder with no `bundles` folder is from before bundles
-  and installs the four of release 1.0.0 whatever the profile says, so it accepts only those four
-  and its features are carried unchanged, once they are known to be there: the absent folder is the
-  only sign of the layout, so a `devcontainer.json` that lacks a feature the four bundle files of
-  the checkout that runs the build install is refused, naming the ids. An `ec2` engine needs the
-  `aws` bundle, because the bootstrap that reads its store and the opencode wrappers run the AWS
-  CLI;
+  bundle left out is not installed. The pipx tools of the bundles are installed by the Python
+  feature of the core, whose options the override sets, and the extensions and settings the bundles
+  own are merged into the base's `customizations.vscode` (the rules are `bundle_merge`'s). A config
+  folder with no `bundles` folder is from before bundles and installs the four of release 1.0.0
+  whatever the profile says, so it accepts only those four and its features and customizations are
+  carried unchanged, once the features are known to be there: the absent folder is the only sign of
+  the layout, so a `devcontainer.json` that lacks one of `LEGACY_FEATURE_IDS` is refused, naming the
+  ids. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its store and the
+  opencode wrappers run the AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to;
 - `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
@@ -44,7 +46,6 @@ stores.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -55,11 +56,12 @@ from gd_kit.profile.bundles import (
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     LEGACY_BUNDLES,
+    LEGACY_FEATURE_IDS,
     TOOL_REF_ENV,
 )
 
+from devcontainer_config import bundle_merge, containers, repo
 from devcontainer_config import bundles as bundle_files
-from devcontainer_config import containers, repo
 
 JsonObject = dict[str, object]
 
@@ -261,21 +263,33 @@ def configuration_of(read_configuration_output: str) -> JsonObject:
     return {str(key): value for key, value in configuration.items()}
 
 
-def _object_of(configuration: Mapping[str, object], key: str) -> JsonObject:
+def _object_of(
+    configuration: Mapping[str, object], key: str, field: str | None = None
+) -> JsonObject:
+    """The object `configuration` holds under `key`, which is empty when it holds none.
+
+    `field` is the name the refusal gives the key when it is nested, as `customizations.vscode`.
+    """
     value = configuration.get(key)
     if value is None:
         return {}
     if not isinstance(value, dict):
-        raise OverrideConfigError(f"ERROR: `{key}` in the configuration is not a JSON object")
+        raise OverrideConfigError(
+            f"ERROR: `{field or key}` in the configuration is not a JSON object"
+        )
     return {str(name): item for name, item in value.items()}
 
 
-def _list_of(configuration: Mapping[str, object], key: str) -> list[object]:
+def _list_of(
+    configuration: Mapping[str, object], key: str, field: str | None = None
+) -> list[object]:
     value = configuration.get(key)
     if value is None:
         return []
     if not isinstance(value, list):
-        raise OverrideConfigError(f"ERROR: `{key}` in the configuration is not a JSON array")
+        raise OverrideConfigError(
+            f"ERROR: `{field or key}` in the configuration is not a JSON array"
+        )
     return list(value)
 
 
@@ -351,34 +365,77 @@ def _require_value(words: Sequence[str], position: int) -> None:
         )
 
 
-def _features(
+def _bundled(
     configuration: Mapping[str, object],
     *,
     config_dir: str,
     bundles: Sequence[str],
     tool_ref: str | None,
-    own_bundles: Path,
 ) -> JsonObject:
-    """The features of the container: the core `configuration` holds, and the bundles listed.
+    """What the bundles the profile lists set in the override, in place of what the base holds.
+
+    That is the `features` of the core and the bundles, whose Python feature installs their pipx
+    tools, and the `customizations` with their extensions and settings merged in.
 
     A config folder with no `bundles` folder is from before bundles, so its `configuration` holds
-    every feature and is carried unchanged, which is right only for the selection that folder's
-    container always had: the four bundles of release 1.0.0. The absent folder is all that says
-    so, which is why the features that folder holds are checked against `own_bundles`.
+    every feature and customization and they are carried unchanged, which is right only for the
+    selection that folder's container always had: the four bundles of release 1.0.0. The absent
+    folder is all that says so, which is why the features that folder holds are checked against
+    `LEGACY_FEATURE_IDS`. Nothing is set for it.
     """
     core = _object_of(configuration, "features")
     folder = bundle_files.folder_of(Path(config_dir))
     if folder is None:
         if tuple(bundles) != LEGACY_BUNDLES:
             raise OverrideConfigError(_before_bundles_refusal(config_dir, bundles, tool_ref))
-        _require_the_legacy_features(
-            core, config_dir=config_dir, tool_ref=tool_ref, own_bundles=own_bundles
-        )
-        return core
+        _require_the_legacy_features(core, config_dir=config_dir, tool_ref=tool_ref)
+        return {}
     try:
-        return bundle_files.features_with(core, folder, bundles)
+        selected = bundle_files.read_bundles(folder, bundles)
+        features = bundle_merge.with_pipx_tools(
+            bundle_merge.merged_features(core, selected), bundle_merge.pipx_tools(selected)
+        )
+        customizations = _customizations(configuration, selected)
     except bundle_files.BundleError as error:
         raise OverrideConfigError(f"ERROR: {error}") from error
+    return {"features": features, **customizations}
+
+
+def _customizations(
+    configuration: Mapping[str, object], bundles: Sequence[bundle_files.Bundle]
+) -> JsonObject:
+    """The `customizations` of the container, or nothing when it has none.
+
+    They are the base's, whose `vscode` extensions and settings have those of `bundles` merged in,
+    and whatever else the base holds there is kept. A base with no customizations and bundles that
+    add none gives none.
+
+    Raises:
+        OverrideConfigError: the base holds `customizations`, its `vscode`, the `extensions` or the
+            `settings` there in a shape other than an object, an object, a list of strings and an
+            object.
+        bundle_files.BundleError: the core and a bundle, or two bundles, set a setting to different
+            values.
+    """
+    customizations = _object_of(configuration, "customizations")
+    vscode = _object_of(customizations, "vscode", "customizations.vscode")
+    listed = _list_of(vscode, "extensions", "customizations.vscode.extensions")
+    core_extensions = [entry for entry in listed if isinstance(entry, str)]
+    if len(core_extensions) != len(listed):
+        raise OverrideConfigError(
+            "ERROR: `customizations.vscode.extensions` in the configuration holds an entry that "
+            "is not a string"
+        )
+    core_settings = _object_of(vscode, "settings", "customizations.vscode.settings")
+    extensions = bundle_merge.merged_extensions(core_extensions, bundles)
+    settings = bundle_merge.merged_settings(core_settings, bundles)
+    if extensions or "extensions" in vscode:
+        vscode["extensions"] = extensions
+    if settings or "settings" in vscode:
+        vscode["settings"] = settings
+    if vscode:
+        customizations["vscode"] = vscode
+    return {"customizations": customizations} if customizations else {}
 
 
 def _subject_of(config_dir: str, tool_ref: str | None) -> str:
@@ -395,33 +452,23 @@ def _before_bundles_refusal(config_dir: str, bundles: Sequence[str], tool_ref: s
     )
 
 
-def _untagged(feature_id: str) -> str:
-    """`feature_id` without its version tag or digest, which is what follows the last `/`'s `:` or
-    `@`: a registry can have a port, and the part before the last `/` is not a tag."""
-    return re.sub(r"[:@][^/]*$", "", feature_id)
-
-
 def _require_the_legacy_features(
-    core: Mapping[str, object], *, config_dir: str, tool_ref: str | None, own_bundles: Path
+    core: Mapping[str, object], *, config_dir: str, tool_ref: str | None
 ) -> None:
     """A config with no `bundles` folder holds the features of the four bundles of release 1.0.0.
 
     The folder being absent is the only sign of the layout from before bundles, so a folder that
     lost its `bundles` and holds the core alone would build a container with none of the four and
-    say nothing. The ids are the ones the four bundle files of `own_bundles`, this checkout's own,
-    install, so no second list of them exists. A version tag is not compared: a release keeps the
-    versions it shipped, and a later bump of the ones this checkout installs must not make that
-    release refuse to build.
+    say nothing. The ids are `LEGACY_FEATURE_IDS`, which a test holds to the features block of
+    release 1.0.0, so no second list of them exists here. A version tag is not compared: a release
+    keeps the versions it shipped, and a later bump of the ones this checkout installs must not
+    make that release refuse to build.
 
     Raises:
-        OverrideConfigError: `core` lacks a feature of the four, or `own_bundles` cannot be read.
+        OverrideConfigError: `core` lacks a feature of the four.
     """
-    try:
-        expected = bundle_files.features_with({}, own_bundles, LEGACY_BUNDLES)
-    except bundle_files.BundleError as error:
-        raise OverrideConfigError(f"ERROR: {error}") from error
-    held = {_untagged(feature_id) for feature_id in core}
-    missing = [feature_id for feature_id in expected if _untagged(feature_id) not in held]
+    held = {bundle_merge.untagged(feature_id) for feature_id in core}
+    missing = [feature_id for feature_id in LEGACY_FEATURE_IDS if feature_id not in held]
     if not missing:
         return
     raise OverrideConfigError(
@@ -457,15 +504,16 @@ def build_override(
     tool_ref: str | None,
     engine: EngineEnvironment,
     config_dir: str,
-    own_bundles: Path,
     workspaces_root: str,
 ) -> JsonObject:
     """The configuration that builds the container of `profile` on `engine`.
 
     `configuration` is the resolved config of `devcontainer read-configuration`. Everything in it
-    that this function does not name is carried through unchanged, except `features`, which the
-    override sets to the core it holds and the bundles of the profile, in `bundles`' order. That is
-    the canonical order `Profile.bundles` has, and is what the container is told it was built with.
+    that this function does not name is carried through unchanged, except what the bundles of the
+    profile set (`_bundled`): `features`, which the override sets to the core it holds and the
+    bundles, in `bundles`' order, and `customizations`, which gets their extensions and settings.
+    That is the canonical order `Profile.bundles` has, and is what the container is told it was
+    built with.
 
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine` needs a
@@ -477,12 +525,8 @@ def build_override(
     override: JsonObject = {
         key: value for key, value in configuration.items() if key != "configFilePath"
     }
-    override["features"] = _features(
-        configuration,
-        config_dir=config_dir,
-        bundles=bundles,
-        tool_ref=tool_ref,
-        own_bundles=own_bundles,
+    override.update(
+        _bundled(configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref)
     )
     override["workspaceMount"] = (
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
@@ -534,13 +578,11 @@ def render(override: Mapping[str, object]) -> str:
     return json.dumps(override, indent=2) + "\n"
 
 
-def override_from(arguments: Sequence[str], standard_input: str, *, own_bundles: Path) -> str:
+def override_from(arguments: Sequence[str], standard_input: str) -> str:
     """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
 
     The profile file is read here: its opencode toggles, bundles and `tool_ref` are what the
     container is told, and its bundles decide which of the config's bundle files are installed.
-    `own_bundles` is the `bundles` folder of the checkout that runs the build, which says what a
-    config from before bundles must hold.
 
     Raises:
         OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
@@ -560,7 +602,6 @@ def override_from(arguments: Sequence[str], standard_input: str, *, own_bundles:
             tool_ref=profile.tool_ref,
             engine=settings.engine,
             config_dir=settings.config_dir,
-            own_bundles=own_bundles,
             workspaces_root=settings.workspaces_root,
         )
     )

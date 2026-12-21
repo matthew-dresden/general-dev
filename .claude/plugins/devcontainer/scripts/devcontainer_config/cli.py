@@ -189,7 +189,6 @@ from gd_kit.runner import subprocess_runner as git_runner
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
-    bundles,
     ci_signin,
     containers,
     forwards,
@@ -305,7 +304,9 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
     "toggles of the profile and what the bootstrap of the engine kind reads. It "
     "also sets the features to the core of the base and the bundles the profile "
     "lists, read from the bundles folder of CONFIG_DIR, in place of the base's "
-    "own, and records the bundles and the tool_ref in the container's "
+    "own, installs the pipx tools of the bundles through the Python feature, "
+    "merges the extensions and the settings of the bundles into the base's, "
+    "and records the bundles and the tool_ref in the container's "
     "environment. The settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
     "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
     "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
@@ -1435,14 +1436,9 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     """Print the override configuration for the settings given and the config read on stdin.
 
     Nothing is printed to stdout unless the whole override was made, so a caller that redirects
-    the output never keeps half of one. The decisions are `override_config.override_from`, given
-    the `bundles` folder of the checkout this runs in.
+    the output never keeps half of one. The decisions are `override_config.override_from`'s.
     """
-    own_bundles = repo.find_root(Path.cwd()) / tool_ref.CONFIG_FOLDER / bundles.FOLDER_NAME
-    print(
-        override_config.override_from(args.settings, sys.stdin.read(), own_bundles=own_bundles),
-        end="",
-    )
+    print(override_config.override_from(args.settings, sys.stdin.read()), end="")
     return 0
 
 

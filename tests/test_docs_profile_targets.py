@@ -100,7 +100,7 @@ def test_no_document_names_a_removed_form(name: str) -> None:
         "Name=attachment.vpc-id,Values=x\n",
         "Rename the session with tm-session-rename.\n",
         "The PROFILE_NAME= variable and GD_PROFILES_DIR=x stay.\n",
-        "The profile enables ZAI_ENABLED for the container.\n",
+        "The container is built with ZAI_ENABLED set to 0.\n",
         "The engine manifest is engine.json, and its filename is a constant of its own.\n",
     ],
     ids=["resource-monitor", "aws-filter", "tmux", "other-variables", "toggle", "engine-manifest"],

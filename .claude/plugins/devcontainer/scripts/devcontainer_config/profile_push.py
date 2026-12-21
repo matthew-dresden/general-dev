@@ -25,8 +25,8 @@ sign-out is `--no-revoke`, since the token in the container is a copy of the Mac
 revocation would end the Mac's sign-in. It runs before any write, since it also removes git's saved
 credentials for the host, which the push writes.
 
-The opencode toggles, the bundles and the ref are never written: they are what the container's
-environment records of how it was built, which a push cannot change. `PushReport.rebuild` names
+The bundles and the ref are never written: they are what the container's environment records of
+how it was built, which a push cannot change. `PushReport.rebuild` names
 the entries that differ, and the container has to be rebuilt to change them. One function,
 `rebuild_entries`, picks those entries, and the diff, the push report and the verification all use
 it, so none of the three can disagree with another about what needs a rebuild.
@@ -528,10 +528,9 @@ def rebuild_entries(difference: Diff) -> tuple[Entry, ...]:
     """The entries of `difference` that only a rebuild applies, sorted by section and name.
 
     They are the entries of the sections the container's environment records (`REBUILD_SECTIONS`:
-    the opencode toggles, the bundles and the ref), whether the profile adds them, changes them or
-    no longer has them. A push cannot do any of the three, so each is reported and none is written.
-    This is the one place that choice is made: the diff, the push report and the verification all
-    read it from here.
+    the bundles and the ref), whether the profile adds them, changes them or no longer has them. A
+    push cannot do any of the three, so each is reported and none is written. This is the one place
+    that choice is made: the diff, the push report and the verification all read it from here.
     """
     return tuple(
         sorted(

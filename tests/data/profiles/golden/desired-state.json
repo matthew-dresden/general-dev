@@ -8,10 +8,6 @@
     "example-org": "work-user"
   },
   "provider": "anthropic-oauth",
-  "opencode": {
-    "OPENROUTER_ENABLED": "0",
-    "ZAI_ENABLED": "1"
-  },
   "bundles": ["aws", "azure", "k8s", "terraform"],
   "tool": {},
   "files": [

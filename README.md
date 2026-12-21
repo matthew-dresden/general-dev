@@ -486,7 +486,8 @@ clones under clones visible: the Definition section of
 - `docs/adr/`: Decision records: the shared package
   ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge
   ([0002](docs/adr/0002-autonomous-merge.md)), profiles
-  ([0003](docs/adr/0003-profiles.md)) and bundles and the pinned tool ref
-  ([0004](docs/adr/0004-bundles-and-tool-ref.md))
+  ([0003](docs/adr/0003-profiles.md)), bundles and the pinned tool ref
+  ([0004](docs/adr/0004-bundles-and-tool-ref.md)) and the removal of the second
+  agent ([0005](docs/adr/0005-remove-opencode.md))
 - `CLAUDE.md`: Engineering standards for AI-assisted work in this repo
   (`AGENTS.md` is a symlink to it, for the agents that read that name)

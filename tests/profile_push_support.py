@@ -557,9 +557,9 @@ def a_container(
 ) -> FakeContainer:
     """A container that knows the tokens `a_mac` answers with, and runs under `umask`.
 
-    It is built with `bundles` and `tool_ref`, which it records in its environment beside the
-    opencode toggles (`environment` replaces the toggles and never the record), and the commands of
-    the bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
+    It is built with `bundles` and `tool_ref`, which it records in its environment beside whatever
+    `environment` adds (and `environment` never replaces the record), and the commands of the
+    bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
     a case says otherwise, so the container holds what it recorded. `bundles=None` is a container
     built before the record existed: it records nothing, and `installed` has to say what it holds.
     The commands of the bundles in `exec_only` are on the PATH of a plain exec and not on the login
@@ -569,15 +569,12 @@ def a_container(
     tokens = {
         value: key.removeprefix(prefix) for key, value in values.items() if key.startswith(prefix)
     }
-    toggles = (
-        {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"} if environment is None else environment
-    )
     record = {} if bundles is None else recorded(bundles, tool_ref)
     held = (bundles or ()) if installed is None else installed
     return FakeContainer(
         root,
         gh_tokens=tokens,
-        environment={**toggles, **record},
+        environment={**(environment or {}), **record},
         umask=umask,
         login_commands=commands_of(held),
         exec_commands=commands_of(exec_only),
@@ -618,7 +615,7 @@ def nothing_observed() -> object:
 
     It was built with the bundles the fixture profile selects and no ref, as `a_container` builds
     one: a build records those and a push neither adds nor removes them, so a plan against this
-    state has the opencode toggles to report as needing a rebuild and nothing else.
+    state has nothing to report as needing a rebuild.
     """
     return profile_module().State(
         secrets=frozenset(),
@@ -627,7 +624,6 @@ def nothing_observed() -> object:
         git_accounts=frozenset(),
         identity={},
         provider=None,
-        opencode={},
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset(),

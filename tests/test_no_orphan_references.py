@@ -4,8 +4,8 @@ it comes back.
 Before bundles, `.devcontainer/devcontainer.json` held every feature of the image, and a document
 could say so. Now it holds the core, each bundle is a file of its own under `.devcontainer/bundles`,
 and the override of a build sets the features of the container. Before the rebuild-only entries of
-a container were one family, one function listed the opencode toggles that a push cannot change.
-Now `rebuild_entries` lists the toggles, the bundles and the ref. And `PROFILE_REF`, which names the
+a container were one family, one function listed the provider toggles that a push cannot change.
+Now `rebuild_entries` lists the bundles and the ref. And `PROFILE_REF`, which names the
 commit of a profile's own folder, has a neighbour, `TOOL_REF`, which names the release of this
 repository a container is built from, and the two are never the same thing.
 

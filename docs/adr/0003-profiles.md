@@ -8,11 +8,12 @@ Accepted.
 
 What a container needs lives in several places: the GitHub accounts and the
 identity each commits as, the credentials the keychain holds, the AWS profiles,
-and the provider Claude Code and opencode call. Each place has its own format
-and its own setup interview, so no single file says what one container is, and a
-second machine or a second container repeats the interview from memory. A file
-that did say it would be useful to keep and to review, and the more of it a team
-shares the more it matters that it can never carry a secret.
+and the provider Claude Code calls (a second agent, removed by
+[ADR 0005](0005-remove-opencode.md), called one too). Each place has its own
+format and its own setup interview, so no single file says what one container
+is, and a second machine or a second container repeats the interview from
+memory. A file that did say it would be useful to keep and to review, and the
+more of it a team shares the more it matters that it can never carry a secret.
 
 ## Decision
 

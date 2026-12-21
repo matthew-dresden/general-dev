@@ -342,12 +342,15 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         git_accounts=frozenset(),
         identity={},
         provider=None,
-        opencode={},
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset({".config/git/identity-gone-user", ".aws/config", ".config/gh/hosts.yml"}),
     )
-    bare = profile_of((("github", "gh"), False), (("aws",), {"profiles": {}, "export": []}))
+    bare = profile_of(
+        (("github", "gh"), False),
+        (("aws",), {"profiles": {}, "export": []}),
+        (("tool_ref",), "devcontainer--v1.1.0"),
+    )
 
     planned = push.plan(bare, observed, "{}\n", "demo-project")
 
@@ -358,10 +361,7 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         "git identity of gone-user",
         "secret GONE",
     ]
-    assert planned.rebuild == (
-        Entry("opencode", "OPENROUTER_ENABLED"),
-        Entry("opencode", "ZAI_ENABLED"),
-    )
+    assert planned.rebuild == (Entry("tool", "ref"),)
 
 
 def test_plan_of_an_empty_container_removes_nothing() -> None:

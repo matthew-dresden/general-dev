@@ -10,7 +10,8 @@ network.
 
 The base configuration here is shaped like `read-configuration`'s own answer: the resolved config
 under `configuration`, with the path of the file it came from. The profiles are real files under
-`tmp_path`, because the opencode toggles come from the profile file, not from an argument.
+`tmp_path`, because the engine, the bundles and the ref come from the profile file, not from an
+argument.
 """
 
 from __future__ import annotations
@@ -82,26 +83,17 @@ ENGINE_VALUES = {
 
 def a_profile(
     tmp_path: Path,
-    providers: list[str] | None = None,
     name: str = PROFILE,
     *,
     bundles: list[str] | None = None,
     tool_ref: str | None = None,
 ) -> Path:
-    """A valid profile file in the folder `name`, listing `providers` for opencode if given.
+    """A valid profile file in the folder `name`.
 
     `bundles` and `tool_ref` are the profile's own keys, left out of the file when they are None,
     which is what a profile written before they existed says.
     """
     document = fixture_document()
-    if providers is not None:
-        # A provider the profile lists needs its key among the secrets, so the profile is valid.
-        keys = {f"{provider.upper()}_API_KEY": {"source": "keychain"} for provider in providers}
-        document = changed(
-            document,
-            (("opencode", "providers"), providers),
-            (("secrets",), {"EXAMPLE_API_TOKEN": {"source": "keychain"}, **keys}),
-        )
     if bundles is not None:
         document = changed(document, (("bundles",), bundles))
     if tool_ref is not None:
@@ -152,7 +144,6 @@ def override_of(
     tmp_path: Path,
     *,
     base: Mapping[str, object] | None = None,
-    providers: list[str] | None = None,
     kind: str = "local",
     profile: str = PROFILE,
     values: Mapping[str, str] | None = None,
@@ -160,7 +151,7 @@ def override_of(
     tool_ref: str | None = None,
 ) -> dict[str, object]:
     """The override the command prints for a good input; the run must have succeeded."""
-    profile_file = a_profile(tmp_path, providers, profile, bundles=bundles, tool_ref=tool_ref)
+    profile_file = a_profile(tmp_path, profile, bundles=bundles, tool_ref=tool_ref)
     settings = settings_for(profile_file, kind, **(values or {}))
     done = run_override(
         json.dumps(default_base(settings) if base is None else base),

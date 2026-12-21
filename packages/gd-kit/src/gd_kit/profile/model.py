@@ -37,7 +37,6 @@ CLAUDE_VOLUME_SUFFIX = "-claude"
 
 CLAUDE_PROVIDERS = ("anthropic-oauth", "anthropic-api-key", "bedrock", "zai", "openrouter")
 PROVIDER_BEDROCK = "bedrock"
-OPENCODE_PROVIDERS = ("zai", "openrouter")
 
 # The secret each provider that reads a key needs. The OAuth provider signs in interactively and
 # Bedrock reads an AWS profile, so neither needs one.
@@ -181,13 +180,6 @@ class Claude:
 
 
 @dataclass(frozen=True)
-class Opencode:
-    """The providers opencode may use."""
-
-    providers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class Profile:
     """One container's whole configuration, by name.
 
@@ -204,6 +196,5 @@ class Profile:
     secrets: tuple[Secret, ...]
     aws: Aws
     claude: Claude
-    opencode: Opencode
     bundles: tuple[str, ...]
     tool_ref: str | None

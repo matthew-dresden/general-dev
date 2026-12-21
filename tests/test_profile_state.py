@@ -2,8 +2,8 @@
 
 The desired state holds names and nothing else: the names of the secrets, the AWS profiles the Mac
 exports, the accounts `gh` and git are signed in as, the account each scope commits as, the Claude
-provider, the opencode toggles, the bundles and the ref of the tooling the container is built
-with, and the paths of the files the push manages. The `actual` side is the same type, collected
+provider, the bundles and the ref of the tooling the container is built with, and the paths of
+the files the push manages. The `actual` side is the same type, collected
 from a container by a later unit. `diff` says what the push would add, change and remove, again by
 name only, so a report of a difference never holds a value. The bundles are the one section whose
 actual side can be unknown: a container built before the build recorded them holds no record, and
@@ -33,7 +33,6 @@ def _empty_state() -> Any:
         git_accounts=frozenset(),
         identity={},
         provider=None,
-        opencode={},
         bundles=frozenset(),
         tool={},
         files=frozenset(),
@@ -48,7 +47,6 @@ def _as_json(state: Any) -> dict[str, Any]:
         "git_accounts": sorted(state.git_accounts),
         "identity": dict(sorted(state.identity.items())),
         "provider": state.provider,
-        "opencode": dict(sorted(state.opencode.items())),
         "bundles": None if state.bundles is None else sorted(state.bundles),
         "tool": dict(sorted(state.tool.items())),
         "files": sorted(state.files),
@@ -182,17 +180,16 @@ def test_the_managed_files_include_one_identity_file_per_routed_account() -> Non
     }
 
 
-def test_the_provider_and_toggles_are_the_profiles() -> None:
+def test_the_provider_is_the_profiles() -> None:
     module = profile_module()
     document = fixture_document()
     document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
-    document["opencode"]["providers"] = ["openrouter"]
+    document["claude"]["provider"] = "openrouter"
     profile = module.parse_profile(document, name="demo")
 
     state = module.desired_state(profile)
 
-    assert state.provider == profile.claude.provider
-    assert dict(state.opencode) == module.render_opencode_toggles(profile)
+    assert state.provider == profile.claude.provider == "openrouter"
 
 
 @pytest.mark.parametrize(
@@ -282,7 +279,6 @@ def test_a_fresh_container_is_missing_everything_the_profile_declares() -> None:
             *(("git.accounts", name) for name in desired.git_accounts),
             *(("identity", scope) for scope in desired.identity),
             ("claude", "provider"),
-            *(("opencode", name) for name in desired.opencode),
             *(("bundles", name) for name in desired.bundles),
             *(("tool", name) for name in desired.tool),
             *(("files", path) for path in desired.files),
@@ -300,7 +296,6 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         gh_accounts=desired.gh_accounts | {"old-user"},
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
-        opencode={**desired.opencode, "OLD_ENABLED": "1"},
         bundles=desired.bundles | {"node"},
         tool={"ref": "devcontainer--v1.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
@@ -316,7 +311,6 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
             ("gh.accounts", "old-user"),
             ("git.accounts", "old-user"),
             ("identity", "old-org"),
-            ("opencode", "OLD_ENABLED"),
             ("bundles", "node"),
             ("tool", "ref"),
             ("files", ".config/old"),
@@ -338,18 +332,19 @@ def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
     assert found.added == () and found.removed == ()
 
 
-def test_a_different_provider_and_a_different_toggle_are_changes() -> None:
+def test_a_different_provider_and_a_different_ref_are_changes() -> None:
     module = profile_module()
-    desired = module.desired_state(_profile())
+    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v1.1.0")))
     drifted = dataclasses.replace(
         desired,
         provider="zai",
-        opencode={**desired.opencode, "ZAI_ENABLED": "0"},
+        tool={"ref": "devcontainer--v1.0.0"},
     )
 
     found = module.diff(desired, drifted)
 
-    assert _entries(found.changed) == [("claude", "provider"), ("opencode", "ZAI_ENABLED")]
+    assert _entries(found.changed) == [("claude", "provider"), ("tool", "ref")]
+    assert found.added == () and found.removed == ()
 
 
 def test_a_container_with_no_provider_is_missing_it_rather_than_changed() -> None:
@@ -510,7 +505,6 @@ def test_every_entry_belongs_to_a_known_section() -> None:
         "git.accounts",
         "identity",
         "claude",
-        "opencode",
         "bundles",
         "tool",
         "files",

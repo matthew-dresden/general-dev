@@ -146,7 +146,7 @@ def test_a_profile_that_exports_no_session_asks_nothing_of_aws() -> None:
 def test_a_profile_with_no_secret_asks_nothing_of_the_keychain() -> None:
     mac, _ = _mac()
 
-    readiness = _check(mac, (("secrets",), {}), (("opencode", "providers"), []))
+    readiness = _check(mac, (("secrets",), {}))
 
     assert readiness.ok
     assert not [call for call in mac.calls if call.argv[0] == "security"]

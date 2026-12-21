@@ -553,10 +553,10 @@ What `build` does:
 
 1. Generates an override config, the resolved `devcontainer.json` with
    `workspaceMount` pointed at the workspace volume, the profile's names,
-   labels and opencode toggles, the engine kind's environment, and
-   `build.dockerfile` and `build.context` rewritten absolute, since the override
-   lives in a temp file and the CLI resolves relative paths against it. The
-   committed file is untouched.
+   labels, the engine kind's environment, and `build.dockerfile` and
+   `build.context` rewritten absolute, since the override lives in a temp file
+   and the CLI resolves relative paths against it. The committed file is
+   untouched.
 2. Creates the volume `general-dev-<profile>-claude` if it is not there, and
    hands it to the container's user.
 3. Clones the repo into a volume named `general-dev-<profile>` on the engine,

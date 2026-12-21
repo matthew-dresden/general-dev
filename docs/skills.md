@@ -228,6 +228,10 @@ Claude Code has no filesystem route to wire.
   same rule as any other link: only if it resolves to this repository's skills
   home.
 
+An earlier release also wired a second agent through this family, and no target
+removes the link it made. The record that removed the agent
+([ADR 0005](adr/0005-remove-opencode.md)) names that link, to delete by hand.
+
 The runtime scope changes no filesystem state: it prints a one-shot incantation
 for launching Claude Code against this checkout from outside it, and never
 executes it; the operator decides:

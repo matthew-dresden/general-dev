@@ -10,10 +10,10 @@ for one profile knows:
 - the container is named `general-dev-<profile>` and carries the labels `devcontainer.project`,
   `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
-  of the profile's `-claude` volume (decision D17), carries the opencode toggles from the profile
-  (decision D6), records the profile's bundles and `tool_ref` (under the names
-  `gd_kit.profile.bundles` gives, which only a rebuild changes), and carries what the engine
-  kind's postCreate bootstrap reads;
+  of the profile's `-claude` volume (decision D17), records the profile's bundles and `tool_ref`
+  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes), carries what the
+  engine kind's postCreate bootstrap reads, and, for a config root from before the container
+  dropped opencode, sets that root's two provider variables to `0` (`legacy_toggles`);
 - the features are the core, which the base holds, and the bundles the profile lists, from the
   files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
   `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
@@ -54,7 +54,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gd_kit.profile import load_profile, render_opencode_toggles
+from gd_kit.profile import load_profile
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES_ENV,
@@ -114,6 +114,15 @@ _ENGINE_VALUES = (
 )
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
+
+# The one rule left of the section a profile used to hold for opencode. A config root from before
+# the container dropped opencode has the file that configures it, and its postCreate refused to
+# provision unless both provider variables were set. A profile no longer says which providers
+# opencode may call, so a build of such a root turns both off. A root without the file reads
+# neither variable and gets neither (docs/adr/0005 states the rule).
+LEGACY_CONFIG_FILE = "opencode.json"
+LEGACY_TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
+LEGACY_TOGGLE_OFF = "0"
 
 # What the container records of its profile's selection, which only a rebuild changes, is
 # `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is nothing to say
@@ -497,12 +506,22 @@ def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> N
     )
 
 
+def legacy_toggles(config_dir: str) -> dict[str, str]:
+    """Both provider variables set to `0` when the config root has the legacy file, else none.
+
+    `config_dir` is the `.devcontainer` folder the build reads, so the file is beside its
+    `devcontainer.json`. Only a regular file counts, as the file does.
+    """
+    if not (Path(config_dir) / LEGACY_CONFIG_FILE).is_file():
+        return {}
+    return {name: LEGACY_TOGGLE_OFF for name in LEGACY_TOGGLES}
+
+
 def build_override(
     configuration: Mapping[str, object],
     *,
     profile: str,
     profile_ref: str,
-    toggles: Mapping[str, str],
     bundles: Sequence[str],
     tool_ref: str | None,
     engine: EngineEnvironment,
@@ -539,7 +558,7 @@ def build_override(
     override["containerEnv"] = {
         **_object_of(configuration, "containerEnv"),
         CLAUDE_CONFIG_DIR_VARIABLE: repo.CLAUDE_STATE_DIR,
-        **toggles,
+        **legacy_toggles(config_dir),
         BUNDLES_ENV: ",".join(bundles),
         TOOL_REF_ENV: tool_ref or "",
         **engine_patch(engine),
@@ -632,8 +651,8 @@ def render(override: Mapping[str, object]) -> str:
 def override_from(arguments: Sequence[str], standard_input: str) -> str:
     """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
 
-    The profile file is read here: its opencode toggles, bundles and `tool_ref` are what the
-    container is told, and its bundles decide which of the config's bundle files are installed.
+    The profile file is read here: its bundles and `tool_ref` are what the container is told, and
+    its bundles decide which of the config's bundle files are installed.
 
     Raises:
         OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
@@ -648,7 +667,6 @@ def override_from(arguments: Sequence[str], standard_input: str) -> str:
             configuration,
             profile=profile.name,
             profile_ref=settings.profile_ref,
-            toggles=render_opencode_toggles(profile),
             bundles=profile.bundles,
             tool_ref=profile.tool_ref,
             engine=settings.engine,

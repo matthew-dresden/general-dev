@@ -104,7 +104,7 @@ name and carry no value.
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated, empty for the core only)
   and `DEVCONTAINER_TOOL_REF` (the ref as written, empty for none) in the
   environment of the container, on every build. `profile-diff` and
-  `verify-container` read them back the way they read the opencode toggles,
+  `verify-container` read them back from the environment of the container,
   since a push cannot change an environment variable, and report a difference as
   needing a rebuild ([Entries that need a
   rebuild](../profiles.md#entries-that-need-a-rebuild)).

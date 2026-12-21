@@ -3,8 +3,8 @@
 `collect` runs one script in the container, sent on stdin so that the checkout's version is the one
 that runs, and turns its answer into a `gd_kit.profile.state.State` of names: the secrets and the
 AWS sessions in `~/.hostcreds`, the accounts in `~/.git-credentials` and `hosts.yml`, the account
-each scope commits as, the managed files that exist, and the opencode toggles, the bundles and the
-ref that the container's environment records. It never prints a value, so it reads the name out of
+each scope commits as, the managed files that exist, and the bundles and the ref that the
+container's environment records. It never prints a value, so it reads the name out of
 each file in the container and leaves the rest of it there. The Claude provider is the one thing it
 cannot read as a name: it is found by comparing the managed settings with the render for the
 profile's own provider, so a file that differs is a changed provider and no stamp is kept beside
@@ -112,6 +112,8 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
     push = module("profile_push")
     profile = profile_of()
     _, values = a_mac()
+    # A container built by an earlier release holds the two provider variables, which no section of
+    # a profile names any more: the diff never mentions them.
     container = a_container(
         tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
     )
@@ -147,11 +149,7 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
         ("secrets", "EXAMPLE_API_TOKEN"),
         ("secrets", "ZAI_API_KEY"),
     ]
-    assert _names(found.changed) == [
-        ("claude", "provider"),
-        ("identity", "example-org"),
-        ("opencode", "ZAI_ENABLED"),
-    ]
+    assert _names(found.changed) == [("claude", "provider"), ("identity", "example-org")]
     assert _names(found.removed) == [
         ("files", ".config/git/identity-old-user"),
         ("files", ".config/git/identity-personal-user"),
@@ -187,7 +185,7 @@ def test_provider_is_changed_when_the_managed_settings_differ_from_the_render(
     changed = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
     assert _names(changed.changed) == [("claude", "provider")]
 
-    other = profile_of((("claude",), {"provider": "zai"}), (("opencode", "providers"), []))
+    other = profile_of((("claude",), {"provider": "zai"}))
     other_template = push.load_provider_template(TEMPLATES, "zai")
     container.write(_SETTINGS, push.managed_settings_text(other, other_template), mode=0o644)
     assert _provider_of(profile, container) == state_module.DIFFERS, (
@@ -246,19 +244,6 @@ def test_hosts_yml_is_read_whatever_its_indentation_and_only_for_github_com(
 
     assert state.gh_accounts == {"personal-user", "work-user"}
     assert "not-printed" not in container.output_text()
-
-
-def test_the_toggles_come_from_the_containers_environment_and_an_unset_one_is_absent(
-    tmp_path: Path,
-) -> None:
-    state_module = module("profile_state")
-    profile = profile_of()
-    _, values = a_mac()
-    container = a_container(tmp_path, values, environment={"ZAI_ENABLED": "1"})
-
-    state = state_module.collect(profile, container, _expected_settings(profile))
-
-    assert dict(state.opencode) == {"ZAI_ENABLED": "1"}
 
 
 class _Recorded(Protocol):

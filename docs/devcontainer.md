@@ -1135,8 +1135,7 @@ What the override holds:
   configuration, `vscode-server-general-dev` and
   `vscode-extensions-cache-general-dev`, one pair for every profile on an
   engine.
-- `containerEnv` carries the profile's opencode toggles, `ZAI_ENABLED` and
-  `OPENROUTER_ENABLED`, and what the engine's kind adds: for an EC2 engine
+- `containerEnv` carries what the engine's kind adds: for an EC2 engine
   `DEVCONTAINER_SSM_PREFIX`, for azure `DEVCONTAINER_ENGINE_KIND` and
   `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
   `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH

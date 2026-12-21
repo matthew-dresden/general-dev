@@ -4,7 +4,7 @@ A container is built from one profile (`docs/profiles.md`), kept at
 `$GD_PROFILES_DIR/profiles/<name>/profile.json` in a private git repository. `resolve` turns the
 three inputs a make target is given, `PROFILE`, `GD_PROFILES_DIR` and `ENGINE`, into a `Selection`:
 the profile's file and git ref, the git ref its tooling is pinned to (empty when it pins none), the
-engine and instance it runs on, the names of its container and volumes, and the opencode toggles.
+engine and instance it runs on, and the names of its container and volumes.
 `render` prints a selection as the `KEY=VALUE` lines bash reads, the way `resolve-instance` prints
 its address block, so the decisions are made here, in Python with an injected `Runner`, and the
 shell only reads the answer.
@@ -56,11 +56,11 @@ import os
 import re
 import stat
 import subprocess
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from gd_kit.profile import Profile, load_profile, render_opencode_toggles
+from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.model import ENGINE_LOCAL
 from gd_kit.profile.redaction import quoted
 from gd_kit.profile.validate import name_problems
@@ -127,7 +127,6 @@ class Selection:
     tool_ref: str
     engine: str
     instance: str
-    opencode_toggles: Mapping[str, str]
 
     @property
     def project_name(self) -> str:
@@ -162,7 +161,6 @@ class Selection:
             ("CONTAINER_NAME", self.container_name),
             ("WORKSPACE_VOLUME", self.workspace_volume),
             ("CLAUDE_VOLUME", self.claude_volume),
-            *self.opencode_toggles.items(),
         )
 
 
@@ -716,7 +714,6 @@ def resolve(
         tool_ref=loaded.tool_ref or "",
         engine=profile_engine,
         instance="" if instance is None else instance,
-        opencode_toggles=render_opencode_toggles(loaded),
     )
 
 

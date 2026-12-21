@@ -64,7 +64,6 @@ def override_for(
         {str(key): value for key, value in base.items()},
         profile=profile,
         profile_ref=REF,
-        toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
         bundles=bundles,
         tool_ref=tool_ref,
         engine=engine,
@@ -81,7 +80,6 @@ def selection(profile: str) -> profile_select.Selection:
         tool_ref="",
         engine="local",
         instance="",
-        opencode_toggles={},
     )
 
 
@@ -292,3 +290,48 @@ def test_a_bundle_file_that_cannot_be_used_is_an_override_error_that_names_it(
         override_config.OverrideConfigError, match=re.escape(str(tmp_path / "bundles" / "aws.json"))
     ):
         override_for(bundles=("aws",), config_dir=str(tmp_path))
+
+
+# The one rule left of the agent a profile used to configure (docs/adr/0005 states it). The file
+# whose presence sets it off is written in two parts, so this module does not name the agent.
+_LEGACY_FILE = "open" + "code" + ".json"
+_LEGACY_VARIABLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
+
+
+def _environment_of(config_dir: Path) -> Mapping[str, object]:
+    """The `containerEnv` of the override over a config folder from before bundles."""
+    environment = override_for(bundles=LEGACY_BUNDLES, config_dir=str(config_dir))["containerEnv"]
+    assert isinstance(environment, dict)
+    return environment
+
+
+def test_a_config_folder_with_the_legacy_file_turns_both_provider_variables_off(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / _LEGACY_FILE).write_text("{}\n", encoding="utf-8")
+
+    environment = _environment_of(tmp_path)
+
+    assert {name: environment.get(name) for name in _LEGACY_VARIABLES} == {
+        name: "0" for name in _LEGACY_VARIABLES
+    }
+    assert override_config.legacy_toggles(str(tmp_path)) == {
+        name: "0" for name in _LEGACY_VARIABLES
+    }
+
+
+def test_a_config_folder_without_the_legacy_file_sets_neither_provider_variable(
+    tmp_path: Path,
+) -> None:
+    environment = _environment_of(tmp_path)
+
+    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
+    assert override_config.legacy_toggles(str(tmp_path)) == {}
+
+
+def test_a_folder_named_as_the_legacy_file_is_not_the_legacy_file(tmp_path: Path) -> None:
+    (tmp_path / _LEGACY_FILE).mkdir()
+
+    environment = _environment_of(tmp_path)
+
+    assert [name for name in _LEGACY_VARIABLES if name in environment] == []

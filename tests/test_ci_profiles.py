@@ -12,7 +12,7 @@ profile (`docs/profiles.md`):
 - each of those profiles loads as tracked, with no placeholder swapped in, and declares the engine
   its job uses: the local engine for a job that names no instance, the instance a job names;
 - each asks for nothing a runner lacks: one GitHub account to commit as, no secret, no AWS profile,
-  no `gh` sign-in, no opencode provider and a Claude provider that signs in on its own;
+  no `gh` sign-in and a Claude provider that signs in on its own;
 - no profile the workflow does not use is tracked beside them, so a CI profile is never dead;
 - the profiles the workflow builds on the local engine each prove one kind of image: `ci-local`
   leaves the image to its defaults, so it builds this checkout's own `.devcontainer` with every
@@ -138,7 +138,6 @@ def test_each_ci_profile_asks_for_nothing_a_runner_does_not_have() -> None:
         assert profile.aws.export == ()
         assert profile.claude.provider not in PROVIDER_SECRETS
         assert profile.claude.provider != PROVIDER_BEDROCK
-        assert profile.opencode.providers == ()
 
 
 def test_the_default_profile_writes_neither_image_key_so_it_builds_every_default_bundle() -> None:

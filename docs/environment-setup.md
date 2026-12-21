@@ -288,8 +288,8 @@ then a `next:` line that names the steps below.
 ## 7. Declare the secrets in the profile
 
 Edit the copy, `profiles/<name>/profile.json`: the accounts and their identities,
-the organizations, `gh`, the names of the secrets, the AWS profiles, the Claude
-provider and the opencode providers. Every section is in
+the organizations, `gh`, the names of the secrets, the AWS profiles and the
+Claude provider. Every section is in
 [profiles.md](profiles.md#schema-reference). This step covers the credentials:
 the `secrets` of the profile ([profiles.md](profiles.md#secrets)), and the
 session its `aws.export` names. The profile is a JSON file that names where each
@@ -558,13 +558,13 @@ line per check.
   as each account; the commands of each bundle the profile selects are found in
   the container user's login shell, and none of a bundle it leaves out
   (`PASS bundle <name>` and `PASS no bundle <name>`); and nothing is in the
-  container that the profile does not declare, nor any toggle, bundle or ref
-  that differs from what the container was built with
+  container that the profile does not declare, nor any bundle or ref that
+  differs from what the container was built with
   ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
   non-zero. After the count of failures it prints the command that fixes each
   group, `make push-creds PROFILE=<name>` for what a push writes and
-  `make rebuild PROFILE=<name>` for a toggle, a bundle or the ref. A container
+  `make rebuild PROFILE=<name>` for a bundle or the ref. A container
   built before bundles were recorded fails `bundles (not recorded)` until it is
   rebuilt once ([the upgrade
   note](environment-setup.md#a-container-built-before-bundles-were-recorded)).
@@ -595,8 +595,8 @@ A shell that was open before the push keeps the environment it started with, so
 open a new one to see a change. A tmux session keeps its environment the same
 way.
 
-A change a push cannot make, such as an opencode toggle, `bundles` or
-`tool_ref`, is reported by the push as needing a rebuild ([Entries that need a
+A change a push cannot make, such as `bundles` or `tool_ref`, is reported by
+the push as needing a rebuild ([Entries that need a
 rebuild](profiles.md#entries-that-need-a-rebuild)): run
 `make rebuild PROFILE=<name>`; the Claude login and history are kept
 ([why](devcontainer.md#one-container-for-each-profile)). Either way, commit the

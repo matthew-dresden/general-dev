@@ -65,7 +65,6 @@ def test_the_fixture_profile_loads_as_a_typed_profile() -> None:
     assert [secret.name for secret in profile.secrets] == list(document["secrets"])
     assert profile.claude.provider == document["claude"]["provider"]
     assert profile.claude.bedrock is None
-    assert list(profile.opencode.providers) == document["opencode"]["providers"]
 
 
 def test_the_aws_section_keeps_every_field_and_the_declared_order() -> None:
@@ -109,7 +108,6 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         (profile.secrets[0], "source"),
         (profile.aws.profiles[0], "region"),
         (profile.claude, "provider"),
-        (profile.opencode, "providers"),
         (profile.engine, "instance"),
         (profile, "bundles"),
         (profile, "tool_ref"),
@@ -122,7 +120,6 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         profile.secrets,
         profile.aws.profiles,
         profile.aws.export,
-        profile.opencode.providers,
         profile.bundles,
     ):
         assert isinstance(collection, tuple)
@@ -147,7 +144,6 @@ def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_pa
         fixture_document(),
         (("github", "orgs"), {}),
         (("secrets",), {}),
-        (("opencode", "providers"), []),
         (("aws", "export"), []),
     )
 
@@ -155,7 +151,6 @@ def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_pa
 
     assert profile.github.orgs == ()
     assert profile.secrets == ()
-    assert profile.opencode.providers == ()
     assert profile.aws.export == ()
 
 
@@ -318,7 +313,7 @@ def test_every_problem_is_listed_in_one_error_one_line_each(tmp_path: Path) -> N
         (("schema",), 2),
         (("github", "default"), "nobody"),
         (("claude", "provider"), "magic"),
-        (("opencode", "extra"), 1),
+        (("aws", "extra"), 1),
     )
     path = write_profile(tmp_path, document)
 
@@ -331,7 +326,7 @@ def test_every_problem_is_listed_in_one_error_one_line_each(tmp_path: Path) -> N
     assert len(lines) == len(error.problems)
     assert all(line.startswith("ERROR: ") for line in lines)
     assert all(str(path) in line for line in lines)
-    for needle in ("schema", "github.default", "claude.provider", "opencode"):
+    for needle in ("schema", "github.default", "claude.provider", "aws"):
         assert mentioning(error.problems, needle), needle
 
 
@@ -400,7 +395,6 @@ _UNKNOWN_KEY_SITES = [
     ),
     pytest.param(("claude",), "claude", id="claude"),
     pytest.param(("claude", "bedrock"), "claude.bedrock", id="bedrock"),
-    pytest.param(("opencode",), "opencode", id="opencode"),
 ]
 
 
@@ -427,7 +421,6 @@ _MISSING_KEY_SITES = [
     pytest.param(("secrets",), "profile", id="secrets"),
     pytest.param(("aws",), "profile", id="aws"),
     pytest.param(("claude",), "profile", id="claude"),
-    pytest.param(("opencode",), "profile", id="opencode"),
     pytest.param(("github", "accounts"), "github", id="accounts"),
     pytest.param(("github", "default"), "github", id="default"),
     pytest.param(("github", "orgs"), "github", id="orgs"),
@@ -442,7 +435,6 @@ _MISSING_KEY_SITES = [
     pytest.param(("aws", "profiles"), "aws", id="aws-profiles"),
     pytest.param(("aws", "export"), "aws", id="aws-export"),
     pytest.param(("claude", "provider"), "claude", id="provider"),
-    pytest.param(("opencode", "providers"), "opencode", id="providers"),
     *[
         pytest.param(
             ("aws", "profiles", "example-dev", field), "aws.profiles['example-dev']", id=field
@@ -1111,7 +1103,7 @@ def test_a_provider_that_needs_a_key_refuses_a_profile_without_that_secret(
 
 
 def test_the_oauth_provider_needs_no_secret(tmp_path: Path) -> None:
-    document = changed(fixture_document(), (("secrets",), {}), (("opencode", "providers"), []))
+    document = changed(fixture_document(), (("secrets",), {}))
 
     assert load(tmp_path, document).claude.provider == "anthropic-oauth"
 
@@ -1195,57 +1187,6 @@ def test_the_provider_needs_are_not_checked_against_secrets_that_are_not_an_obje
 
 
 # ---------------------------------------------------------------------------
-# opencode
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("value", ["zai", {}, 5, None])
-def test_the_opencode_providers_must_be_a_list(tmp_path: Path, value: object) -> None:
-    problems = problems_of(
-        tmp_path, changed(fixture_document(), (("opencode", "providers"), value))
-    )
-
-    assert mentioning(problems, "opencode.providers", "must be a list")
-
-
-@pytest.mark.parametrize("provider", ["anthropic", "bedrock", "Zai", "", None, 5])
-def test_an_opencode_provider_must_be_zai_or_openrouter(tmp_path: Path, provider: object) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), [provider]))
-
-    assert mentioning(problems_of(tmp_path, document), "opencode.providers[0]", "zai")
-
-
-def test_an_opencode_provider_cannot_be_listed_twice(tmp_path: Path) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), ["zai", "zai"]))
-
-    assert mentioning(
-        problems_of(tmp_path, document), "opencode.providers", "'zai'", "more than once"
-    )
-
-
-@pytest.mark.parametrize(
-    ("provider", "secret"), [("zai", "ZAI_API_KEY"), ("openrouter", "OPENROUTER_API_KEY")]
-)
-def test_an_opencode_provider_needs_its_key_secret(
-    tmp_path: Path, provider: str, secret: str
-) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), [provider]))
-    document["secrets"].pop(secret, None)
-
-    problems = problems_of(tmp_path, document)
-
-    assert mentioning(problems, "opencode.providers", provider, f"secrets.{secret}")
-
-
-def test_both_opencode_providers_load_when_both_keys_are_secrets(tmp_path: Path) -> None:
-    document = fixture_document()
-    document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
-    document["opencode"]["providers"] = ["zai", "openrouter"]
-
-    assert list(load(tmp_path, document).opencode.providers) == ["zai", "openrouter"]
-
-
-# ---------------------------------------------------------------------------
 # every section is checked even when another is wrong
 # ---------------------------------------------------------------------------
 
@@ -1261,7 +1202,6 @@ def test_a_profile_with_a_problem_in_every_section_reports_a_problem_in_each(
         (("secrets", "ZAI_API_KEY", "source"), "git"),
         (("aws", "output"), "xml"),
         (("claude", "provider"), "magic"),
-        (("opencode", "providers"), ["anthropic"]),
     )
 
     problems = problems_of(tmp_path, document)
@@ -1273,6 +1213,5 @@ def test_a_profile_with_a_problem_in_every_section_reports_a_problem_in_each(
         "secrets['ZAI_API_KEY'].source",
         "aws.output",
         "claude.provider",
-        "opencode.providers[0]",
     ):
         assert mentioning(problems, where), where

@@ -7,7 +7,9 @@ file in one pass. The rules are those of schema version 1:
 - every field is required, and none has a default, except that `aws.output` may be left out while
   there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider alone, `tool_ref` may
   be left out, and a profile without `bundles` gets `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
-- a key the schema does not know is a problem wherever it sits, and so is a key written twice;
+- a key the schema does not know is a problem wherever it sits, and so is a key written twice. A
+  key the schema once had and removed (`REMOVED_TOP_LEVEL_KEYS`) is the one problem that says so
+  and says to delete it, and its content is not read;
 - every value has the kind and format its field names (`gd_kit.profile.fields`), and a name a
   person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the profile and an engine
   instance, `gd_kit.profile.secret_entry` for a secret), and a profile's name does not end in
@@ -33,7 +35,8 @@ wherever it sits, reported as the kind of credential it looks like and never as 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from gd_kit.nesting import TOO_DEEP, nests_too_deeply
@@ -43,7 +46,6 @@ from gd_kit.profile.model import (
     CLAUDE_PROVIDERS,
     CLAUDE_VOLUME_SUFFIX,
     ENGINE_LOCAL,
-    OPENCODE_PROVIDERS,
     PROVIDER_BEDROCK,
     PROVIDER_SECRETS,
     RESERVED_PROFILE_NAMES,
@@ -55,7 +57,6 @@ from gd_kit.profile.model import (
     Engine,
     GitAccount,
     GitHub,
-    Opencode,
     OrgRoute,
     Profile,
     Secret,
@@ -70,10 +71,18 @@ from gd_kit.profile.secret_entry import (
 )
 from gd_kit.semver import name_problem as grammar_problem
 
-TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude", "opencode")
+TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude")
 # Both are additive, so schema 1 holds them without a new number: a profile without them is what it
 # was before they existed.
 OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref")
+
+# The keys of the top level that release 1 read and this release refuses, each with why it went. A
+# profile that still has one is told once, in these words, that the key was removed and to delete
+# it, and what is under the key is not read, since it is no longer a schema: a section that was
+# valid for release 1 and one that was never valid are told the same thing.
+REMOVED_TOP_LEVEL_KEYS: Mapping[str, str] = MappingProxyType(
+    {"opencode": "the container no longer installs opencode"}
+)
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
@@ -172,15 +181,26 @@ class _Reader:
         *,
         required: Sequence[str],
         optional: Sequence[str] = (),
+        removed: Mapping[str, str] = MappingProxyType({}),
         kind: str = "an object",
     ) -> dict[str, Any] | None:
-        """`value` as an object with exactly these keys, or None when it is not an object."""
+        """`value` as an object with exactly these keys, or None when it is not an object.
+
+        A key in `removed`, which maps it to why it went, is one problem that says it was removed
+        and to delete it, and is not an unknown key.
+        """
         found = self.mapping(value, where, kind=kind)
         if found is None:
             return None
         allowed = (*required, *optional)
         for key in found:
-            if key not in allowed:
+            if key in removed:
+                self.add(
+                    where,
+                    f"the key {quoted(key)} was removed, because {removed[key]}; "
+                    f"delete the {quoted(key)} section from the profile",
+                )
+            elif key not in allowed:
                 self.add(where, f"unknown key {quoted(key)}; the keys are {_listed(allowed)}")
         for key in required:
             if key not in found:
@@ -260,19 +280,6 @@ class _Reader:
         return self.unique(
             value, where, lambda entry, here: self.formatted(entry, here, problem_of)
         )
-
-    def unique_choices(
-        self, value: object, where: str, options: Sequence[str]
-    ) -> tuple[str, ...] | None:
-        """A list whose items are each one of `options` and all different."""
-
-        def parse(entry: object, here: str) -> str | None:
-            if isinstance(entry, str) and entry in options:
-                return entry
-            self.add(here, f"must be one of {_listed(options)}")
-            return None
-
-        return self.unique(value, where, parse)
 
 
 def _looks_like(kind: str) -> str:
@@ -659,24 +666,6 @@ def _claude(
     return Claude(provider=provider, bedrock=bedrock)
 
 
-def _opencode(
-    reader: _Reader, value: object, secret_names: Collection[str] | None
-) -> Opencode | None:
-    found = reader.record(value, "opencode", required=("providers",))
-    if found is None or "providers" not in found:
-        return None
-    where = "opencode.providers"
-    providers = reader.unique_choices(found["providers"], where, OPENCODE_PROVIDERS)
-    if providers is None:
-        return None
-    before = len(reader.problems)
-    for provider in providers:
-        _needs_secret(reader, where, provider, secret_names)
-    if len(reader.problems) > before:
-        return None
-    return Opencode(providers=providers)
-
-
 def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
     """The bundles `value` lists, in canonical order, or None when it has a problem.
 
@@ -746,6 +735,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         _ROOT,
         required=TOP_LEVEL_KEYS,
         optional=OPTIONAL_TOP_LEVEL_KEYS,
+        removed=REMOVED_TOP_LEVEL_KEYS,
         kind="a JSON object",
     )
     if found is None:
@@ -762,7 +752,6 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     raw_export = raw_aws.get("export") if isinstance(raw_aws, dict) else None
     export = aws.export if aws is not None else _exported_names(raw_export)
     claude = _claude(reader, found["claude"], secret_names, export) if "claude" in found else None
-    opencode = _opencode(reader, found["opencode"], secret_names) if "opencode" in found else None
     bundles = _bundles(reader, found["bundles"]) if "bundles" in found else DEFAULT_BUNDLES
     tool_ref = _tool_ref(reader, found["tool_ref"]) if "tool_ref" in found else None
     if (
@@ -772,7 +761,6 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         or secrets is None
         or aws is None
         or claude is None
-        or opencode is None
         or bundles is None
     ):
         raise ProfileError(reader.problems, source)
@@ -784,7 +772,6 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         secrets=secrets,
         aws=aws,
         claude=claude,
-        opencode=opencode,
         bundles=bundles,
         tool_ref=tool_ref,
     )

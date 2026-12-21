@@ -1,9 +1,9 @@
 """What `profile-diff`, `profile-push` and `verify-container` say of the bundles and the tool ref.
 
 A container records what it was built with in two environment variables, and a push cannot change
-a variable of the environment, so a bundle or a ref that differs is a thing only a rebuild fixes,
-as an opencode toggle is. The three commands share one function that picks those entries, and they
-say the same two things of each: the name, and that a rebuild is the remedy.
+a variable of the environment, so a bundle or a ref that differs is a thing only a rebuild fixes.
+The three commands share one function that picks those entries, and they say the same two things
+of each: the name, and that a rebuild is the remedy.
 
 A container built before bundles were recorded (by any release before 1.1.0) records nothing. It is
 reported as `(not recorded)` and told to be rebuilt once, and the absence of a record is never read
@@ -244,11 +244,7 @@ def test_an_entry_that_is_not_about_the_environment_has_no_rebuild_remedy() -> N
 def test_the_entries_that_need_a_rebuild_are_those_of_the_sections_the_environment_holds() -> None:
     difference = Diff(
         added=(Entry("bundles", "terraform"), Entry("secrets", "TOKEN"), Entry("tool", "ref")),
-        changed=(
-            Entry("opencode", "ZAI_ENABLED"),
-            Entry("claude", "provider"),
-            Entry("bundles", "(not recorded)"),
-        ),
+        changed=(Entry("claude", "provider"), Entry("bundles", "(not recorded)")),
         removed=(Entry("bundles", "azure"), Entry("files", ".aws/config")),
     )
 
@@ -258,7 +254,6 @@ def test_the_entries_that_need_a_rebuild_are_those_of_the_sections_the_environme
         Entry("bundles", "(not recorded)"),
         Entry("bundles", "azure"),
         Entry("bundles", "terraform"),
-        Entry("opencode", "ZAI_ENABLED"),
         Entry("tool", "ref"),
     )
 

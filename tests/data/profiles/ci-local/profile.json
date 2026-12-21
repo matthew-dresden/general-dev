@@ -19,8 +19,5 @@
   },
   "claude": {
     "provider": "anthropic-oauth"
-  },
-  "opencode": {
-    "providers": []
   }
 }

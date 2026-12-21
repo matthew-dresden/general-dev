@@ -3,17 +3,17 @@
 `collect` runs one script in the container and turns its answer into a
 `gd_kit.profile.state.State`: the names of the secrets and the AWS sessions in `~/.hostcreds`,
 of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each scope commits as,
-the managed files that exist, and the opencode toggles, the bundles and the ref that the
-container's environment records. The script is sent on stdin (`sh -s`), so the copy in this
-checkout is the one that runs and nothing has to be installed in the container. It prints a name
-for each thing and never a value: it reads the user part out of a `github.com` credential line and
-the account name out of `hosts.yml` in the container, and the rest of those files stays there.
+the managed files that exist, and the bundles and the ref that the container's environment
+records. The script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs
+and nothing has to be installed in the container. It prints a name for each thing and never a
+value: it reads the user part out of a `github.com` credential line and the account name out of
+`hosts.yml` in the container, and the rest of those files stays there.
 
-The environment records what a container was built with in two variables, and each is read the way
-a toggle is, with `printenv`, which tells a variable that is set and empty from one that is not
-set. That difference is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and
-empty) and not recorded (it is not there, as in a container built before bundles were recorded, by
-any release before 1.1.0), which the state holds as None and never as a guess. A bundle name that
+The environment records what a container was built with in two variables, and each is read with
+`printenv`, which tells a variable that is set and empty from one that is not set. That difference
+is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and empty) and not
+recorded (it is not there, as in a container built before bundles were recorded, by any release
+before 1.1.0), which the state holds as None and never as a guess. A bundle name that
 is not in the vocabulary is held as `UNRECOGNIZED`, since the record is read out of the container
 like every name. The ref is held as text and compared, and no report prints it; an unset variable
 and an empty one both mean no ref.
@@ -54,8 +54,8 @@ from typing import Protocol
 
 from gd_kit.profile.bundles import BUNDLES, BUNDLES_ENV, TOOL_REF_ENV
 from gd_kit.profile.fields import github_username_problem
-from gd_kit.profile.model import OPENCODE_PROVIDERS, Profile
-from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, opencode_toggle_name
+from gd_kit.profile.model import Profile
+from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH
 from gd_kit.profile.render_aws import AWS_CONFIG_PATH
 from gd_kit.profile.render_git import (
     CREDENTIAL_CONFIG_PATH,
@@ -137,7 +137,6 @@ settings="$1"
 prefix="$2"
 bundles_name="$3"
 tool_ref_name="$4"
-shift 4
 for relative in @FILES@; do
   if [ -e "$HOME/$relative" ]; then printf 'file %s\n' "$relative"; fi
 done
@@ -163,9 +162,6 @@ if [ -f "$HOME/@HOSTS@" ]; then
 fi
 if value="$(printenv "$bundles_name" 2>/dev/null)"; then printf 'bundles %s\n' "$value"; fi
 if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then printf 'tool %s\n' "$value"; fi
-for name in "$@"; do
-  if value="$(printenv "$name" 2>/dev/null)"; then printf 'opencode %s %s\n' "$name" "$value"; fi
-done
 """
 
 COLLECT_SCRIPT = (
@@ -187,7 +183,7 @@ _READ_IF_PRESENT_SCRIPT = TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$ta
 # the environment's record are apart from the names, since each may be empty and means something
 # then: `bundles <comma list>` and `tool <ref text>`.
 _GIT_ACCOUNT = "git-account"
-_NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account", "opencode")
+_NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account")
 _BUNDLES = "bundles"
 _TOOL = "tool"
 
@@ -261,7 +257,6 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
     Raises:
         CollectError: the script fails, or its answer holds a line that is not a name.
     """
-    toggles = [opencode_toggle_name(provider) for provider in OPENCODE_PROVIDERS]
     done = container(
         [
             "sh",
@@ -271,7 +266,6 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
             hostcreds.AWS_EXPORT_FILE_PREFIX,
             BUNDLES_ENV,
             TOOL_REF_ENV,
-            *toggles,
         ],
         COLLECT_SCRIPT,
     )
@@ -297,7 +291,6 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
         provider=(
             _provider(profile, container, expected_settings) if answer.settings_present else None
         ),
-        opencode=MappingProxyType(dict(_toggle(line) for line in names["opencode"])),
         bundles=answer.bundles,
         tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
         files=frozenset(files),
@@ -367,11 +360,6 @@ def _bundle_names(record: str) -> frozenset[str]:
 def _account_name(user: str) -> str:
     """The user part of a credential line when it is a GitHub user name, else `UNRECOGNIZED`."""
     return user if github_username_problem(user) is None else UNRECOGNIZED
-
-
-def _toggle(line: str) -> tuple[str, str]:
-    name, _, value = line.partition(" ")
-    return name, value
 
 
 def _provider(profile: Profile, container: ContainerRunner, expected_settings: str) -> str:

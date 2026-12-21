@@ -11,11 +11,11 @@ description: >-
 # gd-profile-apply
 
 This skill makes a running container hold what a profile declares: its secrets,
-AWS sessions, git and `gh` accounts, AWS config, Claude settings and opencode
-toggles. It runs the targets below in an order that finds a problem on this
-machine before anything is written to the container, shows the operator what
-will change before it changes, and ends by re-reading the container rather than
-trusting the push's own exit code.
+AWS sessions, git and `gh` accounts, AWS config and Claude settings. It runs
+the targets below in an order that finds a problem on this machine before
+anything is written to the container, shows the operator what will change
+before it changes, and ends by re-reading the container rather than trusting
+the push's own exit code.
 
 Every acting target takes `PROFILE=<name>`; the skill passes it on each one and
 never relies on a default, because a target that acts on the wrong profile
@@ -40,8 +40,8 @@ the push step.
   - Notes: Read-only, and it accepts a profile that is not saved. Prints one
     line for each entry a push would add (`+`), change (`~`) or remove
     (`-`), with its section and name, such as `+ secrets EXAMPLE_API_TOKEN`,
-    and changes nothing. A toggle, a bundle or the ref that only a rebuild
-    applies says so, as in
+    and changes nothing. A bundle or the ref that only a rebuild applies says
+    so, as in
     `+ bundles terraform (needs a rebuild: make rebuild PROFILE=<name>)`. A
     container that records no bundles, which is one built before bundles were
     recorded (any release before 1.1.0), prints `~ bundles (not recorded)
@@ -61,20 +61,19 @@ the push step.
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Read-only. Checks each item inside the container and names each
     failure, never a value. It also probes the commands of every bundle in the
-    container user's login shell, and a toggle, a bundle or the ref that only a
-    rebuild applies is a failure that says so. After the count of failures it
-    names, for each group of items, the command that fixes them, with the
-    profile: `make push-creds PROFILE=<name>` for what a push writes and `make
-    rebuild PROFILE=<name>` for a toggle, a bundle, the ref and a bundle's
-    commands, followed by this check again. A `PASS` proves files, modes, text
+    container user's login shell, and a bundle or the ref that only a rebuild
+    applies is a failure that says so. After the count of failures it names, for
+    each group of items, the command that fixes them, with the profile: `make
+    push-creds PROFILE=<name>` for what a push writes and `make rebuild
+    PROFILE=<name>` for a bundle, the ref and a bundle's commands, followed by
+    this check again. A `PASS` proves files, modes, text
     and git's answers, not that a shell exports a secret or that an AWS session
     is unexpired (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
-  - Notes: Only when a runtime change needs it, such as an opencode toggle, a
-    bundle or the ref. It destroys container state, so the skill hands it to
-    `gd-container-lifecycle` and runs it only through that skill's own
-    confirmation.
+  - Notes: Only when a runtime change needs it, such as a bundle or the ref. It
+    destroys container state, so the skill hands it to `gd-container-lifecycle`
+    and runs it only through that skill's own confirmation.
 
 ## Checks
 
@@ -109,16 +108,15 @@ the push step.
     only a rebuild applies it, then check again:` with the commands
   - Remedy: For the push group, re-run `make push-creds PROFILE=<name>` once; if
     the same item fails again, hand the finding to `gd-creds-doctor` and stop.
-    For the rebuild group (a `FAIL bundle` line, `FAIL tool ref`, an opencode
-    toggle, `bundles (not recorded)`), do not push again, since a push cannot
-    change it: name `gd-container-lifecycle` for the rebuild, as the check below
-    does.
+    For the rebuild group (a `FAIL bundle` line, `FAIL tool ref`, `bundles (not
+    recorded)`), do not push again, since a push cannot change it: name
+    `gd-container-lifecycle` for the rebuild, as the check below does.
 - a change that only a rebuild applies is not reported as applied
-  - Prevents: an opencode toggle, a bundle or a ref that the profile sets and
-    the running container does not yet have
+  - Prevents: a bundle or a ref that the profile sets and the running container
+    does not yet have
   - Failure message: `make profile-diff PROFILE=<name>` still lists a line such
-    as `~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)`
-    after the push, or the line for a container that records no bundles,
+    as `~ tool ref (needs a rebuild: make rebuild PROFILE=<name>)` after the
+    push, or the line for a container that records no bundles,
     `~ bundles (not recorded) (needs a rebuild: make rebuild PROFILE=<name>,
     which records it)`
   - Remedy: Name `gd-container-lifecycle` for the rebuild, with what it

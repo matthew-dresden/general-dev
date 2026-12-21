@@ -158,10 +158,6 @@ def test_a_bad_value_is_refused_without_being_repeated(
 _LIST_CASES: list[tuple[str, Callable[[str], dict[str, Any]]]] = [
     ("aws.export", lambda marker: changed(fixture_document(), (("aws", "export"), [marker]))),
     (
-        "opencode.providers",
-        lambda marker: changed(fixture_document(), (("opencode", "providers"), [marker])),
-    ),
-    (
         "claude.bedrock.aws_profile",
         lambda marker: changed(
             fixture_document(),

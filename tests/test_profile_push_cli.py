@@ -42,6 +42,16 @@ GITCONFIG = ".gitconfig"
 # One line of a diff: a mark, a section, and a name. A name may hold what a path holds.
 DIFF_LINE = re.compile(r"^[+~-] [a-z.]+ \S+( \(needs a rebuild: .+\))?$")
 
+# A container built from one release of the tooling, and a profile that pins another: the one
+# difference only a rebuild changes, which a push reports and never writes.
+_BUILT_WITH = "devcontainer--v1.0.0"
+_PINNED_TO = "devcontainer--v1.1.0"
+
+
+def _pinned_profile(tmp_path: Path) -> Path:
+    """The fixture profile on disk, pinned to a release other than the one `_BUILT_WITH` names."""
+    return profile_on_disk(tmp_path, (("tool_ref",), _PINNED_TO))
+
 
 def _no_value_anywhere(world: Machines, *texts: str) -> None:
     """No sentinel is in any command line of either machine, or in any text the case collected."""
@@ -116,17 +126,16 @@ def test_a_push_that_leaves_nothing_for_a_rebuild_ends_by_saying_the_profile_is_
 def test_a_push_that_reports_entries_for_a_rebuild_says_so_in_its_last_line_and_exits_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world = machines(tmp_path, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"})
+    world = machines(tmp_path, tool_ref=_BUILT_WITH)
 
     code, out, err = run_profile_command(
-        monkeypatch, capsys, world.wire, PUSH, profile_file=profile_on_disk(tmp_path)
+        monkeypatch, capsys, world.wire, PUSH, profile_file=_pinned_profile(tmp_path)
     )
 
     assert code == 0, err
     lines = out.splitlines()
     assert (
-        "opencode ZAI_ENABLED: differs from the container's environment, "
-        "which only a rebuild changes"
+        "tool ref: differs from the container's environment, which only a rebuild changes"
     ) in lines
     assert lines[-1] == (
         "the profile's files and credentials are in the container, and the entries listed above "
@@ -356,8 +365,8 @@ def test_verify_says_a_rebuild_fixes_a_bundle_the_container_lacks_and_a_push_doe
 def test_verify_names_both_remedies_when_both_kinds_of_item_failed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world = machines(tmp_path, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"})
-    profile = profile_on_disk(tmp_path)
+    world = machines(tmp_path, tool_ref=_BUILT_WITH)
+    profile = _pinned_profile(tmp_path)
     _pushed(world, profile, monkeypatch, capsys)
     world.container.path(".aws/config").unlink()
 
@@ -370,7 +379,7 @@ def test_verify_names_both_remedies_when_both_kinds_of_item_failed(
         "For aws config: push the profile again, then check again:",
         "  make push-creds PROFILE=demo",
         "  make verify-container PROFILE=demo",
-        "For opencode ZAI_ENABLED: only a rebuild applies it, then check again:",
+        "For tool ref: only a rebuild applies it, then check again:",
         "  make rebuild PROFILE=demo",
         "  make verify-container PROFILE=demo",
     ]
@@ -504,17 +513,16 @@ def test_diff_prints_sections_and_names_only(
     assert not world.container.path(".git-credentials").exists()
 
 
-def test_diff_marks_a_toggle_that_needs_a_rebuild_and_says_which_command(
+def test_diff_marks_a_tool_ref_that_needs_a_rebuild_and_says_which_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world = machines(tmp_path, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"})
-    profile = profile_on_disk(tmp_path)
+    world = machines(tmp_path, tool_ref=_BUILT_WITH)
+    profile = _pinned_profile(tmp_path)
 
     code, out, _ = run_profile_command(monkeypatch, capsys, world.wire, DIFF, profile_file=profile)
 
     assert code == 0
-    assert "~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=demo)" in out.splitlines()
-    assert not [line for line in out.splitlines() if "OPENROUTER_ENABLED" in line]
+    assert "~ tool ref (needs a rebuild: make rebuild PROFILE=demo)" in out.splitlines()
 
 
 def test_diff_of_a_pushed_container_says_it_matches(

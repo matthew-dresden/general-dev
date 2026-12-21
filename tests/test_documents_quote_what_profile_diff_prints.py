@@ -26,7 +26,6 @@ from devcontainer_config.repo import find_root
 from gd_kit.profile.state import (
     NOT_RECORDED,
     SECTION_BUNDLES,
-    SECTION_OPENCODE,
     SECTION_SECRETS,
     SECTION_TOOL,
     TOOL_ENTRY,
@@ -47,7 +46,6 @@ SETUP = "docs/environment-setup.md"
 NAME = "<name>"
 ADDED_NAME = "EXAMPLE_API_TOKEN"
 REMOVED_NAME = "RETIRED_TOKEN"
-TOGGLE_NAME = "ZAI_ENABLED"
 ADDED_BUNDLE = "terraform"
 REMOVED_BUNDLE = "azure"
 
@@ -61,7 +59,6 @@ def _line(difference: Diff) -> str:
 NONE_LINE = _line(Diff((), (), ()))
 ADDED_LINE = _line(Diff((Entry(SECTION_SECRETS, ADDED_NAME),), (), ()))
 REMOVED_LINE = _line(Diff((), (), (Entry(SECTION_SECRETS, REMOVED_NAME),)))
-TOGGLE_LINE = _line(Diff((), (Entry(SECTION_OPENCODE, TOGGLE_NAME),), ()))
 BUNDLE_ADDED_LINE = _line(Diff((Entry(SECTION_BUNDLES, ADDED_BUNDLE),), (), ()))
 BUNDLE_REMOVED_LINE = _line(Diff((), (), (Entry(SECTION_BUNDLES, REMOVED_BUNDLE),)))
 REF_LINE = _line(Diff((), (Entry(SECTION_TOOL, TOOL_ENTRY),), ()))
@@ -75,13 +72,11 @@ QUOTES = [
     (DOCTOR, UNRECORDED_LINE),
     (APPLY, NONE_LINE),
     (APPLY, ADDED_LINE),
-    (APPLY, TOGGLE_LINE),
     (APPLY, BUNDLE_ADDED_LINE),
     (APPLY, UNRECORDED_LINE),
     (PAGE, NONE_LINE),
     (PAGE, ADDED_LINE),
     (PAGE, REMOVED_LINE),
-    (PAGE, TOGGLE_LINE),
     (PAGE, BUNDLE_ADDED_LINE),
     (PAGE, BUNDLE_REMOVED_LINE),
     (PAGE, REF_LINE),

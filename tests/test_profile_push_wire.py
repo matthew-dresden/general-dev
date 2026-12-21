@@ -244,14 +244,17 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     tmp_path: Path,
 ) -> None:
     """The real command, the real engine, and an answer from the container as the collector gives
-    it: one name per line, a toggle with its value, and the bundles the container records."""
+    it: one name per line, the bundles the container records and the tooling ref it was built
+    from."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
     build.kit.docker.answer(
         "exec",
         "sh",
         "-s",
-        stdout=f"secret OLD_SECRET\nopencode ZAI_ENABLED 0\nbundles {','.join(DEFAULT_BUNDLES)}\n",
+        stdout=(
+            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\ntool devcontainer--v1.0.0\n"
+        ),
     )
 
     done = build.make("profile-diff")
@@ -264,7 +267,7 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     assert "+ secrets ZAI_API_KEY" in lines
     assert "+ files .git-credentials" in lines
     assert "- secrets OLD_SECRET" in lines
-    assert f"~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE={PROFILE})" in lines
+    assert f"- tool ref (needs a rebuild: make rebuild PROFILE={PROFILE})" in lines
     collector = [call for call in build.kit.docker.calls() if "sh" in call.argv]
     assert collector, "the collector was run in the container"
     assert collector[0].argv[:5] == ("exec", "-i", "-u", USER, CONTAINER)
@@ -276,7 +279,7 @@ def test_profile_diff_of_a_container_that_records_no_bundles_says_a_rebuild_reco
     """An answer with no `bundles` line is a container built before the record existed."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
-    build.kit.docker.answer("exec", "sh", "-s", stdout="opencode ZAI_ENABLED 1\n")
+    build.kit.docker.answer("exec", "sh", "-s", stdout="secret OLD_SECRET\n")
 
     done = build.make("profile-diff")
 

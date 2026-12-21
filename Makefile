@@ -789,9 +789,8 @@ disconnect:
 # does not exist or is not valid, an ENGINE that disagrees with the profile's --
 # and prints the selection as KEY=VALUE lines. Reading them here exports each
 # to whatever runs next, so $(CONTAINER_SH) is told the profile, the pinned
-# project name, the names of its container and volumes and its opencode
-# toggles, and every docker call it makes is aimed at the engine the profile
-# names. The selection holds TOOL_REF beside PROFILE_REF: the profile's tool_ref,
+# project name, the names of its container and volumes, and every docker call
+# it makes is aimed at the engine the profile names. The selection holds TOOL_REF beside PROFILE_REF: the profile's tool_ref,
 # empty when it pins none. DEV is not part of it: it reaches $(CONTAINER_SH) as the
 # caller gave it, and a build asks the resolver for --dev only when it is 1.
 # container.sh derives the instance from ENGINE, and refuses a caller's

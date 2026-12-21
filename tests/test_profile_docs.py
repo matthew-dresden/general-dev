@@ -178,7 +178,6 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
     secret_entry = profile_module("secret_entry")
     fixed = [
         *model.CLAUDE_PROVIDERS,
-        *model.OPENCODE_PROVIDERS,
         *model.AWS_OUTPUTS,
         *secret_entry.GITHUB_TOKEN_NAMES,
         *model.PROVIDER_SECRETS.values(),
@@ -315,7 +314,7 @@ def test_the_page_says_a_tab_is_shown_as_four_spaces() -> None:
     assert "\t" not in page
 
 
-def test_the_claude_and_opencode_sections_name_what_they_write() -> None:
+def test_the_claude_section_names_what_it_writes() -> None:
     page = _text(_PAGE)
 
     for name in (
@@ -323,8 +322,6 @@ def test_the_claude_and_opencode_sections_name_what_they_write() -> None:
         "CLAUDE_CODE_USE_BEDROCK",
         "AWS_PROFILE",
         "AWS_REGION",
-        "ZAI_ENABLED",
-        "OPENROUTER_ENABLED",
     ):
         assert f"`{name}`" in page, name
 
@@ -340,7 +337,6 @@ def test_the_page_names_the_functions_a_later_unit_calls() -> None:
         "ensure_identity_include",
         "render_aws_config",
         "render_claude_settings",
-        "render_opencode_toggles",
         "desired_state",
         "diff",
     ):
@@ -379,12 +375,11 @@ def test_the_page_names_every_key_profile_resolve_prints() -> None:
         tool_ref="tool",
         engine="local",
         instance="",
-        opencode_toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
     )
 
     printed = [key for key, _ in selection.keys()]
 
-    assert len(printed) == len(set(printed)) == 12
+    assert len(printed) == len(set(printed)) == 10
     assert [key for key in printed if f"`{key}`" not in page] == []
 
 
@@ -430,7 +425,7 @@ def test_the_kit_page_lists_the_profile_module_and_links_the_page_instead_of_the
 
 
 def test_no_document_other_than_the_page_restates_the_schema() -> None:
-    schema_only = ("sso_start_url", "OPENROUTER_ENABLED", "aws_profile")
+    schema_only = ("sso_start_url", "tool_ref", "aws_profile")
     holders = [
         str(relative)
         for relative in (

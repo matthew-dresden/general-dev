@@ -550,7 +550,7 @@ def test_the_unknown_key_problem_lists_the_two_new_keys_last(tmp_path: Path) -> 
 
     assert problems == (
         "profile: unknown key 'surprise'; the keys are schema, engine, github, secrets, aws, "
-        "claude, opencode, bundles, tool_ref",
+        "claude, bundles, tool_ref",
     )
 
 
@@ -560,9 +560,9 @@ def test_the_new_keys_are_optional_where_the_others_are_not(tmp_path: Path) -> N
     assert load(tmp_path, _document(tool_ref="main"), "only-tool-ref").bundles == (
         _vocabulary().DEFAULT_BUNDLES
     )
-    without_opencode = {k: v for k, v in _document(bundles=[]).items() if k != "opencode"}
+    without_claude = {k: v for k, v in _document(bundles=[]).items() if k != "claude"}
 
-    assert problems_of(tmp_path, without_opencode) == ("profile: missing required key 'opencode'",)
+    assert problems_of(tmp_path, without_claude) == ("profile: missing required key 'claude'",)
 
 
 # ---------------------------------------------------------------------------

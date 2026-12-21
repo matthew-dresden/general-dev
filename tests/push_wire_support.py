@@ -99,22 +99,23 @@ class Machines:
 def machines(
     tmp_path: Path,
     *,
-    environment: Mapping[str, str] | None = None,
     bundles: Sequence[str] | None = DEFAULT_BUNDLES,
     installed: Sequence[str] | None = None,
+    tool_ref: str = "",
 ) -> Machines:
     """The fixture profile's Mac, and an empty container that knows the tokens the Mac answers.
 
     The container records `bundles` (none at all for a container built before the record existed)
-    and holds the commands of the bundles it records, unless `installed` names others.
+    and `tool_ref`, and holds the commands of the bundles it records, unless `installed` names
+    others.
     """
     mac, values = a_mac(keychain_project=PROJECT)
     container = a_container(
         tmp_path / "container",
         values,
-        environment=environment,
         bundles=bundles,
         installed=installed,
+        tool_ref=tool_ref,
     )
     return Machines(Wire(container, mac), container, mac, values)
 

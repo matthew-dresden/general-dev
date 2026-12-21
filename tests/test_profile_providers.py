@@ -53,7 +53,6 @@ def _profile_using(provider: str) -> Profile:
         claude["bedrock"] = {"aws_profile": "example-dev", "region": "us-east-1"}
     return profile_of(
         (("claude",), claude),
-        (("opencode", "providers"), []),
         (("secrets",), {} if needed is None else {needed: {"source": "keychain"}}),
     )
 
@@ -73,9 +72,7 @@ def test_each_provider_template_renders_into_managed_settings(
     template = _template(provider)
     rendered = profile_module().render_claude_settings(profile, template)
     mac, values = a_mac(with_any_service="the-value-of-a-secret")
-    container = a_container(
-        tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
-    )
+    container = a_container(tmp_path, values)
 
     push_profile(profile, container, mac, templates_dir=_shipped())
 

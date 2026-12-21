@@ -20,9 +20,6 @@
   "claude": {
     "provider": "anthropic-oauth"
   },
-  "opencode": {
-    "providers": []
-  },
   "bundles": ["aws", "azure", "k8s", "terraform"],
   "tool_ref": "devcontainer--v1.0.0"
 }

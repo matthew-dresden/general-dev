@@ -5,8 +5,9 @@ files of mode 600, and each AWS session the profile exports becomes one more fra
 expiry guard. `~/.aws/config` is the text `render_aws_config` returns. The managed settings are
 `/etc/claude-code/managed-settings.json` of mode 644 in a directory of mode 755, written under an
 explicit umask, so a zero umask in the exec does not widen them. A secret the profile stops
-declaring loses its fragment and the others stay. An opencode toggle is read from the container's
-environment and is never written: a push reports one that differs as needing a rebuild.
+declaring loses its fragment and the others stay. The ref of the tooling is read from the
+container's environment and is never written: a push reports one that differs as needing a
+rebuild.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from profile_push_support import (
     recorded,
     verify_profile,
 )
-from profile_support import golden, profile_module
+from profile_support import golden
 
 _STORE = ".hostcreds"
 _NO_AWS: Edit = (("aws",), {"profiles": {}, "export": []})
@@ -59,10 +60,8 @@ def test_secret_fragments_are_600_in_a_700_directory_a_dropped_secret_is_deleted
 
     kept = profile_of(
         (("secrets",), {"EXAMPLE_API_TOKEN": {"source": "keychain"}}),
-        (("opencode", "providers"), []),
         _NO_AWS,
     )
-    container.environment = {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0", **recorded()}
     report = push_profile(kept, container, mac)
 
     assert sorted(entry.name for entry in container.path(_STORE).iterdir()) == [
@@ -132,45 +131,31 @@ def test_managed_settings_modes_survive_a_zero_umask_exec(tmp_path: Path) -> Non
     assert container.mode(f"{_STORE}/ZAI_API_KEY.env") == 0o600
 
 
-def test_an_opencode_toggle_that_differs_from_the_container_is_reported_as_needing_a_rebuild(
+def test_a_tool_ref_that_differs_from_the_container_is_reported_as_needing_a_rebuild(
     tmp_path: Path,
 ) -> None:
     mac, values = a_mac()
-    container = a_container(
-        tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
-    )
-    profile = profile_of()
-    assert profile_module().render_opencode_toggles(profile) == {
-        "ZAI_ENABLED": "1",
-        "OPENROUTER_ENABLED": "0",
-    }
+    built_with = "devcontainer--v1.0.0"
+    container = a_container(tmp_path, values, tool_ref=built_with)
+    profile = profile_of((("tool_ref",), "devcontainer--v1.1.0"))
 
     report = push_profile(profile, container, mac)
 
-    assert report.rebuild == (Entry("opencode", "ZAI_ENABLED"),)
-    assert any("ZAI_ENABLED" in line and "rebuild" in line for line in report.lines())
-    assert container.environment == {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0", **recorded()}
-    written = "".join(call.stdin or "" for call in container.calls)
-    assert "ZAI_ENABLED" not in written, "a push never writes a toggle"
+    assert report.rebuild == (Entry("tool", "ref"),)
+    assert any("tool ref" in line and "rebuild" in line for line in report.lines())
+    assert container.environment == recorded(tool_ref=built_with), "a push never writes the record"
     found = verify_profile(profile, container).findings
-    assert [(item.item, "rebuild" in item.problem) for item in found] == [
-        ("opencode ZAI_ENABLED", True)
-    ]
+    assert [(item.item, "rebuild" in item.problem) for item in found] == [("tool ref", True)]
 
-    matching = a_container(
-        tmp_path / "matching", values, environment={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"}
-    )
+    matching = a_container(tmp_path / "matching", values, tool_ref="devcontainer--v1.1.0")
     assert push_profile(profile, matching, mac).rebuild == ()
     assert verify_profile(profile, matching).ok
 
 
-def test_a_toggle_the_container_does_not_have_is_reported_too(tmp_path: Path) -> None:
+def test_a_tool_ref_the_container_does_not_record_is_reported_too(tmp_path: Path) -> None:
     mac, values = a_mac()
-    container = a_container(tmp_path, values, environment={})
+    container = a_container(tmp_path, values)
 
-    report = push_profile(profile_of(), container, mac)
+    report = push_profile(profile_of((("tool_ref",), "devcontainer--v1.1.0")), container, mac)
 
-    assert report.rebuild == (
-        Entry("opencode", "OPENROUTER_ENABLED"),
-        Entry("opencode", "ZAI_ENABLED"),
-    )
+    assert report.rebuild == (Entry("tool", "ref"),)

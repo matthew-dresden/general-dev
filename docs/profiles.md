@@ -3,7 +3,7 @@
 A profile is one JSON file, `profiles/<name>/profile.json` in the profiles
 repository, that says what one container is built with: where it runs, the
 GitHub accounts it commits as, the names of its secrets, the AWS profiles it can
-use and the provider Claude Code and opencode call. A profile holds names only,
+use and the provider Claude Code calls. A profile holds names only,
 never a value: it names a secret and says where its value is kept.
 [ADR 0003](adr/0003-profiles.md) records why profiles exist and what they
 decide, and [ADR 0004](adr/0004-bundles-and-tool-ref.md) why a profile chooses
@@ -77,9 +77,6 @@ twelve-digit number in a tracked file. A real profile holds the twelve digits.
   },
   "claude": {
     "provider": "anthropic-oauth"
-  },
-  "opencode": {
-    "providers": ["zai"]
   }
 }
 ```
@@ -126,9 +123,6 @@ profile.
       "aws_profile": "example-dev",
       "region": "us-east-1"
     }
-  },
-  "opencode": {
-    "providers": []
   }
 }
 ```
@@ -170,7 +164,12 @@ both.
 - `secrets`: The names of the credentials the container receives, below.
 - `aws`: The AWS profiles written into the container, below.
 - `claude`: The provider Claude Code calls, below.
-- `opencode`: The providers opencode may call, below.
+- Removed: the `opencode` section, which configured an agent the container no
+  longer installs. A profile that still has it is refused, with the other
+  problems of the file, as `profile: the key 'opencode' was removed, because the
+  container no longer installs opencode; delete the 'opencode' section from the
+  profile`. To migrate, delete the `opencode` section. [ADR
+  0005](adr/0005-remove-opencode.md) records the removal.
 - `bundles`: Optional. The bundles installed on top of the core, below. A
   profile that leaves it out gets the default bundles.
 - `tool_ref`: Optional. The git ref the container's tooling comes from, below. A
@@ -242,11 +241,6 @@ letters, digits, dots, underscores and hyphens.
   `openrouter`.
 - `bedrock`: Required for the `bedrock` provider and refused for every other
   one: an object with `aws_profile`, a name in `aws.export`, and `region`.
-
-### `opencode`
-
-- `providers`: A list of `zai` and `openrouter`, each at most once. It may be
-  empty.
 
 ### `bundles`
 
@@ -354,9 +348,8 @@ field it depends on does not hide a problem in this one.
   `github.accounts`.
 - A provider that reads a key needs its secret in `secrets`: `anthropic-api-key`
   needs `ANTHROPIC_API_KEY`, `zai` needs `ZAI_API_KEY` and `openrouter` needs
-  `OPENROUTER_API_KEY`. The same holds for each entry in `opencode.providers`.
-  `anthropic-oauth` signs in interactively and `bedrock` reads an AWS profile,
-  so neither needs a secret.
+  `OPENROUTER_API_KEY`. `anthropic-oauth` signs in interactively and `bedrock`
+  reads an AWS profile, so neither needs a secret.
 - `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the
   Mac's session that Claude signs in with.
 - `aws.output` is required exactly when `aws.profiles` is not empty.
@@ -500,17 +493,22 @@ object, when its `env` is not an object, when it is nested more deeply than a
 profile may be ([the limit](#schema-reference)), or when the template already
 sets one of those three variables, since the profile owns them.
 
-### opencode toggles
+### Provider variables of an older config root
 
-`render_opencode_toggles` returns `ZAI_ENABLED` and `OPENROUTER_ENABLED`, each
-`"1"` when `opencode.providers` lists the provider and `"0"` when it does not.
+A profile no longer chooses `ZAI_ENABLED` or `OPENROUTER_ENABLED`, and a build
+sets neither, with one exception. A build of a config root that holds
+`opencode.json` sets both to `0` in the container's environment, only when that
+file exists, and a config root without it gets neither variable. A pinned
+[`tool_ref`](#tool_ref) from before the removal is such a root, and its
+container refused to provision unless both variables were set. [ADR
+0005](adr/0005-remove-opencode.md) records why.
 
 ## Desired state and difference
 
 `desired_state(profile)` reduces a profile to a `State` of names: the secret
 names, the exported AWS profile names, the accounts `gh` and git are signed in
-as, the account each scope commits as, the Claude provider, the opencode
-toggles, the bundles, the ref the container is built with and the paths of the
+as, the account each scope commits as, the Claude provider, the bundles, the
+ref the container is built with and the paths of the
 files a push manages. A `State` holds no secret, no email address and no URL,
 and a report built from one prints names only: the ref is compared, and a line
 says `tool ref` and never the ref.
@@ -538,7 +536,7 @@ says `tool ref` and never the ref.
 container by the caller, and returns the `Entry` values a push would add, change
 and remove. An `Entry` is a section and a name and nothing else. A name only the
 desired state holds is added, a name only the actual state holds is removed, and
-a name both hold with a different account, provider, toggle or ref is changed. A
+a name both hold with a different account, provider or ref is changed. A
 container that records no bundles is the one changed entry `(not recorded)`: no
 bundle is added or removed, since nothing says which the container holds. The
 entries are sorted, and `is_empty` is true when the container already matches.
@@ -565,8 +563,7 @@ A push has four steps, and nothing in the container changes before the fourth.
    characters or more.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
-   opencode toggles, bundles and ref differ. It holds no value, so it can be
-   printed.
+   bundles and ref differ. It holds no value, so it can be printed.
 3. It resolves every value: each secret from the keychain, each account from
    `git credential fill` and `gh auth token` on the Mac, and each file it
    rewrites from the container. A value the Mac cannot give stops the push
@@ -675,16 +672,15 @@ differs is a changed provider, and no stamp is kept beside it.
 
 ### Entries that need a rebuild
 
-The opencode toggles, the bundles and the ref are what a container's environment
-records of how it was built. The build writes `DEVCONTAINER_BUNDLES` and
-`DEVCONTAINER_TOOL_REF` beside the toggles, `gd_kit.profile.bundles` spells the
-two names once, and the collector reads them back with `printenv`, as it reads a
-toggle. A push cannot change an environment variable, so it reads each entry,
-reports one that differs as needing a rebuild, and writes nothing for it. One
-function, `rebuild_entries` in `devcontainer_config.profile_push`, picks those
-entries, and `profile-diff`, `push-creds` and `verify-container` all use it.
+The bundles and the ref are what a container's environment records of how it
+was built. The build writes `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`,
+`gd_kit.profile.bundles` spells the two names once, and the collector reads them
+back with `printenv`. A push cannot change an environment variable, so it reads
+each entry, reports one that differs as needing a rebuild, and writes nothing
+for it. One function, `rebuild_entries` in `devcontainer_config.profile_push`,
+picks those entries, and `profile-diff`, `push-creds` and `verify-container` all
+use it.
 
-- A toggle that is unset or differs is `opencode <name>`.
 - A bundle the profile selects and the container was not built with is added
   (`+ bundles <name>`), and one the container was built with and the profile no
   longer selects is removed (`- bundles <name>`).
@@ -744,7 +740,7 @@ and that the include is the last thing in `~/.gitconfig`. It probes the bundles,
 which is described below. Then it compares the container with the desired state:
 what the container holds and the profile does not declare is a finding, and so
 is an entry that needs a rebuild ([Entries that need a
-rebuild](#entries-that-need-a-rebuild)): a toggle, a bundle or the ref. A
+rebuild](#entries-that-need-a-rebuild)): a bundle or the ref. A
 finding for one reads `FAIL <section> <name>: differs from the container's
 environment, which only a rebuild changes`, such as these two:
 
@@ -803,8 +799,8 @@ check says where its proof ends:
   path.
 - The comparison with the desired state proves that nothing undeclared remains
   among the secrets, AWS sessions, `gh` and git accounts, managed files and
-  identity routes, and that the container's record of its toggles, bundles and
-  ref is the profile's. It asks the Mac nothing, and it looks at no file of the
+  identity routes, and that the container's record of its bundles and ref is
+  the profile's. It asks the Mac nothing, and it looks at no file of the
   store but the `*.env` fragments. The record says what the container was built
   with and not what it holds, which is the probe's to say.
 
@@ -835,7 +831,7 @@ and no value is ever on its command line.
   `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`,
   for what a push writes. `For <items>: only a rebuild applies it, then check
   again:` has `make rebuild PROFILE=<name>` and `make verify-container
-  PROFILE=<name>`, for a toggle, a bundle, the ref and every bundle probe, a
+  PROFILE=<name>`, for a bundle, the ref and every bundle probe, a
   probe that could not be run included. A `github.com` line of
   the credential file whose user part is not a GitHub user name fails as
   `git.accounts (unrecognized)`, since the container holds an account the
@@ -845,15 +841,15 @@ and no value is ever on its command line.
   ([Verifying](#verifying)).
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
-  section and name and nothing else, and changes nothing. A toggle, a bundle or
-  the ref that needs a rebuild says so. When the container already matches it
+  section and name and nothing else, and changes nothing. A bundle or the ref
+  that needs a rebuild says so. When the container already matches it
   prints one line, `the container matches the profile <name>`. A `github.com`
   line of the credential file whose user part is not a GitHub user name shows as
   `git.accounts (unrecognized)`.
 
   ```text
   + secrets EXAMPLE_API_TOKEN
-  ~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)
+  ~ tool ref (needs a rebuild: make rebuild PROFILE=<name>)
   - secrets RETIRED_TOKEN
   ```
 
@@ -1067,8 +1063,6 @@ these keys, in this order, for the shell to read.
   profile on the local engine.
 - `CONTAINER_NAME` and `WORKSPACE_VOLUME`: `general-dev-<name>`.
 - `CLAUDE_VOLUME`: `general-dev-<name>-claude`.
-- `ZAI_ENABLED` and `OPENROUTER_ENABLED`: The opencode toggles that
-  `render_opencode_toggles` returns.
 
 The command prints nothing to standard output and exits 1 when it refuses, and
 the message on standard error names the variable and says how to fix it. It
@@ -1135,8 +1129,8 @@ A runner has no keychain, no credential helper and no profile of its own, so the
 repository tracks the profiles CI builds under `tests/data/profiles`, and a job
 sets `GD_PROFILES_DIR` to `tests/data` as
 [Selecting a profile](#selecting-a-profile) describes. Each is valid as tracked:
-one GitHub account, no secret, no AWS profile, `gh` off, no opencode provider
-and the `anthropic-oauth` provider, which asks for no value. The `fixture`
+one GitHub account, no secret, no AWS profile, `gh` off and the
+`anthropic-oauth` provider, which asks for no value. The `fixture`
 profile stays the complete example the unit tests read, in a root of its own at
 `tests/data/fixture-root/profiles/fixture/profile.json`: it is not valid as
 tracked, so it cannot sit among profiles that are, and it is not what a runner
@@ -1187,9 +1181,7 @@ this order:
 - `make devcontainer-cli` installs the devcontainer CLI at the version the
   Makefile pins ([Prerequisites](environment-setup.md#prerequisites)).
 - `make init` creates the two private files from their examples. A local build
-  seeds `shell.env` into the container, and no build reads the other file. The
-  example names no version of the github MCP server, so postCreate downloads no
-  server binary and says so in its notices.
+  seeds `shell.env` into the container, and no build reads the other file.
 - `make ci-git-credentials PROFILE=ci-local` signs git in, as
   [Running it from make](#running-it-from-make) describes. The token is the
   job's `GITHUB_TOKEN`, given to that one step as an environment variable and

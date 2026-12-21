@@ -20,8 +20,5 @@
   "claude": {
     "provider": "anthropic-oauth"
   },
-  "opencode": {
-    "providers": []
-  },
   "bundles": ["gcp", "google-workspace", "node", "python"]
 }

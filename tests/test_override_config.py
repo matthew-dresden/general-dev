@@ -46,6 +46,7 @@ from gd_kit.profile.bundles import (
     BUNDLES,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
+    DOCKERFILE_STEPS,
     LEGACY_BUNDLES,
     LEGACY_FEATURE_IDS,
     TOOL_REF_ENV,
@@ -661,12 +662,18 @@ def expected_features(*bundles: str) -> dict[str, object]:
 
 
 def a_config_folder(
-    tmp_path: Path, *, without: tuple[str, ...] = (), replaced: Mapping[str, str] | None = None
+    tmp_path: Path,
+    *,
+    without: tuple[str, ...] = (),
+    replaced: Mapping[str, str] | None = None,
+    dockerfile: str | None = None,
 ) -> Path:
-    """A config folder in `tmp_path` holding a copy of this repository's `bundles` folder.
+    """A config folder in `tmp_path` holding a copy of this repository's `bundles` folder and of
+    its Dockerfile.
 
     The files of the bundles in `without` are left out, and each file in `replaced` holds the text
-    it is given in place of its own.
+    it is given in place of its own. `dockerfile` is the text of the Dockerfile in place of the
+    repository's, and an empty text leaves the Dockerfile out.
     """
     source = REPO_CONFIG_DIR / "bundles"
     assert source.is_dir(), f"{source} does not exist"
@@ -678,6 +685,10 @@ def a_config_folder(
     )
     for name, text in (replaced or {}).items():
         (config / "bundles" / f"{name}.json").write_text(text, encoding="utf-8")
+    if dockerfile is None:
+        shutil.copy2(REPO_CONFIG_DIR / "Dockerfile", config / "Dockerfile")
+    elif dockerfile:
+        (config / "Dockerfile").write_text(dockerfile, encoding="utf-8")
     return config
 
 
@@ -1047,6 +1058,7 @@ def test_the_help_says_the_override_sets_the_features_and_records_the_selection(
     assert "records the bundles and the tool_ref in the container's environment" in help_text
     assert "installs the pipx tools of the bundles through the Python feature" in help_text
     assert "merges the extensions and the settings of the bundles into the base's" in help_text
+    assert "passes the bundles to the image build as the argument GD_BUNDLES" in help_text
 
 
 # ---------------------------------------------------------------------------
@@ -1317,3 +1329,148 @@ def test_a_config_folder_before_bundles_carries_its_features_and_customizations_
     assert python_options_of(override) == python_options_of({"features": golden_features()}), (
         "release 1.0.0 lists its own tools, and the override does not install any for it"
     )
+
+
+# ---------------------------------------------------------------------------
+# 13: the build argument that gates the steps of the Dockerfile
+# ---------------------------------------------------------------------------
+#
+# The Session Manager plugin and the Google Cloud CLI are installed by steps of the Dockerfile, so a
+# profile that leaves their bundles out must not get them. Each step runs only when the build
+# argument `GD_BUNDLES`, which the override sets under `build.args`, names its bundle
+# (`tests/test_dockerfile_steps.py` holds the gate itself). The Dev Containers CLI hands
+# `build.args` to the image build as `--build-arg`, so the override sets it and nothing else
+# carries it.
+
+BUILD_ARG = "GD_BUNDLES"
+UNGATED_DOCKERFILE = "FROM base:1\nRUN echo nothing here is gated\n"
+MALFORMED_DOCKERFILE = (
+    "FROM base:1\n"
+    'ARG GD_BUNDLES=""\n'
+    "RUN <<'STEP'\n#!/usr/bin/env bash\nset -euo pipefail\n"
+    'echo "${GD_BUNDLES}"\nSTEP\n'
+)
+
+
+def build_args_of(override: Mapping[str, object]) -> dict[str, object]:
+    return mapping(mapping(override["build"])["args"])
+
+
+@pytest.mark.parametrize(
+    ("listed", "argument"),
+    [
+        (["terraform", "aws"], "aws,terraform"),
+        (["gcp", "aws", "python"], "aws,gcp,python"),
+        ([], ""),
+        (None, ",".join(DEFAULT_BUNDLES)),
+        (list(reversed(BUNDLES)), ",".join(BUNDLES)),
+    ],
+    ids=["two, out of order", "three, out of order", "none", "the default", "all, reversed"],
+)
+def test_the_build_argument_lists_the_bundles_of_the_profile_in_the_canonical_order(
+    tmp_path: Path, listed: list[str] | None, argument: str
+) -> None:
+    override = override_of(tmp_path, bundles=listed, values=REAL_CONFIG)
+
+    assert build_args_of(override)[BUILD_ARG] == argument
+    assert container_env_of(override)[BUNDLES_ENV] == argument, "the record says the same"
+
+
+def test_the_build_keeps_the_arguments_the_base_holds_and_sets_the_bundles(tmp_path: Path) -> None:
+    base = base_configuration(
+        build={
+            "dockerfile": "Dockerfile",
+            "context": "..",
+            "args": {"KEPT": "yes", BUILD_ARG: "stale"},
+        }
+    )
+
+    override = override_of(tmp_path, base=base, bundles=["aws"], values=REAL_CONFIG)
+
+    assert build_args_of(override) == {"KEPT": "yes", BUILD_ARG: "aws"}
+    build = mapping(override["build"])
+    assert build["dockerfile"] == f"{REPO_CONFIG_DIR}/Dockerfile"
+    assert build["context"] == f"{REPO_CONFIG_DIR}/.."
+
+
+def test_a_base_whose_build_arguments_are_not_an_object_is_refused_at_the_field(
+    tmp_path: Path,
+) -> None:
+    stderr = refused(
+        tmp_path,
+        base=base_configuration(build={"dockerfile": "Dockerfile", "args": ["A=1"]}),
+        bundles=["aws"],
+        CONFIG_DIR=str(REPO_CONFIG_DIR),
+    )
+
+    assert "`build.args`" in stderr, stderr
+
+
+def test_a_config_folder_before_bundles_gets_no_build_argument(tmp_path: Path) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
+
+    assert "args" not in mapping(override["build"]), (
+        "release 1.0.0 has no gated step, so it is given nothing to gate"
+    )
+
+
+def test_a_bundle_that_claims_a_step_the_dockerfile_lacks_is_refused_naming_the_file_and_it(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder(tmp_path, dockerfile=UNGATED_DOCKERFILE)
+
+    stderr = refused(tmp_path, bundles=["aws", "terraform"], CONFIG_DIR=str(config))
+
+    assert str(config / "Dockerfile") in stderr, stderr
+    assert "aws" in stderr and DOCKERFILE_STEPS["aws"] in stderr, stderr
+    assert DOCKERFILE_STEPS["gcp"] not in stderr, "only the bundle that lacks a step is named"
+
+
+def test_a_bundle_that_claims_no_step_is_built_whatever_steps_the_dockerfile_has(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder(tmp_path, dockerfile=UNGATED_DOCKERFILE)
+
+    override = override_of(
+        tmp_path, bundles=["terraform", "k8s"], values={"CONFIG_DIR": str(config)}
+    )
+
+    assert build_args_of(override)[BUILD_ARG] == "k8s,terraform"
+
+
+def test_a_gate_that_is_malformed_is_refused_whatever_the_bundles_are(tmp_path: Path) -> None:
+    config = a_config_folder(tmp_path, dockerfile=MALFORMED_DOCKERFILE)
+
+    stderr = refused(tmp_path, bundles=["terraform"], CONFIG_DIR=str(config))
+
+    assert str(config / "Dockerfile") in stderr and "gate" in stderr, stderr
+
+
+def test_a_config_folder_without_its_dockerfile_is_refused_naming_the_path(tmp_path: Path) -> None:
+    config = a_config_folder(tmp_path, dockerfile="")
+
+    stderr = refused(tmp_path, bundles=["terraform"], CONFIG_DIR=str(config))
+
+    assert str(config / "Dockerfile") in stderr and "does not exist" in stderr, stderr
+
+
+def test_a_base_that_builds_no_dockerfile_is_refused_for_a_bundle_that_claims_a_step(
+    tmp_path: Path,
+) -> None:
+    base = base_configuration(build={})
+
+    stderr = refused(tmp_path, base=base, bundles=["aws", "gcp"], CONFIG_DIR=str(REPO_CONFIG_DIR))
+
+    assert "Dockerfile" in stderr and "aws, gcp" in stderr, stderr
+
+
+def test_a_base_that_builds_no_dockerfile_gets_no_build_argument_for_other_bundles(
+    tmp_path: Path,
+) -> None:
+    base = base_configuration(build={})
+
+    override = override_of(tmp_path, base=base, bundles=["terraform"], values=REAL_CONFIG)
+
+    assert override["build"] == {}

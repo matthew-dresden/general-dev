@@ -12,8 +12,8 @@ as `npmVersion: "none"` so it cannot drift either way unseen.
 - `tests/pins_support.py` holds the rule that a feature id ends in `latest` and no option names a
   release. The first half of this file runs it on the real files, and the second half runs it on
   features made for the case, so that each way to pin is seen to fail.
-- `tests/data/devcontainer-core-features.json` is the committed copy of the `features` block of the
-  core, ids and options, so a change to what every container installs shows in a diff of that file.
+- `tests/data/core-features.json` is the committed copy of the `features` block of the core, ids
+  and options, so a change to what every container installs shows in a diff of that file.
   Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, documents the legacy ids
   and is not a pin of this content.
 """
@@ -50,9 +50,7 @@ _BASE_TAG = "ubuntu"
 
 # What rewrites the golden of the core, as `docs/devcontainer.md` names it. It reads the core's
 # features and writes them where the golden is, so the file is never edited by hand.
-_REGENERATE = (
-    "jq .features .devcontainer/devcontainer.json > tests/data/devcontainer-core-features.json"
-)
+_REGENERATE = "jq .features .devcontainer/devcontainer.json > tests/data/core-features.json"
 
 
 def _dockerfile_image() -> str:
@@ -138,7 +136,7 @@ def test_the_core_features_are_the_committed_golden_block_ids_and_options_in_ord
     assert json.dumps(static_features(), indent=2) == json.dumps(
         core_golden_features(), indent=2
     ), (
-        "the core's `features` differ from tests/data/devcontainer-core-features.json; after "
+        "the core's `features` differ from tests/data/core-features.json; after "
         f"reviewing the change, rewrite the golden with: {_REGENERATE}"
     )
 

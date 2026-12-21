@@ -1,6 +1,6 @@
 {
   "features": {
-    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:latest": {
       "version": "latest",
       "helm": "latest",
       "minikube": "none"

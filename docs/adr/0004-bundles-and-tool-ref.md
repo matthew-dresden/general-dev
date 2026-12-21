@@ -189,10 +189,11 @@ name and carry no value.
 - A pinned build on the local engine needs what a remote engine's build needs
   and the coreutils `timeout`, which is `gtimeout` on macOS, since the call that
   resolves the ref is bounded.
-- `node` is pinned by tag and not by digest: each of its two features by
-  the tag of its registry entry, and each npm package by version. The
-  `nanolayer` tool those features use and the transitive dependencies of the npm
-  packages are not pinned, as the apt-packages feature of release 1.0.0 was not.
+- Nothing pins a feature, `node` included: each of its two features and each npm
+  package is at `latest`, like every other feature of the core and of the
+  bundles ([Versions](../devcontainer.md#versions)). A rebuild can therefore
+  pick up a release that breaks something, and a profile that needs the same
+  image again pins it with its `tool_ref`.
 - A release from before the gate holds a Dockerfile whose steps always run. The
   override refuses it for a profile that lists `aws` or `gcp`, naming the
   Dockerfile and the bundle, so a `tool_ref` older than the gate cannot be built

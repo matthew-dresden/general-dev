@@ -28,32 +28,34 @@
     }
   ],
   "features": {
-    "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.14",
+    "ghcr.io/devcontainers/features/python:latest": {
+      "version": "latest",
       "installTools": "false"
     },
-    "ghcr.io/devcontainers/features/node:2.1.0": {
-      "version": "25",
-      "npmVersion": "^11.0.0",
+    "ghcr.io/devcontainers/features/node:latest": {
+      "version": "lts",
+      "npmVersion": "none",
+      "pnpmVersion": "latest",
+      "installYarnUsingApt": false,
       "nodeGypDependencies": true
     },
-    "ghcr.io/devcontainers/features/common-utils:2": {
+    "ghcr.io/devcontainers/features/common-utils:latest": {
       "version": "latest",
       "installZsh": true,
       "installOhMyZsh": true,
       "installOhMyZshConfig": false
     },
-    "ghcr.io/devcontainers/features/github-cli:1": {
+    "ghcr.io/devcontainers/features/github-cli:latest": {
       "version": "latest"
     },
-    "ghcr.io/devcontainers/features/docker-in-docker:4.0.0": {
+    "ghcr.io/devcontainers/features/docker-in-docker:latest": {
       "version": "latest"
     },
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0.5": {},
-    "ghcr.io/va-h/devcontainers-features/uv:1.1.4": {
+    "ghcr.io/anthropics/devcontainer-features/claude-code:latest": {},
+    "ghcr.io/va-h/devcontainers-features/uv:latest": {
       "version": "latest"
     },
-    "ghcr.io/devcontainers-extra/features/apt-packages:1.0.6": {
+    "ghcr.io/devcontainers-extra/features/apt-packages:latest": {
       "packages": "tmux,vim,bc,nmap,sipcalc,netcat-openbsd,jq"
     }
   },

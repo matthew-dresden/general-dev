@@ -522,8 +522,9 @@ container still uses it, which the closing line says.
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
 - The VS Code server volume is excluded by its mount point.
-- `devcontainer-base:noble` and `vsc-volume-bootstrap` stay cached: they hold no
-  project state and make the rebuild faster.
+- The base image `CLONE_IMAGE` names (`base:ubuntu` by default) and
+  `vsc-volume-bootstrap` stay cached: they hold no project state and make the
+  rebuild faster.
 
 The equivalent by hand:
 

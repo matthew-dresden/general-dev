@@ -50,7 +50,7 @@ GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-v1.0.
 # core: ids and options. Release 1.0.0's block above documents the legacy ids and is not a pin of
 # the content, and this one is, so a change to the core's features shows in a diff of this file. It
 # is rewritten by the command `docs/devcontainer.md` names and never by a test.
-CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-core-features.json"
+CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "core-features.json"
 
 # What a build runs, relative to the repository root.
 _COPIED = (

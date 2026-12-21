@@ -49,7 +49,8 @@ a container on this machine's engine or on a remote instance's.
   `/workspaces/general-dev`, the same path in every container.
   - The Dockerfile declares a `# syntax=docker/dockerfile:1` directive (required
     for the heredoc `RUN` form used below) and is
-    `FROM mcr.microsoft.com/devcontainers/base:noble` plus three layers.
+    `FROM mcr.microsoft.com/devcontainers/base:ubuntu` plus three layers, the
+    latest Ubuntu LTS ([Versions](#versions)).
   - The first layer creates `~/.vscode-server` and the directories the server
     volumes mount over, owned by `vscode`.
   - Why ownership matters: Docker creates a missing mount point as a named
@@ -85,9 +86,10 @@ a container on this machine's engine or on a remote instance's.
     layer it gates, and a Dockerfile with no layer for a bundle of the profile
     that claims one. The refusal names the Dockerfile and comes before anything
     is made, because a layer that always runs, or never does, says nothing.
-- Features: the file holds the core, the features every container has: Python
-  3.14, Node 25, common-utils, github-cli, docker-in-docker, claude-code, uv and
-  apt-packages (`jq` is in its list). The core's Python feature installs no tool
+- Features: the file holds the core, the features every container has: Python,
+  Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
+  claude-code, uv and apt-packages (`jq` is in its list), each at its latest
+  release ([Versions](#versions)). The core's Python feature installs no tool
   of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
   The bundles are the optional groups of tools a profile adds on top of the
   core. A bundle owns its tools and the VS Code extensions and settings that
@@ -111,12 +113,11 @@ a container on this machine's engine or on a remote instance's.
     Cloud CLI (a Dockerfile step). `google-workspace` is the `gws` CLI,
     installed from its GitHub release by the `gh-release` feature. `k8s` is
     kubectl + helm (minikube disabled via `"minikube": "none"`). `node` is
-    TypeScript and ESLint, each feature pinned by tag and each npm package by
-    version in the file ([what is not
-    pinned](adr/0004-bundles-and-tool-ref.md#consequences)). `python` is ruff,
-    mypy, pytest, bandit, pipenv and virtualenv, all pipx tools. `terraform` is
-    `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
-    tflint, each pinned `latest`).
+    TypeScript and ESLint, each feature and each npm package at `latest`
+    ([Versions](#versions)). `python` is ruff, mypy, pytest, bandit, pipenv and
+    virtualenv, all pipx tools. `terraform` is
+    `ghcr.io/devcontainers/features/terraform:latest` (Terraform, Terragrunt
+    and tflint, each `latest`).
   - The [`bundles` key](profiles.md#bundles) is how a profile chooses, and says
     what a profile that leaves it out gets.
   - The Dev Containers CLI reads the override config in place of this file and
@@ -167,8 +168,8 @@ a container on this machine's engine or on a remote instance's.
     ruling signed at commit `9a38c703adda210e27c2c34607cb1a09a4d63378`).
   - The azure CLI, the azure engine's own cloud CLI, needs no such custom step:
     a registry feature for it exists,
-    `ghcr.io/devcontainers/features/azure-cli:1`, and the `azure` bundle above
-    carries it.
+    `ghcr.io/devcontainers/features/azure-cli:latest`, and the `azure` bundle
+    above carries it.
 - The IaC engine is Terraform, licensed BUSL-1.1; the installed Terraform and
   Terragrunt versions satisfy the floors `>= 1.10` and `>= 1.1.3` respectively.
 - Features contribute VS Code extensions of their own, merged with the
@@ -194,7 +195,8 @@ a container on this machine's engine or on a remote instance's.
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
     in `devcontainer.json` and the bundle files without it.
-  - Feature versions are pinned there instead.
+  - Nothing pins a feature in that file or in this one: every feature is at
+    its `latest` tag ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.
@@ -438,6 +440,58 @@ a container on this machine's engine or on a remote instance's.
     picked up immediately, while a repository cloned later *inside another
     clone* waits for the next window open.
 
+## Versions
+
+Everything the container installs is the latest at build time, and nothing in
+this repository pins a version, so what a build resolves is whatever is current
+when it runs and is not recorded here. A profile that needs the same image
+again pins it with its `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)).
+
+- The base is the latest Ubuntu LTS,
+  `mcr.microsoft.com/devcontainers/base:ubuntu`, which is published for arm64
+  and x86_64. The tag `ubuntu` moves to each new LTS, where a codename or a
+  number stays on one release. The remote scripts seed a workspace volume from
+  the same image (`CLONE_IMAGE`), and `tests/test_latest_versions.py` fails
+  if the two names differ.
+- Every feature id, in the core and in each bundle, ends in the `latest` tag.
+  Every option that picks a release says `latest`, and Node says `lts`, the
+  latest LTS release. `none` marks an option that means what the runtime
+  ships. The same test fails on any other tag and on an option that names a
+  number.
+- The Python feature installs the `latest` release and installs no tool of its
+  own: the `python` bundle adds the tools.
+- pnpm is `latest`. The Node feature has no option that names a release of
+  yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
+  through Corepack, with the npm fallback the feature documents, and the
+  release is whatever that installs.
+- The Dockerfile steps that install the Session Manager plugin and `gcloud`
+  fetch what their vendors publish at that moment, and pin only the key that
+  signs it.
+
+### npm is the one that ships with Node
+
+The Node feature's `npmVersion` is `none`, so the container uses the npm that
+ships with Node LTS and not the latest npm. It is the one version that is not
+the latest. In a throwaway `node:lts` container, the latest npm (12.2.3 was
+what `latest` resolved to) left Claude Code with a "native binary not
+installed" error after `npm i -g`, and the npm that Node LTS ships (11.21.3)
+did not. `tests/test_latest_versions.py` pins the value, and it is to be
+revisited when the latest npm installs Claude Code.
+
+### The golden of the core's features
+
+`tests/data/core-features.json` is the committed copy of the `features` block of
+the core file, ids and options, so a change to what every container installs
+shows in a diff of it, and a test fails when the two differ. Rewrite the golden
+after reviewing a change with:
+
+```sh
+jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
+```
+
+Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, stays as
+it is: it documents the legacy ids and is not a pin of this content.
+
 ## What owns each tool, extension and setting
 
 Every tool, every extension and every group of settings of a container has one
@@ -467,6 +521,8 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | --- | --- | --- | --- |
 | tool | `python` | core | language runtime |
 | tool | `node` | core | language runtime |
+| tool | `pnpm` | core | Node package manager |
+| tool | `yarn` | core | Node package manager |
 | tool | `zsh` | core | login shell |
 | tool | `oh-my-zsh` | core | shell setup |
 | tool | `gh` | core | GitHub CLI |

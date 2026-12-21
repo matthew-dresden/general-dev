@@ -551,11 +551,11 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ),
         ("what is not done", ("moved tag", "not the commit")),
         (
-            "the node bundle is pinned by tag",
+            "nothing pins a feature",
             (
-                "`node` is pinned by tag and not by digest",
-                "each of its two features",
-                "`nanolayer`",
+                "Nothing pins a feature, `node` included",
+                "each of its two features and each npm package is at `latest`",
+                "pins it with its `tool_ref`",
             ),
         ),
         (
@@ -603,12 +603,11 @@ def test_the_container_page_names_the_host_side_keys_a_pinned_ref_is_trusted_wit
     assert "(adr/0004-bundles-and-tool-ref.md)" in flat, "the page does not link the decision"
 
 
-def test_the_container_page_does_not_call_a_node_pin_exact() -> None:
+def test_the_container_page_says_the_node_bundle_is_at_latest_and_pins_nothing() -> None:
     flat = _flat(_CONTAINER_PAGE)
 
-    assert "pinned to an exact release" not in flat, "nanolayer and npm dependencies are not pinned"
-    assert "each feature pinned by tag and each npm package by version" in flat
-    assert "(adr/0004-bundles-and-tool-ref.md#consequences)" in flat, "what is not pinned is linked"
+    assert "pinned to an exact release" not in flat, "no feature is pinned to a release"
+    assert "each feature and each npm package at `latest` ([Versions](#versions))" in flat
 
 
 def test_the_profile_reference_names_the_two_tools_of_the_node_bundle_and_no_third() -> None:

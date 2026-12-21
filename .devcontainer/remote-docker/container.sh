@@ -22,7 +22,7 @@ rd_set_project_name
 : "${VSCODE_SERVER_CACHE_SUBDIR:=bin}"
 : "${CONTAINER_USER:=vscode}"
 : "${CONTAINER_UID_GID:=1000:1000}"
-: "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:noble}"
+: "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:ubuntu}"
 : "${DEVCONTAINER_CLI:=devcontainer}"
 : "${DEVCONTAINER_SSM_PREFIX:=/devcontainer/${PROJECT_NAME}}"
 : "${CONTAINER_WORKSPACES_ROOT:=/workspaces}"

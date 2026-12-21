@@ -1,11 +1,11 @@
 {
   "features": {
-    "ghcr.io/devcontainers-extra/features/npm-package:1.0.5": {
+    "ghcr.io/devcontainers-extra/features/npm-package:latest": {
       "package": "eslint",
-      "version": "10.17.0"
+      "version": "latest"
     },
-    "ghcr.io/devcontainers-extra/features/typescript:2.0.16": {
-      "version": "7.1.2"
+    "ghcr.io/devcontainers-extra/features/typescript:latest": {
+      "version": "latest"
     }
   },
   "customizations": {

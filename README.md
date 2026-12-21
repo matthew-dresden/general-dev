@@ -402,10 +402,11 @@ clones under clones visible: the Definition section of
   [docs/devcontainer.md](docs/devcontainer.md#claude-code).
 - Shift+Enter inserts a newline in every VS Code terminal, tmux or not, once
   `make keybindings` has run on the machine.
-- Python 3.14, Node 25 and docker-in-docker are in every image, by devcontainer
-  features. The AWS CLI, the Azure CLI, kubectl + helm (minikube removed) and
-  Terraform are there by bundle, which the profile's `bundles` key chooses
-  ([`bundles`](docs/profiles.md#bundles)).
+- Python, Node LTS and docker-in-docker are in every image, by devcontainer
+  features, on the latest Ubuntu LTS, and each is the latest at build time
+  ([Versions](docs/devcontainer.md#versions)). The AWS CLI, the Azure CLI,
+  kubectl + helm (minikube removed) and Terraform are there by bundle, which
+  the profile's `bundles` key chooses ([`bundles`](docs/profiles.md#bundles)).
 
 ## Caveats
 

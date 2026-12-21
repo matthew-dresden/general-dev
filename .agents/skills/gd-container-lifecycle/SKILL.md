@@ -145,7 +145,7 @@ re-deriving the container id, its image or its volumes a second way:
    survive.
 3. **What will survive.** The shared volumes `SHARED_VOLUMES` names and the
    cached base image `CLONE_IMAGE` (default
-   `mcr.microsoft.com/devcontainers/base:noble`) are not re-inspected, since
+   `mcr.microsoft.com/devcontainers/base:ubuntu`) are not re-inspected, since
    nothing in `## Guards` or `rdc_clean` ever destroys either one. The image of
    the container is itself kept when another container still runs from it. For
    a rebuild, every volume carrying the `devcontainer.persist` label (the Claude

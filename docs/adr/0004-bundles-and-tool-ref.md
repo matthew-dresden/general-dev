@@ -29,10 +29,8 @@ name and carry no value.
   container is the core's. [A table on the container
   page](../devcontainer.md#what-owns-each-tool-extension-and-setting) says who
   owns each tool, extension and group of settings and why, and tests read it
-  against the files. They fail a setting that no namespace or extension
-  explains, two sources that disagree, an exclusion that excludes nothing, and
-  a tool that no probe looks for, so a part of a container cannot be added or
-  kept after its reason is gone without its owner being said.
+  against the files, so a part of a container cannot be added or kept after its
+  reason is gone without its owner being said.
 - The core and the bundle files. `.devcontainer/devcontainer.json` holds the
   core, the features every container has. Each bundle is a file of its own,
   `.devcontainer/bundles/<name>.json`, that holds up to three keys and no other:
@@ -54,18 +52,19 @@ name and carry no value.
   extension and is dropped when the core or a selected bundle lists it, so the
   core can exclude what only a bundle uses, as the ESLint extension that the
   `node` feature adds, and that bundle claims it. A setting that two sources give
-  different values is refused naming both and the key, and equal values are one.
+  different values is refused naming both and the key, a value that is an object
+  is compared whole and not key by key, and equal values are one.
 - The `node` bundle holds TypeScript and ESLint, and sits beside `python`. Both
   are also names of core features, and a name that is a bundle is read as the
   bundle, so listing either asks for the bundle and only a core feature that is
   no bundle is refused as a core name.
-- The base is the latest Ubuntu LTS and every version is the latest. The image
-  is built from `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag that
-  moves to each new LTS, and every feature is at its `latest` tag, with options
-  that say `latest`, `lts` for Node or `none`. The requirement is the latest
-  Ubuntu LTS and the latest stable of everything else, not a pin, so what a
-  build installs is the latest at build time and no file of this repository
-  names a version ([Versions](../devcontainer.md#versions)).
+- The base and Node are the latest LTS and every other version is the latest.
+  The image is built from `mcr.microsoft.com/devcontainers/base:ubuntu`, the tag
+  that moves to each new LTS, and every feature is at its `latest` tag, with
+  options that say `latest`, `lts` for Node or `none`. The requirement is the
+  latest Ubuntu LTS and Node LTS and the latest stable of everything else, not a
+  pin, so what a build installs is the latest at build time and no file of this
+  repository names a version ([Versions](../devcontainer.md#versions)).
 - The npm that ships with Node is the one exception. `npmVersion` is `none`, so
   the container uses the npm that ships with Node LTS and not the latest npm.
   [The container
@@ -90,17 +89,13 @@ name and carry no value.
   ([the layers](../devcontainer.md#definition)).
 - The default and the legacy layout. A profile that leaves `bundles` out gets
   the bundles release `devcontainer--v1.0.0` installed in every container, with
-  the same options, so a profile written before bundles asks for what it always
-  got ([which they are](../profiles.md#bundles) is in the profile reference).
-  The other bundles are opt-in, so no profile gets a tool that it did not ask
-  for. The tools that release 1.0.0's Python feature installed, other than
-  `aws-sso-util`, are the `python` bundle's now, so a profile that leaves
-  `bundles` out no longer gets them, and one that wants them lists `python`. A
-  release before bundles has no `bundles` folder, and its
-  `devcontainer.json` holds every feature. The layout is told apart by that
-  folder, not by the name of a release, since the name of a tag is no proof of
-  what it holds, and the absent folder is the only sign of it, so such a config
-  must also hold the features of that default. A selection other than the
+  the same options. The other bundles are opt-in, so no profile gets a tool that
+  it did not ask for, and what the default leaves out of what that release
+  installed is in [the profile reference](../profiles.md#bundles). A release
+  before bundles has no `bundles` folder, and its `devcontainer.json` holds
+  every feature. The layout is told apart by that folder, not by the name of a
+  release, since the name of a tag is no proof of what it holds, so the config
+  is also checked for the features of that default. A selection other than the
   default is refused there, and never read as the default, since that would be a
   fallback ([the rule](../profiles.md#cross-field-rules) is in the profile
   reference).
@@ -114,7 +109,7 @@ name and carry no value.
   order the override writes. The Python feature is the one entry that differs,
   since its tool list moved to the bundles.
 - `schema` stays `1`. Both keys are optional and additive, so a profile that
-  holds neither is the profile it was. A release from before the keys refuses a
+  holds neither still loads. A release from before the keys refuses a
   profile that holds either, as a key it does not know, so a profiles repository
   moves its pin of gd-kit to a release that reads them before it adds one.
 - The container records what it was built with. A build sets
@@ -186,7 +181,7 @@ name and carry no value.
 ## Consequences
 
 - A profile can choose its tools and be built from a release, and a profile that
-  holds neither key is the profile it was.
+  holds neither key still loads and gets the default bundles.
 - An existing container needs one rebuild to get its record. A rebuild removes
   the container and its workspace volume behind the unpushed-work guard, as
   every rebuild does, and [the upgrade
@@ -212,11 +207,15 @@ name and carry no value.
   pick up a release that breaks something. A `tool_ref` pins the definition of
   the container and not the image, since a feature at `latest` resolves when the
   image is built.
-- A release from before the gate holds a Dockerfile whose steps always run. The
-  override refuses it for a profile that lists `aws` or `gcp`, naming the
-  Dockerfile and the bundle, so a `tool_ref` older than the gate cannot be built
-  with those two bundles, and a config from before bundles, which has no gated
-  step, is built as it always was.
+- A config from before bundles, which is that of release 1.0.0 or 1.0.1, has no
+  bundle files and no gated step. Its Dockerfile and its Python feature install
+  [what those releases installed in every container](../profiles.md#bundles)
+  whatever the profile lists, so the override accepts for it only the four
+  bundles of release 1.0.0 and refuses every other selection, `aws` alone, `gcp`
+  alone and `[]` included. A config that has a `bundles` folder and a Dockerfile
+  whose steps are not gated is refused for a profile that lists `aws` or `gcp`,
+  naming the Dockerfile and the bundle. No release is such a config, so that
+  refusal is for a ref pinned with `DEV=1`.
 - `ci-pinned` ties a required check to the frozen content of release 1.0.0,
   whose Dockerfile downloads the session manager plugin from a path that moves
   and whose features are major tags and `latest`. A release cannot be patched, so

@@ -128,17 +128,20 @@ a container on this machine's engine or on a remote instance's.
     are the core's list and then each bundle's, in the canonical order of the
     bundles and each once; a `-` entry is dropped when the core or a selected
     bundle lists that extension, so a bundle can claim an extension the core
-    excludes; and the settings are merged key by key, where a key that two
-    sources set to different values is refused naming both sources and the key.
-    A config folder with no `bundles` folder, which is release 1.0.0's, holds
-    every feature in `devcontainer.json`, and the override carries its features
-    and customizations unchanged. [The two rules a
+    excludes; and the settings are merged by their top-level key, where a key
+    that two sources set to different values is refused naming both sources and
+    the key, and an object value is compared whole, as [ADR
+    0004](adr/0004-bundles-and-tool-ref.md) says.
+    A config folder with no `bundles` folder, which is that of a release before
+    bundles, holds every feature in `devcontainer.json`, and the override
+    carries its features and customizations unchanged. [The two rules a
     build adds](profiles.md#cross-field-rules), one for such a config and one
     for an EC2 engine, are in the profile reference.
   - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
-    plugin, are in a container only when its profile lists the bundle that owns
-    them. A config built from a release before bundles runs both layers, as that
-    release always did.
+    plugin, are in a container only when its profile selects the bundle that
+    owns them, `gcp` or `aws` ([`bundles`](profiles.md#bundles) says what a
+    profile gets when it lists none). A config built from a release before
+    bundles runs both layers, as that release always did.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
   layer, for the `aws` bundle, rather than by a devcontainer Feature: no
   registry Feature for it exists.
@@ -171,8 +174,9 @@ a container on this machine's engine or on a remote instance's.
     a registry feature for it exists,
     `ghcr.io/devcontainers/features/azure-cli:latest`, and the `azure` bundle
     above carries it.
-- The IaC engine is Terraform, licensed BUSL-1.1; the installed Terraform and
-  Terragrunt versions satisfy the floors `>= 1.10` and `>= 1.1.3` respectively.
+- The IaC engine is Terraform, licensed BUSL-1.1. Where the `terraform` bundle
+  is selected, the installed Terraform and Terragrunt versions satisfy the
+  floors `>= 1.10` and `>= 1.1.3` respectively.
 - Features contribute VS Code extensions of their own, merged with the
   `customizations.vscode.extensions` list: the container image's
   `devcontainer.metadata` label records which feature added which.
@@ -443,12 +447,13 @@ a container on this machine's engine or on a remote instance's.
 
 ## Versions
 
-Everything the container installs is the latest at build time, and nothing in
-this repository pins a version, so what a build resolves is whatever is current
-when it runs and is not recorded here. A `tool_ref` pins the definition of the
-container, the files of one release, and not the image, since a feature at
-`latest` still resolves when the image is built ([A pinned
-`tool_ref`](#a-pinned-tool_ref)).
+Every tool the container installs is the latest at build time, except that the
+base image and Node are the latest LTS, which is not always the newest release.
+Nothing in this repository pins a version, so what a build resolves is whatever
+is current when it runs and is not recorded here. A `tool_ref`
+pins the definition of the container, the files of one release, and
+not the image, since a feature at `latest` still resolves when the image is
+built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 
 - The base is the latest Ubuntu LTS,
   `mcr.microsoft.com/devcontainers/base:ubuntu`, which is published for arm64
@@ -458,28 +463,35 @@ container, the files of one release, and not the image, since a feature at
   if the two names differ.
 - Every feature id, in the core and in each bundle, ends in the `latest` tag.
   Every option that picks a release says `latest`, and Node says `lts`, the
-  latest LTS release. `none` marks an option that means what the runtime
-  ships. The same test fails on any other tag and on an option that names a
+  latest LTS release. `none` marks an option that adds nothing: for
+  `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
+  minikube. The same test fails on any other tag and on an option that names a
   number.
 - The Python feature installs the `latest` release and installs no tool of its
   own: the `python` bundle adds the tools.
 - pnpm is `latest`. The Node feature has no option that names a release of
   yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
-  through Corepack, with the npm fallback the feature documents, and the
-  release is whatever that installs.
+  with Corepack where the Node release ships it and as Yarn Classic from npm
+  where it does not, which is every Node release from 25 on. The Node LTS of a
+  build is one of them, so yarn is Yarn Classic, at the release npm resolves for
+  it.
 - The Dockerfile steps that install the Session Manager plugin and `gcloud`
   fetch what their vendors publish at that moment, and pin only the key that
   signs it.
+- The tools that a feature installs, `gws`, `eslint` and `typescript` among
+  them, are not checked against a signature by this repository's code, unlike
+  the two Dockerfile steps above, which check one against the key they pin.
 
 ### npm is the one that ships with Node
 
 The Node feature's `npmVersion` is `none`, so the container uses the npm that
-ships with Node LTS and not the latest npm. It is the one version that is not
-the latest. In a throwaway `node:lts` container, the latest npm (12.2.3 was
-what `latest` resolved to) left Claude Code with a "native binary not
-installed" error after `npm i -g`, and the npm that Node LTS ships (11.21.3)
-did not. `tests/test_latest_versions.py` pins the value, and it is to be
-revisited when the latest npm installs Claude Code.
+ships with Node LTS and not the latest npm. Apart from the base image and Node,
+which are the latest LTS, it is the one tool that is not the latest. In a
+throwaway `node:lts` container, the latest npm (12.2.3 was what `latest`
+resolved to) left Claude Code with a "native binary not installed" error after
+`npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
+`tests/test_latest_versions.py` pins the value, and it is to be revisited when
+the latest npm installs Claude Code.
 
 ### The golden of the core's features
 
@@ -503,8 +515,8 @@ and `tests/test_bundle_ownership.py` reads it against the files: an entry that
 a file holds and the table lacks fails, and so does an entry that no file backs.
 
 - A tool is what a feature, a pipx entry or a Dockerfile step installs. What
-  each feature installs, and which extensions it adds, is in
-  `tests/data/feature-contents.json`, so a feature nothing describes fails. The
+  each feature installs, and the extensions it adds that a source excludes, is
+  in `tests/data/feature-contents.json`, so a feature nothing describes fails. The
   tools of a bundle are the commands its probe looks for
   ([`BUNDLE_COMMANDS`](gd-kit.md)), so a tool added to a bundle with no probe
   fails too. What postCreate installs into a running container is not in the
@@ -1441,18 +1453,18 @@ machine. The decision record says why those keys are not refused.
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
   not finished by then ends the build and the message names the setting. The
   value is a whole number of seconds of 1 or more, written as digits with no
-  unit, and any other value (`0`, `10s`, `1.5`) is refused before the resolver
-  runs. The bound is `timeout`, or `gtimeout` where coreutils installs that
-  name, and a machine with neither is refused with the install command. A
-  resolver that ends with a status above 124, which is the `timeout` command
-  failing or a signal ending it, is refused with that status named and not
-  passed on bare. Git is told not to prompt, so a credential that origin asks
-  for and this machine does not give is a refusal and not a wait. A password in
-  the URL of origin is read from a private file and is in no argument or
-  message. A user name with no password is kept in the URL git is given, so
-  that git asks this machine's credential helpers for that user's password.
-  Every message, and the clone the seed runs, shows the URL with no user-info,
-  and that holds for a remote build that pins nothing too.
+  unit and no leading zero, and any other value (`0`, `010`, `10s`, `1.5`) is
+  refused before the resolver runs. The bound is `timeout`, or `gtimeout` where
+  coreutils installs that name, and a machine with neither is refused with the
+  install command. A resolver that ends with a status above 124, which is the
+  `timeout` command failing or a signal ending it, is refused with that status
+  named and not passed on bare. Git is told not to prompt, so a credential that
+  origin asks for and this machine does not give is a refusal and not a wait. A
+  password in the URL of origin is read from a private file and is in no
+  argument or message. A user name with no password is kept in the URL git is
+  given, so that git asks this machine's credential helpers for that user's
+  password. Every message, and the clone the seed runs, shows the URL with no
+  user-info, and that holds for a remote build that pins nothing too.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind
   of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`

@@ -271,15 +271,22 @@ definition](devcontainer.md#definition).
 
 A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
 the four bundles that release `devcontainer--v1.0.0` installed in every
-container, so a profile written before bundles existed asks for what it always
-got, except for the Python tools that release's Python feature installed, which
-are the `python` bundle's now. `gcp`, `google-workspace`, `node` and `python`
-are installed only when the profile lists them, so a profile that leaves
-`bundles` out has no Python tool, no TypeScript and no ESLint until it lists
-`python` and `node`. `"bundles": []` is the core only. A list gets exactly the
-bundles it names on top of the core, kept in alphabetical order whatever order
-the file gives, so listing `terraform` before `aws` is the same profile as
-listing `aws` first.
+container. That release and 1.0.1 installed more in every container: `gcloud`,
+and the Python tools `flake8`, `black`, `yapf`, `mypy`, `pydocstyle`,
+`pycodestyle`, `bandit`, `pipenv`, `virtualenv`, `pytest` and `pylint`, besides
+`aws-sso-util`. `gcloud` is the `gcp` bundle's now. The `python` bundle holds
+`mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv` and adds `ruff`, which
+replaces `black`, `flake8`, `yapf`, `pydocstyle`, `pycodestyle` and `pylint`, so
+no bundle holds those six. `gcp`, `google-workspace`, `node` and `python` are
+installed only when the profile lists them, so a profile that leaves `bundles`
+out has no `gcloud`, none of the tools of the `python` bundle, no TypeScript and
+no ESLint until it lists `gcp`, `python` and `node`. The versions are the latest
+as well: releases 1.0.0 and 1.0.1 built on Ubuntu 24.04 with Python 3.14 and
+Node 25, and a build now takes the latest Ubuntu LTS, Python and Node LTS
+([Versions](devcontainer.md#versions)). `"bundles": []` is the core only. A list
+gets exactly the bundles it names on top of the core, kept in alphabetical order
+whatever order the file gives, so listing `terraform` before `aws` is the same
+profile as listing `aws` first.
 
 A name that is no bundle, a name listed twice and the name of a core feature
 that is no bundle are each a problem, and a list with a problem is refused and
@@ -326,10 +333,10 @@ release for each schema version. [A pinned
 `tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
 what a pinned build needs.
 
-A build clones origin at the ref and then detaches the clone at the commit the
-resolver found for it, whether the ref is a tag, a branch or a commit, so the
-workspace of the container is a clone with `HEAD` detached at that commit and
-never on a branch. The [unpushed-work
+A build clones origin at the ref ([a pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says how a build clones it), so
+the workspace of the container is a clone with `HEAD` detached and never on a
+branch. The [unpushed-work
 guard](devcontainer.md#guarding-unpushed-work) counts a detached commit as
 pushed when a branch of the clone holds it, and the clone holds every branch of
 origin. A release tag on a commit that a branch of origin contains is therefore

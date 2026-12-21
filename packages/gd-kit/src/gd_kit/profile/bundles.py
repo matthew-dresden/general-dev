@@ -16,9 +16,9 @@ spells a bundle again:
   profile could choose;
 - `LEGACY_FEATURE_IDS`: the ids, without their tags, of the features those four installed, which
   say what a `devcontainer.json` from before bundles must hold;
-- `DEFAULT_BUNDLES`: what a profile that leaves `bundles` out gets. It is the four of release
-  1.0.0, so a profile written before bundles existed builds the image it always did. The other
-  bundles are installed only when a profile lists them;
+- `DEFAULT_BUNDLES`: what a profile that leaves `bundles` out gets. It is the four bundles of
+  release 1.0.0, which is not all that release installed: `docs/profiles.md` says what it leaves
+  out. The other bundles are installed only when a profile lists them;
 - `BUNDLE_COMMANDS`: the commands each bundle puts on the path, which a check of a built container
   looks for;
 - `DOCKERFILE_STEPS`: the bundles whose tools a step of the Dockerfile installs and not a feature,

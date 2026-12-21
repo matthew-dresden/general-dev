@@ -683,9 +683,23 @@ none of them needs more than these steps.
 
 ## Upgrading from a release before 2.0.0
 
-The releases before this one are 1.0.0 and 1.0.1. A container built by either
-records no bundles, which the first item below says how to end, and a push of
-release 1.0.0 revoked a token, which the second item says how to repair.
+The releases before this one are 1.0.0 and 1.0.1. Release 2.0.0 is a breaking
+change. An upgrade asks three things of you before anything is rebuilt.
+
+- Delete the `opencode` section ([ADR 0005](adr/0005-remove-opencode.md#consequences))
+  from every profile, and move the profiles repository's pin of gd-kit to release
+  2.0.0 or later in the same change: an earlier gd-kit requires the section, and
+  this one refuses it.
+- Delete by hand the link that an earlier release made for the second agent. No
+  target removes it now, and [ADR 0005](adr/0005-remove-opencode.md#decision)
+  names it.
+- A profile that leaves `bundles` out gets less than a container of those
+  releases held, and [`bundles`](profiles.md#bundles) says what is gone and which
+  bundle brings each part back.
+
+A container built by either release records no bundles, which the first item
+below says how to end, and a push of release 1.0.0 revoked a token, which the
+second item says how to repair.
 
 ### A container built before bundles were recorded
 
@@ -693,9 +707,7 @@ A container built before bundles were recorded, which is a container of any
 release before 2.0.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
 since those releases had neither. The records are
 [`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
-which a build of release 2.0.0 or a later one sets in every container. A profile
-that leaves `bundles` out gets what those releases installed
-([`bundles`](profiles.md#bundles)).
+which a build of release 2.0.0 or a later one sets in every container.
 
 - What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
   recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,

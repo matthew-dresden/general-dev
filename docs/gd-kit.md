@@ -55,13 +55,14 @@ Each module has one job. The import name is `gd_kit`.
   `BUNDLES` the eight bundles in their canonical order: `aws`, `azure`, `gcp`,
   `google-workspace`, `k8s`, `node`, `python` and `terraform`. `LEGACY_BUNDLES`
   is the bundles release 1.0.0 installed in every container, and
-  `DEFAULT_BUNDLES` is what a profile that leaves `bundles` out gets, which is
-  the same set. `LEGACY_FEATURE_IDS` is the ids, without their tags, of the
-  features those four installed, which say what a `devcontainer.json` from
-  before bundles must hold. `BUNDLE_COMMANDS` is the commands each bundle puts
-  on the path, which the check of a built container looks for. `DOCKERFILE_STEPS`
-  is the bundles whose tools a step of the Dockerfile installs and not a
-  feature, each with the command that step puts on the path. `BUNDLES_ENV` and
+  `DEFAULT_BUNDLES` is what a profile that leaves `bundles` out gets, and
+  [`bundles`](profiles.md#bundles) says which they are. `LEGACY_FEATURE_IDS` is
+  the ids, without their tags, of the features those four installed, which say
+  what a `devcontainer.json` from before bundles must hold. `BUNDLE_COMMANDS` is
+  the commands each bundle puts on the path, which the check of a built
+  container looks for. `DOCKERFILE_STEPS` is the bundles whose tools a step of
+  the Dockerfile installs and not a feature, each with the command that step
+  puts on the path. `BUNDLES_ENV` and
   `TOOL_REF_ENV` are the names of the two environment variables a build records
   its selection in, `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`. What
   each bundle holds is in [profiles.md](profiles.md#bundles).

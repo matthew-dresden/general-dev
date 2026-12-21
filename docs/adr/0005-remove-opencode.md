@@ -43,9 +43,9 @@ of its own.
   through `apiKeyHelper`, the host credentials and `~/.hostcreds` that deliver
   those keys, the `claude` section of a profile, the `claude-code` feature, the
   managed settings, `CLAUDE_CONFIG_DIR`, the GitHub CLI and git credential
-  work, and `AGENTS.md`, which is a link to `CLAUDE.md`. The image keeps
-  `gcloud` and the Session Manager plugin, which serve cloud work and not any
-  one agent.
+  work, and `AGENTS.md`, which is a link to `CLAUDE.md`. `gcloud` and the
+  Session Manager plugin stay as the tools of the `gcp` and `aws` bundles, which
+  serve cloud work and not any one agent.
 - One rule outlives the section. A config root from before this release holds
   `opencode.json`, and its postCreate refuses to provision unless both provider
   variables are set. A build of such a root sets `ZAI_ENABLED` and

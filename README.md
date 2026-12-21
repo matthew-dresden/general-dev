@@ -452,7 +452,8 @@ clones under clones visible: the Definition section of
 - `repos/`: Where project repositories are cloned. Only its `.gitkeep` is
   tracked
 - `.agents/skills/`: Canonical agent-agnostic skills home (roster prefixed
-  `gd-`); wired into an agent on this Mac by the `skills-*` make targets
+  `gd-`); Claude Code reaches it through the released plugin, and the
+  `skills-*` make targets only report that
 - `.claude-plugin/`: The released Claude Code plugin's manifest, whose `skills`
   field names `.agents/skills`; see [Releasing the
   plugin](docs/skills.md#releasing-the-plugin)

@@ -91,7 +91,10 @@ a container on this machine's engine or on a remote instance's.
     folder with no `bundles` folder, which is release 1.0.0's, holds every
     feature in `devcontainer.json` and so installs the four whatever the profile
     says: it accepts only those four, and the override carries its features
-    unchanged.
+    unchanged. The absent folder is the only sign of that layout, so a build
+    refuses such a config whose `devcontainer.json` lacks a feature that this
+    checkout's four bundle files install, comparing the ids without their
+    version tags, and names the ids it lacks.
   - A container on an EC2 engine needs the `aws` bundle, since the bootstrap
     that reads its store and the opencode wrappers run the AWS CLI, so a profile
     on that engine that leaves it out is refused.

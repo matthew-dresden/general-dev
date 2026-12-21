@@ -114,6 +114,17 @@ def settings_for(profile_file: Path, kind: str = "local", **extra: str) -> dict[
     }
 
 
+def default_base(settings: Mapping[str, str]) -> dict[str, object]:
+    """What `read-configuration` prints for the config folder `settings` names.
+
+    A folder with a `bundles` folder holds the core, and one without it is from before bundles and
+    holds every feature of release 1.0.0, which is what such a config is refused without.
+    """
+    if (Path(settings["CONFIG_DIR"]) / "bundles").is_dir():
+        return base_configuration()
+    return before_bundles()
+
+
 def run_override(
     stdin: str, settings: Mapping[str, str], *words: str
 ) -> subprocess.CompletedProcess[str]:
@@ -143,9 +154,10 @@ def override_of(
 ) -> dict[str, object]:
     """The override the command prints for a good input; the run must have succeeded."""
     profile_file = a_profile(tmp_path, providers, profile, bundles=bundles, tool_ref=tool_ref)
+    settings = settings_for(profile_file, kind, **(values or {}))
     done = run_override(
-        json.dumps(base_configuration() if base is None else base),
-        settings_for(profile_file, kind, **(values or {})),
+        json.dumps(default_base(settings) if base is None else base),
+        settings,
     )
     assert done.returncode == 0, f"profile-override failed: {done.stderr[-600:]!r}"
     assert done.stderr == "", "a good run says nothing on standard error"
@@ -209,7 +221,7 @@ def volume_mounts_of(override: Mapping[str, object]) -> dict[str, str]:
 def test_container_name_is_general_dev_dash_profile(
     tmp_path: Path, base_run_args: list[str]
 ) -> None:
-    override = override_of(tmp_path, base=base_configuration(runArgs=base_run_args))
+    override = override_of(tmp_path, base=before_bundles(runArgs=base_run_args))
 
     words = run_args_of(override)
 
@@ -227,7 +239,7 @@ def test_container_name_is_general_dev_dash_profile(
 def test_labels_carry_project_profile_and_ref(tmp_path: Path) -> None:
     override = override_of(
         tmp_path,
-        base=base_configuration(
+        base=before_bundles(
             runArgs=[
                 "--label",
                 f"devcontainer.project={CHECKOUT}",
@@ -304,9 +316,7 @@ def test_opencode_toggles_come_from_the_profile(
     tmp_path: Path, providers: list[str], zai: str, openrouter: str
 ) -> None:
     both_on = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1", "KEPT": "from the base"}
-    override = override_of(
-        tmp_path, base=base_configuration(containerEnv=both_on), providers=providers
-    )
+    override = override_of(tmp_path, base=before_bundles(containerEnv=both_on), providers=providers)
 
     environment = container_env_of(override)
 
@@ -421,7 +431,7 @@ def test_the_dockerfile_and_context_are_made_absolute_and_the_config_path_is_dro
 ) -> None:
     with_context = override_of(
         tmp_path / "with",
-        base=base_configuration(build={"dockerfile": "Dockerfile", "context": ".."}),
+        base=before_bundles(build={"dockerfile": "Dockerfile", "context": ".."}),
     )
     without_context = override_of(tmp_path / "without")
 
@@ -460,9 +470,7 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
     its own script. Whatever the host and whatever the base says, the override says false."""
     said: dict[str, object] = {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
 
-    override = override_of(
-        tmp_path, base=base_configuration(**said), kind=kind, values=ENGINE_VALUES
-    )
+    override = override_of(tmp_path, base=before_bundles(**said), kind=kind, values=ENGINE_VALUES)
 
     assert override["updateRemoteUserUID"] is False, (
         "the host's uid must not matter to a container whose files a named volume holds"
@@ -485,7 +493,7 @@ def test_a_cloud_engine_without_a_value_it_needs_fails_naming_it(
     values = {key: value for key, value in ENGINE_VALUES.items() if key != missing}
 
     done = run_override(
-        json.dumps(base_configuration()), settings_for(a_profile(tmp_path), kind, **values)
+        json.dumps(before_bundles()), settings_for(a_profile(tmp_path), kind, **values)
     )
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
@@ -508,7 +516,7 @@ def test_a_setting_that_cannot_be_used_fails_naming_it(
 ) -> None:
     settings = {**settings_for(a_profile(tmp_path)), **change}
 
-    done = run_override(json.dumps(base_configuration()), settings)
+    done = run_override(json.dumps(before_bundles()), settings)
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
@@ -533,7 +541,7 @@ def test_the_arguments_are_checked_before_anything_is_read(
         key: value for key, value in settings_for(a_profile(tmp_path)).items() if key != drop
     }
 
-    done = run_override(json.dumps(base_configuration()), settings, *words)
+    done = run_override(json.dumps(before_bundles()), settings, *words)
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
@@ -577,7 +585,7 @@ def test_a_workspaces_root_that_is_not_one_absolute_path_is_refused(
     quote. Refusing it where it is read keeps a value from adding an option the build never set."""
     settings = {**settings_for(a_profile(tmp_path)), _ROOT_VARIABLE: root}
 
-    done = run_override(json.dumps(base_configuration()), settings)
+    done = run_override(json.dumps(before_bundles()), settings)
 
     assert done.returncode == 1, (done.returncode, done.stdout[:300])
     assert done.stdout == "", "no override is printed for a root that cannot be used"

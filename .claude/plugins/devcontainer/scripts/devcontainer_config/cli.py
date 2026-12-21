@@ -189,6 +189,7 @@ from gd_kit.runner import subprocess_runner as git_runner
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
+    bundles,
     ci_signin,
     containers,
     forwards,
@@ -1434,9 +1435,14 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     """Print the override configuration for the settings given and the config read on stdin.
 
     Nothing is printed to stdout unless the whole override was made, so a caller that redirects
-    the output never keeps half of one. The decisions are `override_config.override_from`.
+    the output never keeps half of one. The decisions are `override_config.override_from`, given
+    the `bundles` folder of the checkout this runs in.
     """
-    print(override_config.override_from(args.settings, sys.stdin.read()), end="")
+    own_bundles = repo.find_root(Path.cwd()) / tool_ref.CONFIG_FOLDER / bundles.FOLDER_NAME
+    print(
+        override_config.override_from(args.settings, sys.stdin.read(), own_bundles=own_bundles),
+        end="",
+    )
     return 0
 
 

@@ -22,6 +22,7 @@ from build_support import (
     base_configuration,
     bundle_features,
     core_features,
+    golden_features,
 )
 from devcontainer_config import containers, override_config, profile_select, repo
 from gd_kit.profile.bundles import (
@@ -44,10 +45,20 @@ def override_for(
     bundles: Sequence[str] = DEFAULT_BUNDLES,
     tool_ref: str | None = None,
     config_dir: str = CONFIG_DIR,
+    own_bundles: Path = REPO_CONFIG_DIR / "bundles",
 ) -> override_config.JsonObject:
     """The override for `profile`, by default over a config folder that does not exist, which holds
-    no `bundles` folder and so is one from before bundles, and the four bundles that folder has."""
-    base = base_configuration()["configuration"] if configuration is None else configuration
+    no `bundles` folder and so is one from before bundles, and the four bundles that folder has.
+
+    A config of that layout holds the features of the four, so it has the ones of release 1.0.0
+    unless the case gives its own `features`, and one that has a `bundles` folder holds the core."""
+    legacy = not (Path(config_dir) / "bundles").is_dir()
+    held = {"features": golden_features()} if legacy else {}
+    base = (
+        base_configuration(**held)["configuration"]
+        if configuration is None
+        else {**held, **configuration}
+    )
     assert isinstance(base, dict)
     return override_config.build_override(
         {str(key): value for key, value in base.items()},
@@ -58,6 +69,7 @@ def override_for(
         tool_ref=tool_ref,
         engine=engine,
         config_dir=config_dir,
+        own_bundles=own_bundles,
         workspaces_root=WORKSPACES_ROOT,
     )
 
@@ -208,11 +220,53 @@ def test_a_profile_that_pins_nothing_records_an_empty_tool_ref_and_not_none() ->
 
 
 def test_a_config_folder_before_bundles_has_the_features_of_the_base_unchanged() -> None:
-    held: dict[str, object] = {"ghcr.io/example/features/held:1": {"option": True}}
+    held: dict[str, object] = {
+        **golden_features(),
+        "ghcr.io/example/features/held:1": {"option": True},
+    }
 
     override = override_for({"features": held}, bundles=LEGACY_BUNDLES)
 
     assert override["features"] == held
+
+
+def _tagged(feature_id: str, tag: str) -> str:
+    name, colon, _ = feature_id.rpartition(":")
+    assert colon, f"{feature_id} has no version tag to replace"
+    return f"{name}{tag}"
+
+
+@pytest.mark.parametrize("tag", [":99", "@sha256:" + "0" * 64], ids=["other tag", "digest"])
+def test_a_config_folder_before_bundles_holds_the_four_whatever_version_they_are_at(
+    tag: str,
+) -> None:
+    """A release keeps the versions it shipped, so a bump in this checkout's bundle files does not
+    make the release refuse to build."""
+    held = {_tagged(feature_id, tag): options for feature_id, options in golden_features().items()}
+
+    override = override_for({"features": held}, bundles=LEGACY_BUNDLES)
+
+    assert override["features"] == held
+
+
+def test_a_config_folder_before_bundles_that_lacks_a_feature_of_the_four_is_refused_by_name() -> (
+    None
+):
+    missing = next(iter(bundle_features("k8s")))
+    held = {key: value for key, value in golden_features().items() if key != missing}
+
+    with pytest.raises(override_config.OverrideConfigError) as error:
+        override_for({"features": held}, bundles=LEGACY_BUNDLES)
+
+    assert f"lacks: {missing}\n" in str(error.value)
+    assert "no bundles folder" in str(error.value)
+
+
+def test_a_config_before_bundles_is_refused_when_this_checkouts_bundle_files_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(override_config.OverrideConfigError, match="does not exist"):
+        override_for(own_bundles=tmp_path / "no-bundles-here")
 
 
 def test_a_config_folder_before_bundles_refuses_the_core_only() -> None:

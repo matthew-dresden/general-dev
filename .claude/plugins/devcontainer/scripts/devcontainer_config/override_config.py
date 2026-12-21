@@ -19,8 +19,11 @@ for one profile knows:
   `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
   bundle left out is not installed. A config folder with no `bundles` folder is from before bundles
   and installs the four of release 1.0.0 whatever the profile says, so it accepts only those four
-  and its features are carried unchanged. An `ec2` engine needs the `aws` bundle, because the
-  bootstrap that reads its store and the opencode wrappers run the AWS CLI;
+  and its features are carried unchanged, once they are known to be there: the absent folder is the
+  only sign of the layout, so a `devcontainer.json` that lacks a feature the four bundle files of
+  the checkout that runs the build install is refused, naming the ids. An `ec2` engine needs the
+  `aws` bundle, because the bootstrap that reads its store and the opencode wrappers run the AWS
+  CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to;
 - `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
@@ -41,6 +44,7 @@ stores.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -353,18 +357,23 @@ def _features(
     config_dir: str,
     bundles: Sequence[str],
     tool_ref: str | None,
+    own_bundles: Path,
 ) -> JsonObject:
     """The features of the container: the core `configuration` holds, and the bundles listed.
 
     A config folder with no `bundles` folder is from before bundles, so its `configuration` holds
     every feature and is carried unchanged, which is right only for the selection that folder's
-    container always had: the four bundles of release 1.0.0.
+    container always had: the four bundles of release 1.0.0. The absent folder is all that says
+    so, which is why the features that folder holds are checked against `own_bundles`.
     """
     core = _object_of(configuration, "features")
     folder = bundle_files.folder_of(Path(config_dir))
     if folder is None:
         if tuple(bundles) != LEGACY_BUNDLES:
             raise OverrideConfigError(_before_bundles_refusal(config_dir, bundles, tool_ref))
+        _require_the_legacy_features(
+            core, config_dir=config_dir, tool_ref=tool_ref, own_bundles=own_bundles
+        )
         return core
     try:
         return bundle_files.features_with(core, folder, bundles)
@@ -372,14 +381,55 @@ def _features(
         raise OverrideConfigError(f"ERROR: {error}") from error
 
 
+def _subject_of(config_dir: str, tool_ref: str | None) -> str:
+    return f"tool_ref {tool_ref!r}" if tool_ref else f"the container definition in {config_dir}"
+
+
 def _before_bundles_refusal(config_dir: str, bundles: Sequence[str], tool_ref: str | None) -> str:
-    subject = f"tool_ref {tool_ref!r}" if tool_ref else f"the container definition in {config_dir}"
     return (
-        f"ERROR: {subject} predates bundles, so its container always holds "
-        f"{', '.join(LEGACY_BUNDLES)} and nothing else, and this profile's bundles are "
+        f"ERROR: {_subject_of(config_dir, tool_ref)} predates bundles, so its container always "
+        f"holds {', '.join(LEGACY_BUNDLES)} and nothing else, and this profile's bundles are "
         f"{', '.join(bundles) or 'none'}\n"
         'Set "bundles" to exactly those four, or leave it out, or move tool_ref to a release that '
         "has .devcontainer/bundles."
+    )
+
+
+def _untagged(feature_id: str) -> str:
+    """`feature_id` without its version tag or digest, which is what follows the last `/`'s `:` or
+    `@`: a registry can have a port, and the part before the last `/` is not a tag."""
+    return re.sub(r"[:@][^/]*$", "", feature_id)
+
+
+def _require_the_legacy_features(
+    core: Mapping[str, object], *, config_dir: str, tool_ref: str | None, own_bundles: Path
+) -> None:
+    """A config with no `bundles` folder holds the features of the four bundles of release 1.0.0.
+
+    The folder being absent is the only sign of the layout from before bundles, so a folder that
+    lost its `bundles` and holds the core alone would build a container with none of the four and
+    say nothing. The ids are the ones the four bundle files of `own_bundles`, this checkout's own,
+    install, so no second list of them exists. A version tag is not compared: a release keeps the
+    versions it shipped, and a later bump of the ones this checkout installs must not make that
+    release refuse to build.
+
+    Raises:
+        OverrideConfigError: `core` lacks a feature of the four, or `own_bundles` cannot be read.
+    """
+    try:
+        expected = bundle_files.features_with({}, own_bundles, LEGACY_BUNDLES)
+    except bundle_files.BundleError as error:
+        raise OverrideConfigError(f"ERROR: {error}") from error
+    held = {_untagged(feature_id) for feature_id in core}
+    missing = [feature_id for feature_id in expected if _untagged(feature_id) not in held]
+    if not missing:
+        return
+    raise OverrideConfigError(
+        f"ERROR: {_subject_of(config_dir, tool_ref)} has no bundles folder, so it is read as one "
+        f"from before bundles, whose devcontainer.json holds the features of "
+        f"{', '.join(LEGACY_BUNDLES)}, and this one lacks: {', '.join(missing)}\n"
+        "Restore the bundles folder, or hold those features in devcontainer.json"
+        + (", or move tool_ref to a release that has .devcontainer/bundles." if tool_ref else ".")
     )
 
 
@@ -407,6 +457,7 @@ def build_override(
     tool_ref: str | None,
     engine: EngineEnvironment,
     config_dir: str,
+    own_bundles: Path,
     workspaces_root: str,
 ) -> JsonObject:
     """The configuration that builds the container of `profile` on `engine`.
@@ -419,14 +470,19 @@ def build_override(
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine` needs a
             value it was not given or a bundle the profile leaves out, a bundle file cannot be
-            used, or the config folder is from before bundles and the profile asks for others.
+            used, or the config folder is from before bundles and the profile asks for others or
+            the config lacks the features of the four.
     """
     _require_aws_for_ec2(engine, bundles)
     override: JsonObject = {
         key: value for key, value in configuration.items() if key != "configFilePath"
     }
     override["features"] = _features(
-        configuration, config_dir=config_dir, bundles=bundles, tool_ref=tool_ref
+        configuration,
+        config_dir=config_dir,
+        bundles=bundles,
+        tool_ref=tool_ref,
+        own_bundles=own_bundles,
     )
     override["workspaceMount"] = (
         f"source={repo.workspace_volume(profile)},target={workspaces_root},type=volume"
@@ -478,11 +534,13 @@ def render(override: Mapping[str, object]) -> str:
     return json.dumps(override, indent=2) + "\n"
 
 
-def override_from(arguments: Sequence[str], standard_input: str) -> str:
+def override_from(arguments: Sequence[str], standard_input: str, *, own_bundles: Path) -> str:
     """The override for the `KEY=VALUE` `arguments` and what `read-configuration` printed.
 
     The profile file is read here: its opencode toggles, bundles and `tool_ref` are what the
     container is told, and its bundles decide which of the config's bundle files are installed.
+    `own_bundles` is the `bundles` folder of the checkout that runs the build, which says what a
+    config from before bundles must hold.
 
     Raises:
         OverrideConfigError: an argument cannot be used, the input is not a configuration, or an
@@ -502,6 +560,7 @@ def override_from(arguments: Sequence[str], standard_input: str) -> str:
             tool_ref=profile.tool_ref,
             engine=settings.engine,
             config_dir=settings.config_dir,
+            own_bundles=own_bundles,
             workspaces_root=settings.workspaces_root,
         )
     )

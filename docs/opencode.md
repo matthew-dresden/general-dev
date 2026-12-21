@@ -18,8 +18,11 @@ new operator reaches a working session without a key ever being committed.
 installs opencode generically and resolves one neutral, committed config into
 the per-user one:
 
-- `npm install --global opencode-ai` runs as the container user, with `g-whiz`
-  installed beside it for the gcp MCP server.
+- `npm install --global @opencode/cli@latest` runs as the container user, which
+  installs the latest opencode 2 release (the 2.x line is published under that
+  name, and the package the container installed before stops at 1.x), with
+  `g-whiz` installed beside it for the gcp MCP server. The binary is still
+  `opencode`, and `opencode --version` must run or the build stops.
 - `~/.config/opencode/opencode.json` is written from the committed config in one
   `jq` pass: the `${WORK_DIR}` placeholder in the MCP wrapper commands becomes
   the real workspace root, and `enabled_providers` plus the `model` /
@@ -31,10 +34,23 @@ the per-user one:
   `model` or `small_model` id names a provider that is not in
   `enabled_providers`, or a model its provider block does not define.
 - The opencode-level settings the committed config carries: `shell` zsh, `share`
-  disabled, `subagent_depth` 3, `permission` allow, the three plugins, the
-  `tool_output` caps (2000 lines, 51200 bytes) and the compaction block (`auto`
-  true, `tail_turns` 40, `buffer` 100000).
-- The aliases `ocd` (`opencode`) and `ocdr` (`opencode --resume`) land in the
+  disabled, `experimental.subagent_depth` 3, `permission` allow, `update` auto,
+  `snapshots` true, the `tool_output` caps (2000 lines, 51200 bytes) and the
+  compaction block (`auto` true, `buffer` 100000).
+  - The names are opencode 2's. A top-level `subagent_depth`, the compaction
+    `tail_turns` and `lsp` are not shipped: opencode 2 ignores the first two
+    with a warning and runs no language server for the third.
+- One plugin ships, `model-profiles`
+  ([.devcontainer/opencode/plugins/model-profiles.js](../.devcontainer/opencode/plugins/model-profiles.js)),
+  and the postcreate copies it to `~/.config/opencode/plugins`, where opencode
+  finds it without a config entry. It lays the per-model request profile of
+  [the registry](../.devcontainer/opencode/lib/model-profiles.js) (temperature,
+  thinking and reasoning effort for the GLM models) over each model that has
+  one, as a request body overlay.
+  - The config lists no npm plugin. The three it used to list were written for
+    opencode 1, whose plugins do not run in opencode 2, so none of them could
+    load.
+- The aliases `ocd` (`opencode`) and `ocdr` (`opencode --continue`) land in the
   container's interactive shell rc.
 - No vendor default ships: both providers are optional, the toggles choose which
   are available, and neither key is ever in the config.
@@ -103,7 +119,7 @@ Limits and modalities:
 
 ## The MCP servers
 
-Eight MCP servers ship in the committed config, one entry each; the SSM-backed
+Seven MCP servers ship in the committed config, one entry each; the SSM-backed
 three (github, azure-devops and context7) read every organization-specific value
 from the environment at spawn time and fail fast naming the variable when one is
 missing:
@@ -158,14 +174,6 @@ missing:
     `~/.config/gcloud`, created in the container
   - Toggle or enable step: Ships enabled; run `gcloud auth login` in the
     container, then `gcloud config set project <project>`
-- `gws`
-  - What it does: Google Workspace: Gmail, Drive, Sheets, Docs, Slides,
-    Calendar, Tasks, Contacts
-  - Credential source, where the value lives: The gws CLI's encrypted OAuth
-    state at `~/.config/gws`
-  - Toggle or enable step: Ships enabled; restore the state by hand
-    ([the per-user seam](#the-per-user-seam)), or run the gws CLI's browser auth
-    in the container
 
 - SSO and static keys are both supported for the SSM-backed three: the wrappers
   read whatever value the host CLI resolves at the parameter path at spawn time,
@@ -205,8 +213,13 @@ The agent set is generated, never hand-written, from one source of truth:
   reads the installed config and
   [agents.inputs.json](../.devcontainer/opencode/lib/agents.inputs.json)
   (providers, roles, model tiers, optional concurrency caps) at postcreate, and
-  writes the agent files into `~/.config/opencode/agent` plus the deterministic
+  writes the agent files into `~/.config/opencode/agents` plus the deterministic
   manifest `~/.config/opencode/lib/generated-agents.json`.
+- The files use opencode 2's agent format: the frontmatter carries
+  `description`, `mode`, `model` and `permissions`, an ordered list of
+  action, resource and effect rules in which the last matching rule wins.
+  opencode 2 names the actions `shell` and `subagent` where opencode 1 had
+  `bash` and `task`, and has no `lsp` action.
 - It runs for every provider and model the inputs list (both shipped providers
   today); the `enabled_providers` resolution decides which providers opencode
   itself offers, not which agents exist.
@@ -215,20 +228,20 @@ The per-provider agent set, one entry per model:
 
 - `<provider>-<model>`, the worker agent (mode subagent): executes delegated
   chunks of work, and may spawn same-provider sub-workers nested up to
-  `subagent_depth` (3) levels.
+  `experimental.subagent_depth` (3) levels.
 - `build-<provider>-<model>`, the build driver (mode all): manages development
   and judgment work, and delegates per the tier.
   - A flagship driver does focused dev work directly, delegates parallelizable
     dev chunks to the same-provider flash worker, and delegates review, judgment
     and security checks to the full worker.
   - A flash driver delegates ALL work to its exact flash worker.
-  - Delegation is fail-closed through the frontmatter task permissions: a flash
+  - Delegation is fail-closed through the frontmatter `subagent` rules: a flash
     driver is allowed only its worker, a flagship driver only same-provider
     workers.
 - `plan-<provider>-<model>`, the planning agent (mode primary, read-only): file
-  edits are denied, and bash is gated by the generator's read-only allowlist
-  (state-changing commands and interpreter calls need explicit approval, and
-  secret-value reads are deliberately not allowlisted).
+  edits are denied, and the shell is gated by the generator's read-only
+  allowlist (state-changing commands and interpreter calls need explicit
+  approval, and secret-value reads are deliberately not allowlisted).
   - A flagship plan agent may spawn both same-provider workers: the full worker
     for judgment and the flash worker for fast research.
   - A flash plan agent is locked to its exact flash worker.
@@ -243,7 +256,9 @@ Self-tests:
   `bash-allowlist.test.mjs`, `generated-agents.test.mjs`,
   `model-profiles.test.mjs` and `zai-quota-wait.test.mjs`.
 - Run them from the installed config root, where the generator's own ROOT
-  resolution points: `node tests/<suite>.test.mjs` (exit 0 is pass).
+  resolution points: `node tests/<suite>.test.mjs` (exit 0 is pass). The
+  repository's own test run does the same in a copy of that layout, so a change
+  to the plugin or the generator fails there and not first inside a container.
 - `node lib/generate-agents.mjs --check` reports drift between the generated
   files and a fresh regeneration, and `--dry-run` prints the plan without
   writing anything.
@@ -314,8 +329,8 @@ What the seam is for, with the examples both files carry:
   listed in `~/.config/opencode/lib/generated-agents.json`.
 - Toggle one MCP server for this user only: rewrite `.mcp.<name>.enabled` with
   one jq line.
-- Restore the gws state: copy a backup you keep outside the repository into
-  `~/.config/gws`.
+- Restore the state of the gws CLI (Google Workspace), which no MCP server
+  reads: copy a backup you keep outside the repository into `~/.config/gws`.
 - Provider keys never appear here: they are secrets of the profile, never the
   seam.
 

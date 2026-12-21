@@ -2,12 +2,11 @@
 // request parameters.
 //
 // Lives outside plugins/ so OpenCode's auto-loader never evaluates it as a
-// plugin. Consumed by plugins/model-profiles.js (config + chat.params) and
-// by the Z.AI transport wrappers, which enforce the registry on the wire:
-// OpenCode's own reasoning machinery synthesizes reasoning_effort (variant
-// default low, and max is not offered for openai-compatible providers),
-// overriding both provider model options and chat.params, so the last word
-// belongs at the fetch boundary.
+// plugin. Consumed by plugins/model-profiles.js, which applies each profile
+// as a request body overlay on its model (opencode 2 applies the overlay
+// after the request is built, so it has the last word over the reasoning
+// options OpenCode synthesizes itself), and by the Z.AI transport wrappers,
+// which enforce the registry at the fetch boundary.
 //
 // Profile values are vendor-sourced, not guessed:
 //   - GLM 5.3 / 5.3-flash: docs.z.ai/guides/llm/glm-5.3 - temperature 1.0,

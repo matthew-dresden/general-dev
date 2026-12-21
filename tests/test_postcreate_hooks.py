@@ -464,7 +464,7 @@ _OPENCODE_DIR_RELATIVE_PATH = ".devcontainer/opencode"
 # image-gen are deliberately absent: they are personal to the live host
 # config and are documented, never shipped. So is the Google Workspace one:
 # the gws CLI has no MCP command and ships no MCP binary, so no entry for it
-# could ever start (`test_the_gws_mcp_server_stays_removed`).
+# could ever start (`test_the_google_workspace_mcp_server_stays_removed`).
 _SHIPPED_MCP_NAMES = {
     "playwright",
     "context7",
@@ -721,7 +721,7 @@ def test_shipped_config_defines_exactly_the_seven_mcp_servers() -> None:
 # wrapper read, and the phrase the postcreate notice and the documents used for it. The gws CLI
 # itself stays (a bundle installs it), so its name and its `~/.config/gws` state are not here.
 _GWS = "gw" + "s"
-_GWS_MCP_TOKENS = (f"{_GWS}-mcp", f"{_GWS.upper()}_MCP", f"{_GWS} MCP")
+_REMOVED_SERVER_TOKENS = (f"{_GWS}-mcp", f"{_GWS.upper()}_MCP", f"{_GWS} MCP")
 
 
 def _tracked_text_files() -> list[Path]:
@@ -744,7 +744,7 @@ def _tracked_text_files() -> list[Path]:
     ]
 
 
-def test_the_gws_mcp_server_stays_removed() -> None:
+def test_the_google_workspace_mcp_server_stays_removed() -> None:
     """The Google Workspace MCP server cannot start in a container, so nothing names it.
 
     The gws CLI (`@googleworkspace/cli`) has no `mcp` command and ships no MCP binary, so the
@@ -758,13 +758,13 @@ def test_the_gws_mcp_server_stays_removed() -> None:
     offenders = {
         str(path.relative_to(_repo_root())): [
             token
-            for token in _GWS_MCP_TOKENS
+            for token in _REMOVED_SERVER_TOKENS
             if token in path.read_text(encoding="utf-8", errors="replace")
         ]
         for path in _tracked_text_files()
     }
     named = {name: tokens for name, tokens in offenders.items() if tokens}
-    assert not named, f"tracked files still name the removed gws MCP server: {named}"
+    assert not named, f"tracked files still name the removed Google Workspace server: {named}"
 
 
 def test_no_gws_notice_is_printed_by_the_credential_probe(tmp_path: Path) -> None:
@@ -772,7 +772,7 @@ def test_no_gws_notice_is_printed_by_the_credential_probe(tmp_path: Path) -> Non
     notices = _run_notify_opencode_mcp_credentials(tmp_path, az_installed=False, azure_login=False)
 
     assert any("gcloud auth login" in notice for notice in notices), "the function ran"
-    assert not [notice for notice in notices if _GWS in notice.lower()], notices
+    assert not [n for n in notices if re.search(rf"\b{_GWS}\b", n, re.IGNORECASE)], notices
     assert f".config/{_GWS}" not in _function_body("notify_opencode_mcp_credentials")
 
 

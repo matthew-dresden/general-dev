@@ -72,8 +72,8 @@
 # gws state restore
 ########################
 # The gws CLI keeps its OAuth refresh token (encrypted) in ~/.config/gws; a
-# fresh container starts without it and the postcreate notices. Restore it
-# from a backup you keep outside this repository:
+# fresh container starts without it. Restore it from a backup you keep
+# outside this repository:
 #
 #   mkdir -p ~/.config/gws
 #   cp /path/to/your/gws-state-backup/* ~/.config/gws/

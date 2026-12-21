@@ -299,8 +299,8 @@ configure_opencode() {
   local target="${installed}/opencode.json"
   log_section "opencode" "npm install, config -> ${target}"
 
-  as_container_user "PATH='${user_path}' npm install --global opencode-ai" \
-    || exit_with_error "npm install --global opencode-ai failed, so opencode is not installed"
+  as_container_user "PATH='${user_path}' npm install --global @opencode/cli@latest" \
+    || exit_with_error "npm install --global @opencode/cli@latest failed, so opencode is not installed"
   as_container_user "PATH='${user_path}' opencode --version" > /dev/null \
     || exit_with_error "opencode is installed but does not run"
 
@@ -414,7 +414,7 @@ JQ
   [ -f "${opencode_src}/lib/generate-agents.mjs" ] \
     || exit_with_error "the committed agent generator is missing at ${opencode_src}/lib/generate-agents.mjs"
   install -d -m 755 -o "${CONTAINER_USER}" -g "${CONTAINER_USER}" \
-    "${installed}/lib" "${installed}/plugins" "${installed}/tests" "${installed}/agent"
+    "${installed}/lib" "${installed}/plugins" "${installed}/tests" "${installed}/agents"
   cp -R "${opencode_src}/lib/." "${installed}/lib/"
   cp -R "${opencode_src}/tests/." "${installed}/tests/"
   install -m 644 "${opencode_src}/plugins/model-profiles.js" "${installed}/plugins/model-profiles.js"
@@ -486,10 +486,6 @@ notify_opencode_mcp_credentials() {
     done
   fi
 
-  if [ ! -d "${USER_HOME}/.config/gws" ]; then
-    WARNINGS+=("the gws MCP's credential source is absent: no gws OAuth state at ${USER_HOME}/.config/gws. Enable step: run the gws CLI's auth command ('gws --help' lists it) in the container and follow the browser flow; the refresh token is stored encrypted there.")
-  fi
-
   if [ ! -d "${USER_HOME}/.config/gcloud" ]; then
     WARNINGS+=("the gcp MCP's credential source is absent: no gcloud login state at ${USER_HOME}/.config/gcloud. Enable step: run 'gcloud auth login' in the container (gcloud ships in the image) and set the project with 'gcloud config set project <project>'.")
   fi
@@ -502,7 +498,8 @@ notify_opencode_mcp_credentials() {
 }
 
 # The opencode aliases, in the same interactive-rc shape as ccd/ccdr:
-# ocd opens a session, ocdr resumes one.
+# ocd opens a session, ocdr continues the last one (the 2.x CLI has --continue,
+# not --resume).
 configure_opencode_aliases() {
   if ! container_user_has opencode; then
     log_section_skipped "opencode aliases" \
@@ -514,7 +511,7 @@ configure_opencode_aliases() {
   while read -r rc; do
     {
       echo "alias ocd='opencode'"
-      echo "alias ocdr='opencode --resume'"
+      echo "alias ocdr='opencode --continue'"
     } >> "${rc}"
   done < <(interactive_rcs)
   log_section_done "opencode aliases"

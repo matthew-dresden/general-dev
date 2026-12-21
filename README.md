@@ -499,7 +499,7 @@ clones under clones visible: the Definition section of
   ([0003](docs/adr/0003-profiles.md)) and bundles and the pinned tool ref
   ([0004](docs/adr/0004-bundles-and-tool-ref.md))
 - `docs/opencode.md`: The opencode install in the container: providers and
-  toggles, the eight shipped MCP servers, the generated agent harness, the
+  toggles, the seven shipped MCP servers, the generated agent harness, the
   keep-alive model and the per-user seam
 - `CLAUDE.md`: Engineering standards for AI-assisted work in this repo (opencode
   reads the same content as `AGENTS.md`, a symlink to it)

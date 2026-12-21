@@ -1,54 +1,54 @@
-// Model profiles plugin: applies the shared registry at config load and at
-// chat-params time. The registry itself and its rationale live in
-// lib/model-profiles.js (single source of truth), which the Z.AI transport
-// wrappers also use to enforce the profiles on the wire - OpenCode's
-// reasoning synthesis (variant default low, no max for openai-compatible)
-// overrides both config options and chat.params, so the fetch boundary has
-// the final word for Z.AI.
+// Model profiles plugin (opencode 2 plugin API): applies the shared registry to every model that
+// has a profile, as a request body overlay. The registry itself and its rationale live in
+// lib/model-profiles.js (single source of truth).
+//
+// opencode 2 loads a plugin whose default export has a string id and a setup function (the
+// loader in anomalyco/opencode at v2.6.6, packages/core/src/plugin/module.ts, checks exactly
+// that, so no package import is needed), and a .js file under ~/.config/opencode/plugins/ is
+// discovered without a config entry. The V1 hooks this file used are gone:
+//   - config (edit model options at load)  -> ctx.model.transform, below
+//   - chat.params (edit options per call)  -> not needed: the registry values are raw request
+//     body fields (thinking, reasoning_effort), which a session "context" hook cannot carry
+//     (its options are the protocol's semantic names), while a model's body overlay is applied
+//     after the request is built and so has the last word over the reasoning options opencode
+//     synthesizes itself (build/plugins/migrate-v1.mdx and build/plugins/server.mdx).
+//
+// A model transform is replayed whenever the registry is rebuilt, so the callback is
+// synchronous and idempotent: it sets each profile key on the model's body, the registry winning
+// over a body that already carries the key and unknown keys surviving.
 //
 // Env overrides:
 //   MODEL_PROFILES_DISABLED=1   skip application entirely
-//   MODEL_PROFILES_LOG=<path>   append applied profiles to this file
-import { MODEL_PROFILES, resolveProfile } from "../lib/model-profiles.js"
+//   MODEL_PROFILES_LOG=<path>   append each applied profile to this file, once per model
+import { resolveProfile } from "../lib/model-profiles.js"
 
-export const ModelProfiles = async () => {
-  if (process.env.MODEL_PROFILES_DISABLED === "1") return {}
+export default {
+  id: "model-profiles",
 
-  const logPath = process.env.MODEL_PROFILES_LOG
-  let appendFileSync
-  if (logPath) {
-    ;({ appendFileSync } = await import("node:fs"))
-  }
-  const log = (msg) => {
-    if (!logPath) return
-    appendFileSync(logPath, `${new Date().toISOString()} ${msg}\n`)
-  }
+  async setup(ctx) {
+    if (process.env.MODEL_PROFILES_DISABLED === "1") return
 
-  return {
-    "chat.params": (input, output) => {
-      const profile = resolveProfile(input.model?.id)
-      if (!profile) return
-      for (const [key, value] of Object.entries(profile)) {
-        output.options[key] = value
+    const logPath = process.env.MODEL_PROFILES_LOG
+    let appendFileSync
+    if (logPath) {
+      ;({ appendFileSync } = await import("node:fs"))
+    }
+    const logged = new Set()
+    const logOnce = (key, keys) => {
+      if (!logPath || logged.has(key)) return
+      logged.add(key)
+      appendFileSync(logPath, `${new Date().toISOString()} applied ${key}: ${keys.join(",")}\n`)
+    }
+
+    await ctx.model.transform((editor) => {
+      for (const model of editor.list()) {
+        const profile = resolveProfile(model.id)
+        if (!profile || Object.keys(profile).length === 0) continue
+        editor.update(model.providerID, model.id, (draft) => {
+          draft.body = { ...(draft.body ?? {}), ...structuredClone(profile) }
+        })
+        logOnce(`${model.providerID}/${model.id}`, Object.keys(profile))
       }
-      if (typeof profile.temperature === "number") output.temperature = profile.temperature
-      log(`chat.params ${input.provider?.id}/${input.model?.id}: ${Object.keys(profile).join(",") || "no-op"}`)
-    },
-
-    config: (cfg) => {
-      const applied = []
-      for (const [providerId, provider] of Object.entries(cfg.provider || {})) {
-        if (!provider?.models) continue
-        for (const [modelId, model] of Object.entries(provider.models)) {
-          const profile = resolveProfile(modelId)
-          if (!profile || Object.keys(profile).length === 0) continue
-          model.options = { ...(model.options || {}), ...profile }
-          applied.push(`${providerId}/${modelId}`)
-        }
-      }
-      log(`config applied ${applied.length} profiles: ${applied.join(", ") || "none"}`)
-    },
-  }
+    })
+  },
 }
-
-export default ModelProfiles

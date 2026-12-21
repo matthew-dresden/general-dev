@@ -2,8 +2,8 @@
 // generate-agents.mjs - derives opencode agents from a single source of truth.
 //
 // Source of truth:
-//   opencode.json           - provider ids, model ids, subagent_depth (the
-//                             INSTALLED config: the postcreate jq-rewrite of
+//   opencode.json           - provider ids, model ids, experimental.subagent_depth
+//                             (the INSTALLED config: the postcreate jq-rewrite of
 //                             the shipped .devcontainer/opencode.json, with
 //                             enabled_providers and the model matrix resolved)
 //   lib/agents.inputs.json  - providers/roles to cover, optional concurrency caps
@@ -11,10 +11,17 @@
 // This is the container copy. It is never run in place: the postcreate copies
 // lib/ (this file and agents.inputs.json) into ~/.config/opencode/lib/ and
 // runs it there, so ROOT below resolves to the installed config's directory
-// and the outputs land in ~/.config/opencode/agent and lib.
+// and the outputs land in ~/.config/opencode/agents and lib.
+//
+// Format: opencode 2 Markdown agents (anomalyco/opencode at v2.6.6,
+// services/site/src/docs/content/agents.mdx and permissions.mdx). The
+// frontmatter takes description, mode, model and permissions; permissions is
+// an ordered list of action/resource/effect rules and the last matching rule
+// wins. The V1 spellings (a permission map keyed by tool, bash, task, lsp, and
+// a top-level subagent_depth) are not emitted and not read.
 //
 // Outputs:
-//   agent/<name>.md           - role agents (build/plan) and per-provider workers
+//   agents/<name>.md          - role agents (build/plan) and per-provider workers
 //   lib/generated-agents.json - deterministic manifest consumed by tests/validation
 //
 // Standards (AGENTS.md): fail-fast (no fallbacks, no silent defaults), input-driven
@@ -37,7 +44,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const CONFIG_PATH = join(ROOT, "opencode.json")
 const INPUTS_PATH = join(ROOT, "lib", "agents.inputs.json")
 const MANIFEST_PATH = join(ROOT, "lib", "generated-agents.json")
-const AGENT_DIR = join(ROOT, "agent")
+const AGENT_DIR = join(ROOT, "agents")
 const MANIFEST_SCHEMA = 1
 
 const MARKER =
@@ -162,8 +169,10 @@ function readInputs() {
 
 function readConfig(inputs) {
   const config = requireObject(parseJsonc(readFileSync(CONFIG_PATH, "utf-8"), CONFIG_PATH), "config")
-  const depth = config.subagent_depth
-  if (!Number.isInteger(depth) || depth < 1) fail("config.subagent_depth must be an integer >= 1")
+  // opencode 2 ignores a top-level subagent_depth (with a warning); the setting it enforces is
+  // experimental.subagent_depth, so that is the only place the depth is read from.
+  const depth = config.experimental?.subagent_depth
+  if (!Number.isInteger(depth) || depth < 1) fail("config.experimental.subagent_depth must be an integer >= 1")
   const providerCfg = requireObject(config.provider, "config.provider")
   const providers = {}
   for (const id of inputs.providers) {
@@ -276,17 +285,25 @@ const READ_ONLY_BASH = [
   "jq *",
 ]
 
-const permission = {
-  allow: (keys) => Object.fromEntries(keys.map((k) => [k, "allow"])),
-}
+// A permission rule as opencode 2 reads it: an action (a tool: read, edit, shell, subagent, ...),
+// the resource it is matched against (a path, a command, an agent id), and the effect.
+const rule = (action, resource, effect) => ({ action, resource, effect })
 
-function planPermission(task) {
-  return {
-    ...permission.allow(["read", "glob", "grep", "list", "webfetch", "websearch", "lsp", "skill", "question"]),
-    edit: "deny",
-    bash: { "*": "ask", ...Object.fromEntries(READ_ONLY_BASH.map((p) => [p, "allow"])) },
-    task,
-  }
+// The agents a rule list lets an agent launch: everything is denied first, then the allowed
+// pattern, so the last matching rule (the allow) wins for it and the deny for every other agent.
+const subagentRules = (allowed) => [rule("subagent", "*", "deny"), rule("subagent", allowed, "allow")]
+
+// Plan agents: read-only tools allowed, edits denied, the shell behind "ask" with the read-only
+// allowlist after it (last match wins), and the same subagent rules as the other roles. The V1
+// actions lsp and list are not actions in opencode 2 (permissions.mdx), so they are not listed.
+function planPermissions(allowedSubagents) {
+  return [
+    ...["read", "glob", "grep", "webfetch", "websearch", "skill", "question"].map((action) => rule(action, "*", "allow")),
+    rule("edit", "*", "deny"),
+    rule("shell", "*", "ask"),
+    ...READ_ONLY_BASH.map((pattern) => rule("shell", pattern, "allow")),
+    ...subagentRules(allowedSubagents),
+  ]
 }
 
 // ---------------------------------------------------------------- YAML emitting
@@ -295,12 +312,27 @@ function yamlScalar(value) {
   return JSON.stringify(String(value))
 }
 
+// A mapping renders as key lines (nested values one level deeper). A list renders as "- " items:
+// an item that is a flat mapping puts its first key after the dash and the rest aligned under it,
+// which is the only list shape the frontmatter has (the ordered permission rules).
 function toYaml(value, indent = 0) {
   const pad = "  ".repeat(indent)
   if (value === null || typeof value !== "object") {
     return `${yamlScalar(value)}`
   }
-  if (Array.isArray(value)) fail("arrays are not supported in agent frontmatter")
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        requireObject(item, "a list item in agent frontmatter")
+        return Object.entries(item)
+          .map(([key, val], i) => {
+            if (val !== null && typeof val === "object") fail("list items in agent frontmatter must be flat mappings")
+            return `${pad}${i === 0 ? "- " : "  "}${yamlScalar(key)}: ${yamlScalar(val)}`
+          })
+          .join("\n")
+      })
+      .join("\n")
+  }
   const lines = []
   for (const [key, val] of Object.entries(value)) {
     if (val !== null && typeof val === "object") {
@@ -338,9 +370,9 @@ ${delegation}
 - Delegation discipline: every delegation gets a self-contained prompt (context, files, constraints, expected output). Verify delegated work before incorporating it.
 
 ## Fan-out discipline
-- Nest agents as the work requires, up to ${depth} levels total (global subagent_depth).
+- Nest agents as the work requires, up to ${depth} levels total (the global experimental.subagent_depth setting).
 - ${concurrencyRule(provider, inputs)}
-- Same-provider rule: you may only delegate to agents on the ${provider} provider. The task permission list in your frontmatter enforces this fail-closed; do not route around it.
+- Same-provider rule: you may only delegate to agents on the ${provider} provider. The subagent permission rules in your frontmatter enforce this fail-closed; do not route around it.
 
 ## Ownership
 You own verification and final signoff: never mark work complete without verification (tests, lint, or explicit user confirmation). No fallback logic, no silent failures; every failure is fast, loud, and actionable.
@@ -399,7 +431,7 @@ function buildAgentSet(inputs, config) {
           agents.push({
             ...common,
             mode: "all",
-            permission: { task: tier === "flash" ? { "*": "deny", [flashWorker]: "allow" } : { "*": "deny", [`${provider}-glm-*`]: "allow" } },
+            permissions: subagentRules(tier === "flash" ? flashWorker : `${provider}-glm-*`),
             description:
               tier === "flash"
                 ? "Fast build driver: all work via the flash worker"
@@ -411,7 +443,7 @@ function buildAgentSet(inputs, config) {
           // Flagship plan agents may delegate to BOTH same-provider workers
           // (flagship judgment + flash fast research); flash plan agents stay
           // locked to their exact flash worker.
-          const task = tier === "flash" ? { "*": "deny", [worker]: "allow" } : { "*": "deny", [`${provider}-glm-*`]: "allow" }
+          const allowedSubagents = tier === "flash" ? worker : `${provider}-glm-*`
           const delegation =
             tier === "flash"
               ? `the ${worker} worker (your exact provider and model)`
@@ -419,7 +451,7 @@ function buildAgentSet(inputs, config) {
           agents.push({
             ...common,
             mode: "primary",
-            permission: planPermission(task),
+            permissions: planPermissions(allowedSubagents),
             description: "Read-only planning agent; asks before assuming",
             body: planBody({ name: common.name, provider, model, depth, delegation, flashWorker, inputs }),
           })
@@ -434,7 +466,7 @@ function buildAgentSet(inputs, config) {
         file: `${workerName(provider, model)}.md`,
         name: workerName(provider, model),
         mode: "subagent",
-        permission: { task: { "*": "deny", [`${provider}-glm-*`]: "allow" } },
+        permissions: subagentRules(`${provider}-glm-*`),
         description:
           tier === "flash"
             ? "Fast worker: dev, review, judgment, security, analysis"
@@ -451,7 +483,7 @@ function renderAgent(agent) {
     description: agent.description,
     mode: agent.mode,
     model: `${agent.provider}/${agent.model}`,
-    permission: agent.permission,
+    permissions: agent.permissions,
   }
   return `---\n${toYaml(frontmatter)}\n---\n\n${MARKER}\n\n${agent.body}\n`
 }

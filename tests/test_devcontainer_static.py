@@ -191,3 +191,31 @@ def test_no_setting_that_belongs_to_a_bundle_is_in_the_core() -> None:
         key for key in settings if key.startswith(_MOVED_SETTINGS) or key in _MOVED_SETTING_KEYS
     )
     assert moved == [], f"these settings belong to a bundle: {moved}"
+
+
+# How the git extension scans the workspace for clones: every level (`-1` is unlimited, which is
+# how its scan reads it) and the subfolders, and not the folders that hold dependencies.
+_GIT_SCAN = {
+    "git.repositoryScanMaxDepth": -1,
+    "git.autoRepositoryDetection": "subFolders",
+}
+_GIT_SCAN_SKIPS = ("node_modules", ".venv")
+
+
+@pytest.mark.parametrize(("key", "value"), list(_GIT_SCAN.items()))
+def test_the_git_scan_reads_every_level_of_the_workspace_and_its_subfolders(
+    key: str, value: object
+) -> None:
+    settings = _settings()
+
+    assert key in settings, f"the core does not set {key}"
+    assert settings[key] == value
+    assert type(settings[key]) is type(value)
+
+
+@pytest.mark.parametrize("folder", _GIT_SCAN_SKIPS)
+def test_the_git_scan_skips_the_folders_that_hold_dependencies(folder: str) -> None:
+    skipped = _settings()["git.repositoryScanIgnoredFolders"]
+
+    assert isinstance(skipped, list)
+    assert folder in skipped

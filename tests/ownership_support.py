@@ -17,12 +17,14 @@ so a test can hold the real files to them and a test can show each one fails whe
   core excluding an extension a bundle lists is not a disagreement, it is the claim a bundle makes.
 - An exclusion has to exclude something: a feature of its own source adds the extension, or another
   source lists it and the exclusion is the default that source claims back.
+- A setting has to do something: the page keeps one audit of every key, with a class and the
+  evidence for it, and a key the audit calls dead or ineffective is in no source.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -341,14 +343,10 @@ def expected_rows(
     return rows
 
 
-def markdown_rows(text: str, heading: str) -> tuple[list[tuple[str, str, str, str]], list[str]]:
-    """The cells of each row of the first Markdown table under `heading`, and the problems.
-
-    Backticks around a cell are dropped. The header and the separator are checked and not
-    returned.
-    """
+def _table_under(text: str, heading: str) -> tuple[list[str], list[str]]:
+    """The lines of the first Markdown table under `heading` (its header, its separator and its
+    rows), and the problems: no such heading, or no table under it."""
     lines = text.splitlines()
-    problems: list[str] = []
     if heading not in lines:
         return [], [f"no heading {heading!r}"]
     start = lines.index(heading) + 1
@@ -362,12 +360,29 @@ def markdown_rows(text: str, heading: str) -> tuple[list[tuple[str, str, str, st
             break
     if len(table) < 3:
         return [], [f"no table under {heading!r}"]
+    return table, []
+
+
+def _cells(line: str) -> list[str]:
+    """The cells of a table row, without the backticks around them."""
+    return [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+
+
+def markdown_rows(text: str, heading: str) -> tuple[list[tuple[str, str, str, str]], list[str]]:
+    """The cells of each row of the first Markdown table under `heading`, and the problems.
+
+    Backticks around a cell are dropped. The header and the separator are checked and not
+    returned.
+    """
+    table, problems = _table_under(text, heading)
+    if not table:
+        return [], problems
     header = [cell.strip() for cell in table[0].strip("|").split("|")]
     if header != ["Kind", "Item", "Owner", "Reason"]:
         problems.append(f"the header is {header}, not Kind, Item, Owner, Reason")
     rows: list[tuple[str, str, str, str]] = []
     for line in table[2:]:
-        cells = [cell.strip().strip("`") for cell in line.strip("|").split("|")]
+        cells = _cells(line)
         if len(cells) != 4:
             problems.append(f"a row of {len(cells)} cells: {line}")
             continue
@@ -397,4 +412,79 @@ def table_problems(
         needed = expected.get(key, "")
         if needed and not reason.startswith(needed):
             problems.append(f"the reason of {key} is {reason!r}, not {needed!r}")
+    return problems
+
+
+# ---------------------------------------------------------------------------
+# the audit of the settings in docs/devcontainer.md
+# ---------------------------------------------------------------------------
+
+AuditRow = tuple[str, str, str]
+
+# The classes of the audit and, for each, the evidence a row of that class may give. A KEEP key is
+# registered with a scope that the machine settings honor, and the evidence is that scope. A DEAD
+# key is registered by nothing, or deprecated by its own message. An INEFFECTIVE key is registered
+# with the application scope, which the machine settings drop. An UNSURE key stays, and the page
+# says what could not be settled.
+AUDIT_EVIDENCE: Mapping[str, tuple[str, ...]] = {
+    "KEEP": ("window", "resource", "language", "overridable"),
+    "DEAD": ("unregistered", "deprecated"),
+    "INEFFECTIVE": ("app",),
+    "UNSURE": ("see below",),
+}
+AUDIT_REMOVED = ("DEAD", "INEFFECTIVE")
+AUDIT_HEADER = ["Key", "Class", "Evidence"]
+
+
+def audit_rows(text: str, heading: str) -> tuple[list[AuditRow], list[str]]:
+    """The rows of the first Markdown table under `heading` as `(key, class, evidence)`, and the
+    problems in reading it. Backticks around a cell are dropped."""
+    table, problems = _table_under(text, heading)
+    if not table:
+        return [], problems
+    header = [cell.strip() for cell in table[0].strip("|").split("|")]
+    if header != AUDIT_HEADER:
+        problems.append(f"the header is {header}, not {', '.join(AUDIT_HEADER)}")
+    rows: list[AuditRow] = []
+    for line in table[2:]:
+        cells = _cells(line)
+        if len(cells) != len(AUDIT_HEADER):
+            problems.append(f"a row of {len(cells)} cells: {line}")
+            continue
+        rows.append((cells[0], cells[1], cells[2]))
+    return rows, problems
+
+
+def setting_keys(sources: Sequence[Source]) -> set[str]:
+    """Every setting key that any source holds."""
+    return {key for source in sources for key in source.settings}
+
+
+def audit_problems(rows: Sequence[AuditRow], held: Collection[str]) -> list[str]:
+    """What differs between the audit and the settings the files hold: a key with two rows, a
+    class or an evidence the audit does not know, a key that is removed and that a file holds, a
+    key that is kept and that no file holds, and a key that a file holds with no row."""
+    problems: list[str] = []
+    seen: set[str] = set()
+    for key, kind, evidence in rows:
+        if key in seen:
+            problems.append(f"the key {key} has two rows")
+            continue
+        seen.add(key)
+        if kind not in AUDIT_EVIDENCE:
+            problems.append(f"the class of {key} is {kind!r}, not one of {sorted(AUDIT_EVIDENCE)}")
+            continue
+        if evidence not in AUDIT_EVIDENCE[kind]:
+            problems.append(
+                f"the evidence of the {kind} key {key} is {evidence!r}, not one of "
+                f"{list(AUDIT_EVIDENCE[kind])}"
+            )
+        if kind in AUDIT_REMOVED and key in held:
+            problems.append(f"the key {key} is {kind} and a file still holds it")
+        if kind not in AUDIT_REMOVED and key not in held:
+            problems.append(f"the key {key} is {kind} and no file holds it")
+    problems.extend(
+        f"a file holds the key {key} and the audit has no row for it"
+        for key in sorted(set(held) - seen)
+    )
     return problems

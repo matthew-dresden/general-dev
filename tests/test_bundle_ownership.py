@@ -20,10 +20,14 @@ from pathlib import Path
 import pytest
 from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES
 from ownership_support import (
+    AUDIT_EVIDENCE,
+    AUDIT_REMOVED,
     CORE,
     FeatureContents,
     Namespaces,
     Source,
+    audit_problems,
+    audit_rows,
     conflict_problems,
     dead_exclusion_problems,
     expected_rows,
@@ -33,6 +37,7 @@ from ownership_support import (
     namespaces,
     real_sources,
     setting_groups,
+    setting_keys,
     setting_problems,
     table_problems,
     tool_owners,
@@ -43,6 +48,7 @@ from ownership_support import (
 _ROOT = Path(__file__).resolve().parents[1]
 _PAGE = _ROOT / "docs" / "devcontainer.md"
 _HEADING = "## What owns each tool, extension and setting"
+_AUDIT_HEADING = "## Audit of the settings"
 
 
 # ---------------------------------------------------------------------------
@@ -116,6 +122,38 @@ def test_the_page_has_a_row_for_every_tool_extension_and_group_of_settings_it_ho
 
     assert problems == []
     assert table_problems(rows, expected) == []
+
+
+def _audit_section() -> str:
+    """The text of the audit, from its heading to the next heading of its level."""
+    text = _PAGE.read_text(encoding="utf-8")
+    assert _AUDIT_HEADING in text.splitlines(), f"{_PAGE} has no {_AUDIT_HEADING!r}"
+    start = text.index(f"{_AUDIT_HEADING}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start:] if end == -1 else text[start:end]
+
+
+def test_the_audit_has_a_row_for_every_setting_and_the_files_hold_what_it_keeps() -> None:
+    rows, problems = audit_rows(_PAGE.read_text(encoding="utf-8"), _AUDIT_HEADING)
+
+    assert problems == []
+    assert audit_problems(rows, setting_keys(real_sources())) == []
+
+
+def test_the_audit_says_what_each_class_and_each_evidence_it_gives_means() -> None:
+    section = _audit_section()
+
+    for kind, evidences in AUDIT_EVIDENCE.items():
+        assert f"- `{kind}`" in section, f"the audit does not say what {kind} means"
+        for evidence in evidences:
+            assert f"- `{evidence}`" in section, f"the audit does not say what {evidence} means"
+
+
+def test_the_audit_says_how_it_was_made_and_which_scope_the_machine_settings_drop() -> None:
+    section = _audit_section()
+
+    for needed in ("VS Code 1.", "machine settings", "application scope"):
+        assert needed in section, f"the audit does not mention {needed!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -533,3 +571,131 @@ def test_the_rows_the_files_call_for_are_a_tool_an_extension_and_a_group_each() 
         ("setting", "lint.*", CORE): "pub.lint",
         ("setting", "[python]", "b"): "pub.fmt",
     }
+
+
+# ---------------------------------------------------------------------------
+# the audit
+# ---------------------------------------------------------------------------
+
+_AUDIT_HEADER = ("| Key | Class | Evidence |", "| --- | --- | --- |")
+
+
+def test_the_rows_of_the_audit_are_read_without_their_backticks() -> None:
+    page = a_page(
+        *_AUDIT_HEADER,
+        "| `editor.a` | KEEP | window |",
+        "| `[python]` | KEEP | language |",
+        heading=_AUDIT_HEADING,
+    )
+
+    rows, problems = audit_rows(page, _AUDIT_HEADING)
+
+    assert problems == []
+    assert rows == [("editor.a", "KEEP", "window"), ("[python]", "KEEP", "language")]
+
+
+@pytest.mark.parametrize(
+    ("page", "fragment"),
+    [
+        ("# Page\n\n## Other\n", "no heading"),
+        (a_page("no table", heading=_AUDIT_HEADING), "no table"),
+        (
+            a_page("| Key | Class |", "| --- | --- |", "| a | KEEP |", heading=_AUDIT_HEADING),
+            "header",
+        ),
+        (a_page(*_AUDIT_HEADER, "| a | KEEP |", heading=_AUDIT_HEADING), "2 cells"),
+    ],
+    ids=["no heading", "no table", "another header", "a short row"],
+)
+def test_an_audit_with_no_table_or_a_wrong_one_is_a_problem(page: str, fragment: str) -> None:
+    _, problems = audit_rows(page, _AUDIT_HEADING)
+
+    assert any(fragment in problem for problem in problems), problems
+
+
+_AUDITED = [
+    ("editor.a", "KEEP", "window"),
+    ("chat.old", "DEAD", "unregistered"),
+    ("chat.gone", "INEFFECTIVE", "app"),
+    ("telemetry.x", "UNSURE", "see below"),
+]
+_HELD = {"editor.a", "telemetry.x"}
+
+
+def test_an_audit_that_matches_the_files_has_no_problem() -> None:
+    assert audit_problems(_AUDITED, _HELD) == []
+
+
+def test_the_settings_of_every_source_are_the_settings_the_files_hold() -> None:
+    sources = [
+        a_source(CORE, settings={"editor.a": 1, "editor.b": 2}),
+        a_source("b", settings={"editor.b": 2, "[python]": {}}),
+    ]
+
+    assert setting_keys(sources) == {"editor.a", "editor.b", "[python]"}
+
+
+def test_a_key_held_by_a_file_with_no_row_is_a_problem_naming_it() -> None:
+    problems = audit_problems(_AUDITED, {*_HELD, "editor.new"})
+
+    assert len(problems) == 1 and "editor.new" in problems[0] and "no row" in problems[0]
+
+
+@pytest.mark.parametrize("kind", [kind for kind in AUDIT_EVIDENCE if kind not in AUDIT_REMOVED])
+def test_a_key_the_audit_keeps_and_no_file_holds_is_a_problem(kind: str) -> None:
+    evidence = AUDIT_EVIDENCE[kind][0]
+
+    problems = audit_problems([("editor.a", kind, evidence)], set())
+
+    assert len(problems) == 1 and "editor.a" in problems[0] and "no file holds" in problems[0]
+
+
+@pytest.mark.parametrize("kind", AUDIT_REMOVED)
+def test_a_key_the_audit_removes_and_a_file_holds_is_a_problem(kind: str) -> None:
+    evidence = AUDIT_EVIDENCE[kind][0]
+
+    problems = audit_problems([("editor.a", kind, evidence)], {"editor.a"})
+
+    assert len(problems) == 1 and "editor.a" in problems[0] and "still holds" in problems[0]
+
+
+def test_a_key_with_two_rows_is_a_problem() -> None:
+    problems = audit_problems([*_AUDITED, _AUDITED[0]], _HELD)
+
+    assert len(problems) == 1 and "editor.a" in problems[0] and "two rows" in problems[0]
+
+
+def test_a_class_the_audit_does_not_know_is_a_problem() -> None:
+    problems = audit_problems([("editor.a", "MOVE", "window")], {"editor.a"})
+
+    assert len(problems) == 1 and "MOVE" in problems[0] and "editor.a" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("kind", "evidence"),
+    [
+        ("KEEP", "unregistered"),
+        ("KEEP", "app"),
+        ("DEAD", "window"),
+        ("DEAD", "app"),
+        ("INEFFECTIVE", "deprecated"),
+        ("INEFFECTIVE", "window"),
+        ("UNSURE", "window"),
+        ("KEEP", ""),
+    ],
+)
+def test_an_evidence_that_does_not_belong_to_the_class_is_a_problem(
+    kind: str, evidence: str
+) -> None:
+    held = set() if kind in AUDIT_REMOVED else {"editor.a"}
+
+    problems = audit_problems([("editor.a", kind, evidence)], held)
+
+    assert len(problems) == 1 and "evidence" in problems[0] and kind in problems[0]
+
+
+def test_each_class_of_the_audit_gives_evidence_and_no_evidence_serves_two_classes() -> None:
+    every = [evidence for evidences in AUDIT_EVIDENCE.values() for evidence in evidences]
+
+    assert all(AUDIT_EVIDENCE.values())
+    assert len(every) == len(set(every))

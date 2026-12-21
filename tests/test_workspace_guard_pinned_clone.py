@@ -1,0 +1,158 @@
+"""The unpushed-work guard over the clone a pinned build makes: a tag that no branch contains.
+
+A profile that pins a `tool_ref` is built from a clone of origin at that ref, whatever the engine.
+The seed runs `git clone --branch <ref> <origin> <workspace>` for a tag or a branch, and a plain
+`git clone` followed by `git checkout --detach <commit>` for a commit
+(`rdc_origin_checkout_steps` in `.devcontainer/remote-docker/container.sh`), so the volume holds a
+detached HEAD. The guard that `make check` runs, and that `make clean` and `make rebuild` run before
+they remove the volume, reads a detached HEAD's commits as unpushed when no remote-tracking ref and
+no local branch contains them.
+
+A clone of origin holds every branch of origin as a remote-tracking ref. So a release tag on a
+commit that a branch of origin contains is not unpushed work, and a tag whose commit no branch
+contains is. These cases prove both against two real repositories, an origin and the clone of it,
+made with real git and the same commands as the seed, and run the guard unchanged:
+
+- a tag on `main`: the guard finds nothing, and its exit status is 0;
+- a tag that no branch contains: the guard finds the detached HEAD, naming the commit, and its exit
+  status is 1, which is why a clean or a rebuild of such a container needs `FORCE=1`;
+- the same two for the commit form of the seed.
+
+The guard is not changed, and these cases are the proof that `docs/profiles.md` states.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from gitfixtures import commit_text, generated_root, init_repo, rev_parse
+from profile_select_support import git, subprocess_timeout
+from test_workspace_guard import Report, branch_of, guard, pairs, scan
+
+# What the seed names the folder of the clone in the workspace: any one name will do here, since the
+# guard reads every repository under the workspace and a name is only what a finding calls it.
+CLONE_FOLDER = "general-dev"
+
+TAG_ON_A_BRANCH = "release-on-a-branch"
+TAG_ON_NO_BRANCH = "release-on-no-branch"
+TAG_ONLY_COMMIT_SUBJECT = "a commit that only a tag holds"
+
+
+class Origin:
+    """A repository that stands for origin: a branch with a release tag on it, and a second tag on a
+    commit that no branch holds."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.path = generated_root(tmp_path)
+        init_repo(self.path)
+        commit_text(self.path, "README.md", "seed\n", "seed")
+        self.branch = branch_of(self.path)
+        git(self.path, "tag", TAG_ON_A_BRANCH)
+        self.tag_on_a_branch = rev_parse(self.path, "HEAD")
+        git(self.path, "checkout", "--quiet", "--detach")
+        self.tag_only = commit_text(self.path, "only-the-tag.txt", "x\n", TAG_ONLY_COMMIT_SUBJECT)
+        git(self.path, "tag", TAG_ON_NO_BRANCH)
+        git(self.path, "checkout", "--quiet", self.branch)
+
+
+def _run(argv: list[str], cwd: Path) -> None:
+    subprocess.run(argv, cwd=cwd, check=True, capture_output=True, timeout=subprocess_timeout())
+
+
+def is_detached(clone: Path) -> bool:
+    """True when HEAD of `clone` is not on a branch."""
+    done = subprocess.run(
+        ["git", "-C", str(clone), "symbolic-ref", "--quiet", "HEAD"],
+        capture_output=True,
+        check=False,
+        timeout=subprocess_timeout(),
+    )
+    return done.returncode != 0
+
+
+def clone_at_a_tag(origin: Origin, tmp_path: Path, tag: str) -> Path:
+    """The workspace of a container seeded as a tag or a branch is: `git clone --branch <ref>`."""
+    workspace = generated_root(tmp_path)
+    _run(["git", "clone", "--quiet", "--branch", tag, str(origin.path), CLONE_FOLDER], workspace)
+    return workspace
+
+
+def clone_at_a_commit(origin: Origin, tmp_path: Path, commit: str) -> Path:
+    """The workspace of a container seeded as a commit is: a clone, then `checkout --detach`."""
+    workspace = generated_root(tmp_path)
+    _run(["git", "clone", "--quiet", str(origin.path), CLONE_FOLDER], workspace)
+    _run(["git", "checkout", "--quiet", "--detach", commit], workspace / CLONE_FOLDER)
+    return workspace
+
+
+def exit_status(workspace: Path, capsys: pytest.CaptureFixture[str]) -> int:
+    """What `make check` gets from the guard: its exit status over the workspace."""
+    status: int = guard().main([str(workspace)])
+    capsys.readouterr()
+    return status
+
+
+def test_the_origin_the_cases_use_has_a_tag_a_branch_holds_and_a_tag_none_does(
+    tmp_path: Path,
+) -> None:
+    origin = Origin(tmp_path)
+
+    on_a_branch = git(origin.path, "branch", "--contains", origin.tag_on_a_branch).split()
+    on_no_branch = git(origin.path, "branch", "--contains", origin.tag_only).split()
+
+    assert origin.branch in on_a_branch
+    assert on_no_branch == [], f"the second tag is on {on_no_branch}"
+    assert git(origin.path, "rev-parse", TAG_ON_NO_BRANCH).strip() == origin.tag_only
+
+
+def test_a_clone_at_a_tag_that_a_branch_of_origin_holds_is_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    origin = Origin(tmp_path)
+    workspace = clone_at_a_tag(origin, tmp_path, TAG_ON_A_BRANCH)
+
+    assert is_detached(workspace / CLONE_FOLDER), "a clone at a tag is a detached HEAD"
+    report: Report = scan(workspace)
+
+    assert report.findings == ()
+    assert exit_status(workspace, capsys) == 0
+
+
+def test_a_clone_at_a_tag_that_no_branch_holds_reads_as_unpushed_work(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    origin = Origin(tmp_path)
+    workspace = clone_at_a_tag(origin, tmp_path, TAG_ON_NO_BRANCH)
+
+    assert is_detached(workspace / CLONE_FOLDER)
+    report = scan(workspace)
+
+    assert pairs(report) == [(CLONE_FOLDER, "unpushed")]
+    (finding,) = report.findings
+    assert "detached" in finding.summary
+    assert any(TAG_ONLY_COMMIT_SUBJECT in detail for detail in finding.details)
+    assert exit_status(workspace, capsys) == 1
+
+
+def test_a_clone_at_a_commit_that_a_branch_of_origin_holds_is_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    origin = Origin(tmp_path)
+    workspace = clone_at_a_commit(origin, tmp_path, origin.tag_on_a_branch)
+
+    assert scan(workspace).findings == ()
+    assert exit_status(workspace, capsys) == 0
+
+
+def test_a_clone_at_a_commit_that_no_branch_holds_reads_as_unpushed_work(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    origin = Origin(tmp_path)
+    workspace = clone_at_a_commit(origin, tmp_path, origin.tag_only)
+
+    report = scan(workspace)
+
+    assert pairs(report) == [(CLONE_FOLDER, "unpushed")]
+    assert exit_status(workspace, capsys) == 1

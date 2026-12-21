@@ -16,6 +16,12 @@ from types import MappingProxyType
 
 SCHEMA_VERSION = 1
 
+# The release that first read each schema version, by version: the oldest `tool_ref` a profile of
+# that schema may name. A later schema adds its own entry. The version is written out here and
+# never taken from `SCHEMA_VERSION`, so a new version with no entry fails at once on the lookup
+# instead of inheriting the floor of the one before it.
+SCHEMA_FIRST_RELEASE: Mapping[int, str] = MappingProxyType({1: "devcontainer--v1.0.0"})
+
 ENGINE_LOCAL = "local"
 
 # A profile's name is its folder, and `repo` is the one name the profiles repository keeps for

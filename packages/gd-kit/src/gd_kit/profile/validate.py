@@ -5,7 +5,8 @@ it before it says anything, so one `ProfileError` lists every problem and a pers
 file in one pass. The rules are those of schema version 1:
 
 - every field is required, and none has a default, except that `aws.output` may be left out while
-  there are no AWS profiles and `claude.bedrock` belongs to the Bedrock provider alone;
+  there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider alone, `tool_ref` may
+  be left out, and a profile without `bundles` gets `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
 - a key the schema does not know is a problem wherever it sits, and so is a key written twice;
 - every value has the kind and format its field names (`gd_kit.profile.fields`), and a name a
   person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the profile and an engine
@@ -14,7 +15,8 @@ file in one pass. The rules are those of schema version 1:
   profile's Claude volume;
 - a field that depends on another is checked against it: the default account and each
   organization's account are among the accounts, a provider that reads a key needs its secret in
-  `secrets`, and Bedrock needs an AWS profile the Mac exports.
+  `secrets`, and Bedrock needs an AWS profile the Mac exports. `bundles` and `tool_ref` depend on
+  no other field, and `tool_ref` is checked for its shape alone, since the rest needs origin.
 
 A problem names where it was found as a path into the document (`github.accounts['a'].email`) and
 says what is wrong. A section that is the wrong kind is reported once and the checks that depend on
@@ -36,6 +38,7 @@ from typing import Any
 
 from gd_kit.nesting import TOO_DEEP, nests_too_deeply
 from gd_kit.profile import fields
+from gd_kit.profile.bundles import BUNDLES, CORE, DEFAULT_BUNDLES
 from gd_kit.profile.model import (
     CLAUDE_PROVIDERS,
     CLAUDE_VOLUME_SUFFIX,
@@ -68,6 +71,9 @@ from gd_kit.profile.secret_entry import (
 from gd_kit.semver import name_problem as grammar_problem
 
 TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude", "opencode")
+# Both are additive, so schema 1 holds them without a new number: a profile without them is what it
+# was before they existed.
+OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref")
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
@@ -361,7 +367,15 @@ def _differ_only_by_case(reader: _Reader, where: str, names: Collection[str], wh
 
 
 def _schema(reader: _Reader, value: object) -> None:
-    if type(value) is not int or value != SCHEMA_VERSION:
+    if type(value) is int and value > SCHEMA_VERSION:
+        # A profile for a newer tool: the remedy is a newer tool, not an edit of the profile, and
+        # the number is not repeated, as no other value is.
+        reader.add(
+            "schema",
+            f"is newer than the {SCHEMA_VERSION} this tool reads; update this checkout, or pin the "
+            "profile's gd-kit to a release that reads it",
+        )
+    elif type(value) is not int or value != SCHEMA_VERSION:
         reader.add("schema", f"must be the integer {SCHEMA_VERSION}, the version this tool reads")
 
 
@@ -663,6 +677,47 @@ def _opencode(
     return Opencode(providers=providers)
 
 
+def _bundles(reader: _Reader, value: object) -> tuple[str, ...] | None:
+    """The bundles `value` lists, in canonical order, or None when it has a problem.
+
+    Every entry that is wrong is reported, each at its place. A name from the core is told apart
+    from one that is no bundle at all, since it is the one a person may reasonably try to list.
+    """
+    where = "bundles"
+    if not isinstance(value, list):
+        reader.add(where, "must be a list of bundle names")
+        return None
+
+    def parse(entry: object, here: str) -> str | None:
+        name = reader.string(entry, here)
+        if name is None:
+            return None
+        if name in CORE:
+            reader.add(
+                here,
+                f"{quoted(name)} is part of the core, which every container has, so it is not "
+                f"listed; the bundles are {_listed(BUNDLES)}",
+            )
+            return None
+        if name not in BUNDLES:
+            reader.add(here, f"must be one of {_listed(BUNDLES)}")
+            return None
+        return name
+
+    listed = reader.unique(value, where, parse)
+    if listed is None:
+        return None
+    return tuple(name for name in BUNDLES if name in listed)
+
+
+def _tool_ref(reader: _Reader, value: object) -> str | None:
+    """`value` when it is text shaped like a git ref name; the shape is all that is checked."""
+    if not isinstance(value, str) or not value:
+        reader.add("tool_ref", "must be a non-empty string")
+        return None
+    return reader.formatted(value, "tool_ref", fields.tool_ref_problem)
+
+
 # ---------------------------------------------------------------------------
 # the whole document
 # ---------------------------------------------------------------------------
@@ -684,7 +739,13 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     reader = _Reader()
     reader.problems.extend(name_problems(name))
     reader.problems.extend(_credential_problems(document, _ROOT))
-    found = reader.record(document, _ROOT, required=TOP_LEVEL_KEYS, kind="a JSON object")
+    found = reader.record(
+        document,
+        _ROOT,
+        required=TOP_LEVEL_KEYS,
+        optional=OPTIONAL_TOP_LEVEL_KEYS,
+        kind="a JSON object",
+    )
     if found is None:
         raise ProfileError(reader.problems, source)
     if "schema" in found:
@@ -700,6 +761,8 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
     export = aws.export if aws is not None else _exported_names(raw_export)
     claude = _claude(reader, found["claude"], secret_names, export) if "claude" in found else None
     opencode = _opencode(reader, found["opencode"], secret_names) if "opencode" in found else None
+    bundles = _bundles(reader, found["bundles"]) if "bundles" in found else DEFAULT_BUNDLES
+    tool_ref = _tool_ref(reader, found["tool_ref"]) if "tool_ref" in found else None
     if (
         reader.problems
         or engine is None
@@ -708,6 +771,7 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         or aws is None
         or claude is None
         or opencode is None
+        or bundles is None
     ):
         raise ProfileError(reader.problems, source)
     return Profile(
@@ -719,6 +783,8 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         aws=aws,
         claude=claude,
         opencode=opencode,
+        bundles=bundles,
+        tool_ref=tool_ref,
     )
 
 

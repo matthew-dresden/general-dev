@@ -136,9 +136,10 @@ profile.
 
 This page is the one place the schema is written down. The schema version is
 `1`, every key in the lists below is required unless its entry says otherwise,
-no key has a default, and a key the schema does not know is a problem wherever
-it sits. A key written twice in one object is a problem too, because JSON
-parsers keep the last one and say nothing.
+no key has a default except that a profile without `bundles` gets the default
+bundles, and a key the schema does not know is a problem wherever it sits. A key
+written twice in one object is a problem too, because JSON parsers keep the last
+one and say nothing.
 
 A document nested more than 32 levels deep, counting each object and list that
 holds another, is refused with the one problem `not a usable profile: the
@@ -165,9 +166,19 @@ both.
 - `aws`: The AWS profiles written into the container, below.
 - `claude`: The provider Claude Code calls, below.
 - `opencode`: The providers opencode may call, below.
+- `bundles`: Optional. The bundles installed on top of the core, below. A
+  profile that leaves it out gets the default bundles.
+- `tool_ref`: Optional. The git ref the container's tooling comes from, below. A
+  profile that leaves it out uses the checkout it is run from.
 
 `engine.instance` follows the same name grammar as a profile name, with no
 reserved word.
+
+The two optional keys are additive, so the schema version stays `1`: a profile
+that holds neither is the profile it was before they existed. A release of this
+tool from before they were added refuses a profile that holds either, as an
+unknown key, so a profiles repository moves its pin of gd-kit to a release that
+reads them before it adds one.
 
 ### `github`
 
@@ -232,6 +243,55 @@ letters, digits, dots, underscores and hyphens.
 - `providers`: A list of `zai` and `openrouter`, each at most once. It may be
   empty.
 
+### `bundles`
+
+A container always has the core: the features `python`, `node`, `common-utils`,
+`github-cli`, `docker-in-docker`, `claude-code`, `uv` and `apt-packages`. A
+bundle is an optional set of tools on top of it, and `bundles` is the list of
+the bundles the container gets, each at most once:
+
+- `aws`: The AWS CLI, `aws`.
+- `azure`: The Azure CLI, `az`.
+- `k8s`: `kubectl` and `helm`.
+- `terraform`: `terraform`, `terragrunt` and `tflint`.
+- `node-extra`: TypeScript, ESLint and the Angular CLI, as `tsc`, `eslint` and
+  `ng`.
+
+A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
+the four bundles that release `devcontainer--v1.0.0` installed in every
+container, so a profile written before bundles existed asks for what it always
+got. `node-extra` is installed only when the profile lists it. `"bundles": []`
+is the core only. A list gets exactly the bundles it names on top of the core,
+kept in alphabetical order whatever order the file gives, so listing `terraform`
+before `aws` is the same profile as listing `aws` first.
+
+A name that is no bundle, a name listed twice and the name of a core feature are
+each a problem, and a list with a problem is refused and never read as the
+default.
+
+### `tool_ref`
+
+`tool_ref` is a git ref name as plain text: a release tag such as
+`devcontainer--v1.1.0`, a branch, or the 40 or 64 hexadecimal digits of a
+commit. A profile that leaves it out uses the checkout it is run from.
+
+```json
+{
+  "bundles": ["aws", "node-extra", "terraform"],
+  "tool_ref": "devcontainer--v1.1.0"
+}
+```
+
+The schema checks the shape of the text and nothing else, so a profile is
+checked with no network. The text is at most 200 characters of letters, digits,
+`.`, `_`, `-` and `/`, starts with a letter or digit, and has no `..`, no `//`,
+no trailing `/` or `.`, no part between slashes that starts with `.`, and no
+part that ends with `.lock`. Whether the ref exists on origin, whether it is a
+tag, a branch or a commit, and whether it is no older than
+`devcontainer--v1.0.0`, the first release that reads a profile, needs origin and
+is not a schema rule. `gd_kit.profile.model.SCHEMA_FIRST_RELEASE` holds that
+release for each schema version.
+
 ## Cross-field rules
 
 A field that depends on another is checked against it, and a problem in the
@@ -247,6 +307,9 @@ field it depends on does not hide a problem in this one.
 - `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the
   Mac's session that Claude signs in with.
 - `aws.output` is required exactly when `aws.profiles` is not empty.
+- `bundles` and `tool_ref` are each checked on their own and against no other
+  key. A rule that needs more than the file, such as whether a ref is on origin,
+  is not a rule of this page.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is

@@ -7,6 +7,8 @@ turns a valid profile into the text of the files a push writes. Standard library
 `loader` and `cli` touch the file system:
 
 - `model`: the frozen `Profile` and the values its fields take;
+- `bundles`: the vocabulary of bundles, the optional sets of tools a profile adds to the core of a
+  container;
 - `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a
   secret entry, what an error may say about text that looks like a credential, and the validator
   that collects every problem;

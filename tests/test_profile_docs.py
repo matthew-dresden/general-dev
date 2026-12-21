@@ -209,7 +209,8 @@ def test_the_page_names_each_bundle_with_the_commands_it_holds() -> None:
 
     for name, commands in vocabulary.BUNDLE_COMMANDS.items():
         (item,) = [block for block in blocks(section) if block.startswith(f"- `{name}`:")]
-        assert [command for command in commands if f"`{command}`" not in item] == [], name
+        said = item.split(":", 1)[1]
+        assert [command for command in commands if f"`{command}`" not in said] == [], name
 
 
 def test_the_page_lists_the_core_in_the_order_the_code_does() -> None:

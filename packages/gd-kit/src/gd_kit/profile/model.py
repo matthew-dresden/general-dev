@@ -189,7 +189,13 @@ class Opencode:
 
 @dataclass(frozen=True)
 class Profile:
-    """One container's whole configuration, by name."""
+    """One container's whole configuration, by name.
+
+    `bundles` is the bundles the container gets on top of its core, already resolved: the profile's
+    list in canonical order, the default when the file left the key out, and empty for the core
+    only. `tool_ref` is the git ref the container's tooling comes from, or None when the profile
+    names none.
+    """
 
     name: str
     schema: int
@@ -199,3 +205,5 @@ class Profile:
     aws: Aws
     claude: Claude
     opencode: Opencode
+    bundles: tuple[str, ...]
+    tool_ref: str | None

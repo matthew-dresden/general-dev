@@ -6,8 +6,11 @@ The push talks to two machines through two injected runners, and these are the d
 process, with a home folder, a `/etc` and a `PATH` inside the folder, so the scripts the push
 writes are the ones that run: a mode, an umask or a glob that a recorder would not notice is
 checked by the file system. Only `gh` is a stand-in, since signing in needs GitHub: it takes the
-token on stdin, learns whose it is from a table, and keeps `hosts.yml` in the shape `gh` does.
-Every call is recorded with its argv, its stdin, its stdout and its exit status.
+token on stdin, learns whose it is from a table, and keeps `hosts.yml` in the shape `gh` does. It
+signs out as `gh auth logout` does: unless `--no-revoke` is given the token is revoked on GitHub,
+which `FakeGitHub` records and `FakeMac.token_is_valid` reads, and either way the host's saved
+credentials leave `~/.git-credentials`. Every call is recorded with its argv, its stdin, its
+stdout and its exit status.
 
 `FakeMac` answers the four commands that run on the Mac: `git credential fill`, `gh auth token`,
 `security find-generic-password` and `aws configure export-credentials`. Each answer is a
@@ -53,18 +56,52 @@ EXPIRY = "2099-01-01T00:00:00+00:00"
 Edit = tuple[tuple[str, ...], object]
 
 _GH_STUB = '''#!@PYTHON@
-"""A stand-in for gh: sign in with a token on stdin, sign out, keep hosts.yml in gh's shape."""
+"""A stand-in for gh: sign in with a token on stdin, sign out, keep hosts.yml in gh's shape.
+
+A sign-out has the two effects of `gh auth logout` that a push has to live with. Unless it is given
+`--no-revoke` it revokes the token of the account on GitHub, which is the file GH_STUB_GITHUB names:
+a token the host handed to the container is the host's own token, so the host's stand-in reads the
+same file. Every sign-out, with the flag or without it, also removes the host's saved credentials
+from git's store, `~/.git-credentials`, as `git credential reject` does for the whole host. A flag
+named in GH_STUB_UNKNOWN_FLAGS is one this gh does not have, and gh answers it as cobra does.
+"""
 
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 
 os.umask(0o022)
-config = os.path.join(os.environ["HOME"], ".config", "gh")
+home = os.environ["HOME"]
+config = os.path.join(home, ".config", "gh")
 hosts = os.path.join(config, "hosts.yml")
 state = os.path.join(config, "stub-state.json")
+credentials = os.path.join(home, ".git-credentials")
+github = os.environ["GH_STUB_GITHUB"]
 with open(os.environ["GH_STUB_TOKENS"], encoding="utf-8") as handle:
     owners = json.load(handle)
+
+
+def revoked():
+    with open(github, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def revoke(token):
+    tokens = revoked()
+    if token not in tokens:
+        tokens.append(token)
+    with open(github, "w", encoding="utf-8") as handle:
+        json.dump(tokens, handle)
+
+
+def forget_credentials(host):
+    if not os.path.exists(credentials):
+        return
+    with open(credentials, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    with open(credentials, "w", encoding="utf-8") as handle:
+        handle.write("".join(line + "\\n" for line in lines if urlsplit(line).hostname != host))
 
 
 def load():
@@ -91,6 +128,9 @@ def save(data):
 
 
 args = sys.argv[1:]
+for unknown in filter(None, os.environ.get("GH_STUB_UNKNOWN_FLAGS", "").split(",")):
+    if unknown in args:
+        sys.exit("unknown flag: " + unknown + "\\n\\nUsage:  gh " + " ".join(args[:2]) + " [flags]")
 if args[:2] == ["auth", "login"]:
     if "--with-token" not in args or "--insecure-storage" not in args:
         sys.exit("gh stub: login needs --with-token and --insecure-storage")
@@ -99,6 +139,9 @@ if args[:2] == ["auth", "login"]:
     if user is None:
         print("error validating token", file=sys.stderr)
         sys.exit(1)
+    if token in revoked():
+        print("error validating token: HTTP 401: Bad credentials", file=sys.stderr)
+        sys.exit(1)
     data = load()
     data["users"][user] = token
     data["active"] = user
@@ -106,9 +149,12 @@ if args[:2] == ["auth", "login"]:
 elif args[:2] == ["auth", "logout"]:
     user = args[args.index("--user") + 1]
     data = load()
-    data["users"].pop(user, None)
+    token = data["users"].pop(user, None)
+    if token is not None and "--no-revoke" not in args:
+        revoke(token)
     data["active"] = next(reversed(list(data["users"])), None)
     save(data)
+    forget_credentials(args[args.index("--hostname") + 1])
 else:
     sys.exit("gh stub: unsupported command")
 '''
@@ -172,6 +218,26 @@ def profile_of(*edits: Edit, name: str = "demo") -> Profile:
     """The fixture profile with each edit made, parsed."""
     parsed: Profile = profile_module().parse_profile(changed(fixture_document(), *edits), name=name)
     return parsed
+
+
+class FakeGitHub:
+    """What github.com says about a token: valid until a sign-out revokes it.
+
+    The state is one file of the revoked tokens. The `gh` stand-in in the container writes it, and
+    `FakeMac.token_is_valid` reads it, so a token the Mac handed to the container is the Mac's own,
+    and a revocation in the container is seen on the Mac.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.write_text("[]", encoding="utf-8")
+
+    def revoked(self) -> frozenset[str]:
+        """Every token a sign-out revoked."""
+        return frozenset(json.loads(self.path.read_text(encoding="utf-8")))
+
+    def is_valid(self, token: str) -> bool:
+        return token not in self.revoked()
 
 
 @dataclass(frozen=True)
@@ -254,6 +320,10 @@ class FakeMac:
         }
         return subprocess.CompletedProcess(argv, 0, json.dumps(document) + "\n", "")
 
+    def token_is_valid(self, user: str, github: FakeGitHub) -> bool:
+        """True when the token this Mac holds for `user` is still valid on `github`."""
+        return github.is_valid(self.gh[user])
+
     def asked_of_git(self) -> list[str]:
         """The stdin of every `git credential fill`, in order."""
         return [
@@ -283,10 +353,13 @@ class FakeContainer:
     gh_tokens: Mapping[str, str] = field(default_factory=dict)
     environment: Mapping[str, str] = field(default_factory=dict)
     umask: str = "022"
+    gh_unknown_flags: tuple[str, ...] = ()
     calls: list[ContainerCall] = field(default_factory=list)
+    github: FakeGitHub = field(init=False)
 
     def __post_init__(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
+        self.github = FakeGitHub(self.root / "github-revoked.json")
         (self.root / "bin").mkdir(exist_ok=True)
         stub = self.root / "bin" / "gh"
         stub.write_text(_GH_STUB.replace("@PYTHON@", sys.executable), encoding="utf-8")
@@ -315,6 +388,8 @@ class FakeContainer:
             "PATH": os.pathsep.join([str(self.root / "bin"), *directories]),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GH_STUB_TOKENS": str(self.root / "gh-tokens.json"),
+            "GH_STUB_GITHUB": str(self.github.path),
+            "GH_STUB_UNKNOWN_FLAGS": ",".join(self.gh_unknown_flags),
             **self.environment,
         }
 
@@ -363,9 +438,16 @@ class FakeContainer:
 
 
 def a_mac(
-    *, keychain_project: str = PROJECT, with_any_service: str | None = None
+    *,
+    keychain_project: str = PROJECT,
+    with_any_service: str | None = None,
+    accounts: Sequence[str] = (),
 ) -> tuple[FakeMac, Mapping[str, str]]:
-    """A Mac that answers for the fixture profile, and the sentinels it answers with."""
+    """A Mac that answers for the fixture profile, and the sentinels it answers with.
+
+    `accounts` names GitHub accounts beyond the fixture's two, each answered for by git and by
+    `gh` under the keys `git-<account>` and `gh-<account>`.
+    """
     values = {
         "git-personal-user": sentinel("git-personal"),
         "git-work-user": sentinel("git-work"),
@@ -377,9 +459,13 @@ def a_mac(
         "aws-secret": sentinel("aws-secret"),
         "aws-session": sentinel("aws-session"),
     }
+    for account in accounts:
+        values[f"git-{account}"] = sentinel(f"git-{account}")
+        values[f"gh-{account}"] = sentinel(f"gh-{account}")
+    users = ["personal-user", "work-user", *accounts]
     mac = FakeMac(
-        git={"personal-user": values["git-personal-user"], "work-user": values["git-work-user"]},
-        gh={"personal-user": values["gh-personal-user"], "work-user": values["gh-work-user"]},
+        git={user: values[f"git-{user}"] for user in users},
+        gh={user: values[f"gh-{user}"] for user in users},
         keychain={
             f"devcontainer/{keychain_project}/EXAMPLE_API_TOKEN": values["keychain-token"],
             "example-service": values["keychain-zai"],
@@ -398,9 +484,9 @@ def a_container(
     umask: str = "022",
 ) -> FakeContainer:
     """A container that knows the tokens `a_mac` answers with, and runs under `umask`."""
+    prefix = "gh-"
     tokens = {
-        values["gh-personal-user"]: "personal-user",
-        values["gh-work-user"]: "work-user",
+        value: key.removeprefix(prefix) for key, value in values.items() if key.startswith(prefix)
     }
     toggles = (
         {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"} if environment is None else environment

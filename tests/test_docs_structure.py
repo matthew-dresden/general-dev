@@ -241,7 +241,7 @@ _MAKE_WORD = re.compile(r"\bmake\s+([a-z][a-z0-9-]*)(?![a-z0-9*-])")
 # honest its own way. The function words are what English puts after the verb whatever a
 # document says (the articles, the pronouns and the idiom "make sure"), so a parametrized case
 # shows the scanner leaves each alone and no document has to use it. The document words are the
-# ones this repository's own documents use ("make changes", "make impossible"), and each must
+# ones this repository's own documents use ("make changes", "make material"), and each must
 # still follow `make` in some tracked document, so a word cannot outlive the sentence that
 # needed it.
 _FUNCTION_WORDS = frozenset({"a", "an", "the", "this", "that", "it", "them", "sure"})
@@ -256,7 +256,6 @@ _DOCUMENT_WORDS = frozenset(
         "for",
         "directly",
         "material",
-        "impossible",
         "expands",
         "exits",
         "speculative",

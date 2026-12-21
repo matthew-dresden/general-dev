@@ -18,14 +18,14 @@ The invariants under test, per entry point:
 - `push-secrets.sh`'s gcp branch sits between the ssh and azure branches
   (both of which still exit first) and the EC2 branch (whose `SSM_PREFIX`
   dereference must never see a gcp run), publishes the shared transform's
-  output as `<prefix>-shell-env` and `<prefix>-profile-map` through
-  `--data-file`, never argv, decides create versus version-add from the
-  explicit `gcloud secrets describe` probe, and names `gcloud auth login`
-  on failure.
+  output as `<prefix>-shell-env` through `--data-file`, never argv,
+  decides create versus version-add from the explicit
+  `gcloud secrets describe` probe, and names `gcloud auth login` on
+  failure.
 - `container.sh` clears `DEVCONTAINER_SSM_PREFIX` for gcp where ssh and
   azure clear it, exports the gcp trio the build and the container read,
-  the build override's containerEnv patch branches on the resolved kind
-  without touching the ec2 patch's byte-identical text, and the staleness
+  the build hands the override command the resolved kind, the project and
+  the prefix (the patch itself is the override command's), and the staleness
   probe reads Secret Manager's `createTime` into the same comparison the
   other kinds have always run.
 - `postcreate-wrapper.sh` selects the Secret Manager bootstrap mode on
@@ -36,7 +36,7 @@ The invariants under test, per entry point:
 The behavioral run drives a stand-in resolver (answering `resolve-instance`,
 `gcp-project-id` and `gcp-secrets-prefix`) and a `gcloud` stub that records
 every argv and captures each `--data-file` body: the transform that lands
-in Secret Manager is compared against `write_config_payload`'s own render,
+in Secret Manager is compared against `write_shell_env_payload`'s own render,
 so the published bytes are pinned to the shared transform rather than to a
 copy of it.
 """
@@ -158,20 +158,19 @@ def test_push_secrets_gcp_branch_sits_between_azure_and_the_ec2_publish() -> Non
 def test_push_secrets_gcp_publish_is_file_only_probed_and_names_the_remedies() -> None:
     text = _push_secrets_text()
     gcp_fn = _sh_function_body("rd_publish_config_payload_to_secret_manager", text)
-    assert "write_config_payload" in gcp_fn, (
+    assert "write_shell_env_payload" in gcp_fn, (
         "the published payload must be the shared transform's output, not a second copy"
     )
     assert "gcp-secrets-prefix" in gcp_fn, "the prefix comes from the record's one reader"
     assert "gcp-project-id" in gcp_fn, "the project comes from the record's one reader"
     assert "make instance-deploy" in gcp_fn, "a missing record names the deploy that writes it"
     # The create-versus-version-add decision is an explicit probe, issued
-    # per secret inside one helper both publishes share -- one probe keyed
-    # on one payload's existence must never decide the other's.
+    # inside the one helper the publish goes through.
     assert 'gcloud secrets describe "$id"' in gcp_fn, (
-        "each publish probes its own secret's existence immediately before it"
+        "the publish probes the secret's existence immediately before it"
     )
-    assert gcp_fn.count("rd_gcp_put_secret ") >= 2 or gcp_fn.count("rd_gcp_put_secret\t") >= 2, (
-        "both payloads go through the same probe-then-publish helper"
+    assert gcp_fn.count('rd_gcp_put_secret "') == 1, (
+        "the one payload goes through the probe-then-publish helper"
     )
     assert "gcloud secrets create" in gcp_fn
     assert "gcloud secrets versions add" in gcp_fn
@@ -183,8 +182,7 @@ def test_push_secrets_gcp_publish_is_file_only_probed_and_names_the_remedies() -
         if "gcloud secrets" in line and "describe" not in line
     ]
     assert len(data_file_lines) == 2, (
-        f"one create plus one version add expected (the helper serves both "
-        f"payloads): {data_file_lines}"
+        f"one create plus one version add expected (the helper's two arms): {data_file_lines}"
     )
     for line in data_file_lines:
         assert "--data-file=" in line, (
@@ -295,10 +293,9 @@ _FIXTURE_ENV_TEXT = (
     "export LOCAL_DOCKER_CONTEXT='orbstack'\n"
     "export REMOTE_AWS_REGION='us-east-1'\n"
 )
-_FIXTURE_PROFILE_MAP = '{"profiles": [{"name": "dev", "region": "us-east-1"}]}\n'
 
 
-def _run_write_config_payload(tmp_path: Path) -> Path:
+def _run_write_shell_env_payload(tmp_path: Path) -> Path:
     """The shared transform's own render of the fixture sources, for comparison."""
     dest = tmp_path / "payload-reference"
     script = (
@@ -306,9 +303,8 @@ def _run_write_config_payload(tmp_path: Path) -> Path:
         f'source "{_RD_DIR}/lib.sh"\n'
         f'source "{_RD_DIR}/config-payload.sh"\n'
         f"SHELL_ENV_SOURCE={tmp_path / 'shell.env'}\n"
-        f"PROFILE_MAP_SOURCE={tmp_path / 'aws-profile-map.json'}\n"
         f"PROJECT_NAME={_DELIVERY_PROJECT}\n"
-        f"write_config_payload {dest}\n"
+        f"write_shell_env_payload {dest}\n"
     )
     assert _BASH_BIN is not None
     result = subprocess.run(
@@ -328,14 +324,13 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path
 
     With the stand-in resolver exporting KIND=gcp and answering the two
     record readers, and the gcloud stub recording every argv, the run must
-    reach its own success line, create both secrets under the resolved
-    prefix, carry each value in a `--data-file` (the argv log proves no
+    reach its own success line, create the secret under the resolved
+    prefix, carry the value in a `--data-file` (the argv log proves no
     value rides an argument), and store exactly the payload
-    `write_config_payload` renders from the same sources -- the
+    `write_shell_env_payload` renders from the same source -- the
     config-payload identity, at the gcp arm.
     """
     (tmp_path / "shell.env").write_text(_FIXTURE_ENV_TEXT, encoding="utf-8")
-    (tmp_path / "aws-profile-map.json").write_text(_FIXTURE_PROFILE_MAP, encoding="utf-8")
     gcloud_log = tmp_path / "gcloud-calls.log"
     gcloud_capture = tmp_path / "gcloud-captured"
     gcloud_capture.mkdir()
@@ -347,7 +342,6 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path
         PATH=f"{bin_dir}:{gcloud_bin}:{env.get('PATH', '')}",
         PROJECT_NAME=_DELIVERY_PROJECT,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
-        PROFILE_MAP_SOURCE=str(tmp_path / "aws-profile-map.json"),
         REPO_SHELL_ENV=str(tmp_path / "shell.env"),
         FAKE_GCLOUD_LOG=str(gcloud_log),
         FAKE_GCLOUD_CAPTURE=str(gcloud_capture),
@@ -381,21 +375,16 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path
 
     calls = gcloud_log.read_text(encoding="utf-8").splitlines()
     creates = [call for call in calls if " secrets create " in f" {call} "]
-    assert len(creates) == 2, f"one create per payload file expected; got {calls}"
+    assert len(creates) == 1, f"one create for the one payload file expected; got {calls}"
     for call in creates:
         assert f"--project {_RESOLVER_PROJECT}" in call
-        assert f"{_RESOLVER_PREFIX}-shell-env" in call or (
-            f"{_RESOLVER_PREFIX}-profile-map" in call
-        )
+        assert f"{_RESOLVER_PREFIX}-shell-env" in call
     for call in calls:
         assert "BEGIN" not in call and "export " not in call, f"no value may ride the argv: {call}"
 
-    reference = _run_write_config_payload(tmp_path)
+    reference = _run_write_shell_env_payload(tmp_path)
     stored = {path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())}
-    expected = {
-        (reference / "shell.env").read_text(encoding="utf-8"),
-        (reference / ".devcontainer" / "aws-profile-map.json").read_text(encoding="utf-8"),
-    }
+    expected = {(reference / "shell.env").read_text(encoding="utf-8")}
     assert stored == expected, (
         "Secret Manager must receive exactly the shared transform's output, "
         "not a private copy of the rules"
@@ -406,19 +395,16 @@ def test_push_secrets_gcp_delivery_publishes_the_shared_transform(tmp_path: Path
     assert "HTTP_PROXY" not in stored_env and "#" not in stored_env
 
 
-def test_push_secrets_gcp_delivery_probes_each_secret_and_mixes_create_with_add(
+def test_push_secrets_gcp_delivery_adds_a_version_to_a_secret_that_exists(
     tmp_path: Path,
 ) -> None:
-    """The partial-publish strand: one payload's existence never decides the
-    other's.
+    """The platform unit creates the secret empty, so the common publish finds it.
 
-    With the stub answering describe-absent for shell-env and
-    describe-present for profile-map, the run must create the first and
-    version-add the second -- two probes, one per publish, in publish
-    order -- and Secret Manager must end up holding both payloads' bytes.
+    With the stub answering describe-present for shell-env, the run must probe
+    once and version-add, never create -- and Secret Manager must end up
+    holding the payload's bytes.
     """
     (tmp_path / "shell.env").write_text(_FIXTURE_ENV_TEXT, encoding="utf-8")
-    (tmp_path / "aws-profile-map.json").write_text(_FIXTURE_PROFILE_MAP, encoding="utf-8")
     gcloud_log = tmp_path / "gcloud-calls.log"
     gcloud_capture = tmp_path / "gcloud-captured"
     gcloud_capture.mkdir()
@@ -430,11 +416,10 @@ def test_push_secrets_gcp_delivery_probes_each_secret_and_mixes_create_with_add(
         PATH=f"{bin_dir}:{gcloud_bin}:{env.get('PATH', '')}",
         PROJECT_NAME=_DELIVERY_PROJECT,
         SHELL_ENV_SOURCE=str(tmp_path / "shell.env"),
-        PROFILE_MAP_SOURCE=str(tmp_path / "aws-profile-map.json"),
         REPO_SHELL_ENV=str(tmp_path / "shell.env"),
         FAKE_GCLOUD_LOG=str(gcloud_log),
         FAKE_GCLOUD_CAPTURE=str(gcloud_capture),
-        FAKE_GCLOUD_PRESENT=f"{_RESOLVER_PREFIX}-profile-map",
+        FAKE_GCLOUD_PRESENT=f"{_RESOLVER_PREFIX}-shell-env",
         CONTAINER_WORKSPACES_ROOT="/workspaces",
     )
     for var in (
@@ -462,33 +447,23 @@ def test_push_secrets_gcp_delivery_probes_each_secret_and_mixes_create_with_add(
     assert "Secrets published to Secret Manager" in result.stdout
 
     calls = gcloud_log.read_text(encoding="utf-8").splitlines()
-    # Four gcloud calls, in order: probe shell-env, create it, probe
-    # profile-map, add a version to it.
-    assert len(calls) == 4
+    # Two gcloud calls, in order: probe shell-env, add a version to it.
+    assert len(calls) == 2, f"one probe and one version add expected; got {calls}"
     assert calls[0] == (
         f"secrets describe {_RESOLVER_PREFIX}-shell-env --project {_RESOLVER_PROJECT}"
     )
     assert calls[1].startswith(
-        f"secrets create {_RESOLVER_PREFIX}-shell-env --project {_RESOLVER_PROJECT} --data-file="
-    )
-    assert calls[2] == (
-        f"secrets describe {_RESOLVER_PREFIX}-profile-map --project {_RESOLVER_PROJECT}"
-    )
-    assert calls[3].startswith(
-        f"secrets versions add {_RESOLVER_PREFIX}-profile-map "
+        f"secrets versions add {_RESOLVER_PREFIX}-shell-env "
         f"--project {_RESOLVER_PROJECT} --data-file="
     )
-    assert not any("secrets create" in call and "profile-map" in call for call in calls), (
+    assert not any("secrets create" in call for call in calls), (
         "the present secret must never take the create path"
     )
 
-    reference = _run_write_config_payload(tmp_path)
+    reference = _run_write_shell_env_payload(tmp_path)
     stored = {path.read_text(encoding="utf-8") for path in sorted(gcloud_capture.iterdir())}
-    expected = {
-        (reference / "shell.env").read_text(encoding="utf-8"),
-        (reference / ".devcontainer" / "aws-profile-map.json").read_text(encoding="utf-8"),
-    }
-    assert stored == expected, "both publishes land their full payloads, whatever path each took"
+    expected = {(reference / "shell.env").read_text(encoding="utf-8")}
+    assert stored == expected, "the version add lands the full payload"
 
 
 # ---------------------------------------------------------------------------
@@ -525,31 +500,20 @@ def test_container_prelude_clears_the_prefix_and_sets_the_gcp_trio() -> None:
     assert "export DEVCONTAINER_SSM_PREFIX" in dispatch[ec2_arm_at:]
 
 
-def test_container_build_override_branches_the_container_env_patch_for_gcp() -> None:
-    """The ec2 patch text survives byte-identically; gcp injects its own trio."""
-    text = _container_text()
-    build_arm = text[text.index("rdc_build_remote() {") :]
-    # `env_patch` is a double-quoted assignment, so each jq variable is written with an
-    # escaped dollar (a single-quoted `$` is what shellcheck refuses). The jq text the
-    # build runs is the source with the escapes undone, and that is what is pinned.
-    patch_text = build_arm.replace("\\$", "$")
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in patch_text, (
-        "the ec2 injection must keep its exact form; the merge, not a replace, is pinned"
-    )
-    assert (
-        ".containerEnv = ((.containerEnv // {}) + {DEVCONTAINER_ENGINE_KIND: $enginetype, "
-        "DEVCONTAINER_GCP_PROJECT: $gcpproject, DEVCONTAINER_SECRETS_PREFIX: $secretsprefix})"
-        in patch_text
-    ), "the gcp arm injects the kind, the project and the prefix, which the postCreate reads"
-    assert "'\"${env_patch}\"'".replace("\\", "") in build_arm, (
-        "one patch expression is selected by the resolved kind and interpolated into "
-        "the one jq program, never a second program per kind"
-    )
-    assert '--arg gcpproject "${DEVCONTAINER_GCP_PROJECT:-}"' in build_arm
-    assert '--arg secretsprefix "${DEVCONTAINER_SECRETS_PREFIX:-}"' in build_arm
-    assert "make instance-deploy" in build_arm, (
-        "an unresolved trio must fail the build with the deploy that writes the record"
-    )
+def test_container_build_override_hands_the_gcp_trio_to_the_override_command() -> None:
+    """The resolved kind picks what the override command is told; the patch is the command's.
+
+    What the gcp patch contains, and that a missing project or prefix is refused naming the deploy
+    that writes the record, are `tests/test_override_config.py`'s cases. Here the build is pinned
+    to hand it the engine's kind, the project and the prefix the dispatch prelude resolved.
+    """
+    body = _sh_function_body("rdc_write_override_config", _container_text())
+    gcp_arm = body[body.index("gcp)") : body.index("esac")]
+    assert '"DEVCONTAINER_GCP_PROJECT=${DEVCONTAINER_GCP_PROJECT:-}"' in gcp_arm
+    assert '"DEVCONTAINER_SECRETS_PREFIX=${DEVCONTAINER_SECRETS_PREFIX:-}"' in gcp_arm
+    assert "SSM_PREFIX" not in gcp_arm, "no ec2 value is handed to a gcp engine's build"
+    assert '"ENGINE_KIND=${kind}"' in body
+    assert "profile-override" in body, "the patch is made by the one override command"
 
 
 def test_container_staleness_probe_reads_the_create_time_into_the_shared_comparison() -> None:
@@ -567,7 +531,10 @@ def test_container_staleness_probe_reads_the_create_time_into_the_shared_compari
         "the one python3 heredoc serves every kind; a second copy would drift"
     )
     assert "published >= local_mtime" in body
-    assert 'PROJECT_NAME="$PROJECT_NAME" "${RD_DIR}/push-secrets.sh"' in body
+    assert '"${RD_DIR}/push-secrets.sh"' in body
+    assert "PROJECT_NAME=" not in body, (
+        "the publish pins the project name itself (rd_set_project_name), so it is not passed"
+    )
     assert "Secret Manager" in body, "the store's name in the verdict line follows the kind"
 
 
@@ -626,11 +593,6 @@ def test_postcreate_gcp_bootstrap_pulls_through_the_metadata_server() -> None:
         '"${DEVCONTAINER_SECRETS_PREFIX}-shell-env" "${SHELL_ENV}"'
     )
     assert shell_env_fetch in bootstrap_body
-    profile_map_fetch = (
-        'fetch_secret_manager_secret "${token}" '
-        '"${DEVCONTAINER_SECRETS_PREFIX}-profile-map" "${PROFILE_MAP}"'
-    )
-    assert profile_map_fetch in bootstrap_body
     assert 'umask "${DEVCONTAINER_SECRET_UMASK}"' in bootstrap_body
     assert "DEVCONTAINER_GCP_PROJECT is not set" in bootstrap_body, (
         "a missing project fails with the variable that must carry it"

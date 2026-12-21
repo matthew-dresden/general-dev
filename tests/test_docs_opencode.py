@@ -38,7 +38,8 @@ _EXCLUSIONS_HEADING = "### The exclusions"
 # both, in interpolation form, the only form the committed config may carry.
 _PROVIDER_KEYS = ("ZAI_API_KEY", "OPENROUTER_API_KEY")
 
-# The two provider toggles `devcontainer.json`'s containerEnv block reads.
+# The two provider toggles the profile sets, through the override a build lays over
+# `devcontainer.json`.
 _PROVIDER_TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
 
 # The statement the MCP section must carry verbatim (normalized whitespace):
@@ -129,17 +130,23 @@ def test_stripe_and_image_gen_are_named_as_exclusions() -> None:
 
 
 def test_the_toggle_variable_names_are_documented() -> None:
-    """Both provider toggle names appear in the doc, the names the containerEnv
-    block reads from the host shell."""
+    """Both provider toggle names appear in the doc, and where they come from is said.
+
+    The profile sets them through the override `make build PROFILE=<name>` lays over
+    `devcontainer.json`, which carries no default, so a container built any other way refuses to
+    provision. The doc names that command, and no longer the host shell or a colon-form default.
+    """
     text = _doc_text()
     for toggle in _PROVIDER_TOGGLES:
         assert toggle in text, (
             f"{_DOC_RELATIVE_PATH} does not document the toggle {toggle!r}; the reader "
             "could not disable or enable a provider by name"
         )
-    assert "${localEnv:" in text, (
-        f"{_DOC_RELATIVE_PATH} does not carry the colon-form localEnv note that explains "
-        "how devcontainer.json defaults both toggles to on"
+    assert "make build PROFILE=<name>" in collapse(text), (
+        f"{_DOC_RELATIVE_PATH} does not name the command that sets the toggles"
+    )
+    assert "${localEnv:" not in text and "host shell" not in text, (
+        f"{_DOC_RELATIVE_PATH} still says the toggles are read from the host shell"
     )
 
 

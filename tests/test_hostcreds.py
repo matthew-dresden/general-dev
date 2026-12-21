@@ -1,6 +1,5 @@
 """Tests for devcontainer_config.hostcreds: the host-side credential mechanism's
-core (manifest loading, the three resolvers, the startup block and the
-per-credential fragments).
+core (the two resolvers, the startup block and the per-credential fragments).
 
 The `devcontainer_config` import is deferred into function bodies (via
 `_import_hostcreds`) instead of done once at module scope, for the same
@@ -78,6 +77,10 @@ if TYPE_CHECKING:
 # narrowed matrix.
 E2E_SHELLS: tuple[str, ...] = ("bash", "zsh")
 
+# The profile every fragment here is rendered for: the one the expiry notice's
+# `make push-creds` command names.
+_PROFILE = "example-profile"
+
 
 def _import_hostcreds() -> ModuleType:
     """Import devcontainer_config.hostcreds from inside a function body.
@@ -90,20 +93,6 @@ def _import_hostcreds() -> ModuleType:
 def _seeded_value(prefix: str = "value") -> str:
     """A generated placeholder value, unique per call, never a real credential."""
     return f"{prefix}-{uuid.uuid4().hex}"
-
-
-def _write_manifest(root: Path, filename: str, text: str) -> Path:
-    """Write `text` as `root`'s .devcontainer/<filename> and return its path.
-
-    Creates the .devcontainer directory when absent, mirroring the layout
-    load_manifest reads, so a test's tmp_path stands in for a checkout
-    root without any further setup.
-    """
-    directory = root / ".devcontainer"
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / filename
-    path.write_text(text, encoding="utf-8")
-    return path
 
 
 def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
@@ -161,7 +150,6 @@ def _resolved(
     labels: dict[str, str],
     value: str,
     *,
-    username: str | None = None,
     expires_at: str | None = None,
 ) -> ResolvedCredential:
     """A ResolvedCredential built from parts, for the renderer tests.
@@ -171,7 +159,7 @@ def _resolved(
     """
     spec: CredentialSpec = hc.CredentialSpec(name=name, source=source, labels=labels)
     credential: ResolvedCredential = hc.ResolvedCredential(
-        spec=spec, value=value, username=username, expires_at=expires_at
+        spec=spec, value=value, expires_at=expires_at
     )
     return credential
 
@@ -202,7 +190,7 @@ def test_subprocess_runner_feeds_stdin_to_a_real_child_and_captures_stdout() -> 
 def test_subprocess_runner_forwards_env_to_a_real_child() -> None:
     """The env half of the seam, proven against a real child the way the
     stdin half above is: a resolver that must constrain a child's
-    environment (resolve_git's GIT_TERMINAL_PROMPT=0) only works if the
+    environment only works if the
     production runner actually delivers the mapping to the subprocess.
     """
     hc = _import_hostcreds()
@@ -219,405 +207,17 @@ def test_subprocess_runner_forwards_env_to_a_real_child() -> None:
 
 
 # ---------------------------------------------------------------------------
-# load_manifest: the valid paths
-# ---------------------------------------------------------------------------
-
-
-def test_load_manifest_returns_all_three_sources_in_file_order(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps(
-            {
-                "GITHUB_TOKEN": {"source": "keychain"},
-                "GH_PAT": {
-                    "source": "keychain",
-                    "service": "gh.example/service",
-                    "account": "alice",
-                },
-                "CHARTS_PASSWORD": {"source": "git", "host": "charts.example.com"},
-                "AWS_SANDBOX": {"source": "aws-export", "profile": "sandbox"},
-                "AWS_DEFAULT": {"source": "aws-export"},
-            }
-        ),
-    )
-
-    specs = hc.load_manifest(tmp_path)
-
-    assert [spec.name for spec in specs] == [
-        "GITHUB_TOKEN",
-        "GH_PAT",
-        "CHARTS_PASSWORD",
-        "AWS_SANDBOX",
-        "AWS_DEFAULT",
-    ]
-    # The default keychain service derives from the root parameter's
-    # basename and the credential name -- not from any git subprocess.
-    assert dict(specs[0].labels) == {"service": f"devcontainer/{tmp_path.name}/GITHUB_TOKEN"}
-    assert dict(specs[1].labels) == {
-        "service": "gh.example/service",
-        "account": "alice",
-    }
-    assert dict(specs[2].labels) == {"host": "charts.example.com"}
-    assert dict(specs[3].labels) == {"profile": "sandbox"}
-    assert dict(specs[4].labels) == {"profile": hc.DEFAULT_AWS_PROFILE}
-
-
-def test_load_manifest_accepts_an_empty_mapping(tmp_path: Path) -> None:
-    """An empty manifest is the explicit 'no host credentials' statement.
-
-    Distinct from the file being absent (an error): an operator who
-    commits an empty map has said this checkout pushes nothing, and
-    push-creds should proceed with nothing to resolve rather than fail.
-    """
-    hc = _import_hostcreds()
-    _write_manifest(tmp_path, hc.MANIFEST_FILENAME, "{}")
-
-    assert hc.load_manifest(tmp_path) == ()
-
-
-def test_manifest_path_places_the_manifest_under_devcontainer(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    assert hc.manifest_path(tmp_path) == tmp_path / ".devcontainer" / hc.MANIFEST_FILENAME
-
-
-# ---------------------------------------------------------------------------
-# load_manifest: every validation failure mode
-# ---------------------------------------------------------------------------
-
-
-def test_load_manifest_missing_file_names_the_path_and_the_example(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert str(tmp_path / ".devcontainer" / "hostcreds.map.json") in message
-    assert hc.MANIFEST_EXAMPLE_FILENAME in message
-
-
-@pytest.mark.parametrize("text", ["{", "not json at all", '["unclosed"'])
-def test_load_manifest_unparseable_json_is_a_manifest_error(tmp_path: Path, text: str) -> None:
-    hc = _import_hostcreds()
-    path = _write_manifest(tmp_path, hc.MANIFEST_FILENAME, text)
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    assert str(path) in str(excinfo.value)
-
-
-@pytest.mark.parametrize("text", ['["an", "array"]', '"a bare string"', "42", "null"])
-def test_load_manifest_non_object_top_level_is_a_manifest_error(tmp_path: Path, text: str) -> None:
-    hc = _import_hostcreds()
-    path = _write_manifest(tmp_path, hc.MANIFEST_FILENAME, text)
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "not a JSON object" in message
-    assert str(path) in message
-
-
-@pytest.mark.skipif(
-    os.geteuid() == 0,
-    reason="root reads files regardless of their permission bits, so a "
-    "chmod-0o000 manifest is not actually unreadable and the precondition "
-    "cannot be arranged under root",
-)
-def test_load_manifest_unreadable_file_is_a_manifest_error(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    path = _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"TOKEN": {"source": "keychain"}}),
-    )
-    path.chmod(0o000)
-
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert str(path) in message
-    assert "cannot read" in message
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["github-token", "1TOKEN", "lower_case", "WITH SPACE", "A/B", ""],
-    ids=["hyphen", "leading-digit", "lowercase", "space", "slash", "empty"],
-)
-def test_load_manifest_rejects_invalid_names(tmp_path: Path, name: str) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(tmp_path, hc.MANIFEST_FILENAME, json.dumps({name: {"source": "keychain"}}))
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    # The entry is named by position and by its repr, so even the empty
-    # name is identifiable in the message.
-    assert "entry 1" in message
-    assert repr(name) in message
-
-
-@pytest.mark.parametrize(
-    "name",
-    [
-        "PATH",
-        "LD_PRELOAD",
-        "DYLD_INSERT_LIBRARIES",
-        "AWS_ACCESS_KEY_ID",
-        "AWS_SECRET_ACCESS_KEY",
-        "AWS_SESSION_TOKEN",
-    ],
-    ids=["path", "ld-preload", "dyld-insert", "aws-key-id", "aws-secret", "aws-token"],
-)
-def test_load_manifest_rejects_reserved_names(tmp_path: Path, name: str) -> None:
-    """A name that is a reserved shell/loader variable or one of the AWS
-    variables the mechanism exports itself is rejected for every source:
-    the collision is in the name, not the source, and a keychain entry
-    named AWS_SECRET_ACCESS_KEY would otherwise silently shadow the value
-    parsed out of the aws CLI's document at shell startup.
-    """
-    hc = _import_hostcreds()
-    _write_manifest(tmp_path, hc.MANIFEST_FILENAME, json.dumps({name: {"source": "keychain"}}))
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert name in message
-    assert "reserved" in message
-
-
-def test_load_manifest_reports_a_reserved_name_alongside_another_problem(tmp_path: Path) -> None:
-    """The reserved-name check feeds the same all-problems-at-once
-    collection as every other validation: one push-creds run names the
-    reserved entry and the unrelated mistake together.
-    """
-    hc = _import_hostcreds()
-    path = _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"PATH": {"source": "keychain"}, "FIRST": {"source": "vault"}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "2 problem" in message
-    assert "PATH" in message
-    assert "FIRST" in message
-    assert str(path) in message
-
-
-def test_load_manifest_rejects_an_unknown_source(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"VAULT_TOKEN": {"source": "vault"}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "VAULT_TOKEN" in message
-    assert "vault" in message
-    for source in (hc.SOURCE_KEYCHAIN, hc.SOURCE_GIT, hc.SOURCE_AWS_EXPORT):
-        assert source in message
-
-
-def test_load_manifest_rejects_a_missing_source_key(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"NO_SOURCE": {"host": "example.com"}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "NO_SOURCE" in message
-    assert "source" in message
-
-
-def test_load_manifest_rejects_a_non_object_entry(tmp_path: Path) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"BARE_ENTRY": "keychain"}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    assert "BARE_ENTRY" in str(excinfo.value)
-
-
-@pytest.mark.parametrize(
-    "entry",
-    [
-        {},
-        {"service": "devcontainer/x/Y"},
-        {"profile": "sandbox"},
-    ],
-    ids=["no-labels", "wrong-label", "another-sources-label"],
-)
-def test_load_manifest_rejects_a_git_entry_without_a_host(
-    tmp_path: Path, entry: dict[str, str]
-) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"CHARTS_PASSWORD": {"source": "git", **entry}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    assert "CHARTS_PASSWORD" in str(excinfo.value)
-    assert "host" in str(excinfo.value)
-
-
-@pytest.mark.parametrize(
-    "host",
-    ["https://example.com", "example.com/path", "user@example.com", "example.com:22", "", "e x"],
-    ids=["scheme", "path", "user-part", "port", "empty", "space"],
-)
-def test_load_manifest_rejects_a_host_that_is_not_a_bare_hostname(
-    tmp_path: Path, host: str
-) -> None:
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"CHARTS_PASSWORD": {"source": "git", "host": host}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    assert "CHARTS_PASSWORD" in str(excinfo.value)
-
-
-@pytest.mark.parametrize(
-    ("source", "entry", "typo"),
-    [
-        ("keychain", {"source": "keychain", "servcie": "typo"}, "servcie"),
-        ("git", {"source": "git", "host": "example.com", "account": "alice"}, "account"),
-        ("aws-export", {"source": "aws-export", "profile": "p", "service": "s"}, "service"),
-    ],
-    ids=["keychain-typo", "git-foreign-label", "aws-export-foreign-label"],
-)
-def test_load_manifest_rejects_unknown_label_keys(
-    tmp_path: Path, source: str, entry: dict[str, str], typo: str
-) -> None:
-    """An unknown label key is an error, not a warning: a 'servcie' typo would
-    otherwise silently mean the default service is used and the wrong
-    keychain item read.
-    """
-    hc = _import_hostcreds()
-    _write_manifest(tmp_path, hc.MANIFEST_FILENAME, json.dumps({"TOKEN": entry}))
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "TOKEN" in message
-    assert typo in message
-    assert source in message
-
-
-@pytest.mark.parametrize("service", [42, ""], ids=["non-string", "empty-string"])
-def test_load_manifest_rejects_an_invalid_label_value(tmp_path: Path, service: object) -> None:
-    """A label that is not a non-empty string is rejected: an empty 'service'
-    would otherwise reach `security -s ''` and match a different keychain
-    item than the one the operator named.
-    """
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"TOKEN": {"source": "keychain", "service": service}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    assert "TOKEN" in str(excinfo.value)
-    assert "service" in str(excinfo.value)
-
-
-@pytest.mark.parametrize(
-    "service",
-    ["devcontainer/x/y\nnewline", "devcontainer/x/y'quote"],
-    ids=["newline", "single-quote"],
-)
-def test_load_manifest_rejects_label_values_with_unsafe_characters(
-    tmp_path: Path, service: str
-) -> None:
-    """Labels reach shell text and argv: a newline in a label could escape
-    the fragment comment line it is written onto (the rest of the line
-    would then run as shell), and a quote would end the quoting around
-    the label in the rendered text.
-    """
-    hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"TOKEN": {"source": "keychain", "service": service}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "TOKEN" in message
-    assert "service" in message
-
-
-@pytest.mark.parametrize("label", ["service", "account"])
-@pytest.mark.parametrize(
-    "character", ["\x00", "\t", "\x1b", "\x85", "\u2028", "\u2029", "\u200b", "\xa0"], ids=repr
-)
-def test_load_manifest_rejects_a_label_with_a_character_that_does_not_print(
-    tmp_path: Path, label: str, character: str
-) -> None:
-    """The rule for a label is shared with the profile, so the manifest refuses the same."""
-    hc = _import_hostcreds()
-    value = f"devcontainer/x{character}y"
-    _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps({"TOKEN": {"source": "keychain", label: value}}),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "TOKEN" in message
-    assert label in message
-    assert value not in message
-
-
-def test_load_manifest_reports_every_problem_in_one_error(tmp_path: Path) -> None:
-    """Fail fast and completely: three broken entries surface in one
-    ManifestError, not three push-creds runs.
-    """
-    hc = _import_hostcreds()
-    path = _write_manifest(
-        tmp_path,
-        hc.MANIFEST_FILENAME,
-        json.dumps(
-            {
-                "FIRST": {"source": "vault"},
-                "SECOND": {"source": "git"},
-                "third-lowercase": {"source": "keychain"},
-            }
-        ),
-    )
-    with pytest.raises(hc.ManifestError) as excinfo:
-        hc.load_manifest(tmp_path)
-    message = str(excinfo.value)
-    assert "3 problem" in message
-    assert "FIRST" in message
-    assert "SECOND" in message
-    assert "third-lowercase" in message
-    assert str(path) in message
-
-
-# ---------------------------------------------------------------------------
 # The resolvers: successes, with exact argv shape
 # ---------------------------------------------------------------------------
 
 
-def test_resolve_keychain_argv_carries_labels_only(tmp_path: Path) -> None:
+def test_resolve_keychain_argv_carries_labels_only() -> None:
     hc = _import_hostcreds()
-    _write_manifest(
-        tmp_path, hc.MANIFEST_FILENAME, json.dumps({"GITHUB_TOKEN": {"source": "keychain"}})
+    spec = hc.CredentialSpec(
+        name="GITHUB_TOKEN",
+        source=hc.SOURCE_KEYCHAIN,
+        labels={"service": "devcontainer/demo/GITHUB_TOKEN"},
     )
-    spec = hc.load_manifest(tmp_path)[0]
     runner = _FakeRunner()
     password = _seeded_value("kc-password")
     runner.queue(_ok(f"{password}\n"))
@@ -625,7 +225,6 @@ def test_resolve_keychain_argv_carries_labels_only(tmp_path: Path) -> None:
     credential = hc.resolve(spec, runner)
 
     assert credential.value == password
-    assert credential.username is None
     assert credential.expires_at is None
     (argv, stdin) = runner.calls[0]
     # The exact production argv: labels only, value never present, and
@@ -636,7 +235,7 @@ def test_resolve_keychain_argv_carries_labels_only(tmp_path: Path) -> None:
         "find-generic-password",
         "-w",
         "-s",
-        f"devcontainer/{tmp_path.name}/GITHUB_TOKEN",
+        "devcontainer/demo/GITHUB_TOKEN",
     )
     assert stdin is None
 
@@ -666,7 +265,7 @@ def test_resolve_keychain_appends_account_only_when_set() -> None:
 
 
 def test_resolve_keychain_without_a_service_label_fails_fast() -> None:
-    """load_manifest applies the default, so a spec missing the label was
+    """specs_from_profile applies the default, so a spec missing the label was
     built by hand; the named failure beats a KeyError.
     """
     hc = _import_hostcreds()
@@ -675,55 +274,6 @@ def test_resolve_keychain_without_a_service_label_fails_fast() -> None:
         hc.resolve_keychain(spec, _FakeRunner())
     assert "X" in str(excinfo.value)
     assert "service" in str(excinfo.value)
-
-
-def test_resolve_git_feeds_the_host_on_stdin_not_argv() -> None:
-    hc = _import_hostcreds()
-    spec = hc.CredentialSpec(
-        name="CHARTS_PASSWORD", source=hc.SOURCE_GIT, labels={"host": "charts.example.com"}
-    )
-    runner = _FakeRunner()
-    password = _seeded_value("git-password")
-    username = _seeded_value("git-user")
-    runner.queue(
-        _ok(
-            f"protocol=https\nhost=charts.example.com\nusername={username}\npassword={password}\n\n"
-        )
-    )
-
-    credential = hc.resolve_git(spec, runner)
-
-    assert credential.value == password
-    assert credential.username == username
-    assert credential.expires_at is None
-    (argv, stdin) = runner.calls[0]
-    assert argv == ("git", "credential", "fill")
-    assert stdin == "protocol=https\nhost=charts.example.com\n\n"
-    # The host never reaches the process table.
-    assert "charts.example.com" not in " ".join(argv)
-    # The child runs with GIT_TERMINAL_PROMPT forced to 0, merged over the
-    # inherited environment: a tty-less host with no stored credential must
-    # fail fast instead of blocking forever on a prompt no one can answer.
-    env = runner.envs[0]
-    assert env is not None
-    assert env["GIT_TERMINAL_PROMPT"] == "0"
-    # Merged over os.environ, not a bare one-variable map: the child keeps
-    # the host's environment so the credential-helper chain still resolves.
-    assert env.get("PATH") == os.environ.get("PATH")
-
-
-def test_resolve_git_without_a_username_line_returns_none() -> None:
-    hc = _import_hostcreds()
-    spec = hc.CredentialSpec(
-        name="CHARTS_PASSWORD", source=hc.SOURCE_GIT, labels={"host": "charts.example.com"}
-    )
-    runner = _FakeRunner()
-    runner.queue(_ok("protocol=https\nhost=charts.example.com\npassword=pw\n\n"))
-
-    credential = hc.resolve_git(spec, runner)
-
-    assert credential.value == "pw"
-    assert credential.username is None
 
 
 def test_resolve_aws_export_argv_carries_only_the_profile() -> None:
@@ -743,7 +293,6 @@ def test_resolve_aws_export_argv_carries_only_the_profile() -> None:
     credential = hc.resolve_aws_export(spec, runner)
 
     assert credential.value == json.dumps(document)
-    assert credential.username is None
     assert credential.expires_at == "2030-06-01T12:00:00+00:00"
     (argv, stdin) = runner.calls[0]
     assert argv == ("aws", "configure", "export-credentials", "--profile", "sandbox")
@@ -795,10 +344,9 @@ def test_resolve_keeps_exactly_one_trailing_newline_in_the_value() -> None:
     ("spec_labels", "source", "stderr"),
     [
         ({"service": "devcontainer/x/GITHUB_TOKEN"}, "keychain", "could not be found"),
-        ({"host": "charts.example.com"}, "git", "fatal: could not read Username"),
         ({"profile": "default"}, "aws-export", "Unable to locate credentials"),
     ],
-    ids=["keychain", "git", "aws-export"],
+    ids=["keychain", "aws-export"],
 )
 def test_resolve_nonzero_exit_quotes_stderr_never_stdout(
     tmp_path: Path, spec_labels: dict[str, str], source: str, stderr: str
@@ -819,13 +367,12 @@ def test_resolve_nonzero_exit_quotes_stderr_never_stdout(
 
 @pytest.mark.parametrize(
     ("source", "binary"),
-    [("keychain", "security"), ("git", "git"), ("aws-export", "aws")],
+    [("keychain", "security"), ("aws-export", "aws")],
 )
 def test_resolve_missing_binary_names_the_binary(source: str, binary: str) -> None:
     hc = _import_hostcreds()
     labels: dict[str, str] = {
         "keychain": {"service": "s"},
-        "git": {"host": "example.com"},
         "aws-export": {"profile": "default"},
     }[source]
     spec = hc.CredentialSpec(name="THE_NAME", source=source, labels=labels)
@@ -847,60 +394,6 @@ def test_resolve_keychain_empty_value_raises() -> None:
         hc.resolve_keychain(spec, runner)
     assert "EMPTY_TOKEN" in str(excinfo.value)
     assert "empty" in str(excinfo.value)
-
-
-def test_resolve_git_answer_without_a_password_line_raises() -> None:
-    hc = _import_hostcreds()
-    spec = hc.CredentialSpec(
-        name="CHARTS_PASSWORD", source=hc.SOURCE_GIT, labels={"host": "charts.example.com"}
-    )
-    runner = _FakeRunner()
-    runner.queue(_ok("protocol=https\nhost=charts.example.com\nusername=u\n\n"))
-
-    with pytest.raises(hc.ResolutionError) as excinfo:
-        hc.resolve_git(spec, runner)
-    message = str(excinfo.value)
-    assert "CHARTS_PASSWORD" in message
-    assert "password" in message
-
-
-def test_resolve_git_answer_with_an_empty_password_line_raises() -> None:
-    """An empty 'password=' line is no password, not a resolution: the same
-    failure as an absent line, so an empty value can never be stored as
-    if it were the credential.
-    """
-    hc = _import_hostcreds()
-    spec = hc.CredentialSpec(
-        name="CHARTS_PASSWORD", source=hc.SOURCE_GIT, labels={"host": "charts.example.com"}
-    )
-    runner = _FakeRunner()
-    runner.queue(_ok("protocol=https\nhost=charts.example.com\npassword=\n\n"))
-
-    with pytest.raises(hc.ResolutionError) as excinfo:
-        hc.resolve_git(spec, runner)
-    message = str(excinfo.value)
-    assert "CHARTS_PASSWORD" in message
-    assert "password" in message
-
-
-def test_resolve_git_answer_with_a_line_without_an_equals_sign_raises() -> None:
-    """git's fill protocol is key=value lines up to the blank terminator; a
-    stray line before it is malformed output, not a line to skip --
-    silently skipping one would truncate a password containing raw
-    newlines into a plausible but wrong value.
-    """
-    hc = _import_hostcreds()
-    spec = hc.CredentialSpec(
-        name="CHARTS_PASSWORD", source=hc.SOURCE_GIT, labels={"host": "charts.example.com"}
-    )
-    runner = _FakeRunner()
-    runner.queue(_ok("protocol=https\nhost=charts.example.com\na stray line\npassword=pw\n\n"))
-
-    with pytest.raises(hc.ResolutionError) as excinfo:
-        hc.resolve_git(spec, runner)
-    message = str(excinfo.value)
-    assert "CHARTS_PASSWORD" in message
-    assert "git credential fill" in message
 
 
 def test_resolve_aws_export_empty_output_raises() -> None:
@@ -958,7 +451,7 @@ def test_resolve_with_an_unknown_source_fails_fast() -> None:
         hc.resolve(spec, _FakeRunner())
     message = str(excinfo.value)
     assert "vault" in message
-    for source in (hc.SOURCE_KEYCHAIN, hc.SOURCE_GIT, hc.SOURCE_AWS_EXPORT):
+    for source in (hc.SOURCE_KEYCHAIN, hc.SOURCE_AWS_EXPORT):
         assert source in message
 
 
@@ -975,7 +468,6 @@ def test_fragment_starts_with_the_fragment_marker() -> None:
     hc = _import_hostcreds()
     for credential in (
         _keychain_credential(hc, "GITHUB_TOKEN", "v"),
-        _resolved(hc, "CHARTS", hc.SOURCE_GIT, {"host": "charts.example.com"}, "pw"),
         _resolved(
             hc,
             "AWS_SESSION",
@@ -984,7 +476,7 @@ def test_fragment_starts_with_the_fragment_marker() -> None:
             json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}),
         ),
     ):
-        fragment = hc.render_env_fragment(credential)
+        fragment = hc.render_env_fragment(credential, _PROFILE)
         assert fragment.splitlines()[0] == hc.FRAGMENT_MARKER
         assert fragment.endswith("\n")
 
@@ -994,7 +486,7 @@ def test_fragment_escapes_hostile_values_into_the_export_line() -> None:
     hostile = 'it\'s "double" $dollar `tick` \\slash\nnewline\ttab'
     credential = _keychain_credential(hc, "HOSTILE_VALUE", hostile)
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     expected = "export HOSTILE_VALUE='" + hostile.replace("'", "'\\''") + "'"
     assert expected in fragment
@@ -1005,21 +497,6 @@ def test_fragment_escapes_hostile_values_into_the_export_line() -> None:
     # No guard for a non-expiring source, and nothing that prints.
     assert "date +%s" not in fragment
     assert "echo " not in fragment
-
-
-def test_fragment_for_git_source_exports_nothing() -> None:
-    hc = _import_hostcreds()
-    password = _seeded_value("git-password")
-    credential = _resolved(
-        hc, "CHARTS_PASSWORD", hc.SOURCE_GIT, {"host": "charts.example.com"}, password
-    )
-
-    fragment = hc.render_env_fragment(credential)
-
-    assert not [line for line in fragment.splitlines() if line.startswith("export ")]
-    # The password never appears anywhere in the comment-only fragment.
-    assert password not in fragment
-    assert "git credential" in fragment
 
 
 def test_fragment_for_aws_export_emits_the_three_aws_variables() -> None:
@@ -1039,12 +516,12 @@ def test_fragment_for_aws_export_emits_the_three_aws_variables() -> None:
         expires_at=document["Expiration"],
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert f"export AWS_ACCESS_KEY_ID='{document['AccessKeyId']}'" in fragment
     assert f"export AWS_SECRET_ACCESS_KEY='{document['SecretAccessKey']}'" in fragment
     assert f"export AWS_SESSION_TOKEN='{document['SessionToken']}'" in fragment
-    # A non-AWS-var manifest name also exports the raw JSON document
+    # A non-AWS-var credential name also exports the raw JSON document
     # (the only place the Expiration field travels).
     assert f"export AWS_SESSION='{json.dumps(document)}'" in fragment
 
@@ -1056,7 +533,7 @@ def test_fragment_for_aws_export_omits_an_absent_session_token() -> None:
         hc, "AWS_STATIC", hc.SOURCE_AWS_EXPORT, {"profile": "default"}, json.dumps(document)
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert "export AWS_ACCESS_KEY_ID='AKI'" in fragment
     assert "export AWS_SECRET_ACCESS_KEY='SK'" in fragment
@@ -1077,7 +554,7 @@ def test_fragment_for_aws_export_with_an_aws_var_name_skips_the_raw_export() -> 
         json.dumps(document),
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert fragment.count("export ") == 2
     assert "export AWS_ACCESS_KEY_ID='AKI'" in fragment
@@ -1100,16 +577,40 @@ def test_fragment_expiry_guard_carries_the_exact_epoch() -> None:
         expires_at=expires_at,
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     assert f'if [ "$(date +%s)" -lt {expected_epoch} ]; then' in fragment
     # Substrings, not the full notice sentence: the wording may be tuned,
     # but it must keep naming the credential, saying it expired, and
-    # naming the refresh command.
+    # naming the refresh command with the profile it needs.
     assert "notice: AWS_SESSION" in fragment
     assert "expired" in fragment
-    assert "make push-creds" in fragment
+    assert f"make push-creds PROFILE={_PROFILE}" in fragment
     assert "echo " not in fragment
+
+
+@pytest.mark.parametrize(
+    "profile", ["", "Upper", "two words", 'quote"', "semi;colon", "$(command)", "a/b", "-lead"]
+)
+def test_fragment_refuses_a_profile_name_that_could_not_sit_in_the_notice(profile: str) -> None:
+    """The profile is written into the notice's shell text, so a name outside the grammar of a
+    profile name is refused before anything is rendered, and the message names the credential.
+    """
+    hc = _import_hostcreds()
+    credential = _resolved(
+        hc,
+        "AWS_SESSION",
+        hc.SOURCE_AWS_EXPORT,
+        {"profile": "default"},
+        json.dumps({"AccessKeyId": "AKI", "SecretAccessKey": "SK"}),
+        expires_at="2030-06-01T12:00:00+00:00",
+    )
+
+    with pytest.raises(hc.HostCredsError) as excinfo:
+        hc.render_env_fragment(credential, profile)
+
+    assert "AWS_SESSION" in str(excinfo.value)
+    assert "AKI" not in str(excinfo.value)
 
 
 def test_fragment_expiry_guard_reads_a_naive_timestamp_as_utc() -> None:
@@ -1127,7 +628,7 @@ def test_fragment_expiry_guard_reads_a_naive_timestamp_as_utc() -> None:
         expires_at="2030-06-01T12:00:00",
     )
 
-    fragment = hc.render_env_fragment(credential)
+    fragment = hc.render_env_fragment(credential, _PROFILE)
 
     expected = int(datetime(2030, 6, 1, 12, 0, 0, tzinfo=UTC).timestamp())
     assert f"-lt {expected} ]; then" in fragment
@@ -1144,7 +645,7 @@ def test_fragment_with_an_unparseable_expiry_raises() -> None:
         expires_at="not a timestamp",
     )
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     assert "AWS_SESSION" in str(excinfo.value)
 
 
@@ -1153,7 +654,7 @@ def test_fragment_with_damaged_aws_json_raises_without_quoting_it() -> None:
     leak = _seeded_value("damaged")
     credential = _resolved(hc, "AWS_SESSION", hc.SOURCE_AWS_EXPORT, {"profile": "p"}, leak)
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     message = str(excinfo.value)
     assert "AWS_SESSION" in message
     assert "make push-creds" in message
@@ -1174,7 +675,7 @@ def test_fragment_with_an_empty_aws_field_raises() -> None:
         json.dumps({"AccessKeyId": "", "SecretAccessKey": "SK"}),
     )
     with pytest.raises(hc.HostCredsError) as excinfo:
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
     message = str(excinfo.value)
     assert "AWS_SESSION" in message
     assert "AccessKeyId" in message
@@ -1184,7 +685,7 @@ def test_fragment_with_an_unknown_source_raises() -> None:
     hc = _import_hostcreds()
     credential = _resolved(hc, "X", "vault", {}, "v")
     with pytest.raises(hc.HostCredsError):
-        hc.render_env_fragment(credential)
+        hc.render_env_fragment(credential, _PROFILE)
 
 
 # ---------------------------------------------------------------------------
@@ -1224,6 +725,18 @@ def test_render_startup_block_prints_and_aborts_nothing_by_construction() -> Non
     assert "set -e" not in block
     assert re.search(r"(?<![-\w])exit\b", block) is None
     assert re.search(r"(?<![-\w])return\b", block) is None
+
+
+def test_render_startup_block_names_no_git_credential_source() -> None:
+    """The block ships into every container and explains the fragments it sources. A profile's
+    credentials come from the keychain or from an AWS session, and a git credential is the file
+    the push writes for git itself, so the block says nothing of either `~/.git-credentials` or a
+    git source of a fragment."""
+    hc = _import_hostcreds()
+    block = hc.render_startup_block()
+    assert ".git-credentials" not in block
+    assert "git-source" not in block
+    assert "git source" not in block
 
 
 def test_render_startup_block_honors_a_custom_store_dir_name() -> None:
@@ -1411,7 +924,7 @@ def test_block_round_trips_a_hostile_value_byte_for_byte(tmp_path: Path, shell: 
     home.mkdir()
     store = _store(home, hc)
     (store / "HOSTILE_VALUE.env").write_text(
-        hc.render_env_fragment(credential),
+        hc.render_env_fragment(credential, _PROFILE),
         encoding="utf-8",
     )
 
@@ -1435,7 +948,9 @@ def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, 
     home = tmp_path / "home"
     home.mkdir()
     store = _store(home, hc)
-    (store / "AWS_SESSION.env").write_text(hc.render_env_fragment(credential), encoding="utf-8")
+    (store / "AWS_SESSION.env").write_text(
+        hc.render_env_fragment(credential, _PROFILE), encoding="utf-8"
+    )
 
     result = _run_block(
         shell,
@@ -1448,7 +963,7 @@ def test_block_expired_aws_fragment_notices_and_exports_nothing(tmp_path: Path, 
     assert "AK=[UNSET]" in result.stdout
     assert "notice: AWS_SESSION" in result.stderr
     assert "expired" in result.stderr
-    assert "make push-creds" in result.stderr
+    assert f"make push-creds PROFILE={_PROFILE}" in result.stderr
     assert "notice:" not in result.stdout
 
 
@@ -1467,7 +982,9 @@ def test_block_unexpired_aws_fragment_exports_the_credentials(tmp_path: Path, sh
     home = tmp_path / "home"
     home.mkdir()
     store = _store(home, hc)
-    (store / "AWS_SESSION.env").write_text(hc.render_env_fragment(credential), encoding="utf-8")
+    (store / "AWS_SESSION.env").write_text(
+        hc.render_env_fragment(credential, _PROFILE), encoding="utf-8"
+    )
 
     result = _run_block(
         shell,

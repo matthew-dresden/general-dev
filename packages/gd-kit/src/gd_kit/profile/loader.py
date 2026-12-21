@@ -1,9 +1,9 @@
 """Read a profile file: the one place the profile package touches the file system.
 
-A profile lives at `<profiles-repository>/<name>/profile.json`, and its name is its folder. This
-module reads the file as UTF-8 text, parses the JSON in a way that remembers a key written twice,
-and hands the document to `gd_kit.profile.validate`. A file that cannot be read is an
-`UnreadableProfileError`, since its content was never seen, and a file that is not JSON is one
+A profile lives at `<profiles-repository>/profiles/<name>/profile.json`, and its name is its
+folder. This module reads the file as UTF-8 text, parses the JSON in a way that remembers a key
+written twice, and hands the document to `gd_kit.profile.validate`. A file that cannot be read is
+an `UnreadableProfileError`, since its content was never seen, and a file that is not JSON is one
 problem like any other. Both are a `ProfileError`, so a caller meets only that.
 """
 

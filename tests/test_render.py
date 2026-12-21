@@ -12,11 +12,10 @@ failing the one test that actually exercises the missing module (pytest exit
 part of this work unit's Changes Manifest, so the RED gate never stashes
 either one.
 
-`_example_root` builds every fixture tree by copying the three real
-`.example` files this repository actually ships -- `shell.env.example`,
-`devcontainer-environment-variables.json.example` and
-`.devcontainer/aws-profile-map.json.example` -- from the checkout resolved by
-`repo.find_root`, into a generated subdirectory of `tmp_path`. No test in
+`_example_root` builds every fixture tree by copying the two real
+`.example` files this repository actually ships -- `shell.env.example` and
+`devcontainer-environment-variables.json.example` -- from the checkout
+resolved by `repo.find_root`, into a generated subdirectory of `tmp_path`. No test in
 this file reconstructs example content as a literal string: a renderer that
 only works against an invented shape would not be proven to work against the
 files this repository ships (AC-TEST-001).
@@ -27,9 +26,8 @@ defined here: both files need a complete, independently-valid answer set
 shaped like the real committed examples, and a required field added to
 `answers.FIELDS` must not be able to update one file's copy and miss the
 other. Neither builder takes render-specific parameters (an apostrophe in
-`developer_name`, an `aws_profiles` list with two named entries, an
-`remote_ssh_key_path` under a generated home directory): a test that needs
-one of those mutates the dict the builder returns, the same pattern
+`developer_name`, a `remote_instance_id` under a generated home directory): a
+test that needs one of those mutates the dict the builder returns, the same pattern
 `tests/test_answers.py` already uses for its own per-test variations,
 rather than growing the shared builders' parameter surface for one caller.
 """
@@ -51,8 +49,6 @@ import pytest
 from conftest import (
     _example_root,
     _generated_dir,
-    _synthetic_account_id,
-    _valid_aws_profile,
     _valid_local_payload,
     _valid_remote_payload,
 )
@@ -109,7 +105,7 @@ def _sourced_value(shell_env_path: Path, variable: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_render_all_returns_content_for_exactly_the_three_private_files(tmp_path: Path) -> None:
+def test_render_all_returns_content_for_exactly_the_two_private_files(tmp_path: Path) -> None:
     render = _import_render()
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
@@ -243,7 +239,7 @@ def test_rendered_header_does_not_claim_every_value_is_a_secret() -> None:
 
     assert "treat every value here as a secret" not in collapsed_header.lower()
     assert "never a credential" in collapsed_header
-    assert "hostcreds manifest" in collapsed_header
+    assert "a secret the profile declares" in collapsed_header
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +259,9 @@ def test_render_shell_env_quotes_every_value(tmp_path: Path) -> None:
     assert _export_value(rendered, "DEVELOPER_NAME") == render.shell_quote(
         payload["developer_name"]
     )
-    assert _export_value(rendered, "GIT_USER") == render.shell_quote(payload["git_user"])
+    assert _export_value(rendered, "GIT_PROVIDER_URL") == render.shell_quote(
+        payload["git_provider_url"]
+    )
 
 
 def test_render_shell_env_apostrophe_round_trips_through_a_real_shell(tmp_path: Path) -> None:
@@ -460,43 +458,6 @@ def test_render_devcontainer_env_json_raises_when_container_env_missing() -> Non
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-010: aws-profile-map.json.
-# ---------------------------------------------------------------------------
-
-
-def test_render_aws_profile_map_is_empty_object_when_disabled() -> None:
-    render = _import_render()
-    validated = answers_module.ensure_valid(_valid_local_payload(aws_config_enabled=False))
-
-    rendered = render.render_aws_profile_map(validated)
-
-    assert json.loads(rendered) == {}
-
-
-def test_render_aws_profile_map_one_object_per_profile_with_six_subfields() -> None:
-    """AC-FUNC-010: `name` is consumed as the map key, the other six of the
-    seven spec Section 5.1 sub-fields are written under each profile entry.
-    """
-    render = _import_render()
-    dev_profile = _valid_aws_profile(name="dev", account_id=_synthetic_account_id())
-    staging_profile = _valid_aws_profile(name="staging", account_id=_synthetic_account_id())
-    payload = _valid_local_payload(aws_config_enabled=True)
-    payload["aws_profiles"] = [dev_profile, staging_profile]
-    validated = answers_module.ensure_valid(payload)
-
-    document = json.loads(render.render_aws_profile_map(validated))
-
-    assert set(document) == {dev_profile["name"], staging_profile["name"]}
-    for profile in (dev_profile, staging_profile):
-        entry = document[profile["name"]]
-        assert set(entry) == set(answers_module.AWS_PROFILE_SUB_FIELDS) - {"name"}
-        for sub_field, expected_value in profile.items():
-            if sub_field == "name":
-                continue
-            assert entry[sub_field] == expected_value
-
-
-# ---------------------------------------------------------------------------
 # AC-FUNC-011: write_all mode and return value.
 # ---------------------------------------------------------------------------
 
@@ -648,11 +609,6 @@ def test_end_to_end_remote_render_write_source_and_parse(tmp_path: Path) -> None
     root = _example_root(tmp_path)
     home = _generated_dir(tmp_path, "home")
     payload = _valid_remote_payload()
-    payload["aws_config_enabled"] = True
-    payload["aws_profiles"] = [
-        _valid_aws_profile(name="dev"),
-        _valid_aws_profile(name="staging", account_id=_synthetic_account_id()),
-    ]
     # host_proxy_url's value comes from the shared builder's own
     # host_proxy=True default rather than a literal restated here, so this
     # test cannot drift from tests/conftest.py's payload shape.
@@ -682,9 +638,6 @@ def test_end_to_end_remote_render_write_source_and_parse(tmp_path: Path) -> None
         (root / repo.DEVCONTAINER_ENV_JSON).read_text(encoding="utf-8")
     )
     assert not _PLACEHOLDER_PATTERN.search(json.dumps(devcontainer_env_document))
-
-    aws_profile_map_document = json.loads((root / repo.AWS_PROFILE_MAP).read_text(encoding="utf-8"))
-    assert not _PLACEHOLDER_PATTERN.search(json.dumps(aws_profile_map_document))
 
 
 # ---------------------------------------------------------------------------
@@ -720,8 +673,8 @@ def test_shared_fixture_helpers_are_defined_once() -> None:
 
 # ---------------------------------------------------------------------------
 # shell.env.example, the committed template render rewrites: its header and
-# its Project-specific block must state the hostcreds truth -- a credential
-# belongs in the hostcreds manifest, never in this file -- and must not
+# its Project-specific block must state the credential truth -- a credential
+# belongs in the secrets of the profile, never in this file -- and must not
 # reintroduce the retired "treat every value as a secret" misdirection.
 # Relocated from the deleted shellrc suite when the superseded renderer
 # went away; the template itself is render's source of truth, so its pins
@@ -760,10 +713,10 @@ def _project_specific_block() -> str:
     return match.group(1)
 
 
-def test_shell_env_example_project_block_points_at_the_hostcreds_manifest() -> None:
-    """The project block names the hostcreds manifest and its make targets."""
+def test_shell_env_example_project_block_points_at_the_secrets_of_the_profile() -> None:
+    """The project block names the secrets of the profile and its make targets."""
     block = _project_specific_block()
-    assert "hostcreds manifest" in block
+    assert "`secrets` of the profile" in block
     assert "make creds-init" in block
     assert "make push-creds" in block
 
@@ -773,7 +726,7 @@ def test_shell_env_example_project_block_has_no_credential_shaped_placeholder() 
 
     Only the (possibly commented-out) `export NAME=value` lines themselves
     are checked, not the surrounding prose: the prose legitimately names
-    "credential" and "manifest" while explaining where a real one belongs,
+    "credential" while explaining where a real one belongs,
     and that explanation is not itself a credential-shaped placeholder.
     """
     export_lines = [
@@ -792,11 +745,11 @@ def test_shell_env_example_header_documents_identity_and_configuration_only() ->
     text = _shell_env_example_text()
     header = text.split("########################", 1)[0]
     assert "credential" in header.lower()
-    assert "hostcreds" in header.lower()
+    assert "`secrets` of the profile" in header
 
 
 def test_shell_env_example_header_documents_automatic_export_at_shell_startup() -> None:
-    """The header states hostcreds credentials arrive automatically at shell
+    """The header states the credentials of the profile arrive automatically at shell
     startup.
     """
     text = _shell_env_example_text()

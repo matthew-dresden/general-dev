@@ -16,43 +16,52 @@ instead scans every commit in that range, oldest first, using
 `devcontainer_config.secrets.scan_range` (E2-F1-S2-T1): scanning only the
 tip would miss a secret introduced earlier in the range and removed later,
 which still reaches the remote in history. Both modes also compare every
-scanned line against the hostcreds credentials resolved live from the
-host's gitignored manifest (see
-`devcontainer_config.secrets.hostcreds_values`): a credential whose source
-command fails is reported by name as unavailable rather than failing the
-scan, and a resolved value never reaches stdout, stderr or the report.
+scanned line against the keychain secrets of every profile under
+`GD_PROFILES_DIR`, read live from this machine (see
+`devcontainer_config.secrets.profile_secret_values`): a profile that is not
+valid fails the scan naming the profile, a declared secret that cannot be read
+is skipped and named on the report line, and a value never reaches stdout,
+stderr or the report.
 Either mode prints its report and
 calls `sys.exit(1)` if it found anything, `sys.exit(0)` otherwise. There is
 no flag, environment variable or marker comment on this command that
 suppresses a finding: a finding is either real, and fixed, or a false
 positive needing human review, per `CLAUDE.md` -- there is no ignore list.
 
-`creds-init`, `creds-fragments` and `shell-block` are the hostcreds wiring
-(the CLI half of what 'make push-creds' and postCreate run; see
+`creds-init` and `shell-block` are the hostcreds wiring (see
 `devcontainer_config.hostcreds` for the mechanism's contract). `creds-init`
-prompts once, via getpass, for every keychain-source credential the manifest
-names whose keychain item does not exist yet, and stores each by piping an
-`add-generic-password` command to `security -i` on STDIN -- the value rides
-stdin, never argv, mirroring the argv discipline hostcreds.py documents, and
-the account is always present (the manifest's, or the credential's own name
-as the stable default, because `add-generic-password` without `-a` fails on
-current macOS). A value carrying a newline or carriage return is refused
-before the document is composed, on the prompt and --stdin paths alike:
-`security -i` is line-oriented, so a newline would split the document and
-execute the remainder of the value as a second security command.
-`--stdin NAME` takes exactly one named credential's value from raw stdin
-with no prompt, for automation. `creds-fragments` resolves every manifest
-entry on the host and writes one `<NAME>.env` fragment per credential into
-`--output-dir` at mode 0600 (created O_EXCL; the caller uses a fresh temp
-dir), printing exactly the written names, one per line, so container.sh can
-pipe each fragment file into the container over stdin; any entry that
-cannot be resolved aborts the run with exit 1, because a container
-silently shipping a subset of the manifest is the one failure this command
-must make impossible; its `--print-git-hosts` mode prints only the
-git-source hostnames (labels, safe to print) so the caller knows whether to
-seed ~/.git-credentials. No resolved value ever reaches stdout, stderr,
-argv or a log line on any of these paths: the fragment files are the only
-place a value is written down.
+takes the profile file `make` selected and prompts once, via getpass, for
+every keychain secret the profile declares whose keychain item does not exist
+yet or holds an empty password, and stores each by piping an
+`add-generic-password -U` command to `security -i` on STDIN (`-U` updates an
+item that exists, which an item with an empty password is, and which the
+keychain refuses to add again) -- the value rides stdin, never argv, mirroring
+the argv discipline hostcreds.py documents, and the account is always present
+(the profile's, or the secret's own name as the stable default, because
+`add-generic-password` without `-a` fails on current macOS). A value carrying
+a newline or carriage return is refused before the document is composed, on
+the prompt and --stdin paths alike: `security -i` is line-oriented, so a
+newline would split the document and execute the remainder of the value as a
+second security command. `--stdin NAME` takes exactly one named secret's
+value from raw stdin with no prompt, for automation. No value ever reaches
+stdout, stderr, argv or a log line on any of these paths.
+
+`ci-git-credentials` signs the git of a CI runner in for the accounts of the profile `make` selected
+(see `devcontainer_config.ci_signin`): the token is read from stdin, never an argument, written to
+`~/.git-credentials` and to nothing else, and no line it prints holds it.
+
+`profile-push`, `profile-verify` and `profile-diff` run the engine of
+`devcontainer_config.profile_push` and `profile_verify` for one profile and
+one container. Each takes `--profile-file`, `--container` and `--user`, loads
+and validates the profile, and reaches the container with `docker exec -i -u
+<user> <container>` through `hostcreds.subprocess_runner`, read at call time
+like the other commands, so a test substitutes a fake there. The push prints
+`wrote <item>` and `removed <item>` for what it did and exits 1 naming the
+item that failed. Verify prints `PASS <item>` on stdout and `FAIL <item>:
+<problem>` on stderr, and exits 1 when any check failed. Diff prints one line
+for each difference, `+`, `~` or `-` and a section and a name, and exits 0
+whether or not there is any. No line holds a value: a value travels on the
+standard input of the one command that writes it.
 
 The hooks are installed and checked by the kit's own commands, `python3 -m gd_kit.githooks
 install` and `check`, which `make hooks-install` and `make hooks-check` run, so this module keeps
@@ -87,7 +96,44 @@ list-containers` also drives): one probe per engine -- the local engine,
 named by the `--local-context` value the Makefile reads from config.env,
 plus every configured instance's context -- and the same
 `--json`-one-object-per-row and per-row-degradation contracts the instance
-listing established.
+listing established. Each row carries the profile labels of its container.
+
+`profile-resolve` and `profile-list` are the profile selection, thin handlers
+over `devcontainer_config.profile_select`. `profile-resolve` reads `PROFILE`,
+`GD_PROFILES_DIR`, `ENGINE` and `FORCE` from the environment, as the make
+targets pass them, and prints the keys a build needs as one `KEY=VALUE` line
+each, the way `resolve-instance` prints its block; it prints nothing to stdout
+and exits 1 on any refusal, with the operator-facing text on stderr. A profile
+that is not valid exits 1 too, listing every problem. `--allow-unsaved` skips the
+refusal of a profile folder that has uncommitted changes or commits that are not
+pushed, which the make targets that only act on an existing container pass, and
+skips nothing else. `profile-list` merges the
+profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
+carries the `--local-context`, `--json` and per-engine degradation contracts of
+`container-list`.
+
+`profile-init` and `profile-validate` are the two profile commands that need no container. Both
+read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make targets pass them, and
+`profile-init` reads `FROM` too. `profile-init` is a thin handler over
+`devcontainer_config.profile_init`: it writes the new profile as a copy of `FROM`, prints the file
+it wrote and the next step, and exits 1 on any refusal. `profile-validate` is one over
+`devcontainer_config.profile_ready`: it reads the profile as the file stands, whatever git says of
+it, loads and validates it, asks this machine for everything it names, and prints `READY <item>` on
+stdout and `MISSING <item>: <problem>. Fix: <command>` on stderr for each one. It prints
+`approved: <name>` and exits 0 only when nothing is missing, and exits 1 otherwise. No line holds a
+value: the answers of the keychain, the credential helper, `gh` and `aws` are read in memory and
+dropped.
+
+`profile-override` is the configuration a build hands `devcontainer up`, a thin handler over
+`devcontainer_config.override_config`. It reads what `devcontainer read-configuration` printed on
+standard input, takes `KEY=VALUE` settings (the profile file and ref, the engine kind, the config
+folder, the workspaces root and the values the patch for an engine kind is made from), and prints
+the override JSON on standard output; it prints nothing to stdout and exits 1 on any refusal.
+
+`workspace-guard` runs the unpushed-work guard in a running container. It is a thin handler over
+`devcontainer_config.workspace_guard`: it sends that module's source on the standard input of
+`docker exec -i -u <user> <container> python3 - <workspace>`, so the copy in this checkout runs
+whatever the container was built with, and it ends with the status the guard ended with.
 
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
@@ -104,7 +150,7 @@ repository-pointing symlink), this layer only prints its messages and
 maps `SkillsInstallError` to exit 1.
 
 This module exposes no console script and installs none: its CLI entry is
-`python3 -m devcontainer_config.cli` (the form `make creds-init`,
+`python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
 `make lint-secrets` and the postCreate startup-block render all invoke),
 so `pyproject.toml` declares no `[project.scripts]` and no build backend.
 """
@@ -112,9 +158,12 @@ so `pyproject.toml` declares no `[project.scripts]` and no build backend.
 from __future__ import annotations
 
 import argparse
+import enum
 import getpass
+import inspect
 import json
 import re
+import shlex
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -122,20 +171,31 @@ from dataclasses import asdict
 from pathlib import Path
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
+from gd_kit.profile import Profile, ProfileError, load_profile
+from gd_kit.profile.cli import approval
+from gd_kit.runner import subprocess_runner as git_runner
 from gd_kit.secrets_scan import SecretScanError
 
 from devcontainer_config import (
+    ci_signin,
     containers,
     forwards,
-    gitcreds,
     hostcreds,
     instance_ops,
     instances,
+    override_config,
+    profile_init,
+    profile_push,
+    profile_ready,
+    profile_select,
+    profile_state,
+    profile_verify,
     repo,
     skills_install,
     transport,
     transport_azure,
     transport_gcp,
+    workspace_guard,
 )
 from devcontainer_config.secrets import (
     render_lint_report,
@@ -151,6 +211,9 @@ _PROG = "devcontainer_config"
 # argparse uses, declared once so the handlers that return it name the
 # concept rather than the number.
 EXIT_USAGE_ERROR = 2
+
+# What a listing prints for a field that does not apply, so a column never goes blank.
+_NO_VALUE = "-"
 
 _LINT_SECRETS_DESCRIPTION = (
     "Scans the content staged for the next commit (the git index, never "
@@ -199,62 +262,137 @@ _RESOLVE_INSTANCE_LOCAL_BACKEND_HELP = (
     "warning on stderr rather than an error, and nothing is resolved."
 )
 
+_PROFILE_RESOLVE_DESCRIPTION = (
+    "Resolves the profile PROFILE names under GD_PROFILES_DIR (the root of the "
+    "profiles repository, where a profile is profiles/<name>/profile.json) and "
+    "prints what a build needs as one KEY=VALUE line per key on stdout: the "
+    "pinned project name, the profile, its file and git ref, the engine and "
+    "instance it runs on, the container and volume names and the opencode "
+    "toggles. Refuses, with the operator-facing text on stderr, a variable that "
+    "is not set, a name outside the grammar, a directory that is not in a git "
+    "repository, an unknown or invalid profile, an ENGINE that disagrees with "
+    "the profile, and a profile folder with uncommitted changes or commits that "
+    "are not pushed, unless FORCE=1 or --allow-unsaved. Prints nothing to stdout "
+    "and exits 1 on any refusal."
+)
+
+_PROFILE_ALLOW_UNSAVED_HELP = (
+    "Do not refuse a profile folder with uncommitted changes or commits that are "
+    "not pushed, and nothing else. For a target that acts on a container that "
+    "exists and builds or pushes nothing from the profile file; it leaves FORCE "
+    "alone, which the container script also reads."
+)
+
+_PROFILE_OVERRIDE_DESCRIPTION = (
+    "Reads what `devcontainer read-configuration` printed on stdin and prints on "
+    "stdout the configuration a build gives `devcontainer up` as its override: the "
+    "workspace volume and folder, the container name and the project, profile and "
+    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, the opencode "
+    "toggles of the profile and what the bootstrap of the engine kind reads. The "
+    "settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
+    "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
+    "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
+    "exits 1 on any refusal."
+)
+
+_PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
+
+_WORKSPACE_GUARD_DESCRIPTION = (
+    "Runs the unpushed-work guard inside a running container, as the user "
+    "given, from the source of devcontainer_config.workspace_guard on the "
+    "standard input of `docker exec -i ... python3 -`, so the copy in this "
+    "checkout runs whatever the container was built with. The guard walks "
+    "every repository under the workspace, worktrees, submodules and the "
+    "clones under repos/ included, and reports each uncommitted change, each "
+    "branch with no upstream and each commit that no remote ref contains. It "
+    "prints the report on stdout and names repositories and paths, never file "
+    "contents. Exits 0 when everything is pushed, 1 when something is not and "
+    "2 when the workspace could not be looked at; any other status is docker's "
+    "own."
+)
+
+_PROFILE_LIST_DESCRIPTION = (
+    "One row per container and per profile that has none: every profile "
+    "GD_PROFILES_DIR holds with the state of its container (absent when it has "
+    "none), every container whose profile file is gone as an unknown profile, "
+    "and an engine that cannot answer as an unreachable row. Probes every "
+    "engine as container-list does, and the exit code is 1 when any engine "
+    "failed to answer or the selection is unusable."
+)
+
+_PROFILE_INIT_DESCRIPTION = (
+    "Writes the profile PROFILE names as a copy of the profile FROM names, as "
+    "profiles/<PROFILE>/profile.json under GD_PROFILES_DIR, and prints the file and the next "
+    "step: edit it, check it with profile-validate, and open a pull request in the profiles "
+    "repository. Refuses a PROFILE that is outside the name grammar, is reserved, or already "
+    "exists, and a FROM that does not exist or is not a valid profile. Writes nothing else and "
+    "asks this machine for nothing. Prints nothing to stdout and exits 1 on any refusal."
+)
+
+_PROFILE_VALIDATE_DESCRIPTION = (
+    "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, whatever git "
+    "says of it: that it is valid, and that this machine has everything it names: a keychain "
+    "item for each secret, a git credential and a gh sign-in for each account, and an AWS "
+    "session for the profile it exports. Prints READY <item> on stdout for each item that is "
+    "there and MISSING <item>: <problem>. Fix: <command> on stderr for each that is not, then "
+    "approved: <name> and exit 0 when nothing is missing, or exit 1 when anything is. Reads each "
+    "answer in memory and prints no value."
+)
+
 _CREDS_INIT_DESCRIPTION = (
-    "For every keychain-source credential the hostcreds manifest names "
-    "whose keychain item does not exist yet, prompt once (getpass) and "
-    "store it by piping an add-generic-password command to 'security -i' "
-    "on stdin. The value rides stdin, never argv. Re-probes after storing; "
-    "exits 0 only when every keychain credential named by the manifest "
-    "exists, reporting stored and already-present names."
+    "For every keychain secret the profile in --profile-file declares whose "
+    "keychain item does not exist yet, or exists with an empty password, "
+    "prompt once (getpass) and store it by piping an add-generic-password "
+    "command to 'security -i' on stdin; an item that exists is updated. The "
+    "value rides stdin, never argv. Re-probes after storing; exits 0 only "
+    "when every keychain secret the profile declares exists, reporting "
+    "stored and already-present names."
 )
 
 _CREDS_INIT_STDIN_HELP = (
-    "Read the value for exactly this one named credential from raw stdin "
+    "Read the value for exactly this one named secret from raw stdin "
     "(one trailing newline stripped; empty input or a value containing a "
     "newline is an error) instead of prompting for it. The automation path; "
     "other missing keychain items still prompt."
 )
 
-_CREDS_FRAGMENTS_DESCRIPTION = (
-    "Resolve every credential the hostcreds manifest names on this host "
-    "and write one <NAME>.env fragment per credential into --output-dir "
-    "(mode 0600, created O_EXCL). Prints exactly the written names, one "
-    "per line, so the caller can pipe each fragment into the container "
-    "over stdin. Fails fast: any credential that cannot be resolved "
-    "aborts the run with exit 1, named on stderr; a container must "
-    "never ship a subset of the manifest. With --print-git-hosts, prints "
-    "only the git-source hostnames and writes nothing. No value is ever "
-    "printed."
+_CI_GIT_CREDENTIALS_DESCRIPTION = (
+    "On a GitHub Actions runner, read one token from stdin (one trailing newline stripped) and "
+    "write it to ~/.git-credentials as the credential of each account the profile in "
+    "--profile-file names, then point git at that file with the store helper. The token rides "
+    "stdin, never argv, and is printed nowhere. Refuses outside GitHub Actions and refuses to "
+    "replace a credential file that exists; prints the file and the account names."
 )
 
-_CREDS_FRAGMENTS_OUTPUT_DIR_HELP = (
-    "The directory to write one <NAME>.env fragment into per resolved "
-    "credential. Required unless --print-git-hosts is given. Must not "
-    "already hold a fragment of the same name: fragments are created with "
-    "O_EXCL so a stale one fails loudly instead of being overwritten."
+_PROFILE_FILE_HELP = (
+    "The profile.json the container is to hold, which make selects with PROFILE=<name>."
 )
 
-_CREDS_FRAGMENTS_PRINT_GIT_HOSTS_HELP = (
-    "Print the 'host' label of every git-source manifest entry, one per "
-    "line, and write no fragments. A hostname is a label, never a value, "
-    "so it is safe to print; the caller uses it to decide whether to seed "
-    "~/.git-credentials."
-)
-
-_GIT_CREDS_SEED_DESCRIPTION = (
-    "Resolve, on this host, one git credential for the host's default "
-    "account and one for every account this host's credential.<url>.username "
-    "rules name for it, and write them into a running container: one line "
-    "per account in ~/.git-credentials, and credential.helper store with the "
-    "same rules in ~/.config/git/config, which the VS Code Dev Containers "
-    "extension does not rewrite when a window attaches. Prints the accounts "
-    "and the rule count; never a value."
-)
-
-_GIT_CREDS_VERIFY_DESCRIPTION = (
-    "Inside a running container, with the VS Code extension's socket variable "
-    "removed, ask git's store for every account ~/.git-credentials holds. "
-    "Exit 0 only when every one answers; prints the accounts, never a value."
+_PROFILE_COMMANDS = (
+    (
+        "profile-push",
+        "Write what a profile declares into a running container.",
+        "Make the container hold what the profile declares: its secrets, its exported AWS "
+        "sessions, its git and gh accounts, its AWS config and its Claude settings. Every "
+        "value is resolved on this machine before anything is written, and travels on stdin "
+        "only. Prints 'wrote <item>' or 'removed <item>' for each change and never a value; "
+        "exits 1 naming the item that failed.",
+    ),
+    (
+        "profile-verify",
+        "Check a running container against what a profile declares.",
+        "Check each item the profile declares inside the container, and that the container "
+        "holds nothing the profile does not declare. Prints 'PASS <item>' on stdout and "
+        "'FAIL <item>: <problem>' on stderr, never a value, and exits 1 when any check failed.",
+    ),
+    (
+        "profile-diff",
+        "Print what a push of a profile would change in a running container.",
+        "Print one line for each difference between what the profile declares and what the "
+        "container holds: '+' for what a push would add, '~' for what it would change and '-' "
+        "for what it would remove, then the section and the name. Changes nothing, prints "
+        "no value, and exits 0 whether or not there is a difference.",
+    ),
 )
 
 _SHELL_BLOCK_DESCRIPTION = (
@@ -313,35 +451,6 @@ _SKILLS_LIST_DESCRIPTION = (
     "names where its one-shot incantation is printed."
 )
 
-# The remedy appended to a hostcreds ManifestError on the creds commands.
-# load_manifest's own message already names the path and the committed
-# example; this adds the command that creates the file from that example,
-# which is the creds commands' own entry point into that fix.
-_MANIFEST_MAKE_INIT_HINT = (
-    "Run 'make init' to create the manifest from its committed example, then retry."
-)
-
-
-# Rendered by `_unresolved_credentials_message` when any manifest entry
-# fails to resolve: an operator-facing summary stating that the push
-# aborted, never a value.
-def _unresolved_credentials_message(names: Sequence[str]) -> str:
-    """The summary for a run where any manifest entry failed to resolve.
-
-    Fail-fast, not skip-and-continue: a container that received a subset
-    of the manifest's credentials would start half-configured with exit 0
-    as the only record, so any unresolved entry fails the run. The
-    resolver's own messages above already name each credential and its
-    remedy; this names them together and states the consequence.
-    """
-    return (
-        "ERROR: the push aborted because a credential was unavailable: "
-        f"{', '.join(names)}\n"
-        "Every failure above names its credential and its remedy; a "
-        "keychain item that is missing is created by 'make creds-init'.\n"
-        "Fix every credential listed, then run 'make push-creds' again."
-    )
-
 
 def _newline_value_message(name: str) -> str:
     """The refusal for a value carrying a newline or carriage return.
@@ -360,14 +469,6 @@ def _newline_value_message(name: str) -> str:
         "security command.\n"
         "Store a value without line breaks, then retry."
     )
-
-
-_CREDS_FRAGMENTS_OUTPUT_DIR_REQUIRED_MESSAGE = (
-    "ERROR: creds-fragments requires --output-dir\n"
-    "Without it there is nowhere to write the <NAME>.env fragments. Pass "
-    "--output-dir DIR, or --print-git-hosts to print the git-source hosts "
-    "instead of writing anything."
-)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -517,6 +618,68 @@ def _build_parser() -> argparse.ArgumentParser:
     container_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
     container_list_parser.set_defaults(handler=_run_container_list)
 
+    profile_resolve_parser = subparsers.add_parser(
+        "profile-resolve",
+        help="Resolve PROFILE, GD_PROFILES_DIR and ENGINE and print the keys a build needs.",
+        description=_PROFILE_RESOLVE_DESCRIPTION,
+    )
+    profile_resolve_parser.add_argument(
+        "--allow-unsaved",
+        action="store_true",
+        help=_PROFILE_ALLOW_UNSAVED_HELP,
+    )
+    profile_resolve_parser.set_defaults(handler=_run_profile_resolve)
+
+    profile_list_parser = subparsers.add_parser(
+        "profile-list",
+        help="List every profile with the state of its container, on every engine.",
+        description=_PROFILE_LIST_DESCRIPTION,
+    )
+    profile_list_parser.add_argument(
+        "--local-context",
+        metavar="CONTEXT",
+        required=True,
+        help="LOCAL_DOCKER_CONTEXT, as container-list takes it",
+    )
+    profile_list_parser.add_argument("--json", action="store_true", help=_INSTANCE_JSON_HELP)
+    profile_list_parser.set_defaults(handler=_run_profile_list)
+
+    profile_init_parser = subparsers.add_parser(
+        "profile-init",
+        help="Write a new profile as a copy of an existing one.",
+        description=_PROFILE_INIT_DESCRIPTION,
+    )
+    profile_init_parser.set_defaults(handler=_run_profile_init)
+
+    profile_validate_parser = subparsers.add_parser(
+        "profile-validate",
+        help="Check that a profile is valid and that this machine has what it names.",
+        description=_PROFILE_VALIDATE_DESCRIPTION,
+    )
+    profile_validate_parser.set_defaults(handler=_run_profile_validate)
+
+    profile_override_parser = subparsers.add_parser(
+        "profile-override",
+        help="Print the configuration a build gives devcontainer up for a profile.",
+        description=_PROFILE_OVERRIDE_DESCRIPTION,
+    )
+    profile_override_parser.add_argument(
+        "settings", nargs="*", metavar="KEY=VALUE", help=_PROFILE_OVERRIDE_SETTINGS_HELP
+    )
+    profile_override_parser.set_defaults(handler=_run_profile_override)
+
+    workspace_guard_parser = subparsers.add_parser(
+        "workspace-guard",
+        help="Report work in a container's workspace that exists nowhere else.",
+        description=_WORKSPACE_GUARD_DESCRIPTION,
+    )
+    workspace_guard_parser.add_argument("--container", required=True, help="The container id.")
+    workspace_guard_parser.add_argument("--user", required=True, help="The container user.")
+    workspace_guard_parser.add_argument(
+        "--workspace", required=True, help="The workspace folder inside the container."
+    )
+    workspace_guard_parser.set_defaults(handler=_run_workspace_guard)
+
     instance_status_parser = subparsers.add_parser(
         "instance-status",
         help="Report one instance's live state (spec Section 4.5).",
@@ -566,44 +729,35 @@ def _build_parser() -> argparse.ArgumentParser:
 
     creds_init_parser = subparsers.add_parser(
         "creds-init",
-        help="Prompt once for each missing keychain credential the hostcreds manifest names.",
+        help="Prompt once for each missing keychain secret the profile declares.",
         description=_CREDS_INIT_DESCRIPTION,
+    )
+    creds_init_parser.add_argument(
+        "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
     )
     creds_init_parser.add_argument("--stdin", metavar="NAME", help=_CREDS_INIT_STDIN_HELP)
     creds_init_parser.set_defaults(handler=_run_creds_init)
 
-    creds_fragments_parser = subparsers.add_parser(
-        "creds-fragments",
-        help="Resolve every hostcreds manifest entry and write one fragment per credential.",
-        description=_CREDS_FRAGMENTS_DESCRIPTION,
+    ci_git_credentials_parser = subparsers.add_parser(
+        "ci-git-credentials",
+        help="Sign a CI runner's git in for the accounts the profile names, from stdin.",
+        description=_CI_GIT_CREDENTIALS_DESCRIPTION,
     )
-    creds_fragments_parser.add_argument(
-        "--output-dir", metavar="DIR", help=_CREDS_FRAGMENTS_OUTPUT_DIR_HELP
+    ci_git_credentials_parser.add_argument(
+        "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
     )
-    creds_fragments_parser.add_argument(
-        "--print-git-hosts", action="store_true", help=_CREDS_FRAGMENTS_PRINT_GIT_HOSTS_HELP
-    )
-    creds_fragments_parser.set_defaults(handler=_run_creds_fragments)
+    ci_git_credentials_parser.set_defaults(handler=_run_ci_git_credentials)
 
-    for name, help_text, description, handler in (
-        (
-            "git-creds-seed",
-            "Write every routed git account for a host into a running container.",
-            _GIT_CREDS_SEED_DESCRIPTION,
-            _run_git_creds_seed,
-        ),
-        (
-            "git-creds-verify",
-            "Prove a container's git store answers for every account it holds.",
-            _GIT_CREDS_VERIFY_DESCRIPTION,
-            _run_git_creds_verify,
-        ),
-    ):
-        git_creds_parser = subparsers.add_parser(name, help=help_text, description=description)
-        git_creds_parser.add_argument("--container", required=True, help="The container id.")
-        git_creds_parser.add_argument("--user", required=True, help="The container user.")
-        git_creds_parser.add_argument("--host", required=True, help="The git host, bare.")
-        git_creds_parser.set_defaults(handler=handler)
+    for name, help_text, description in _PROFILE_COMMANDS:
+        profile_command_parser = subparsers.add_parser(
+            name, help=help_text, description=description
+        )
+        profile_command_parser.add_argument(
+            "--profile-file", metavar="PATH", required=True, help=_PROFILE_FILE_HELP
+        )
+        profile_command_parser.add_argument("--container", required=True, help="The container id.")
+        profile_command_parser.add_argument("--user", required=True, help="The container user.")
+        profile_command_parser.set_defaults(handler=_PROFILE_HANDLERS[name])
 
     shell_block_parser = subparsers.add_parser(
         "shell-block",
@@ -782,7 +936,7 @@ _INSTANCE_LINK_DESCRIPTION = (
 
 _INSTANCE_CLEANUP_DESCRIPTION = """Tear down one instance's out-of-band state.
 
-Deletes every SSM parameter under an EC2 instance's prefix, or the six
+Deletes every SSM parameter under an EC2 instance's prefix, or the five
 Secret Manager secrets a gcp instance's publish and payload paths wrote;
 then removes its docker context, and deletes its certificate-material
 directory (the recorded instance-id file and the engine address record
@@ -880,8 +1034,9 @@ _ENGINE_REMOVE_DESCRIPTION = """Remove one SSH engine whole.
 Refuses anything it cannot remove truthfully: the instance must be an SSH
 engine (an EC2 instance is refused, naming make instance-destroy), and no
 container carrying this project's label may still exist on the engine's
-docker context (the remedy is `make clean ENGINE=<name>`, whose own
-unpushed-work guard still applies). Then, in order: the engine's forward is
+docker context (the remedy is `make clean PROFILE=<name>` for each profile
+that has one, whose own unpushed-work guard still applies). Then, in order:
+the engine's forward is
 stopped, its docker context is removed (an absent one is reported as the
 desired state, never a failure), its certificate-material directory is
 deleted -- the forward record and log live there -- and
@@ -1087,15 +1242,36 @@ def _print_container_table(rows: Sequence[containers.EngineContainers]) -> None:
     `_print_instance_table` gives the instance fleet, so the two listings
     read as one surface.
     """
-    header = ("CONTAINER", "STATE", "IMAGE", "CREATED", "ENGINE")
-    values: list[tuple[str, str, str, str, str]] = []
+    header = ("CONTAINER", "PROFILE", "REF", "STATE", "IMAGE", "CREATED", "ENGINE")
+    values: list[tuple[str, ...]] = []
     for row in rows:
         if row.containers is None:
-            values.append(("-", "unreachable", "-", "-", row.engine))
+            values.append(_engine_only_values("unreachable", row.engine))
         elif not row.containers:
-            values.append(("-", "none", "-", "-", row.engine))
+            values.append(_engine_only_values("none", row.engine))
         else:
-            values.extend((c.name, c.state, c.image, c.created, row.engine) for c in row.containers)
+            values.extend(
+                (
+                    c.name,
+                    c.profile or _NO_VALUE,
+                    c.ref or _NO_VALUE,
+                    c.state,
+                    c.image,
+                    c.created,
+                    row.engine,
+                )
+                for c in row.containers
+            )
+    _print_aligned(header, values)
+
+
+def _engine_only_values(state: str, engine: str) -> tuple[str, ...]:
+    """The container table's line for an engine that holds no container or could not answer."""
+    return (*(_NO_VALUE,) * 3, state, _NO_VALUE, _NO_VALUE, engine)
+
+
+def _print_aligned(header: Sequence[str], values: Sequence[Sequence[str]]) -> None:
+    """`header` and `values` as rows, every column padded to the widest value it carries."""
     widths = [
         max(len(h), *(len(v[column]) for v in values)) if values else len(h)
         for column, h in enumerate(header)
@@ -1143,6 +1319,137 @@ def _run_container_list(args: argparse.Namespace) -> int:
         summary += f", {failed_count} with probe errors"
     print(summary)
     return _report_container_probe_failures(rows)
+
+
+def _run_profile_resolve(args: argparse.Namespace) -> int:
+    """Resolve the profile the environment selects and print the keys a build needs.
+
+    `PROFILE`, `GD_PROFILES_DIR`, `ENGINE` and `FORCE` are read from the process environment, as
+    the make targets pass them, and the decisions are `profile_select.resolve`'s. Nothing is
+    printed to stdout unless every check passed, so a caller that reads the lines never reads a
+    half answer. `--allow-unsaved` is for a target that builds and pushes nothing from the file.
+    """
+    selection = profile_select.resolve_from_environment(allow_unsaved=args.allow_unsaved)
+    print(profile_select.render(selection), end="")
+    return 0
+
+
+def _run_profile_init(args: argparse.Namespace) -> int:
+    """Write the new profile `PROFILE` names as a copy of `FROM`, and print the next step.
+
+    The variables are read from the process environment, as the make target passes them, and the
+    decisions are `profile_init.init_profile`'s. Nothing is printed unless the profile was written.
+    """
+    for line in profile_init.init_from_environment().lines():
+        print(line)
+    return 0
+
+
+def _run_profile_validate(args: argparse.Namespace) -> int:
+    """Check the profile `PROFILE` names, then check this machine holds what it names.
+
+    The profile is read as the file stands (`profile_select.locate_from_environment`), so a profile
+    that is edited and not yet committed is checked, and an invalid one fails with every problem as
+    `make profile-check` lists them. The runner is `hostcreds.subprocess_runner`, read at call time
+    so a hermetic test substitutes a fake there. The items that are there go to stdout and each
+    missing one to stderr with its fix, and `approved: <name>` is printed only when nothing is
+    missing, so a profile is never called approved while the machine lacks what it names.
+
+    The fix of a keychain item is the `creds-init` target, which refuses a folder that no commit
+    touched, so whether one did is asked of git (`git_runner`, the runner the selection reads the
+    profiles repository with) and decides the fix the line prints.
+    """
+    located = profile_select.locate_from_environment()
+    profile = located.profile
+    readiness = profile_ready.check(
+        profile,
+        hostcreds.subprocess_runner,
+        committed=profile_ready.folder_is_committed(located.root, profile.name, git_runner),
+    )
+    for line in readiness.ready_lines():
+        print(line)
+    for line in readiness.missing_lines():
+        print(line, file=sys.stderr)
+    if not readiness.ok:
+        count = len(readiness.missing)
+        print(
+            f"{count} {'item is' if count == 1 else 'items are'} missing, so this machine is not "
+            f"ready for the profile {profile.name}",
+            file=sys.stderr,
+        )
+        return 1
+    print(approval(profile))
+    return 0
+
+
+def _run_profile_override(args: argparse.Namespace) -> int:
+    """Print the override configuration for the settings given and the config read on stdin.
+
+    Nothing is printed to stdout unless the whole override was made, so a caller that redirects
+    the output never keeps half of one. The decisions are `override_config.override_from`.
+    """
+    print(override_config.override_from(args.settings, sys.stdin.read()), end="")
+    return 0
+
+
+def _run_workspace_guard(args: argparse.Namespace) -> int:
+    """Run the guard in `--container`, from its source on stdin, and end with its status.
+
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
+    there. What the guard printed is passed on as it came and the status is the guard's own, so
+    the caller tells a finding (1) from a workspace that could not be looked at (2) and from
+    docker failing to run it at all.
+    """
+    container = profile_state.DockerExec(
+        ("docker",), args.container, args.user, hostcreds.subprocess_runner
+    )
+    done = container(["python3", "-", args.workspace], inspect.getsource(workspace_guard))
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    return done.returncode
+
+
+def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
+    """One row of the profile table: a field that does not apply is `-`."""
+    return (
+        row.profile or _NO_VALUE,
+        row.state,
+        row.engine or _NO_VALUE,
+        row.container or _NO_VALUE,
+        row.ref or _NO_VALUE,
+    )
+
+
+def _run_profile_list(args: argparse.Namespace) -> int:
+    """List every profile with the state of its container, or one JSON object per row.
+
+    The profiles are read first, so an unusable `GD_PROFILES_DIR` fails before any engine is
+    probed. The runner is `containers.subprocess_runner`, read from the module at call time so a
+    hermetic test substitutes a fake there. The exit code is 1 when any engine failed to answer.
+    """
+    known = profile_select.known_profiles_from_environment()
+    root = repo.find_root(Path.cwd())
+    engines = containers.list_containers(
+        root, args.local_context, runner=containers.subprocess_runner
+    )
+    rows = profile_select.profile_rows(known, engines)
+    if args.json:
+        for row in rows:
+            print(json.dumps(asdict(row)))
+        return _report_container_probe_failures(engines)
+    _print_aligned(
+        ("PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"),
+        [_profile_row_values(row) for row in rows],
+    )
+    failed_count = sum(1 for engine in engines if engine.lookup_error is not None)
+    total = sum(len(engine.containers) for engine in engines if engine.containers is not None)
+    summary = (
+        f"{len(known)} profile(s), {total} container(s) listed across {len(engines)} engine(s)"
+    )
+    if failed_count:
+        summary += f", {failed_count} with probe errors"
+    print(summary)
+    return _report_container_probe_failures(engines)
 
 
 def _run_instance_status(args: argparse.Namespace) -> int:
@@ -1336,27 +1643,27 @@ def _run_resolve_instance(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# hostcreds: creds-init, creds-fragments, shell-block, the CLI half of
-# 'make push-creds' and the postCreate startup-block render, around
-# devcontainer_config.hostcreds (which owns the manifest contract, the
-# resolvers and the renderers used here).
+# hostcreds: creds-init, shell-block and the profile commands, the CLI half of
+# 'make creds-init PROFILE=<name>', 'make push-creds PROFILE=<name>' and the postCreate
+# startup-block render, around devcontainer_config.hostcreds (which owns the resolvers and the
+# renderers used here) and the engine of profile_push and profile_verify.
 # ---------------------------------------------------------------------------
 
 
-def _load_creds_manifest(root: Path) -> tuple[hostcreds.CredentialSpec, ...] | None:
-    """The validated manifest specs, or None after printing a `make init` remedy.
+def _keychain_specs(profile: Profile) -> tuple[hostcreds.CredentialSpec, ...]:
+    """The keychain secrets `profile` declares, as the push reads them.
 
-    The one loader both creds commands call, so the ManifestError path --
-    message from `hostcreds.load_manifest` (which names the path and the
-    committed example) plus this module's `make init` hint -- exists once.
-    Returns None only after printing; each caller turns that into exit 1.
+    The service of a secret is the one `hostcreds.specs_from_profile` gives it, so `creds-init`
+    stores each item under the name the push looks for it by.
+
+    Raises:
+        hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
     """
-    try:
-        return hostcreds.load_manifest(root)
-    except hostcreds.ManifestError as exc:
-        print(str(exc), file=sys.stderr)
-        print(_MANIFEST_MAKE_INIT_HINT, file=sys.stderr)
-        return None
+    return tuple(
+        spec
+        for spec in hostcreds.specs_from_profile(profile, repo.PROJECT_NAME)
+        if spec.source == hostcreds.SOURCE_KEYCHAIN
+    )
 
 
 def _minus_one_trailing_newline(text: str) -> str:
@@ -1368,19 +1675,125 @@ def _minus_one_trailing_newline(text: str) -> str:
     return text[:-1] if text.endswith("\n") else text
 
 
-def _keychain_item_exists(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> bool:
-    """Whether `spec`'s keychain item exists and holds a non-empty password.
+# `security find-generic-password`'s exit status for an item that is not there. Any other non-zero
+# status says nothing of whether it is (a locked keychain, a denied access prompt), so it is not
+# "missing".
+_KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
+
+
+class _KeychainItem(enum.Enum):
+    """What one read of a keychain item answered."""
+
+    PRESENT = enum.auto()  # it holds a password
+    EMPTY = enum.auto()  # it exists, and its password is empty
+    MISSING = enum.auto()  # it is not there
+
+
+class _KeychainReadFailed(Exception):
+    """A read of a keychain item ended in a status that says nothing of whether it is there."""
+
+    def __init__(self, name: str, status: int) -> None:
+        super().__init__(name, status)
+        self.name = name
+        self.status = status
+
+
+def _keychain_item(spec: hostcreds.CredentialSpec, runner: hostcreds.Runner) -> _KeychainItem:
+    """What `spec`'s keychain item holds: a password, an empty password, or nothing.
 
     The probe argv is `hostcreds.keychain_find_argv`'s -- the same builder
     `resolve_keychain` uses -- so the probe can never address a different
-    item than the push-time resolution would read. A non-zero exit or
-    empty output both mean missing: `security` exits non-zero for an
-    absent item, and an item that exists with an empty password is no more
-    resolvable than an absent one (the resolver refuses empty values), so
-    creds-init offers to store over either state.
+    item than the push-time resolution would read. Exit 0 with a value is a
+    password and exit 0 with none is an empty one (the resolver refuses empty
+    values, so an item with one is no more resolvable than an absent one);
+    only the item-not-found status is "missing".
+
+    Raises:
+        _KeychainReadFailed: any other status. The store that follows a probe
+            updates an item that exists, so a read that failed for a reason
+            other than absence must never be taken for it.
     """
     result = runner(hostcreds.keychain_find_argv(spec), None)
-    return result.returncode == 0 and bool(_minus_one_trailing_newline(result.stdout))
+    if result.returncode == 0:
+        if _minus_one_trailing_newline(result.stdout):
+            return _KeychainItem.PRESENT
+        return _KeychainItem.EMPTY
+    if result.returncode == _KEYCHAIN_ITEM_NOT_FOUND_STATUS:
+        return _KeychainItem.MISSING
+    raise _KeychainReadFailed(spec.name, result.returncode)
+
+
+def _keychain_read_failed_message(name: str, status: int, again: str) -> str:
+    """What creds-init says when the keychain would not say whether an item is there.
+
+    The status and the name only: what `security` printed can echo the tokens of a command.
+    """
+    return (
+        f"ERROR: reading {name} from the keychain failed (status {status})\n"
+        "The keychain would not say whether the item is there (a locked keychain or an access "
+        "prompt that was denied can do that), so nothing was stored over it, and what security "
+        "printed is not repeated here.\n"
+        f"Unlock the keychain or allow the access, then re-run '{again}'."
+    )
+
+
+def _stored_but_not_read_back_message(name: str, status: int, again: str) -> str:
+    """What creds-init says when it stored a secret and the read that checks the store failed.
+
+    The value is in the keychain, so the message says so, and that the run could not confirm it.
+    Reading the item again finds it present, which is why the way on is to re-run. The status and
+    the name only, as `_keychain_read_failed_message` does.
+    """
+    return (
+        f"ERROR: {name} was stored, but reading it back from the keychain failed "
+        f"(status {status})\n"
+        "The keychain would not answer the read that checks the store (a locked keychain or an "
+        "access prompt that was denied can do that), so the value is in the keychain and the run "
+        "could not confirm it, and what security printed is not repeated here.\n"
+        f"Unlock the keychain or allow the access, then re-run '{again}': it reads {name} as "
+        "present."
+    )
+
+
+def _empty_item_under_another_account_message(spec: hostcreds.CredentialSpec, again: str) -> str:
+    """What creds-init says when it stored a secret and a read still finds an empty password.
+
+    The profile names no account, so the read finds the item by its service alone, and the store
+    writes the secret's own name as the account. An empty item under another account is found by
+    the read and not updated by the store, which added a second item beside it.
+    """
+    service = shlex.quote(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL])
+    return (
+        f"ERROR: {spec.name} was stored, but the keychain still answers with an empty password\n"
+        f"The profile names no account for it, so the item is found by its service alone, and an "
+        f"item under another account than '{spec.name}', the account the store writes, holds the "
+        f"empty password. The update reaches only the account '{spec.name}', so that item is "
+        "still there.\n"
+        f"'security find-generic-password -s {service}' asks as the read did, without the "
+        "password, so it prints the attributes of the item the read found, its account among "
+        "them. Remove that item with "
+        f"'security delete-generic-password -s {service} -a <that account>', then re-run "
+        f"'{again}'."
+    )
+
+
+def _not_readable_after_store_message(
+    spec: hostcreds.CredentialSpec, after: _KeychainItem, again: str
+) -> str:
+    """What creds-init says when it stored a secret and the read that follows does not find it.
+
+    An empty password after the store, for a profile that names no account, is the empty item of
+    another account (`_empty_item_under_another_account_message`); any other answer is a store
+    that did not persist.
+    """
+    if after is _KeychainItem.EMPTY and hostcreds.KEYCHAIN_ACCOUNT_LABEL not in spec.labels:
+        return _empty_item_under_another_account_message(spec, again)
+    service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
+    return (
+        f"ERROR: {spec.name} was stored, but probing it afterwards found no value\n"
+        f"Run 'security find-generic-password -w -s {service}' "
+        "by hand to see why the item is not readable back, then retry."
+    )
 
 
 def _security_command_quoted(token: str) -> str:
@@ -1392,23 +1805,36 @@ def _security_command_quoted(token: str) -> str:
     carry a newline: the reader is line-oriented, so a newline ends the
     command no matter how it is quoted -- which is why values are rejected
     before this helper composes the document (`_newline_value_message`).
-    Labels were already validated to carry no newline or quote by
-    `load_manifest`, but they are quoted with the same helper so a space
+    Labels were already validated to carry no newline or quote when the
+    profile loaded, but they are quoted with the same helper so a space
     inside a service label cannot split the command.
     """
     escaped = token.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
 
 
+# `security add-generic-password -U`: "Update item if it already exists (if omitted, the item
+# cannot already exist)". The store runs only for an item the probe found missing or empty, and an
+# item whose password is empty exists, so without the flag the keychain refuses it as a duplicate.
+# The flag is given for that state alone (decision D32): an item that is missing is added, so that
+# the keychain refuses to replace one the probe did not see.
+_KEYCHAIN_UPDATE_FLAG = "-U"
+
+
 def _store_keychain_item(
-    spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner
+    spec: hostcreds.CredentialSpec, value: str, runner: hostcreds.Runner, *, update: bool
 ) -> subprocess.CompletedProcess[str]:
     """Store `value` as `spec`'s keychain item, the whole command on stdin.
+
+    With `update` the command updates an item that exists (`-U`), which is the state of an item
+    whose password is empty: the keychain would refuse to add it again. Without it the command
+    adds an item the probe found missing, and the keychain refuses to replace one that appeared
+    since, so it never overwrites what the probe did not see.
 
     The value rides the `security -i` stdin document, never argv: `argv` is
     exactly `['security', '-i']`, so the process table never carries the
     value -- the argv discipline hostcreds.py documents, applied to the
-    write side. The account is always present -- the manifest's when it
+    write side. The account is always present -- the profile's when it
     set one, the credential's own NAME as the stable default otherwise --
     because `add-generic-password` without `-a` fails on current macOS,
     and because the probe (`hostcreds.keychain_find_argv`) must address
@@ -1418,6 +1844,7 @@ def _store_keychain_item(
     """
     words = [
         "add-generic-password",
+        *([_KEYCHAIN_UPDATE_FLAG] if update else []),
         "-s",
         _security_command_quoted(spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]),
         "-a",
@@ -1441,34 +1868,33 @@ def _prompt_for_credential(spec: hostcreds.CredentialSpec) -> str:
 
 
 def _run_creds_init(args: argparse.Namespace) -> int:
-    """Probe, prompt for and store every missing keychain credential the manifest names.
+    """Probe, prompt for and store every missing keychain secret the profile declares.
 
     The runner is `hostcreds.subprocess_runner`, read from the module at
     call time so a hermetic test substitutes a fake there. Exit 0 only when
     every keychain spec's item exists at the end: each store is followed by
-    a re-probe, and a probe that still reports missing fails the run. Only
+    a re-probe, and a probe that still reports missing fails the run, as does
+    one that cannot read (the message says the value was stored). Only
     names are ever reported -- stored and already-present -- never a value.
     A value carrying a newline or carriage return is refused before the
     `security -i` document is composed, on the --stdin path and the prompt
     path alike: the reader is line-oriented, so a newline would split the
     document and execute the remainder of the value as a second command.
     """
-    root = repo.find_root(Path.cwd())
-    specs = _load_creds_manifest(root)
-    if specs is None:
-        return 1
+    profile = load_profile(args.profile_file)
+    specs = _keychain_specs(profile)
+    again = hostcreds.make_command("creds-init", profile.name)
 
     stdin_name: str | None = None
     stdin_value: str | None = None
     if args.stdin is not None:
-        named = next((spec for spec in specs if spec.name == args.stdin), None)
-        if named is None or named.source != hostcreds.SOURCE_KEYCHAIN:
+        if not any(spec.name == args.stdin for spec in specs):
             print(
-                f"ERROR: --stdin names {args.stdin!r}, which the manifest does not name "
-                "as a keychain credential\n"
-                "Only a keychain-source entry can be stored this way; git and "
-                "aws-export entries resolve at push time.\n"
-                "Check the name against the manifest, then retry.",
+                f"ERROR: --stdin names {args.stdin!r}, which the profile does not declare "
+                "as a keychain secret\n"
+                "Only a secret in the profile's secrets section can be stored this way; an "
+                "exported AWS session resolves at push time.\n"
+                "Check the name against the profile, then retry.",
                 file=sys.stderr,
             )
             return EXIT_USAGE_ERROR
@@ -1489,149 +1915,141 @@ def _run_creds_init(args: argparse.Namespace) -> int:
     runner = hostcreds.subprocess_runner
     stored: list[str] = []
     present: list[str] = []
-    for spec in specs:
-        if spec.source != hostcreds.SOURCE_KEYCHAIN:
-            continue
-        if _keychain_item_exists(spec, runner):
-            present.append(spec.name)
-            continue
-        if spec.name == stdin_name:
-            value = stdin_value
-        else:
-            value = _prompt_for_credential(spec)
-        if not value:
-            print(
-                f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
-                "Re-run 'make creds-init' and enter a non-empty value, then retry.",
-                file=sys.stderr,
-            )
-            return 1
-        if "\n" in value or "\r" in value:
-            print(_newline_value_message(spec.name), file=sys.stderr)
-            return 1
-        result = _store_keychain_item(spec, value, runner)
-        if result.returncode != 0:
-            print(
-                f"ERROR: storing {spec.name} in the keychain failed\n"
-                f"'security -i' exited with status {result.returncode}; its "
-                "output is not repeated here because it can echo command "
-                "tokens, value fragments included.\n"
-                "Run 'security -i' by hand to reproduce the failure, then "
-                "re-run 'make creds-init' and re-enter the value.",
-                file=sys.stderr,
-            )
-            return 1
-        if not _keychain_item_exists(spec, runner):
-            service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
-            print(
-                f"ERROR: {spec.name} was stored, but probing it afterwards found no "
-                "value\n"
-                f"Run 'security find-generic-password -w -s {service}' "
-                "by hand to see why the item is not readable back, then retry.",
-                file=sys.stderr,
-            )
-            return 1
-        stored.append(spec.name)
+    try:
+        for spec in specs:
+            found = _keychain_item(spec, runner)
+            if found is _KeychainItem.PRESENT:
+                present.append(spec.name)
+                continue
+            if spec.name == stdin_name:
+                value = stdin_value
+            else:
+                value = _prompt_for_credential(spec)
+            if not value:
+                print(
+                    f"ERROR: an empty value was given for {spec.name}; nothing was stored\n"
+                    f"Re-run '{again}' and enter a non-empty value, then retry.",
+                    file=sys.stderr,
+                )
+                return 1
+            if "\n" in value or "\r" in value:
+                print(_newline_value_message(spec.name), file=sys.stderr)
+                return 1
+            result = _store_keychain_item(spec, value, runner, update=found is _KeychainItem.EMPTY)
+            if result.returncode != 0:
+                print(
+                    f"ERROR: storing {spec.name} in the keychain failed\n"
+                    f"'security -i' exited with status {result.returncode}; its "
+                    "output is not repeated here because it can echo command "
+                    "tokens, value fragments included.\n"
+                    "Run 'security -i' by hand to reproduce the failure, then "
+                    f"re-run '{again}' and re-enter the value.",
+                    file=sys.stderr,
+                )
+                return 1
+            try:
+                after = _keychain_item(spec, runner)
+            except _KeychainReadFailed as unconfirmed:
+                print(
+                    _stored_but_not_read_back_message(spec.name, unconfirmed.status, again),
+                    file=sys.stderr,
+                )
+                return 1
+            if after is not _KeychainItem.PRESENT:
+                print(_not_readable_after_store_message(spec, after, again), file=sys.stderr)
+                return 1
+            stored.append(spec.name)
+    except _KeychainReadFailed as failed:
+        print(_keychain_read_failed_message(failed.name, failed.status, again), file=sys.stderr)
+        return 1
 
     if stored:
         print(f"stored: {', '.join(stored)}")
     if present:
         print(f"already present: {', '.join(present)}")
     if not stored and not present:
-        print("no keychain credentials named by the manifest")
+        print("no keychain credentials named by the profile")
     return 0
 
 
-def _run_creds_fragments(args: argparse.Namespace) -> int:
-    """Resolve every manifest credential into `--output-dir`, or print git hosts.
+def _run_ci_git_credentials(args: argparse.Namespace) -> int:
+    """Sign git in for the profile's accounts from the token on stdin, and print only where.
 
-    The runner is `hostcreds.subprocess_runner`, read from the module at
-    call time so a hermetic test substitutes a fake there. stdout carries
-    exactly the written names (or, with `--print-git-hosts`, exactly the
-    git-source hosts), one per line: container.sh consumes that list, so
-    nothing else may share the stream. Every resolution failure prints the
-    resolver's own message (which names the credential and its remedy and
-    never the value) to stderr as it happens, and the failed names are
-    summarized on stderr at the end.
-
-    Exit 0 only when every manifest entry resolved -- including a manifest
-    with no entries at all, which is the explicit statement that this
-    checkout pushes no host credentials; exit 1 when the manifest is
-    missing or malformed, or when ANY entry failed to resolve. A partial
-    result is never a success: a container that started with a subset of
-    the manifest's credentials would ship silently half-configured.
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
+    there. What went wrong is `ci_signin.SignInError`, which `main` prints; it never holds the
+    token.
     """
-    root = repo.find_root(Path.cwd())
-    specs = _load_creds_manifest(root)
-    if specs is None:
-        return 1
+    profile = load_profile(args.profile_file)
+    done = ci_signin.sign_in_this_runner(profile, sys.stdin, hostcreds.subprocess_runner)
+    print(f"signed git in at {done.path} for {', '.join(done.usernames)}")
+    return 0
 
-    if args.print_git_hosts:
-        for spec in specs:
-            if spec.source == hostcreds.SOURCE_GIT:
-                print(spec.labels[hostcreds.GIT_HOST_LABEL])
+
+def _profile_and_container(
+    args: argparse.Namespace,
+) -> tuple[Profile, Path, profile_state.DockerExec]:
+    """The profile in `--profile-file`, the provider templates of this checkout, and the
+    container `--container` reached as `--user`.
+
+    The runner is `hostcreds.subprocess_runner`, read at call time so a test substitutes a fake
+    there, and it is what reaches both the container (`docker exec -i`) and this machine.
+
+    Raises:
+        gd_kit.profile.ProfileError: the file is not a valid profile.
+        repo.RepoError: this is not run in a checkout.
+    """
+    profile = load_profile(args.profile_file)
+    templates = profile_push.provider_templates_dir(repo.find_root(Path.cwd()))
+    container = profile_state.DockerExec(
+        ("docker",), args.container, args.user, hostcreds.subprocess_runner
+    )
+    return profile, templates, container
+
+
+def _run_profile_push(args: argparse.Namespace) -> int:
+    """Push the profile into the container and print what was written or removed, by name."""
+    profile, templates, container = _profile_and_container(args)
+    report = profile_push.push(
+        profile,
+        templates_dir=templates,
+        keychain_project=repo.PROJECT_NAME,
+        container=container,
+        mac=hostcreds.subprocess_runner,
+    )
+    for line in report.lines():
+        print(line)
+    return 0
+
+
+def _run_profile_verify(args: argparse.Namespace) -> int:
+    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1."""
+    profile, templates, container = _profile_and_container(args)
+    report = profile_verify.verify(profile, templates_dir=templates, container=container)
+    for line in report.passed_lines():
+        print(line)
+    for line in report.failed_lines():
+        print(line, file=sys.stderr)
+    if report.ok:
         return 0
+    failed = len(report.findings)
+    print(f"{failed} {'check' if failed == 1 else 'checks'} failed", file=sys.stderr)
+    return 1
 
-    if args.output_dir is None:
-        print(_CREDS_FRAGMENTS_OUTPUT_DIR_REQUIRED_MESSAGE, file=sys.stderr)
-        return EXIT_USAGE_ERROR
 
-    runner = hostcreds.subprocess_runner
-    written: list[str] = []
-    unresolved: list[str] = []
-    for spec in specs:
-        try:
-            credential = hostcreds.resolve(spec, runner)
-            fragment = hostcreds.render_env_fragment(credential)
-        except hostcreds.HostCredsError as exc:
-            print(str(exc), file=sys.stderr)
-            unresolved.append(spec.name)
-            continue
-        # hostcreds.write_fragment persists the fragment at 0600, O_EXCL,
-        # with the value never leaving the file it lands in.
-        hostcreds.write_fragment(Path(args.output_dir), spec.name, fragment)
-        written.append(spec.name)
-
-    for name in written:
-        print(name)
-    if unresolved:
-        print(_unresolved_credentials_message(unresolved), file=sys.stderr)
-        return 1
+def _run_profile_diff(args: argparse.Namespace) -> int:
+    """Print what a push would change, by section and name, and change nothing."""
+    profile, templates, container = _profile_and_container(args)
+    difference = profile_push.diff_profile(profile, templates_dir=templates, container=container)
+    for line in profile_push.diff_lines(profile.name, difference):
+        print(line)
     return 0
 
 
-def _run_git_creds_seed(args: argparse.Namespace) -> int:
-    """Seed every routed account for `--host` into `--container`; exit 1 naming any failure.
-
-    The runner is `hostcreds.subprocess_runner`, read at call time so a test
-    substitutes a fake there. stdout carries one summary line of account names;
-    a failure's message names the account and its remedy, never a value.
-    """
-    try:
-        result = gitcreds.seed(args.container, args.user, args.host, hostcreds.subprocess_runner)
-    except gitcreds.GitCredsError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
-    print(
-        f"seeded {len(result.usernames)} account(s) for {args.host}: "
-        f"{', '.join(result.usernames)}; {result.rule_count} username rule(s)"
-    )
-    return 0
-
-
-def _run_git_creds_verify(args: argparse.Namespace) -> int:
-    """Prove the container's store answers, detached, for every account it holds."""
-    try:
-        usernames = gitcreds.verify(
-            args.container, args.user, args.host, hostcreds.subprocess_runner
-        )
-    except gitcreds.GitCredsError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
-    print(
-        f"the git store answers for {', '.join(usernames)} on {args.host} with no VS Code attached"
-    )
-    return 0
+_PROFILE_HANDLERS = {
+    "profile-push": _run_profile_push,
+    "profile-verify": _run_profile_verify,
+    "profile-diff": _run_profile_diff,
+}
 
 
 def _run_shell_block(args: argparse.Namespace) -> int:
@@ -1736,9 +2154,9 @@ def _run_gcp_project_id(args: argparse.Namespace) -> int:
 _GCP_SECRETS_PREFIX_DESCRIPTION = """Print the Secret Manager prefix one instance's record names.
 
 The one reader of the record's secrets prefix that the shell entry
-points consume: push-secrets.sh composes the `<prefix>-shell-env` and
-`<prefix>-profile-map` ids from it, the same prefix the certificate
-publication and the VM's startup script fetch under. The prefix is the
+points consume: push-secrets.sh composes the `<prefix>-shell-env` id
+from it, the same prefix the certificate publication and the VM's
+startup script fetch under. The prefix is the
 sanitized instance name the deploy minted, and the accessor refuses a
 value that does not round-trip through the sanitizer unchanged, naming
 the deploy that rewrites the record.
@@ -1831,7 +2249,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     the only `sys.exit` site on the `devcontainer_config` command path: every
     command handler raises `SecretScanError`, `repo.RepoError`,
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
-    `hostcreds.HostCredsError` or `skills_install.SkillsInstallError` on a
+    `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
+    `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
+    `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
+    `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
+    `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
     becomes an exit code -- printed with an `ERROR:` prefix to stderr, never
     a stack trace.
@@ -1848,10 +2270,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         instance_ops.InstanceOpsError,
         hostcreds.HostCredsError,
         skills_install.SkillsInstallError,
+        profile_select.ProfileSelectError,
+        profile_init.ProfileInitError,
+        profile_ready.ReadinessError,
+        override_config.OverrideConfigError,
+        ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,
     ) as exc:
         print(str(exc), file=sys.stderr)
+        exit_code = 1
+    except (profile_push.PushError, profile_state.CollectError, ci_signin.SignInError) as exc:
+        # These name an item or a container and carry no prefix of their own.
+        print(f"ERROR: {exc}", file=sys.stderr)
         exit_code = 1
     sys.exit(exit_code)
 

@@ -236,7 +236,7 @@ def test_provisioning_flow_list_stays_in_sync_with_mains_step_order() -> None:
     `main()` calls `configure_git`, then `install_git_hooks`, then
     `configure_repo_detection`; `docs/devcontainer.md`'s provisioning-flow
     list was written to document a hooks-install step between the
-    git-identity step and the `.gitmodules` step to match. Pinning both
+    git-settings step and the `.gitmodules` step to match. Pinning both
     orderings here means a future step reordered or added in `main()` with
     no matching list update fails this test instead of surfacing only at
     doc_review time.
@@ -255,12 +255,12 @@ def test_provisioning_flow_list_stays_in_sync_with_mains_step_order() -> None:
     def position(fragment: str) -> int:
         return next(index for index, step in enumerate(steps) if fragment in step)
 
-    git_row_idx = position("git identity and credential helper")
+    git_row_idx = position("git settings and credential helper")
     hooks_row_idx = position("make hooks-install")
     gitmodules_row_idx = position("`.gitmodules` per repository")
     assert git_row_idx < hooks_row_idx < gitmodules_row_idx, (
         "docs/devcontainer.md's provisioning-flow list no longer documents the "
-        "hooks-install step between the git-identity and .gitmodules steps"
+        "hooks-install step between the git-settings and .gitmodules steps"
     )
 
 
@@ -287,22 +287,21 @@ def test_provisioning_flow_intro_enumerates_every_required_step() -> None:
     )
 
 
-def test_git_identity_variables_fail_with_a_named_error_not_an_unbound_variable() -> None:
+def test_git_provider_url_fails_with_a_named_error_not_an_unbound_variable() -> None:
     """`set -u` turns a missing shell.env value into a line number, not a remedy.
 
-    `configure_git` reads GIT_USER, GIT_USER_EMAIL and GIT_PROVIDER_URL straight
-    out of the environment. With any of them unset the script died with
-    "GIT_USER: unbound variable" and a line number, naming neither where the
-    value comes from nor how to supply it -- observed during a real container
-    bring-up. The fail-fast standard requires the error to be actionable, which
-    the sibling DEFAULT_GIT_BRANCH check already demonstrates.
+    `configure_git` reads GIT_PROVIDER_URL straight out of the environment. With it unset
+    the script died with "GIT_PROVIDER_URL: unbound variable" and a line number, naming
+    neither where the value comes from nor how to supply it -- observed during a real
+    container bring-up. The fail-fast standard requires the error to be actionable, which
+    the sibling DEFAULT_GIT_BRANCH check already demonstrates. The commit identity is not
+    read here: the profile decides it (`tests/test_container_side_removals.py`).
     """
     text = (_repo_root() / ".devcontainer" / ".devcontainer.postcreate.sh").read_text(
         encoding="utf-8"
     )
     section = text[text.index("configure_git() {") : text.index("install_git_hooks() {")]
-    for name in ("GIT_USER", "GIT_USER_EMAIL", "GIT_PROVIDER_URL"):
-        assert name in section, f"{name} is no longer read here; update this test"
+    assert "GIT_PROVIDER_URL" in section, "GIT_PROVIDER_URL is no longer read here; update this"
     assert "is not set in the environment." in section, (
         "configure_git must name the missing variable and where it comes from, rather than "
         "letting set -u report an unbound variable"
@@ -499,14 +498,6 @@ def _shipped_opencode_config() -> dict[str, Any]:
     text = (_repo_root() / _SHIPPED_CONFIG_RELATIVE_PATH).read_text(encoding="utf-8")
     config = json.loads(text)
     assert isinstance(config, dict), "opencode.json is not a JSON object"
-    return config
-
-
-def _devcontainer_json() -> dict[str, Any]:
-    """`.devcontainer/devcontainer.json`, parsed fresh for every call."""
-    text = (_repo_root() / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")
-    config = json.loads(text)
-    assert isinstance(config, dict), "devcontainer.json is not a JSON object"
     return config
 
 
@@ -748,39 +739,27 @@ def test_shipped_config_carries_model_limits_and_compaction_buffer() -> None:
     )
 
 
-# ---------------------------------------------------------------- devcontainer.json
-
-
-def test_devcontainer_json_carries_the_provider_toggles_in_colon_form() -> None:
-    """The toggles reach the container through containerEnv, in the colon form.
-
-    devcontainer's variable substitution supports the `${VAR:default}` colon
-    form; the bash-style `${VAR:-default}` form is not substituted (verified
-    against the devcontainer CLI) and would ship the literal text. The exact
-    spelling is pinned so a rewording back to the broken form fails here.
-    """
-    container_env = _devcontainer_json().get("containerEnv", {})
-    assert container_env.get("ZAI_ENABLED") == "${localEnv:ZAI_ENABLED:1}", (
-        "ZAI_ENABLED must be '${localEnv:ZAI_ENABLED:1}' exactly: the colon form "
-        "substitutes, the bash ':-' form does not"
-    )
-    assert container_env.get("OPENROUTER_ENABLED") == "${localEnv:OPENROUTER_ENABLED:1}"
-
-
 # ---------------------------------------------------------------- postcreate wiring
 
 
 def test_configure_opencode_validates_the_provider_toggles() -> None:
-    """Both toggles must be 0 or 1; anything else aborts, naming the variable
-    and where it is set."""
+    """Both toggles must be 0 or 1; anything else aborts, naming the variable and the build
+    that sets it.
+
+    devcontainer.json carries no default (`tests/test_devcontainer_static.py`), so a container that
+    was not built from a profile has no toggle, and this refusal is what it meets: it names
+    `make build PROFILE=<name>`, the command that sets both, and not a file that no longer does.
+    """
     body = _configure_opencode_body()
     for toggle in _PROVIDER_TOGGLES:
         assert toggle in body, f"{toggle} is no longer read by configure_opencode"
     assert "0|1" in body, "the toggle values are not restricted to 0 and 1"
     assert "exit_with_error" in body
-    assert "devcontainer.json" in body, (
-        "the refusal must name where the toggle is set (devcontainer.json's "
-        "containerEnv, from the host environment) so the fix is findable"
+    assert "make build PROFILE=<name>" in body, (
+        "the refusal must name the command that sets the toggle, so the fix is findable"
+    )
+    assert "containerEnv" not in body and "host environment" not in body, (
+        "the toggles are no longer read from devcontainer.json's containerEnv or the host"
     )
 
 
@@ -965,8 +944,8 @@ def test_configure_opencode_notifies_when_mcp_credential_sources_are_absent() ->
 
 def test_notify_warns_when_a_provider_toggle_is_on_without_its_key_variable() -> None:
     """A toggle at 1 whose key variable is absent from the environment gets a
-    provisioning-time warning naming the toggle, the hostcreds manifest
-    fragment named after that variable, and the make push-creds remedy. The
+    provisioning-time warning naming the toggle, the secret named after that
+    variable that the profile has to declare, and the make push-creds remedy. The
     warning rides WARNINGS+= like every other notice here and is never
     fatal: provisioning may legitimately run before the operator pushed the
     credentials."""
@@ -977,14 +956,29 @@ def test_notify_warns_when_a_provider_toggle_is_on_without_its_key_variable() ->
     ):
         assert toggle in notify_body, f"the {toggle} toggle is no longer checked for its key"
         assert key in notify_body, f"the {key} key variable is no longer paired with {toggle}"
-    assert "make push-creds" in notify_body, (
-        "the missing-key warning must name the push-creds remedy"
+    assert "make push-creds PROFILE=<name>" in notify_body, (
+        "the missing-key warning must name the push-creds remedy with the profile it needs"
     )
-    assert "hostcreds manifest fragment named" in notify_body, (
-        "the missing-key warning must name the expected manifest fragment"
+    assert "declare ${provider_keys[$i]} in the secrets of the profile" in notify_body, (
+        "the missing-key warning must name the secret the profile has to declare"
     )
     assert "exit_with_error" not in notify_body, (
         "the credential notices must stay warnings; a missing key never aborts provisioning"
+    )
+
+
+def test_every_push_creds_remedy_in_the_credential_notices_names_the_profile() -> None:
+    """`make push-creds` fails without `PROFILE=`, so a notice that tells the reader to run it
+    gives the command whole, with a placeholder the reader fills, in every warning that names it.
+    """
+    notify_body = _function_body("notify_opencode_mcp_credentials")
+    assert re.search(r"make push-creds", notify_body), (
+        "the credential notices no longer name the push-creds remedy"
+    )
+    unqualified = re.findall(r"make push-creds(?! PROFILE=<name>)", notify_body)
+    assert not unqualified, (
+        f"{len(unqualified)} warning(s) tell the reader to run make push-creds without "
+        "PROFILE=<name>, which the target refuses"
     )
 
 
@@ -1019,6 +1013,65 @@ def test_configure_github_mcp_server_is_installed_by_postcreate() -> None:
     )
     assert "${USER_BIN}" in body or "USER_BIN" in body
     assert re.search(r"^\s*configure_github_mcp_server\s*$", _main_body(), re.MULTILINE)
+
+
+def _run_configure_github_mcp_server(
+    tmp_path: Path, *, version: str | None
+) -> subprocess.CompletedProcess[str]:
+    """The real `configure_github_mcp_server`, run in bash with the repository's own shared
+    functions, a `USER_BIN` that holds no binary, and `version` as the only thing `shell.env` says
+    about the server (None leaves the variable out of the environment)."""
+    functions = _repo_root() / ".devcontainer" / "devcontainer-functions.sh"
+    export = (
+        "unset GITHUB_MCP_SERVER_VERSION"
+        if version is None
+        else f"export GITHUB_MCP_SERVER_VERSION='{version}'"
+    )
+    script = "\n".join(
+        [
+            "set -eo pipefail",
+            f"source '{functions}'",
+            "WARNINGS=()",
+            f"USER_BIN='{tmp_path / 'bin'}'",
+            f"configure_github_mcp_server() {{{_function_body('configure_github_mcp_server')}}}",
+            "dpkg() { echo 'dpkg was asked, so the download was attempted' >&2; return 1; }",
+            export,
+            "configure_github_mcp_server",
+            'printf "WARNINGS=%s\\n" "${#WARNINGS[@]}"',
+            'for warning in "${WARNINGS[@]}"; do printf "WARNING: %s\\n" "$warning"; done',
+        ]
+    )
+    return subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=60
+    )
+
+
+def test_a_shell_env_that_names_no_github_mcp_server_version_skips_the_download(
+    tmp_path: Path,
+) -> None:
+    """shell.env says the MCP values are optional ("a wrapper whose values are absent simply
+    fails at first use, and the postcreate prints a provisioning-time notice"), and a container
+    built from a profile on a CI runner has the example's shell.env, which names no version. The
+    download is skipped and the notice says why, instead of the whole postCreate failing."""
+    done = _run_configure_github_mcp_server(tmp_path, version=None)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "dpkg was asked" not in done.stderr, "nothing is downloaded without a version"
+    assert "WARNINGS=1" in done.stdout, done.stdout
+    notice = next(line for line in done.stdout.splitlines() if line.startswith("WARNING: "))
+    assert "github-mcp-server" in notice
+    assert "GITHUB_MCP_SERVER_VERSION" in notice, "the notice names the variable that is missing"
+    assert not (tmp_path / "bin" / "github-mcp-server").exists()
+
+
+def test_a_shell_env_that_names_a_github_mcp_server_version_goes_on_to_the_download(
+    tmp_path: Path,
+) -> None:
+    done = _run_configure_github_mcp_server(tmp_path, version="9.9.9")
+
+    assert "dpkg was asked" in done.stderr, "the version is there, so the next step was reached"
+    assert "GITHUB_MCP_SERVER_VERSION" not in done.stdout, done.stdout
+    assert "SKIPPED" not in done.stdout
 
 
 def test_configure_github_mcp_server_asset_name_matches_upstream() -> None:

@@ -969,7 +969,7 @@ def _use_context(runner: CommandRunner, context_name: str) -> None:
     """Activate `context_name` as the docker CLI's active context (AC-FUNC-003).
 
     `ensure_context` only creates or updates the context; the daemon a
-    subsequent `make build` targets is whichever context is *active*.
+    subsequent `docker` command targets is whichever context is *active*.
     The removed SSH transport set that with its own `docker context use` call once
     it finishes creating or updating the legacy `ssh://` context, so
     `connect` issues the identical call for the `tcp://` context it just
@@ -1806,7 +1806,7 @@ def _run_connect(args: argparse.Namespace) -> int:
     Establishes the forward exactly as `start` does, then creates or
     updates the docker context carrying the TLS material at the port just
     allocated (`ensure_context`), activates it (`_use_context`) so a
-    subsequent `make build` targets it rather than whichever context was
+    subsequent `docker` command targets it rather than whichever context was
     active before, and confirms it answers with a version handshake
     (`handshake`) -- the calls `start` alone never makes, which is the gap
     this task closes (AC-FUNC-003). Refuses before doing anything at all --

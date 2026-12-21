@@ -9,7 +9,9 @@ file in one pass. The rules are those of schema version 1:
 - a key the schema does not know is a problem wherever it sits, and so is a key written twice;
 - every value has the kind and format its field names (`gd_kit.profile.fields`), and a name a
   person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the profile and an engine
-  instance, `gd_kit.profile.secret_entry` for a secret);
+  instance, `gd_kit.profile.secret_entry` for a secret), and a profile's name does not end in
+  `gd_kit.profile.model.CLAUDE_VOLUME_SUFFIX`, which would make its workspace volume another
+  profile's Claude volume;
 - a field that depends on another is checked against it: the default account and each
   organization's account are among the accounts, a provider that reads a key needs its secret in
   `secrets`, and Bedrock needs an AWS profile the Mac exports.
@@ -36,6 +38,7 @@ from gd_kit.nesting import TOO_DEEP, nests_too_deeply
 from gd_kit.profile import fields
 from gd_kit.profile.model import (
     CLAUDE_PROVIDERS,
+    CLAUDE_VOLUME_SUFFIX,
     ENGINE_LOCAL,
     OPENCODE_PROVIDERS,
     PROVIDER_BEDROCK,
@@ -306,12 +309,33 @@ def _entry(where: str, key: str) -> str:
     return f"{where}.{segment}" if where else segment
 
 
+def _names_a_claude_volume(name: str) -> str:
+    """Why a grammar-valid `name` that ends in `CLAUDE_VOLUME_SUFFIX` cannot be a profile's name.
+
+    The workspace volume of this profile would be the volume that holds the Claude state of the
+    profile `name` without the suffix, so two profiles would share one docker volume.
+    """
+    shadowed = name.removesuffix(CLAUDE_VOLUME_SUFFIX)
+    return (
+        f"{quoted(name)} ends in {CLAUDE_VOLUME_SUFFIX!r}, so its workspace volume would be the "
+        f"Claude volume of the profile {quoted(shadowed)}. Choose a name that does not end in "
+        f"{CLAUDE_VOLUME_SUFFIX!r}."
+    )
+
+
 def name_problems(name: str) -> list[str]:
-    """The problems with `name` as the name of a profile; empty when it can be one."""
+    """The problems with `name` as the name of a profile; empty when it can be one.
+
+    A name that ends in `CLAUDE_VOLUME_SUFFIX` is refused (decision D18), whatever the grammar
+    says. This is the one function every check of a profile name goes through: the schema, the
+    selection and `profile-init`, and the listing of what a profiles folder holds.
+    """
     problems: list[str] = []
     problem = grammar_problem(name, reserved=RESERVED_PROFILE_NAMES)
     if problem is not None:
         problems.append(f"profile name: {scrub(problem, name)}")
+    elif name.endswith(CLAUDE_VOLUME_SUFFIX):
+        problems.append(f"profile name: {_names_a_claude_volume(name)}")
     kind = credential_kind(name)
     if kind is not None:
         problems.append(f"profile name: {_looks_like(kind)}")
@@ -535,6 +559,12 @@ def _aws(reader: _Reader, value: object) -> Aws | None:
         if "export" in found
         else None
     )
+    if export is not None and len(export) > 1:
+        reader.add(
+            "aws.export",
+            "names more than one profile, but every exported session sets AWS_ACCESS_KEY_ID, "
+            "AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN, so only one profile can be exported",
+        )
     output: str | None = None
     if "output" in found:
         output = found["output"]

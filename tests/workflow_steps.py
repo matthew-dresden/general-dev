@@ -14,8 +14,11 @@ prepend import mode makes importable by name.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +52,55 @@ def run_steps(name: str) -> list[tuple[str, dict[str, Any]]]:
         for job_name, job in (load_workflow(name).get("jobs") or {}).items()
         for step in job.get("steps") or []
         if "run" in step
+    ]
+
+
+@dataclass(frozen=True)
+class MakeCommand:
+    """One `make <target> NAME=value ...` found in a step's script.
+
+    `line` is the whole logical line the command sits on, with a backslash continuation joined, so a
+    test can see what follows it, such as `|| true`.
+    """
+
+    job: str
+    step: str
+    target: str
+    variables: Mapping[str, str]
+    line: str
+
+
+# `make`, a target, and the `NAME=value` words that follow it. The value stops at the characters
+# that end a word in a script (a quote, a closing parenthesis, a pipe, a redirection), so a command
+# inside `$(...)` or `if ... ; then` reads the same as one on a line of its own.
+_MAKE_COMMAND = re.compile(
+    r"\bmake[ \t]+(?P<target>[a-z][a-z0-9-]*)"
+    r"(?P<rest>(?:[ \t]+[A-Za-z_][A-Za-z0-9_]*=[^\s)\"';|&<>]+)*)"
+)
+_VARIABLE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=([^\s)\"';|&<>]+)")
+
+
+def logical_lines(script: str) -> list[str]:
+    """The lines of `script` with each backslash continuation joined into one."""
+    return re.sub(r"\\\n[ \t]*", " ", script).splitlines()
+
+
+def make_commands_in(script: str) -> list[tuple[str, dict[str, str], str]]:
+    """Every `(target, variables, line)` of the make commands in `script`, in order."""
+    found: list[tuple[str, dict[str, str], str]] = []
+    for line in logical_lines(script):
+        for match in _MAKE_COMMAND.finditer(line):
+            variables = dict(_VARIABLE.findall(match.group("rest")))
+            found.append((match.group("target"), variables, line))
+    return found
+
+
+def make_commands(workflow: str) -> list[MakeCommand]:
+    """Every make command in every `run` step of `workflow`, in job and step order."""
+    return [
+        MakeCommand(job, str(step.get("name", "")), target, variables, line)
+        for job, step in run_steps(workflow)
+        for target, variables, line in make_commands_in(step["run"])
     ]
 
 

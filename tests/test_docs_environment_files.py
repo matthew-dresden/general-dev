@@ -141,7 +141,7 @@ def _secrets_section_text() -> str:
     by the same words appearing somewhere else in the document for an
     unrelated reason. `## Secrets`'s subsections (`### Host credentials
     (hostcreds)`, `### Certificate lifetimes`, `### Transport`,
-    `### Instances`, `### What did not change`) use `###`,
+    `### Instances`, `### How shell.env and the git credential travel`) use `###`,
     not `##`, so they stay inside this slice; only the next `##`-level
     heading (or end of file) ends it.
     """
@@ -164,27 +164,26 @@ def test_retired_shell_env_caveat_is_absent() -> None:
     )
 
 
-# The pre-fix intro said all three gitignored files "carry per-developer
+# The pre-fix intro said the gitignored files "carry per-developer
 # identity and secrets" -- an intra-document contradiction with the Secrets
 # section's own claim that `shell.env` carries no credential, and wrong
-# about the other two files: `aws-profile-map.json.example` is SSO
-# profile/account configuration and `devcontainer-environment-variables.
-# json.example` is git identity plus feature toggles, neither a credential
-# (round-2 doc_review BLOCKING finding).
+# about the other file: `devcontainer-environment-variables.json.example` is
+# the template input plus feature toggles, not a credential (round-2
+# doc_review BLOCKING finding).
 _INTRO_RETIRED_SECRETS_CLAIM_NEEDLE = "carry per-developer identity and secrets"
 _INTRO_CORRECTED_CLAIM_NEEDLE = "identity and configuration that must not reach git"
 
 
-def test_intro_does_not_claim_all_three_files_carry_secrets() -> None:
+def test_intro_does_not_claim_the_files_carry_secrets() -> None:
     text = _doc_text()
     assert _INTRO_RETIRED_SECRETS_CLAIM_NEEDLE not in text, (
-        f"{_DOC_RELATIVE_PATH} intro still claims all three gitignored files carry "
+        f"{_DOC_RELATIVE_PATH} intro still claims the gitignored files carry "
         f"'secrets', contradicting the Secrets section's own no-credential claim about "
-        f"shell.env and overstating what the AWS profile map and devcontainer template "
-        f"input hold: {_INTRO_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
+        f"shell.env and overstating what the devcontainer template "
+        f"input holds: {_INTRO_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
     )
     assert _INTRO_CORRECTED_CLAIM_NEEDLE in text, (
-        f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the three "
+        f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the two "
         f"gitignored files carry per-developer identity and configuration that must not "
         f"reach git: expected {_INTRO_CORRECTED_CLAIM_NEEDLE!r}."
     )
@@ -217,7 +216,7 @@ _SECRETS_FACTS: tuple[tuple[str, str], ...] = (
     ("single_list_of_credentials", "no second provider"),
     ("no_offline_store", "no offline store"),
     ("no_fallback_to_local_copy", "no fallback to a local copy"),
-    ("manifest_names_the_source_not_the_value", "no value is ever"),
+    ("profile_names_the_secret_not_the_value", "names and labels and never a value"),
     ("value_never_a_command_line_argument", "never accepted as a command-line argument"),
     ("value_never_reaches_the_process_table", "never reaches the process table"),
     ("local_engine_uses_sso_session", "developer's already-valid AWS SSO session"),
@@ -244,7 +243,7 @@ def test_secrets_section_states_hostcreds_fact(fact_id: str, needle: str) -> Non
 # prescriptive claim ("The one entry this repository's committed
 # configuration expects: ZAI_API_KEY ...") is retired: it predates the
 # openrouter provider and would mislead a reader into shipping an
-# incomplete manifest. The same fact list drives the runbook's pins in
+# incomplete profile. The same fact list drives the runbook's pins in
 # `tests/test_docs_environment_setup.py`; the two documents must not drift
 # apart on which keys exist and what makes an entry necessary.
 _PROVIDER_KEY_FACTS: tuple[tuple[str, str], ...] = (

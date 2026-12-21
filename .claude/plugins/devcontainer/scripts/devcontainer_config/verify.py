@@ -3,15 +3,16 @@
 `gd-env-setup-local`'s G1 worked example (spec Section 2) ends its
 happy path with one line this module produces:
 `Verified: no placeholders, BASH_ENV matches /workspaces/general-dev/shell.env`.
-Without it, `render` can write three files, report success, and leave the
+Without it, `render` can write both files, report success, and leave the
 operator with a container that fails during postCreate for a reason no check
-named (spec Section 4.2.1's "the three files complete and consistent").
+named (the check spec Section 4.2.1 names "the two files complete and
+consistent", which `gd-instance-list` still reports under that name).
 
 Three classes of finding, each with a distinct remedy:
 
 * **Completeness** -- each of `repo.PRIVATE_FILES` exists, is readable, and
-  parses in its own format: `shell.env` is read as text, the two JSON files
-  additionally parse as JSON.
+  parses in its own format: `shell.env` is read as text, the JSON file
+  additionally parses as JSON.
 * **No placeholders** -- reuses the `<[^<>]*>` shape from the placeholder
   scan in the `make init` target in `_PLACEHOLDER_PATTERN`, rather than a
   second definition, so the two scans cannot disagree about the shape of a
@@ -21,9 +22,8 @@ Three classes of finding, each with a distinct remedy:
   greps the whole file, comments included, so `make init` can still report
   a placeholder that this check calls clean.
 * **Consistency** -- facts asserted in more than one file must agree:
-  `BASH_ENV` against `repo.container_workspace`, every identity variable
-  `shell.env` shares with `containerEnv`, and `aws-profile-map.json`'s
-  populated-or-empty state against `AWS_CONFIG_ENABLED`.
+  `BASH_ENV` against `repo.container_workspace`, and every variable
+  `shell.env` shares with `containerEnv`.
 
 This module only reports: no function here writes, chmods or deletes
 anything. `verify_all` returns every finding it discovers rather than
@@ -57,8 +57,8 @@ _ACTIVE_EXPORT_LINE = re.compile(
     r"^export[ \t]+(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>.*)$", re.MULTILINE
 )
 
-# The two PRIVATE_FILES entries that must additionally parse as JSON.
-_JSON_FILES: tuple[str, ...] = (repo.DEVCONTAINER_ENV_JSON, repo.AWS_PROFILE_MAP)
+# The PRIVATE_FILES entry that must additionally parse as JSON.
+_JSON_FILES: tuple[str, ...] = (repo.DEVCONTAINER_ENV_JSON,)
 
 
 @dataclass(frozen=True)
@@ -230,7 +230,7 @@ def _bash_env_finding(shell_env_text: str, root: Path) -> list[Finding]:
     An absent export line gets its own completeness finding rather than
     being defaulted to `''` and compared against the expected value: the
     default-masks-a-failure shape this module already rejects for
-    `containerEnv` and `AWS_CONFIG_ENABLED` applies here too, and a
+    `containerEnv` applies here too, and a
     consistency finding built from the default would assert BASH_ENV was
     set to a value shell.env never contained (AC-FUNC-010's "what was
     found" contract). Either way, every non-interactive shell in the
@@ -378,81 +378,6 @@ def _identity_findings(
     return findings
 
 
-def _aws_profile_map_findings(
-    shell_env_text: str, aws_profile_map_document: dict[str, Any]
-) -> list[Finding]:
-    """`aws-profile-map.json`'s populated-or-empty state must agree with `AWS_CONFIG_ENABLED`.
-
-    Populated exactly when it is `'true'`, empty exactly when it is
-    `'false'` (spec Section 5.2): otherwise the container's AWS profile
-    setup either has nothing to render, or silently ignores a populated map.
-    `AWS_CONFIG_ENABLED` itself must have an active export line in
-    shell.env: defaulting a missing variable to `'false'` would let it
-    coincidentally agree with an empty map and hide the missing variable
-    from every finding, the same default-masks-a-failure shape already
-    rejected for `containerEnv`. A value that is neither `'true'` nor
-    `'false'` gets the same treatment rather than being coerced to `False`
-    by an `== 'true'` comparison: coercion would let a misconfigured flag
-    (for example a stray `'True'`) silently read as disabled, agreeing by
-    coincidence with an empty map, or, against a populated map, produce a
-    mismatch finding that asserts a `'false'` value never actually present
-    in shell.env.
-    """
-    active_exports = _active_exports(shell_env_text)
-    if "AWS_CONFIG_ENABLED" not in active_exports:
-        return [
-            Finding(
-                check="completeness: shell.env sets AWS_CONFIG_ENABLED",
-                found="shell.env has no active export line for AWS_CONFIG_ENABLED",
-                prevents=(
-                    "every check and container startup step that needs to know whether "
-                    "AWS profile support is enabled"
-                ),
-                remedy=(
-                    "Set AWS_CONFIG_ENABLED to 'true' or 'false' in shell.env, or "
-                    "re-render it via gd-env-setup-local."
-                ),
-            )
-        ]
-    raw_value = active_exports["AWS_CONFIG_ENABLED"]
-    if raw_value not in ("true", "false"):
-        return [
-            Finding(
-                check="completeness: shell.env's AWS_CONFIG_ENABLED is 'true' or 'false'",
-                found=f"shell.env sets AWS_CONFIG_ENABLED to {raw_value!r}, not 'true' or 'false'",
-                prevents=(
-                    "every check and container startup step that needs to know whether "
-                    "AWS profile support is enabled from reading a value it can trust"
-                ),
-                remedy=(
-                    "Set AWS_CONFIG_ENABLED to 'true' or 'false' in shell.env, or "
-                    "re-render it via gd-env-setup-local."
-                ),
-            )
-        ]
-    aws_config_enabled = raw_value == "true"
-    is_populated = bool(aws_profile_map_document)
-    if aws_config_enabled == is_populated:
-        return []
-    if aws_config_enabled:
-        found = f"AWS_CONFIG_ENABLED is {raw_value!r} but {repo.AWS_PROFILE_MAP} is empty"
-        prevents = "make build has no AWS profile to render into ~/.aws/config"
-    else:
-        found = f"AWS_CONFIG_ENABLED is {raw_value!r} but {repo.AWS_PROFILE_MAP} is populated"
-        prevents = "a profile the container will never read stays silently unused"
-    return [
-        Finding(
-            check="consistency: aws-profile-map.json agrees with AWS_CONFIG_ENABLED",
-            found=found,
-            prevents=prevents,
-            remedy=(
-                f"Set AWS_CONFIG_ENABLED to match {repo.AWS_PROFILE_MAP}'s contents in "
-                "shell.env, or re-render via gd-env-setup-local."
-            ),
-        )
-    ]
-
-
 def verify_all(root: Path) -> list[Finding]:
     """Every completeness, placeholder and consistency finding for `root`.
 
@@ -498,11 +423,6 @@ def verify_all(root: Path) -> list[Finding]:
     if repo.SHELL_ENV in texts and repo.DEVCONTAINER_ENV_JSON in documents:
         findings.extend(
             _identity_findings(texts[repo.SHELL_ENV], documents[repo.DEVCONTAINER_ENV_JSON])
-        )
-
-    if repo.SHELL_ENV in texts and repo.AWS_PROFILE_MAP in documents:
-        findings.extend(
-            _aws_profile_map_findings(texts[repo.SHELL_ENV], documents[repo.AWS_PROFILE_MAP])
         )
 
     return findings

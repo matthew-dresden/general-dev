@@ -120,7 +120,7 @@ Choose one:
 ### 2.2 Security and IAM
 
 The security posture and the instance identity are one unit on Google Cloud, not
-two independently reusable pieces: the service account, the six per-instance
+two independently reusable pieces: the service account, the five per-instance
 secrets and their bindings reference one another, so they are provisioned
 together.
 
@@ -134,15 +134,15 @@ together.
     derived `gd-<prefix>` account id stays inside the 6 to 30 character
     service-account-id law
 - Secret Manager secrets
-  - Exact requirement: Six secret vehicles under the prefix given:
-    `tls-server-key`, `tls-server-cert`, `tls-ca`, `tls-checksum`, `shell-env`,
-    `profile-map`. The unit creates the vehicles, never their contents; the
+  - Exact requirement: Five secret vehicles under the prefix given:
+    `tls-server-key`, `tls-server-cert`, `tls-ca`, `tls-checksum`, `shell-env`.
+    The unit creates the vehicles, never their contents; the
     requester's publication flows write those
   - Requester supplies: `var.name_prefix` (the same prefix; the sanitized form
     the instance is named by)
 - Secret bindings
   - Exact requirement: The service account above carries exactly
-    `roles/secretmanager.secretAccessor` on those six secrets, and nothing else
+    `roles/secretmanager.secretAccessor` on those five secrets, and nothing else
     anywhere
   - Requester supplies: fixed
 - Operator grants
@@ -151,9 +151,9 @@ together.
     `roles/iap.tunnelResourceAccessor` role
   - Requester supplies: (whoever connects)
 
-- The instance's identity reads exactly its six secrets: the per-secret bindings
-  are the whole grant, so a reused account must carry the same bindings or the
-  reads fail.
+- The instance's identity reads exactly its five secrets: the per-secret
+  bindings are the whole grant, so a reused account must carry the same
+  bindings or the reads fail.
 - The operator grant is what lets a laptop talk to this instance at all: IAP
   forwards a connection only after IAM accepts the calling identity, so removing
   the grant is what cuts a laptop off, and it is the only revocation mechanism
@@ -167,10 +167,10 @@ together.
 - Skip the unit items above and name the service account the deployment must
   reuse instead: on the requester's side, option B is what sets their
   `var.create_platform` to false, with `var.sa_email` naming what you created.
-- The account must already carry `roles/secretmanager.secretAccessor` on the six
-  secret ids this deployment's prefix composes; the six secret vehicles must
-  exist, and empty vehicles are a legal pre-publish state the startup script
-  tolerates.
+- The account must already carry `roles/secretmanager.secretAccessor` on the
+  five secret ids this deployment's prefix composes; the five secret vehicles
+  must exist, and empty vehicles are a legal pre-publish state the startup
+  script tolerates.
 - The operator grants above are then your own IAM bindings to make directly,
   since no platform unit is being created to carry them.
 
@@ -188,8 +188,8 @@ together.
   - Exact requirement: The VM, its disks and every derived resource carry names
     derived from the sanitized instance name given, a legal RFC1035 label:
     lowercase letters, digits and dashes, beginning with a letter and ending
-    alphanumerically. The VM, its data disk and the six secrets carry the labels
-    given; the network resources expose none
+    alphanumerically. The VM, its data disk and the five secrets carry the
+    labels given; the network resources expose none
   - Requester supplies: `var.instance_name` and `var.name_prefix` (both the
     sanitized form of the instance directory's name), `var.tags`, for example
     `{"Environment": "EXAMPLE"}`
@@ -405,11 +405,11 @@ item above did not take effect.
     --filter="zone:<zone>" --format="table(name,sizeGb,type.basename())"`
   - Expect: The root disk and, when `var.create_data_volume` is true, the data
     disk at `var.data_volume_size_gb`
-- The six secrets exist
+- The five secrets exist
   - Command: `gcloud secrets list --project <project-id>
     --filter="name:<prefix>-" --format="value(name.basename())"`
   - Expect: `tls-server-key`, `tls-server-cert`, `tls-ca`, `tls-checksum`,
-    `shell-env`, `profile-map`
+    `shell-env`
 - The account's read grant
   - Command: `gcloud secrets get-iam-policy <prefix>-tls-server-key
     --project <project-id> --format="value(bindings.role,bindings.members)"`

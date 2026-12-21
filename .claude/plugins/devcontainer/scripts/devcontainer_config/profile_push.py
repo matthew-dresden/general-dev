@@ -1,0 +1,645 @@
+"""Push a profile into a container: declare what it holds, resolve every value, then write it.
+
+A push is four steps, and nothing in the container changes before the last.
+
+1. Observe. `profile_state.collect` reads the container as a `State` of names.
+2. Plan. `plan` is a pure function of the profile, the observed state, the managed settings text
+   and the keychain project. It returns operations that say what to write and where each value
+   comes from (a `Source`), what to remove because the profile no longer declares it, and which
+   opencode toggles differ. It holds no secret, so it can be printed.
+3. Prepare. Each operation resolves its source into a `Step`: the argv, the stdin that carries any
+   value, and whether root runs it. Every value is asked of the Mac and every file the push
+   rewrites is read in this step, so a credential the Mac cannot answer for, or a `~/.gitconfig`
+   with a damaged stanza, stops the push before the first write.
+4. Execute and check. The steps run in order and the first failure stops the push. Then the checks
+   of `profile_checks` run over everything the push wrote, and a finding fails the push.
+
+A value travels on stdin only. The writer script takes the path, the mode, the mode of the
+directory and an umask as arguments and the text on stdin, writes a temporary file next to the
+target under that umask, sets the mode and renames it into place, so no reader sees half a file
+and a zero umask in the exec widens nothing. A failure names the item and quotes the first line of
+stderr, except for a step that carries a secret, whose stderr is not quoted at all.
+
+The opencode toggles are never written: they are variables of the container's environment, which
+a push cannot change. `PushReport.rebuild` names the ones that differ, and the container has to be
+rebuilt to change them.
+
+The Claude settings are the provider's template in `.devcontainer/claude-providers/` rendered
+through `gd_kit.profile.render_claude_settings`.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Protocol
+
+from gd_kit.profile.model import Profile, RenderError
+from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, render_claude_settings
+from gd_kit.profile.render_aws import AWS_CONFIG_PATH
+from gd_kit.profile.render_git import (
+    CREDENTIAL_CONFIG_PATH,
+    CREDENTIALS_PATH,
+    GITHUB_HOST,
+    GitConfigError,
+    ensure_identity_include,
+    identity_paths,
+)
+from gd_kit.profile.state import (
+    GH_HOSTS_PATH,
+    SECTION_OPENCODE,
+    Diff,
+    Entry,
+    State,
+    desired_state,
+    diff,
+)
+
+from devcontainer_config import gitcreds, hostcreds
+from devcontainer_config.profile_checks import (
+    GITCONFIG_PATH,
+    ITEM_GH_HOSTS,
+    ITEM_GIT_INCLUDE,
+    PRIVATE_FILE,
+    SHARED_FILE,
+    FileSpec,
+    aws_export_item,
+    declared_checks,
+    declared_files,
+    fragment_path,
+    gh_sign_in_item,
+    git_usernames,
+    item_of_path,
+    rendered_texts,
+    run_checks,
+    secret_item,
+)
+from devcontainer_config.profile_state import (
+    TARGET_PRELUDE,
+    CollectError,
+    ContainerRunner,
+    collect,
+    first_line,
+    read_file,
+)
+
+DEVCONTAINER_DIRECTORY = ".devcontainer"
+PROVIDER_TEMPLATES_DIRECTORY = "claude-providers"
+
+# Arguments: the path, the mode of the file, the mode of its directory or `-`, and the umask. The
+# umask is the push's own, so the mode of the file does not depend on the exec that runs it.
+WRITE_SCRIPT = (
+    "set -eu\n"
+    + TARGET_PRELUDE
+    + r"""
+umask "$4"
+directory="$(dirname "$target")"
+mkdir -p "$directory"
+if [ "$3" != "-" ]; then chmod "$3" "$directory"; fi
+trap 'rm -f "$target.tmp"' EXIT
+cat > "$target.tmp"
+chmod "$2" "$target.tmp"
+mv -f "$target.tmp" "$target"
+"""
+)
+_REMOVE_SCRIPT = TARGET_PRELUDE + '; rm -f "$target"'
+_CHMOD_SCRIPT = TARGET_PRELUDE + '; chmod "$2" "$target"'
+
+# The umask that keeps a new file and the folders made for it as private as the file asks.
+_PRIVATE_UMASK = "077"
+_SHARED_UMASK = "022"
+_GROUP_AND_OTHER = 0o077
+
+_GH_LOGIN = ("gh", "auth", "login", "--with-token", "--insecure-storage", "--hostname")
+_GH_LOGOUT = ("gh", "auth", "logout", "--hostname")
+
+
+class PushError(RuntimeError):
+    """A push that cannot finish, with the item it stopped at and what to do about it."""
+
+
+def provider_templates_dir(root: Path) -> Path:
+    """The folder of the Claude provider templates in the checkout at `root`."""
+    return root / DEVCONTAINER_DIRECTORY / PROVIDER_TEMPLATES_DIRECTORY
+
+
+def load_provider_template(templates_dir: Path, provider: str) -> dict[str, object]:
+    """The template of `provider`: `<templates_dir>/<provider>.json`, a JSON object.
+
+    Raises:
+        PushError: the file cannot be read, is not JSON, or is not a JSON object.
+    """
+    path = templates_dir / f"{provider}.json"
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise PushError(
+            f"the Claude provider template {path} cannot be read: {error.strerror or error}. "
+            f"Restore it from the repository, then run it again"
+        ) from error
+    try:
+        loaded = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise PushError(
+            f"the Claude provider template {path} is not valid JSON: {error}"
+        ) from error
+    if not isinstance(loaded, dict):
+        raise PushError(f"the Claude provider template {path} must be a JSON object")
+    return loaded
+
+
+def managed_settings_text(profile: Profile, template: dict[str, object]) -> str:
+    """The text of the managed settings file for `profile` from the template of its provider.
+
+    Raises:
+        PushError: the profile cannot be rendered into this template.
+    """
+    try:
+        settings = render_claude_settings(profile, template)
+    except RenderError as error:
+        raise PushError(
+            f"the managed settings for the provider {profile.claude.provider} cannot be "
+            f"rendered: {error}"
+        ) from error
+    return json.dumps(settings, indent=2) + "\n"
+
+
+def settings_for(profile: Profile, templates_dir: Path) -> str:
+    """The managed settings text of `profile`, from the template of its own provider."""
+    template = load_provider_template(templates_dir, profile.claude.provider)
+    return managed_settings_text(profile, template)
+
+
+@dataclass(frozen=True)
+class Context:
+    """The two machines a step is prepared against: the Mac that holds values, and the container."""
+
+    mac: hostcreds.Runner
+    container: ContainerRunner
+
+
+class Source(Protocol):
+    """Where the text of a write comes from. A source holds a name, never a value."""
+
+    @property
+    def secret(self) -> bool: ...
+
+    def resolve(self, context: Context) -> str:
+        """The text, asked of the Mac or read from the container, at the time of the push."""
+        ...
+
+
+@dataclass(frozen=True)
+class Literal:
+    """Text the plan already holds, which has no secret in it."""
+
+    text: str
+
+    @property
+    def secret(self) -> bool:
+        return False
+
+    def resolve(self, context: Context) -> str:
+        return self.text
+
+
+@dataclass(frozen=True)
+class Fragment:
+    """The fragment of one credential: its value asked of the keychain or of `aws`.
+
+    `profile` is the profile being pushed, which the fragment's expiry notice names in the
+    `make push-creds PROFILE=<profile>` command it prints, and which a keychain item that cannot
+    be read names in the `make creds-init PROFILE=<profile>` command that stores it.
+    """
+
+    spec: hostcreds.CredentialSpec
+    profile: str
+
+    @property
+    def secret(self) -> bool:
+        return True
+
+    def resolve(self, context: Context) -> str:
+        try:
+            credential = hostcreds.resolve(self.spec, context.mac)
+        except hostcreds.ResolutionError as error:
+            if self.spec.source != hostcreds.SOURCE_KEYCHAIN:
+                raise
+            store = hostcreds.make_command("creds-init", self.profile)
+            raise hostcreds.ResolutionError(
+                f"{error}\nIf the item is missing or holds no password (an empty one under another "
+                f"account is named, with what removes it), store it with: {store}"
+            ) from error
+        return hostcreds.render_env_fragment(credential, self.profile)
+
+
+@dataclass(frozen=True)
+class GitStore:
+    """The `~/.git-credentials` text: each named account asked of the Mac's credential helper."""
+
+    host: str
+    usernames: tuple[str, ...]
+
+    @property
+    def secret(self) -> bool:
+        return True
+
+    def resolve(self, context: Context) -> str:
+        accounts = gitcreds.resolve_profile_accounts(self.host, self.usernames, context.mac)
+        return gitcreds.render_credentials(self.host, accounts)
+
+
+@dataclass(frozen=True)
+class GhToken:
+    """The token `gh` holds on the Mac for one account, as `gh auth login` reads it on stdin."""
+
+    host: str
+    username: str
+
+    @property
+    def secret(self) -> bool:
+        return True
+
+    def resolve(self, context: Context) -> str:
+        return gitcreds.resolve_gh_token(self.host, self.username, context.mac) + "\n"
+
+
+@dataclass(frozen=True)
+class GitconfigWithInclude:
+    """`~/.gitconfig` as the container holds it, with the identity include made the last thing."""
+
+    @property
+    def secret(self) -> bool:
+        return False
+
+    def resolve(self, context: Context) -> str:
+        return ensure_identity_include(
+            read_file(context.container, GITCONFIG_PATH, missing_ok=True)
+        )
+
+
+@dataclass(frozen=True)
+class Step:
+    """One command in the container, ready to run: nothing in it is left to resolve."""
+
+    item: str
+    argv: tuple[str, ...]
+    stdin: str | None = field(default=None, repr=False)
+    root: bool = False
+    secret: bool = False
+
+
+class Operation(Protocol):
+    """One thing a push does, named by its item."""
+
+    @property
+    def item(self) -> str: ...
+
+    @property
+    def removes(self) -> bool:
+        """True when the operation takes something away, so a report says `removed`."""
+        ...
+
+    def prepare(self, context: Context) -> Step:
+        """Resolve what the operation needs into one step. Nothing is changed."""
+        ...
+
+
+def _umask(mode: int) -> str:
+    return _SHARED_UMASK if mode & _GROUP_AND_OTHER else _PRIVATE_UMASK
+
+
+@dataclass(frozen=True)
+class WriteFile:
+    """Write `source` to a file, at its mode and in a directory of its mode."""
+
+    file: FileSpec
+    source: Source
+
+    @property
+    def item(self) -> str:
+        return self.file.item
+
+    @property
+    def removes(self) -> bool:
+        return False
+
+    def prepare(self, context: Context) -> Step:
+        file = self.file
+        text = self.source.resolve(context)
+        argv = (
+            "sh",
+            "-c",
+            WRITE_SCRIPT,
+            "write",
+            file.path,
+            f"{file.mode:o}",
+            "-" if file.dir_mode is None else f"{file.dir_mode:o}",
+            _umask(file.mode),
+        )
+        return Step(file.item, argv, text, file.root, self.source.secret)
+
+
+@dataclass(frozen=True)
+class RemoveFile:
+    """Remove a file the profile no longer declares. A file that is already gone is fine."""
+
+    item: str
+    path: str
+
+    @property
+    def removes(self) -> bool:
+        return True
+
+    def prepare(self, context: Context) -> Step:
+        return Step(self.item, ("sh", "-c", _REMOVE_SCRIPT, "remove", self.path))
+
+
+@dataclass(frozen=True)
+class SetMode:
+    """Set the mode of a file another program wrote."""
+
+    item: str
+    path: str
+    mode: int
+
+    @property
+    def removes(self) -> bool:
+        return False
+
+    def prepare(self, context: Context) -> Step:
+        return Step(self.item, ("sh", "-c", _CHMOD_SCRIPT, "chmod", self.path, f"{self.mode:o}"))
+
+
+@dataclass(frozen=True)
+class GhLogin:
+    """Sign `gh` in as one account with its token on stdin."""
+
+    host: str
+    username: str
+
+    @property
+    def item(self) -> str:
+        return gh_sign_in_item(self.username)
+
+    @property
+    def removes(self) -> bool:
+        return False
+
+    def prepare(self, context: Context) -> Step:
+        token = GhToken(self.host, self.username)
+        return Step(self.item, (*_GH_LOGIN, self.host), token.resolve(context), secret=token.secret)
+
+
+@dataclass(frozen=True)
+class GhLogout:
+    """Sign `gh` out of an account the profile no longer declares."""
+
+    host: str
+    username: str
+
+    @property
+    def item(self) -> str:
+        return f"gh sign-out {self.username}"
+
+    @property
+    def removes(self) -> bool:
+        return True
+
+    def prepare(self, context: Context) -> Step:
+        return Step(self.item, (*_GH_LOGOUT, self.host, "--user", self.username))
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a push does: the operations in order, and the toggles that need a rebuild."""
+
+    operations: tuple[Operation, ...]
+    rebuild: tuple[str, ...]
+
+    @property
+    def removed_items(self) -> tuple[str, ...]:
+        return tuple(operation.item for operation in self.operations if operation.removes)
+
+    @property
+    def written_items(self) -> tuple[str, ...]:
+        return tuple(operation.item for operation in self.operations if not operation.removes)
+
+
+def plan(profile: Profile, observed: State, settings_text: str, keychain_project: str) -> Plan:
+    """The operations that make a container that holds `observed` match `profile`.
+
+    A file the profile owns is always written, and what `observed` holds that the profile does
+    not declare is removed: a secret or an AWS session fragment, a managed file, and a `gh`
+    sign-in. Nothing is read or run here, so the plan names where each value comes from and holds
+    none.
+
+    Raises:
+        PushError: a name in the profile cannot be written, or the profile cannot be rendered.
+    """
+    try:
+        specs = hostcreds.specs_from_profile(profile, keychain_project)
+        files = {file.path: file for file in declared_files(profile)}
+        texts = rendered_texts(profile, settings_text)
+        fragments = [(spec, fragment_path(hostcreds.fragment_filename(spec))) for spec in specs]
+    except (hostcreds.HostCredsError, RenderError) as error:
+        raise PushError(str(error)) from error
+    desired = desired_state(profile)
+    operations: list[Operation] = [
+        WriteFile(files[path], Fragment(spec, profile.name)) for spec, path in fragments
+    ]
+    operations.append(
+        WriteFile(files[CREDENTIALS_PATH], GitStore(GITHUB_HOST, git_usernames(profile)))
+    )
+    operations += [
+        WriteFile(files[path], Literal(texts[path]))
+        for path in (CREDENTIAL_CONFIG_PATH, *identity_paths(profile))
+    ]
+    operations.append(
+        WriteFile(FileSpec(ITEM_GIT_INCLUDE, GITCONFIG_PATH, SHARED_FILE), GitconfigWithInclude())
+    )
+    if profile.github.gh:
+        operations += _gh_operations(profile, observed)
+    if profile.aws.profiles:
+        operations.append(WriteFile(files[AWS_CONFIG_PATH], Literal(texts[AWS_CONFIG_PATH])))
+    operations.append(WriteFile(files[CLAUDE_SETTINGS_PATH], Literal(settings_text)))
+    operations += _removals(desired, observed)
+    return Plan(tuple(operations), rebuild_toggles(diff(desired, observed)))
+
+
+def _gh_operations(profile: Profile, observed: State) -> list[Operation]:
+    """Sign out what is dropped, sign in the rest with the default last so it is active."""
+    default = profile.github.default
+    declared = {account.username for account in profile.github.accounts}
+    operations: list[Operation] = [
+        GhLogout(GITHUB_HOST, username) for username in sorted(observed.gh_accounts - declared)
+    ]
+    others = sorted(declared - {default})
+    operations += [GhLogin(GITHUB_HOST, username) for username in (*others, default)]
+    operations.append(SetMode(ITEM_GH_HOSTS, GH_HOSTS_PATH, PRIVATE_FILE))
+    return operations
+
+
+def _removals(desired: State, observed: State) -> list[Operation]:
+    """The files and fragments the container holds and the profile does not declare.
+
+    A name here comes from a file name in the container, so its path is the file name again and
+    is not checked against the rules for a name in a profile.
+    """
+    removals: list[Operation] = [
+        RemoveFile(item_of_path(path), path) for path in sorted(observed.files - desired.files)
+    ]
+    removals += [
+        RemoveFile(secret_item(name), fragment_path(f"{name}{hostcreds.FRAGMENT_SUFFIX}"))
+        for name in sorted(observed.secrets - desired.secrets)
+    ]
+    removals += [
+        RemoveFile(
+            aws_export_item(name),
+            fragment_path(f"{hostcreds.AWS_EXPORT_FILE_PREFIX}{name}{hostcreds.FRAGMENT_SUFFIX}"),
+        )
+        for name in sorted(observed.aws_export - desired.aws_export)
+    ]
+    return removals
+
+
+def rebuild_toggles(difference: Diff) -> tuple[str, ...]:
+    """The opencode toggles of a profile that the container's environment does not have."""
+    return tuple(
+        sorted(
+            entry.name
+            for entry in (*difference.added, *difference.changed)
+            if entry.section == SECTION_OPENCODE
+        )
+    )
+
+
+def compare(profile: Profile, settings_text: str, container: ContainerRunner) -> Diff:
+    """What a push of `profile` would add to, change in and remove from `container`.
+
+    Raises:
+        CollectError: the container cannot be read as a state.
+    """
+    return diff(desired_state(profile), collect(profile, container, settings_text))
+
+
+def diff_lines(profile_name: str, difference: Diff) -> tuple[str, ...]:
+    """What `difference` says, one line for each entry: a mark, the section and the name.
+
+    `+` is what a push would add, `~` what it would change and `-` what it would remove. A
+    toggle that differs says which command changes it, since a push cannot. No line holds a
+    value. A difference with no entry is one line that says the container matches.
+    """
+    if difference.is_empty:
+        return (f"the container matches the profile {profile_name}",)
+    toggles = set(rebuild_toggles(difference))
+
+    def line(mark: str, entry: Entry) -> str:
+        text = f"{mark} {entry.section} {entry.name}"
+        if entry.section == SECTION_OPENCODE and entry.name in toggles:
+            text += f" (needs a rebuild: make rebuild PROFILE={profile_name})"
+        return text
+
+    return (
+        *(line("+", entry) for entry in difference.added),
+        *(line("~", entry) for entry in difference.changed),
+        *(line("-", entry) for entry in difference.removed),
+    )
+
+
+def diff_profile(profile: Profile, *, templates_dir: Path, container: ContainerRunner) -> Diff:
+    """`compare`, with the managed settings text taken from the profile's provider template.
+
+    Raises:
+        PushError: the provider template cannot be used.
+        CollectError: the container cannot be read as a state.
+    """
+    return compare(profile, settings_for(profile, templates_dir), container)
+
+
+def prepare(planned: Plan, context: Context) -> tuple[Step, ...]:
+    """Every step of `planned`, resolved, before any of them runs.
+
+    Raises:
+        PushError: a value cannot be had, naming the item it was for.
+    """
+    steps: list[Step] = []
+    for operation in planned.operations:
+        try:
+            steps.append(operation.prepare(context))
+        except (
+            hostcreds.HostCredsError,
+            gitcreds.GitCredsError,
+            GitConfigError,
+            CollectError,
+        ) as error:
+            raise PushError(f"{operation.item}: {str(error).removeprefix('ERROR: ')}") from error
+    return tuple(steps)
+
+
+def run_step(step: Step, container: ContainerRunner) -> None:
+    """Run one step, or raise `PushError` naming its item.
+
+    The first line of stderr is quoted unless the step carries a secret, since a tool may echo
+    what it was given and nothing here can tell.
+    """
+    done = container(step.argv, step.stdin, root=step.root)
+    if done.returncode == 0:
+        return
+    detail = "" if step.secret else f": {first_line(done.stderr)}"
+    raise PushError(f"{step.item} failed (exit {done.returncode}){detail}")
+
+
+@dataclass(frozen=True)
+class PushReport:
+    """What a push did, by item, and the toggles that wait for a rebuild. It holds no value."""
+
+    written: tuple[str, ...]
+    removed: tuple[str, ...]
+    rebuild: tuple[str, ...]
+
+    def lines(self) -> tuple[str, ...]:
+        return (
+            *(f"wrote {item}" for item in self.written),
+            *(f"removed {item}" for item in self.removed),
+            *(
+                f"opencode toggle {name} differs from the container's environment: "
+                "rebuild the container to apply it"
+                for name in self.rebuild
+            ),
+        )
+
+
+def push(
+    profile: Profile,
+    *,
+    templates_dir: Path,
+    keychain_project: str,
+    container: ContainerRunner,
+    mac: hostcreds.Runner,
+) -> PushReport:
+    """Make `container` hold what `profile` declares, then check that it does.
+
+    Raises:
+        PushError: a template or a value cannot be had, a step fails, or the container does not
+            match the profile after the steps. Nothing is written until every value is in hand.
+    """
+    settings_text = settings_for(profile, templates_dir)
+    try:
+        observed = collect(profile, container, settings_text)
+    except CollectError as error:
+        raise PushError(f"reading the state of the container failed: {error}") from error
+    planned = plan(profile, observed, settings_text, keychain_project)
+    steps = prepare(planned, Context(mac, container))
+    for step in steps:
+        run_step(step, container)
+    _require_matching(profile, settings_text, container)
+    return PushReport(planned.written_items, planned.removed_items, planned.rebuild)
+
+
+def _require_matching(profile: Profile, settings_text: str, container: ContainerRunner) -> None:
+    _, findings = run_checks(declared_checks(profile, settings_text), container)
+    if findings:
+        problems = "; ".join(f"{finding.item} {finding.problem}" for finding in findings)
+        raise PushError(f"the container does not match the profile after the push: {problems}")

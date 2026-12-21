@@ -8,25 +8,17 @@ module-level import would fail COLLECTION for the whole file (pytest exit
 code 2, no test outcome recorded) rather than failing the one test that
 actually exercises the missing module (pytest exit 1, a real FAILED result).
 
-`_valid_local_payload`, `_valid_remote_payload` and `_valid_aws_profile`
-(imported from `tests/conftest.py`) each build a complete,
-independently-valid answer set from values shaped like the real committed
-examples (`shell.env.example`, `.devcontainer/aws-profile-map.json.example`)
+`_valid_local_payload` and `_valid_remote_payload` (imported from
+`tests/conftest.py`) each build a complete, independently-valid answer set
+from values shaped like the real committed example (`shell.env.example`)
 rather than inventing arbitrary strings, so a test that asserts "no
 problems" is actually proving the validator accepts realistic input. The
-account-id, remote-instance-id and SSO-portal-URL fields are the deliberate
-exception, but not in the same way. The account-id and remote-instance-id
-fields are generated at runtime by `tests/conftest.py._synthetic_account_id`
-and `tests/conftest.py._synthetic_instance_id`, the same pattern
+remote-instance-id field is the deliberate exception: it is generated at
+runtime by `tests/conftest.py._synthetic_instance_id`, the same pattern
 `tests/test_secrets.py._sample_account_id` already uses for the identical
-detector -- no AWS-shaped digit or hex run is ever a literal in this file's
-or `tests/conftest.py`'s source text, and each test run exercises a freshly
-generated value rather than a fixed one. The SSO-portal-URL field is
-different: its *literal value* intentionally departs from
-`.devcontainer/aws-profile-map.json.example`'s
-`https://<your-sso-portal>.awsapps.com/start` shape, using a non-AWS
-placeholder domain instead. See `tests/conftest.py._valid_aws_profile` for
-why that departure is required rather than merely permitted.
+detector -- no AWS-shaped hex run is ever a literal in this file's or
+`tests/conftest.py`'s source text, and each test run exercises a freshly
+generated value rather than a fixed one.
 """
 
 from __future__ import annotations
@@ -37,9 +29,7 @@ from typing import Any
 
 import pytest
 from conftest import (
-    _synthetic_account_id,
     _synthetic_instance_id,
-    _valid_aws_profile,
     _valid_local_payload,
     _valid_remote_payload,
 )
@@ -55,21 +45,17 @@ def _import_answers() -> ModuleType:
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-001 / AC-TEST-001: the fifteen-row spec Section 5.1 field table.
+# AC-FUNC-001 / AC-TEST-001: the spec Section 5.1 field table, less the rows a profile replaces.
 # ---------------------------------------------------------------------------
 
 _FIELD_TABLE: tuple[tuple[str, str, Any], ...] = (
     ("backend", "always", None),
     ("developer_name", "always", None),
-    ("git_user", "always", None),
-    ("git_user_email", "always", None),
     ("git_provider_url", "always", "github.com"),
     ("default_git_branch", "always", "main"),
     ("template_name", "always", None),
-    ("aws_config_enabled", "always", None),
     ("local_docker_context", "always", None),
     ("host_proxy", "always", None),
-    ("aws_profiles", "aws", None),
     ("host_proxy_url", "proxy", None),
     ("remote_instance_id", "remote", None),
     ("remote_aws_region", "remote", "us-east-1"),
@@ -85,7 +71,6 @@ def test_fields_table_matches_spec_section_5_1(
     requiredness_by_label = {
         "always": answers.Requiredness.ALWAYS,
         "remote": answers.Requiredness.WHEN_REMOTE,
-        "aws": answers.Requiredness.WHEN_AWS,
         "proxy": answers.Requiredness.WHEN_PROXY,
     }
 
@@ -96,9 +81,9 @@ def test_fields_table_matches_spec_section_5_1(
 
 
 def test_fields_declares_no_fields_outside_the_schema() -> None:
-    """AC-FUNC-001 plus AC-FUNC-011: the fifteen table rows, plus the one
-    the schema table alone; remote_ssh_key_path was removed with SSH
-    -- and nothing else.
+    """AC-FUNC-001 plus AC-FUNC-011: the table rows a profile does not
+    replace and nothing else; the git identity and the AWS configuration
+    went to the profile, and remote_ssh_key_path went with SSH.
     """
     answers = _import_answers()
     expected = {name for name, _, _ in _FIELD_TABLE}
@@ -153,27 +138,17 @@ _REMOTE_FIELD_NAMES = frozenset({"remote_instance_id", "remote_aws_region", "rem
 
 
 @pytest.mark.parametrize(
-    ("backend", "aws_config_enabled", "host_proxy"),
+    ("backend", "host_proxy"),
     [
-        ("local", False, False),
-        ("remote", False, False),
-        ("local", True, False),
-        ("local", False, True),
-        ("remote", True, False),
-        ("remote", False, True),
-        ("local", True, True),
-        ("remote", True, True),
+        ("local", False),
+        ("remote", False),
+        ("local", True),
+        ("remote", True),
     ],
 )
-def test_required_fields_follows_branching(
-    backend: str, aws_config_enabled: bool, host_proxy: bool
-) -> None:
+def test_required_fields_follows_branching(backend: str, host_proxy: bool) -> None:
     answers = _import_answers()
-    context = {
-        "backend": backend,
-        "aws_config_enabled": aws_config_enabled,
-        "host_proxy": host_proxy,
-    }
+    context = {"backend": backend, "host_proxy": host_proxy}
 
     required = set(answers.required_fields(context))
 
@@ -182,7 +157,6 @@ def test_required_fields_follows_branching(
         assert _REMOTE_FIELD_NAMES <= required
     else:
         assert not (_REMOTE_FIELD_NAMES & required)
-    assert ("aws_profiles" in required) is aws_config_enabled
     assert ("host_proxy_url" in required) is host_proxy
 
 
@@ -242,12 +216,6 @@ _PATTERN_CASES: tuple[tuple[str, Any, bool], ...] = (
     ("remote_aws_profile", "dev-admin", True),
     ("remote_aws_profile", "has space", False),
     ("remote_aws_profile", "weird!name", False),
-    # git_user_email -- email address
-    ("git_user_email", "dev@example.com", True),
-    ("git_user_email", "first.last+tag@example.co.uk", True),
-    ("git_user_email", "not-an-email", False),
-    ("git_user_email", "missing-at.example.com", False),
-    ("git_user_email", "double@@example.com", False),
 )
 
 
@@ -278,7 +246,7 @@ def test_pattern_validators_accept_and_reject(
 
 
 # ---------------------------------------------------------------------------
-# Scalar (non-pattern) validators: backend enum and the two boolean fields.
+# Scalar (non-pattern) validators: backend enum and the boolean field.
 # ---------------------------------------------------------------------------
 
 _SCALAR_CASES: tuple[tuple[str, Any, bool], ...] = (
@@ -287,9 +255,6 @@ _SCALAR_CASES: tuple[tuple[str, Any, bool], ...] = (
     ("backend", "hybrid", False),
     ("backend", 1, False),
     ("backend", "<local-or-remote>", False),  # placeholder branch
-    ("aws_config_enabled", True, True),
-    ("aws_config_enabled", False, True),
-    ("aws_config_enabled", "true", False),
     ("host_proxy", True, True),
     ("host_proxy", "yes", False),
 )
@@ -304,7 +269,7 @@ def test_scalar_validators_accept_and_reject(
 
 @pytest.mark.parametrize(
     "field_name",
-    ["developer_name", "git_user", "template_name", "local_docker_context"],
+    ["developer_name", "template_name", "local_docker_context"],
 )
 def test_text_fields_reject_non_string_and_empty(field_name: str) -> None:
     answers = _import_answers()
@@ -323,7 +288,7 @@ def test_text_fields_reject_non_string_and_empty(field_name: str) -> None:
 
 @pytest.mark.parametrize(
     "field_name",
-    ["developer_name", "git_user", "template_name", "local_docker_context"],
+    ["developer_name", "template_name", "local_docker_context"],
 )
 def test_placeholder_value_always_fails(field_name: str) -> None:
     answers = _import_answers()
@@ -349,116 +314,6 @@ def test_placeholder_fails_even_when_shape_is_otherwise_plausible() -> None:
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-009: aws_profiles error paths.
-# ---------------------------------------------------------------------------
-
-# Generated via tests/conftest.py._synthetic_account_id, the same rationale
-# as _VALID_8HEX_INSTANCE_ID / _VALID_17HEX_INSTANCE_ID above: this needs to
-# be a second, distinct valid 12-digit account id, generated at runtime
-# rather than written as a source literal at all.
-_OTHER_VALID_ACCOUNT_ID = _synthetic_account_id()
-
-
-def test_aws_profiles_rejects_non_list() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-
-    problems = field.validator("aws_profiles", "not-a-list")
-
-    assert problems
-    assert all("aws_profiles" in problem for problem in problems)
-
-
-def test_aws_profiles_rejects_empty_list() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-
-    problems = field.validator("aws_profiles", [])
-
-    assert problems
-    assert all("aws_profiles" in problem for problem in problems)
-
-
-def test_aws_profiles_rejects_entry_that_is_not_an_object() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-
-    problems = field.validator("aws_profiles", ["not-an-object"])
-
-    assert any("aws_profiles[0]" in problem for problem in problems)
-
-
-def test_aws_profiles_rejects_entry_missing_a_sub_field() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-    entry = _valid_aws_profile()
-    del entry["role_name"]
-
-    problems = field.validator("aws_profiles", [entry])
-
-    assert any("role_name" in p and "aws_profiles[0]" in p for p in problems)
-
-
-def test_aws_profiles_entry_missing_name_does_not_crash_duplicate_check() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-    entry = _valid_aws_profile()
-    del entry["name"]
-
-    problems = field.validator("aws_profiles", [entry])
-
-    assert any("name" in p and "aws_profiles[0]" in p for p in problems)
-
-
-def test_aws_profiles_rejects_entry_whose_sub_field_fails_its_own_rule() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-    entry = _valid_aws_profile()
-    entry["account_id"] = "not-numeric"
-
-    problems = field.validator("aws_profiles", [entry])
-
-    assert any("account_id" in p for p in problems)
-
-
-def test_aws_profiles_entry_sub_field_placeholder_fails() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-    entry = _valid_aws_profile()
-    entry["account_name"] = "<account-alias>"
-
-    problems = field.validator("aws_profiles", [entry])
-
-    assert any("account_name" in p for p in problems)
-
-
-def test_aws_profiles_rejects_duplicated_profile_name() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-    first = _valid_aws_profile(name="dev")
-    second = _valid_aws_profile(name="dev", account_id=_OTHER_VALID_ACCOUNT_ID)
-
-    problems = field.validator("aws_profiles", [first, second])
-
-    assert any("duplicates" in p and "dev" in p for p in problems)
-
-
-def test_aws_profiles_accepts_a_well_formed_list() -> None:
-    answers = _import_answers()
-    field = answers.FIELDS_BY_NAME["aws_profiles"]
-
-    problems = field.validator(
-        "aws_profiles",
-        [
-            _valid_aws_profile(name="dev"),
-            _valid_aws_profile(name="prod", account_id=_OTHER_VALID_ACCOUNT_ID),
-        ],
-    )
-
-    assert problems == []
-
-
-# ---------------------------------------------------------------------------
 # AC-FUNC-003/005/006: validate() accumulates, flags unknown keys, and still
 # validates present-but-not-required answers.
 # ---------------------------------------------------------------------------
@@ -470,11 +325,9 @@ def test_validate_returns_no_problems_for_a_complete_local_payload() -> None:
     assert answers.validate(_valid_local_payload()) == []
 
 
-def test_validate_returns_no_problems_for_a_complete_remote_payload_with_aws_and_proxy() -> None:
+def test_validate_returns_no_problems_for_a_complete_remote_payload_with_proxy() -> None:
     answers = _import_answers()
     payload = _valid_remote_payload()
-    payload["aws_config_enabled"] = True
-    payload["aws_profiles"] = [_valid_aws_profile()]
     payload["host_proxy"] = True
     payload["host_proxy_url"] = "http://proxy.example.com:8080"
 
@@ -539,16 +392,6 @@ def test_validate_reports_missing_required_field_with_branch_reason() -> None:
     assert any("remote_instance_id" in p and "remote" in p for p in problems)
 
 
-def test_validate_reports_missing_aws_profiles_when_aws_enabled() -> None:
-    answers = _import_answers()
-    payload = _valid_local_payload(aws_config_enabled=True)
-    del payload["aws_profiles"]
-
-    problems = answers.validate(payload)
-
-    assert any("aws_profiles" in p for p in problems)
-
-
 def test_validate_reports_missing_host_proxy_url_when_proxy_enabled() -> None:
     answers = _import_answers()
     payload = _valid_local_payload(host_proxy=True)
@@ -591,14 +434,14 @@ def test_ensure_valid_applies_defaults_and_returns_filled_answers() -> None:
 def test_ensure_valid_raises_answer_error_naming_every_problem() -> None:
     answers = _import_answers()
     payload = _valid_local_payload()
-    payload["git_user_email"] = "not-an-email"
+    payload["default_git_branch"] = "-main"
     payload["template_name"] = ""
 
     with pytest.raises(answers.AnswerError) as excinfo:
         answers.ensure_valid(payload)
 
     message = str(excinfo.value)
-    assert "git_user_email" in message
+    assert "default_git_branch" in message
     assert "template_name" in message
 
 
@@ -622,7 +465,7 @@ def test_end_to_end_cycle_remote_payload_then_three_corruptions() -> None:
     corrupted = dict(filled)
     corrupted["git_provider_url"] = "https://github.com"
     corrupted["remote_instance_id"] = "not-an-id"
-    corrupted["git_user_email"] = "not-an-email"
+    corrupted["default_git_branch"] = "-main"
 
     problems = answers.validate(corrupted)
     assert len(problems) == 3
@@ -633,4 +476,4 @@ def test_end_to_end_cycle_remote_payload_then_three_corruptions() -> None:
     message = str(excinfo.value)
     assert "git_provider_url" in message
     assert "remote_instance_id" in message
-    assert "git_user_email" in message
+    assert "default_git_branch" in message

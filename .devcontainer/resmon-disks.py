@@ -2,19 +2,17 @@
 """Point the Resource Monitor extension at this container's real disks.
 
 resmon filters by the *device* behind a filesystem, never by mount point, and
-the device differs per host: the workspace is an EBS volume on the remote
-engine and a bind mount from the laptop on a local one. Naming a device in
-devcontainer.json would therefore be correct on exactly one machine and would
+the device differs per host: the workspace is a volume, and the disk behind
+it is an EBS volume on the EC2 engine and the local engine's own storage on a
+local one. Naming a device in devcontainer.json would therefore be correct on
+exactly one machine and would
 silently show nothing everywhere else, so the mounts to report are named here
 and their devices are resolved at run time.
 
-Which mount holds the workspace differs by engine too. On the remote engine the
-checkout is a volume mounted at /workspaces, so that path is the filesystem. On
-a local engine only the repository below it is bind-mounted, and /workspaces
-itself is the container's own overlay, so reporting it would name the image
-layer rather than the disk the code is on. Unset, the mount is therefore the
-shallowest one at or under /workspaces, which is /workspaces on one engine and
-/workspaces/<repo> on the other.
+On every engine the checkout is a volume mounted at /workspaces, so that path
+is the filesystem, and not the container's own overlay, which would name the
+image layer rather than the disk the code is on. Unset, the mount is the
+shallowest one at or under /workspaces, which is /workspaces itself.
 
 A source is reportable when it names one filesystem. That is not the same as
 naming a device file: a bind mount from a laptop reports a driver name (macOS

@@ -3,32 +3,35 @@ name: gd-container-remote
 description: >-
   Drives the remote backend's container by opening the engine's forward as a
   background daemon with make connect-start (the SSM, ssh, azure relay or gcp
-  IAP forward, picked by kind), manages that daemon's lifecycle (status, stop,
-  refresh, list) without touching the instance, points docker and VS Code at the
-  instance with make remote, then builds, starts or reopens through the same
-  state diagnosis as the local skill, against the cloned checkout in the
-  instance's volume; destroys nothing.
+  IAP forward, picked by kind), managing that daemon without touching the
+  instance, pointing docker and VS Code at it with make remote, then builds,
+  starts or reopens a profile's container through the same state diagnosis as
+  the local skill, against the checkout cloned into the profile's volume;
+  destroys nothing.
 ---
 
 # gd-container-remote
 
 This skill is the remote-backend counterpart of `gd-container-local`: same
-four actions (`make build`, `make start`, `make restart`, `make reopen`),
-same never-destroys-anything boundary, one added stage: the container
-lives on a remote engine reached through a forward under
-mutual TLS: the SSM port forward on an EC2 instance, the azure relay
-forward on an azure engine (whose VM-side listener `make connect-start`
-starts on demand before opening the forward), the IAP tunnel on a gcp
-engine (a supervised `gcloud compute start-iap-tunnel` child), the managed
-ssh forward on an
-engine declared by an `engine.json` manifest, so the forward and the
-context switch come first and every
-later step runs against the instance's docker context. The engine's own
-kind picks the transport, so this skill carries no per-kind branching of
-its own. The container is a
-fresh clone from origin in a volume, not a bind mount of this working tree,
-which is why the unpushed-work guard (`make check`) matters here and is
-carried forward rather than re-implemented.
+four actions (`make build PROFILE=<name>`, `make start PROFILE=<name>`,
+`make restart PROFILE=<name>`, `make reopen PROFILE=<name>`), same
+never-destroys-anything boundary, one added stage: the container lives on a
+remote engine reached through a forward under mutual TLS: the SSM port forward
+on an EC2 instance, the azure relay forward on an azure engine (whose VM-side
+listener `make connect-start` starts on demand before opening the forward), the
+IAP tunnel on a gcp engine (a supervised `gcloud compute start-iap-tunnel`
+child), the managed ssh forward on an engine declared by an `engine.json`
+manifest, so the forward comes first and every later step runs against the
+instance's docker context. The engine's own kind picks the transport, so this
+skill carries no per-kind branching of its own.
+
+The profile names the engine: a profile whose `engine` field names the instance
+`<name>` is the one a build on that instance is for, and every target below
+takes that profile as `PROFILE=<name>`. The container is a fresh clone from
+origin in the profile's own volume on the instance, not a copy of this working
+tree, so what is not pushed to origin is not in it, and the unpushed-work guard
+(`make check PROFILE=<name>`) matters here and is carried forward rather than
+re-implemented.
 
 This skill takes no destructive action and never sets `FORCE`: teardown of
 the remote container belongs to `gd-container-lifecycle`, and teardown of
@@ -36,11 +39,12 @@ the instance itself to `gd-instance-destroy`.
 
 ## Invocation map
 
-Like its local twin, every target below accepts `ENGINE=` in either
-argument position, so a run can address one instance's engine explicitly
-without switching the machine-wide docker context (the
-`flow: ENGINE multi-engine addressing` flow of `docs/skills.md`'s Flows
-section).
+Like its local twin, every target below that acts on a container takes
+`PROFILE=<name>`, and the profile's `engine` field names the instance, so a run
+addresses one instance's engine without switching the machine-wide docker
+context (the `flow: ENGINE multi-engine addressing` flow of `docs/skills.md`'s
+Flows section). An `ENGINE=` beside `PROFILE` is accepted only when it names the
+engine the profile names, and refused otherwise.
 
 - Validate the instance
   - What this skill runs: Invoke `gd-instance-list INSTANCE=<name>` first
@@ -66,13 +70,17 @@ section).
   - Notes: Every configured instance's forward state.
 - Select the engine
   - What this skill runs: `make remote INSTANCE=<name>`
-  - Notes: Ensures the forward in the background, then points docker and VS Code
-    at the instance's context.
+  - Notes: Optional, since a profile names its own engine and every target below
+    aims its docker calls there. Ensures the forward in the background, then
+    points docker and VS Code at the instance's context, for the commands that
+    take no profile.
 - Build or resume
-  - What this skill runs: `make build` / `make start` / `make restart` /
-    `make reopen`
+  - What this skill runs: `make build PROFILE=<name>` /
+    `make start PROFILE=<name>` / `make restart PROFILE=<name>` /
+    `make reopen PROFILE=<name>`
   - Notes: The same state diagnosis `gd-container-local` performs, on the
-    now-active remote context.
+    remote context the profile names. A build seeds the profile's volume from
+    origin and ends by pushing what the profile declares.
 
 ## Checks
 
@@ -88,14 +96,22 @@ section).
     VM-side listener is not running: `make connect-start INSTANCE=<name>` starts
     it, so run that instead. On gcp, an idle IAP drop reestablishes on its own;
     a call that died exactly at a drop boundary is retried by re-running it.
+- this checkout's branch is on origin with no commit missing there
+  - Prevents: a remote container cloned from origin that lacks the branch or the
+    commits the operator is working on
+  - Failure message: `Branch '<branch>' does not exist on origin`, or `<n>
+    commit(s) are not on origin/<branch>`
+  - Remedy: State the push the refusal names (`git push -u origin <branch>`),
+    wait for the operator, then re-run `make build PROFILE=<name>`; never set
+    `FORCE=1` on the operator's behalf, because it builds without those commits.
 - no unpushed work would be stranded by a rebuild
   - Prevents: a rebuild re-cloning from origin and discarding container-only
     commits
-  - Failure message: `make check` reports uncommitted or unpushed work in the
-    volume
-  - Remedy: State `make check`'s own remedy (push from inside the container),
-    wait for the operator, then re-run `make check`; rebuilding is refused until
-    it is clean.
+  - Failure message: `make check PROFILE=<name>` reports uncommitted or unpushed
+    work in the volume
+  - Remedy: State the check's own remedy (push from inside the container, by
+    way of `make exec PROFILE=<name>`), wait for the operator, then re-run
+    `make check PROFILE=<name>`; rebuilding is refused until it is clean.
 
 ## Failure semantics
 

@@ -1087,7 +1087,7 @@ def _validated_pair(name: str, context_name: str) -> Path:
 def _use_context(runner: CommandRunner, context_name: str) -> None:
     """Activate `context_name` as the docker CLI's active context.
 
-    The daemon a subsequent `make build` targets is whichever context is
+    The daemon a subsequent `docker` command targets is whichever context is
     active, so the context this module just created or updated is activated
     here rather than left to a caller who might not know it is required --
     the same call the other transports make. Raises naming the context and

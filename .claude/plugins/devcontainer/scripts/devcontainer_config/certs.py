@@ -338,14 +338,13 @@ GCP_PUBLISHABLE: dict[str, str] = {
     CA_CERT_FILENAME: GCP_CA_SECRET,
 }
 
-# The two configuration-payload secret-id leaves `push-secrets.sh` publishes
+# The configuration-payload secret-id leaf `push-secrets.sh` publishes
 # beside the TLS material, declared here so the status probe, the cleanup
-# arm and the shell script all compose the same ids from one set of leaves
-# rather than each restating its own literals. They are not part of
-# `GCP_PUBLISHABLE`: publishing them is the shell publish's job, and the
-# certificate publication set never grows a non-certificate entry.
+# arm and the shell script all compose the same id from one leaf rather
+# than each restating its own literal. It is not part of `GCP_PUBLISHABLE`:
+# publishing it is the shell publish's job, and the certificate publication
+# set never grows a non-certificate entry.
 GCP_SHELL_ENV_SECRET = "shell-env"
-GCP_PROFILE_MAP_SECRET = "profile-map"
 
 # The marker `certs publication-set` prints after each Secret Manager secret
 # id when the instance's engine kind is gcp, the same role
@@ -2219,23 +2218,23 @@ def azure_publication_set(instance: str, filenames: Sequence[str] | None = None)
 def gcp_secret_id(prefix: str, leaf: str) -> str:
     """The full Secret Manager secret id for `leaf` under the sanitized `prefix`.
 
-    The one composition of the `<prefix>-<leaf>` shape the gcp kind's six
+    The one composition of the `<prefix>-<leaf>` shape the gcp kind's five
     per-instance secrets carry -- the four TLS-and-checksum leaves this
-    module publishes and the two configuration-payload leaves
-    `push-secrets.sh` publishes -- so the write side and every later
-    reader (the VM's startup script, the status probe, the cleanup arm)
-    compose the same ids from one rule, never from two spellings of it.
+    module publishes and the configuration-payload leaf `push-secrets.sh`
+    publishes -- so the write side and every later reader (the VM's startup
+    script, the status probe, the cleanup arm) compose the same ids from one
+    rule, never from two spellings of it.
     """
     return f"{prefix}-{leaf}"
 
 
 def gcp_instance_secret_ids(prefix: str) -> tuple[str, ...]:
-    """All six Secret Manager secret ids one gcp instance's state lives under.
+    """All five Secret Manager secret ids one gcp instance's state lives under.
 
-    The three TLS secrets, the checksum secret beside them, and the two
-    configuration-payload secrets -- in publication order. The status
-    probe asks for exactly these six and the cleanup arm deletes exactly
-    these six, both through this one tuple, so a leaf added to one without
+    The three TLS secrets, the checksum secret beside them, and the
+    configuration-payload secret -- in publication order. The status
+    probe asks for exactly these five and the cleanup arm deletes exactly
+    these five, both through this one tuple, so a leaf added to one without
     the other is impossible by construction.
     """
     return (
@@ -2244,7 +2243,6 @@ def gcp_instance_secret_ids(prefix: str) -> tuple[str, ...]:
         gcp_secret_id(prefix, GCP_CA_SECRET),
         gcp_secret_id(prefix, GCP_CHECKSUM_SECRET),
         gcp_secret_id(prefix, GCP_SHELL_ENV_SECRET),
-        gcp_secret_id(prefix, GCP_PROFILE_MAP_SECRET),
     )
 
 

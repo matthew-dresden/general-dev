@@ -22,6 +22,13 @@ ENGINE_LOCAL = "local"
 # changes that belong to no profile.
 RESERVED_PROFILE_NAMES = frozenset({"repo"})
 
+# What follows a profile's name in the name of the docker volume that holds its Claude state. The
+# workspace volume of a profile is named for the profile alone, so a profile whose name ended in
+# this would have the Claude volume of another profile for its workspace (decision D18). The
+# validator refuses such a name, and the volume's name is built from this one constant, so the two
+# cannot drift.
+CLAUDE_VOLUME_SUFFIX = "-claude"
+
 CLAUDE_PROVIDERS = ("anthropic-oauth", "anthropic-api-key", "bedrock", "zai", "openrouter")
 PROVIDER_BEDROCK = "bedrock"
 OPENCODE_PROVIDERS = ("zai", "openrouter")

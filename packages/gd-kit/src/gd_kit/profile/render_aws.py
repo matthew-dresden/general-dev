@@ -1,9 +1,10 @@
 """Render a profile's `aws` section as `~/.aws/config`.
 
-A port of the `jq` program the container's postCreate runs over `aws-profile-map.json`, so the
-text is the same bytes it writes today: for each profile a `[profile <name>]` block of the eight
-lines the program writes, in the order the profile file declares them, with a blank line after
-each block. The renderer is a pure function of the profile: it reads nothing and writes nothing.
+For each profile a `[profile <name>]` block of eight lines, in the order the profile file declares
+them, with a blank line after each block. The text is the same bytes the `jq` program of the
+container's postCreate, now removed, wrote from the profile map that preceded the profile, and
+`tests/data/profiles/golden/aws-config` holds them. The renderer is a pure function of the
+profile: it reads nothing and writes nothing.
 
 Every value it writes is checked first, as `render_git` checks its own, with the format rule
 the loader checks it by: a newline in a name could start a `[profile]` block the profile does

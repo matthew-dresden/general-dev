@@ -136,18 +136,26 @@ def test_private_paths_covers_every_private_file(tmp_path: Path) -> None:
     assert set(paths) == set(repo.PRIVATE_FILES)
 
 
-def test_workspace_name_is_generated_root_basename(tmp_path: Path) -> None:
+# The project name is pinned, not derived from the folder the checkout sits in (decision D16), so a
+# container, a volume and a label are named the same on every machine whatever the folder is called.
+PINNED_PROJECT_NAME = "general-dev"
+
+
+def test_workspace_name_is_the_pinned_project_name_whatever_the_root_is_called(
+    tmp_path: Path,
+) -> None:
     repo = _import_repo()
     root = generated_root(tmp_path)
 
-    assert repo.workspace_name(root) == root.name
+    assert repo.workspace_name(root) == PINNED_PROJECT_NAME
+    assert repo.workspace_name(root) != root.name
 
 
-def test_container_workspace_derives_from_generated_root(tmp_path: Path) -> None:
+def test_container_workspace_is_under_the_pinned_project_name(tmp_path: Path) -> None:
     repo = _import_repo()
     root = generated_root(tmp_path)
 
-    assert repo.container_workspace(root) == f"/workspaces/{root.name}"
+    assert repo.container_workspace(root) == f"/workspaces/{PINNED_PROJECT_NAME}"
 
 
 def test_container_workspace_accepts_explicit_workspaces_root(tmp_path: Path) -> None:
@@ -155,7 +163,7 @@ def test_container_workspace_accepts_explicit_workspaces_root(tmp_path: Path) ->
     root = generated_root(tmp_path)
     custom_root = f"/custom-{uuid.uuid4().hex}"
 
-    assert repo.container_workspace(root, custom_root) == f"{custom_root}/{root.name}"
+    assert repo.container_workspace(root, custom_root) == f"{custom_root}/{PINNED_PROJECT_NAME}"
 
 
 def test_find_root_resolves_inside_a_worktree(tmp_path: Path) -> None:
@@ -428,5 +436,5 @@ def test_end_to_end_cycle_from_a_real_repository(tmp_path: Path) -> None:
     for relative in repo.PRIVATE_FILES:
         assert paths[relative] == discovered / relative
 
-    assert repo.container_workspace(discovered) == f"/workspaces/{discovered.name}"
+    assert repo.container_workspace(discovered) == f"/workspaces/{PINNED_PROJECT_NAME}"
     assert discovered.name == root.resolve().name

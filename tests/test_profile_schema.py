@@ -6,9 +6,9 @@ secret, no token, no password. The loader returns a frozen, typed `Profile`, or 
 Every field is required, no default is invented for one, and a key the schema does not know is a
 problem wherever it sits.
 
-Every case starts from the fixture profile (`tests/data/profiles/fixture/profile.json`), which is
-valid, and changes the one thing the case is about. The cases read the expected values from the
-document they changed, so no value is stated twice.
+Every case starts from the fixture profile (`tests/data/fixture-root/profiles/fixture/profile.json`
+with its account numbers swapped in), which is valid, and changes the one thing the case is about.
+The cases read the expected values from the document they changed, so no value is stated twice.
 """
 
 from __future__ import annotations
@@ -1000,6 +1000,25 @@ def test_an_aws_profile_cannot_be_exported_twice(tmp_path: Path) -> None:
     assert mentioning(
         problems_of(tmp_path, document), "aws.export", "example-dev", "more than once"
     )
+
+
+def test_more_than_one_exported_profile_is_refused_because_their_sessions_share_variable_names(
+    tmp_path: Path,
+) -> None:
+    """Every exported session sets AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_SESSION_TOKEN,
+    so the one sourced last would replace the others and no profile would say which."""
+    document = changed(fixture_document(), (("aws", "export"), ["example-dev", "example-prod"]))
+
+    problems = problems_of(tmp_path, document)
+
+    assert mentioning(problems, "aws.export", "AWS_ACCESS_KEY_ID", "one profile"), problems
+
+
+@pytest.mark.parametrize("exported", [[], ["example-dev"]])
+def test_none_or_one_exported_profile_is_accepted(tmp_path: Path, exported: list[str]) -> None:
+    document = changed(fixture_document(), (("aws", "export"), exported))
+
+    assert list(load(tmp_path, document).aws.export) == exported
 
 
 def test_an_exported_profile_need_not_be_one_the_container_defines(tmp_path: Path) -> None:

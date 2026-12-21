@@ -14,8 +14,8 @@ either one; `render.render_all` and `render.write_all` are how every fixture
 in this file builds its configuration (AC-TEST-001), never by writing
 configuration text by hand.
 
-`_valid_local_payload`, `_valid_remote_payload` and `_valid_aws_profile` are
-imported from `tests/conftest.py`, shared with `tests/test_render.py` and
+`_valid_local_payload` and `_valid_remote_payload` are imported from
+`tests/conftest.py`, shared with `tests/test_render.py` and
 `tests/test_answers.py`, rather than redefined here: every file that needs a
 complete, independently-valid answer set shares the one builder, so a
 required field added to `answers.FIELDS` cannot update some copies and miss
@@ -48,7 +48,6 @@ import pytest
 from conftest import (
     _example_root,
     _generated_dir,
-    _valid_aws_profile,
     _valid_local_payload,
     _valid_remote_payload,
 )
@@ -163,17 +162,6 @@ def _inject_devcontainer_json_placeholder(root: Path) -> None:
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
 
 
-def _inject_aws_profile_map_placeholder(root: Path) -> None:
-    """Append `_PLACEHOLDER_TOKEN` into the first profile's `role_name`."""
-    path = root / repo.AWS_PROFILE_MAP
-    document = json.loads(path.read_text(encoding="utf-8"))
-    first_profile_name = next(iter(document))
-    document[first_profile_name]["role_name"] = (
-        str(document[first_profile_name]["role_name"]) + _PLACEHOLDER_TOKEN
-    )
-    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-
-
 # ---------------------------------------------------------------------------
 # AC-FUNC-001: a rendered configuration verifies clean.
 # ---------------------------------------------------------------------------
@@ -184,7 +172,6 @@ def _inject_aws_profile_map_placeholder(root: Path) -> None:
     [
         ("local", lambda: _valid_local_payload()),
         ("remote", lambda: _valid_remote_payload()),
-        ("aws-enabled", lambda: _valid_local_payload(aws_config_enabled=True)),
         ("proxy-enabled", lambda: _valid_local_payload(host_proxy=True)),
     ],
     ids=lambda value: value if isinstance(value, str) else "",
@@ -245,7 +232,7 @@ def test_verify_all_finds_a_private_file_that_is_not_utf8(tmp_path: Path, relati
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON, repo.AWS_PROFILE_MAP])
+@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])
 def test_verify_all_finds_unparsable_json(tmp_path: Path, relative: str) -> None:
     verify = _import_verify()
     root = _rendered_root(tmp_path, _valid_local_payload())
@@ -259,7 +246,7 @@ def test_verify_all_finds_unparsable_json(tmp_path: Path, relative: str) -> None
     assert not matching[0].check.startswith("consistency")
 
 
-@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON, repo.AWS_PROFILE_MAP])
+@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])
 def test_verify_all_finds_json_that_parses_but_is_not_an_object(
     tmp_path: Path, relative: str
 ) -> None:
@@ -270,7 +257,7 @@ def test_verify_all_finds_json_that_parses_but_is_not_an_object(
     calling `.get`/`.items()` on a non-mapping.
     """
     verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=True))
+    root = _rendered_root(tmp_path, _valid_local_payload())
     (root / relative).write_text(json.dumps(["not", "an", "object"]) + "\n", encoding="utf-8")
 
     findings = verify.verify_all(root)
@@ -292,14 +279,13 @@ def test_verify_all_finds_json_that_parses_but_is_not_an_object(
     [
         (repo.SHELL_ENV, _inject_shell_env_placeholder),
         (repo.DEVCONTAINER_ENV_JSON, _inject_devcontainer_json_placeholder),
-        (repo.AWS_PROFILE_MAP, _inject_aws_profile_map_placeholder),
     ],
 )
 def test_verify_all_finds_placeholder_reinserted_into_each_file(
     tmp_path: Path, relative: str, inject: Callable[[Path], None]
 ) -> None:
     verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=True))
+    root = _rendered_root(tmp_path, _valid_local_payload())
     inject(root)
 
     findings = verify.verify_all(root)
@@ -567,152 +553,6 @@ def test_verify_all_finds_container_env_that_is_not_an_object(tmp_path: Path) ->
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-008: aws-profile-map.json against AWS_CONFIG_ENABLED.
-# ---------------------------------------------------------------------------
-
-
-def test_verify_all_finds_aws_enabled_but_map_empty(tmp_path: Path) -> None:
-    verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=True))
-    (root / repo.AWS_PROFILE_MAP).write_text("{}\n", encoding="utf-8")
-
-    findings = verify.verify_all(root)
-
-    matching = [
-        finding
-        for finding in findings
-        if finding.check.startswith("consistency: aws-profile-map.json")
-    ]
-    assert len(matching) == 1
-    assert "empty" in matching[0].found
-
-
-def test_verify_all_finds_aws_disabled_but_map_populated(tmp_path: Path) -> None:
-    verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=False))
-    profile = _valid_aws_profile()
-    populated = json.dumps({profile["name"]: profile}, indent=2) + "\n"
-    (root / repo.AWS_PROFILE_MAP).write_text(populated, encoding="utf-8")
-
-    findings = verify.verify_all(root)
-
-    matching = [
-        finding
-        for finding in findings
-        if finding.check.startswith("consistency: aws-profile-map.json")
-    ]
-    assert len(matching) == 1
-    assert "populated" in matching[0].found
-
-
-def test_verify_all_finds_aws_config_enabled_missing_from_shell_env(tmp_path: Path) -> None:
-    """Round-2 code_review Finding 3: `AWS_CONFIG_ENABLED` with no active
-    export line in `shell.env` must produce its own finding rather than
-    default to `'false'` -- an empty `aws-profile-map.json` then agrees
-    with that default by coincidence, silently hiding the fact that the
-    variable required by AC-FUNC-008 was never set at all. Also dropped
-    from `containerEnv` here, or `_identity_findings`' own mismatch check
-    would independently catch the absence and mask the defect under test.
-    """
-    verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=False))
-    _remove_export(root, "AWS_CONFIG_ENABLED")
-    (root / repo.AWS_PROFILE_MAP).write_text("{}\n", encoding="utf-8")
-
-    devcontainer_env_path = root / repo.DEVCONTAINER_ENV_JSON
-    document = json.loads(devcontainer_env_path.read_text(encoding="utf-8"))
-    del document["containerEnv"]["AWS_CONFIG_ENABLED"]
-    devcontainer_env_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-
-    findings = verify.verify_all(root)
-
-    matching = [finding for finding in findings if "AWS_CONFIG_ENABLED" in finding.found]
-    assert matching, f"no finding for the missing AWS_CONFIG_ENABLED export: {findings}"
-    assert matching[0].remedy.strip()
-
-
-def _set_aws_config_enabled(root: Path, raw_value: str) -> None:
-    """Rewrite `shell.env`'s active `AWS_CONFIG_ENABLED` export to `raw_value`.
-
-    Also mirrored into `containerEnv` so `_identity_findings`' own
-    mismatch check does not independently catch the divergence and mask
-    the defect a caller is trying to isolate.
-    """
-    _set_export(root, "AWS_CONFIG_ENABLED", raw_value)
-
-    devcontainer_env_path = root / repo.DEVCONTAINER_ENV_JSON
-    document = json.loads(devcontainer_env_path.read_text(encoding="utf-8"))
-    document["containerEnv"]["AWS_CONFIG_ENABLED"] = raw_value
-    devcontainer_env_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-
-
-def test_verify_all_finds_aws_config_enabled_invalid_value_with_empty_map(
-    tmp_path: Path,
-) -> None:
-    """code_review round-3 Finding: a value that is neither `'true'` nor
-    `'false'` must produce its own finding quoting the actual value, not
-    collapse to `False` and verify clean against an empty map -- the same
-    default-masks-a-failure shape already rejected for the missing-key
-    case, just not yet extended to a present-but-invalid value.
-    """
-    verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=False))
-    _set_aws_config_enabled(root, "True")
-    (root / repo.AWS_PROFILE_MAP).write_text("{}\n", encoding="utf-8")
-
-    findings = verify.verify_all(root)
-
-    matching = [
-        finding
-        for finding in findings
-        if "AWS_CONFIG_ENABLED" in finding.found and "True" in finding.found
-    ]
-    assert matching, f"no finding for the invalid AWS_CONFIG_ENABLED value: {findings}"
-    assert matching[0].remedy.strip()
-    mismatch = [
-        finding
-        for finding in findings
-        if finding.check.startswith("consistency: aws-profile-map.json")
-    ]
-    assert not mismatch, f"invalid value must not be silently treated as 'false': {findings}"
-
-
-def test_verify_all_finds_aws_config_enabled_invalid_value_with_populated_map(
-    tmp_path: Path,
-) -> None:
-    """code_review round-3 Finding: the same invalid value against a
-    populated map must not emit a mismatch finding whose `found` text
-    asserts `'false'`, a value never present in shell.env, breaking
-    AC-FUNC-010's "what was found" contract.
-    """
-    verify = _import_verify()
-    root = _rendered_root(tmp_path, _valid_local_payload(aws_config_enabled=False))
-    _set_aws_config_enabled(root, "True")
-    profile = _valid_aws_profile()
-    populated = json.dumps({profile["name"]: profile}, indent=2) + "\n"
-    (root / repo.AWS_PROFILE_MAP).write_text(populated, encoding="utf-8")
-
-    findings = verify.verify_all(root)
-
-    matching = [
-        finding
-        for finding in findings
-        if "AWS_CONFIG_ENABLED" in finding.found and "True" in finding.found
-    ]
-    assert matching, f"no finding for the invalid AWS_CONFIG_ENABLED value: {findings}"
-    for finding in findings:
-        assert "AWS_CONFIG_ENABLED is 'false'" not in finding.found, (
-            f"found text must not assert a value absent from shell.env: {finding.found}"
-        )
-    mismatch = [
-        finding
-        for finding in findings
-        if finding.check.startswith("consistency: aws-profile-map.json")
-    ]
-    assert not mismatch, f"invalid value must not be silently treated as 'false': {findings}"
-
-
-# ---------------------------------------------------------------------------
 # AC-FUNC-009 / AC-FUNC-010 / AC-CYCLE-001 / AC-TEST-004: accumulation, shape,
 # and the end-to-end cycle.
 # ---------------------------------------------------------------------------
@@ -746,7 +586,7 @@ def test_end_to_end_zero_then_three_findings(tmp_path: Path) -> None:
 
     assert verify.verify_all(root) == []
 
-    (root / repo.AWS_PROFILE_MAP).unlink()
+    (root / repo.DEVCONTAINER_ENV_JSON).unlink()
 
     wrong_workspace = f"/workspaces/{uuid.uuid4().hex}"
     _set_export(root, "BASH_ENV", f"'{wrong_workspace}/{repo.SHELL_ENV}'")
@@ -762,7 +602,7 @@ def test_end_to_end_zero_then_three_findings(tmp_path: Path) -> None:
     for finding in findings:
         assert finding.remedy.strip()
     assert any(
-        finding.check.startswith("completeness") and repo.AWS_PROFILE_MAP in finding.found
+        finding.check.startswith("completeness") and repo.DEVCONTAINER_ENV_JSON in finding.found
         for finding in findings
     )
     assert any(finding.check.startswith("no placeholders") for finding in findings)
@@ -827,7 +667,6 @@ def test_check_functions_carry_docstrings() -> None:
         verify._placeholder_findings,
         verify._bash_env_finding,
         verify._identity_findings,
-        verify._aws_profile_map_findings,
     )
     for func in check_functions:
         assert func.__doc__, f"{func.__name__} has no docstring"

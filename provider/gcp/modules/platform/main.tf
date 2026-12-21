@@ -1,7 +1,7 @@
 # Platform module: the platform unit the remote engine sits behind -- the
-# service account the instance assumes, and the six per-instance secrets
+# service account the instance assumes, and the five per-instance secrets
 # (the three TLS material secrets, the checksum secret beside them, and the
-# two configuration-payload secrets) with the secretAccessor bindings that
+# configuration-payload secret) with the secretAccessor bindings that
 # let exactly this instance read them. The gcp twin of
 # provider/azure/modules/security, mirroring its structure and its comment
 # discipline. See Section 5.6 of repos/spec/devcontainer-platform.md.
@@ -10,7 +10,7 @@
 # story: the laptop-side operator holds write access through their own
 # ambient gcloud identity (the cert-publish and push-secrets flows), and
 # the instance reads exactly its own secrets through the secretAccessor
-# bindings below -- one service account, scoped to the six secrets this
+# bindings below -- one service account, scoped to the five secrets this
 # module created, carrying no project-wide IAM role at all. A principal
 # holding neither the operator's identity nor this account learns nothing
 # from knowing the project id; revocation is performed on the IAM side
@@ -19,14 +19,14 @@
 # The secret VEHICLES are created here; their CONTENTS never are. No
 # google_secret_manager_secret_version resource exists in this module: the
 # values are written exclusively by the laptop-side publication flows
-# (cert material and the checksum by `make cert-publish`, the two
-# configuration payloads by push-secrets), and a version created here
+# (cert material and the checksum by `make cert-publish`, the
+# configuration payload by push-secrets), and a version created here
 # -- even an empty one -- would race those flows and leave a
 # "latest version" that is not the published one. An empty secret with no
 # versions is exactly the pre-publish state the VM's startup script is
 # written to tolerate.
 #
-# The six derived names below come from the shared name_prefix, junctioned
+# The five derived names below come from the shared name_prefix, junctioned
 # to the same leaf names devcontainer_config.certs' publication flows
 # compose (`<prefix>-<leaf>`, the one composition gcp_secret_id states on
 # the python side): the ids the VM's startup script fetches by and the ids
@@ -35,9 +35,9 @@
 # that needs them iterates that list.
 
 locals {
-  # The six secret leaves, in publication order: the three TLS material
+  # The five secret leaves, in publication order: the three TLS material
   # secrets, the checksum secret beside them (the boot-applied install's
-  # one comparison value), and the two configuration payloads. The full
+  # one comparison value), and the configuration payload. The full
   # secret id is "<name_prefix>-<leaf>" for each. One list, iterated by
   # both the secret resource and its binding, so a leaf added to one
   # without the other is impossible by construction.
@@ -47,7 +47,6 @@ locals {
     "tls-ca",
     "tls-checksum",
     "shell-env",
-    "profile-map",
   ]
 
   # The service account's id, junctioned onto the shared prefix with the
@@ -88,7 +87,7 @@ resource "google_secret_manager_secret_iam_member" "secret_accessor" {
 
   project = var.project_id
   # The binding is per secret, never project-wide: the two-tier model's
-  # boundary is that this account reads exactly the six secrets of its own
+  # boundary is that this account reads exactly the five secrets of its own
   # instance and nothing else in the project.
   secret_id = google_secret_manager_secret.this[each.key].id
   role      = "roles/secretmanager.secretAccessor"

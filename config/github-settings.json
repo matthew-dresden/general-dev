@@ -58,6 +58,10 @@
               "integration_id": 15368
             },
             {
+              "context": "profile-build",
+              "integration_id": 15368
+            },
+            {
               "context": "pr-title",
               "integration_id": 15368
             }

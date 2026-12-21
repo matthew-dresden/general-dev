@@ -1,8 +1,7 @@
 """The rules for one secret entry: the name it has, and the labels that say where its value lives.
 
-A secret entry names a credential and says where its value is kept, never the value. Both a
-profile's `secrets` and a credentials manifest hold such entries, so the rules are one definition
-that both read:
+A secret entry names a credential and says where its value is kept, never the value. A profile's
+`secrets` hold such entries, and these are the rules the validator holds each of them to:
 
 - the name, which becomes a shell variable and a `<NAME>.env` file name, matches
   `SECRET_NAME_GRAMMAR`, so it cannot collide with another name on a case-insensitive file system;

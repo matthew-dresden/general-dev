@@ -33,10 +33,10 @@ decisions behind it.
   problem, and nothing is given a default, so a field that is missing is a
   mistake to fix and not a value to guess.
 - The rules for a secret entry are written once, in the shared package, and both
-  a profile and the hostcreds manifest read them, so two lists of reserved names
-  cannot disagree. A profile reserves two names more than the manifest does, the
-  two variables `gh` reads in place of its own sign-in, because a profile also
-  signs `gh` in as each of its accounts.
+  a profile and the push that turns a secret into a file read them, so two lists
+  of reserved names cannot disagree. A profile reserves two names more than that
+  shared set, the two variables `gh` reads in place of its own sign-in, because
+  a profile also signs `gh` in as each of its accounts.
 - Rendering is pure. The renderers turn a profile into the text of each file and
   touch no file, so the same profile gives the same bytes anywhere and a later
   step decides where the text is written.

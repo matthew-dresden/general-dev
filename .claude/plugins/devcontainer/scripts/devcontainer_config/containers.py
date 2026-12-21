@@ -9,10 +9,12 @@ configured remote instance's context, derived through
 `instances.docker_context` the same way the resolver derives it -- never a
 second copy of that rule.
 
-Discovery is the container label devcontainer.json writes (`runArgs`:
-`devcontainer.project=<workspace name>`), the same label container.sh's
+Discovery is the container label the build stamps (`devcontainer.project=
+<workspace name>`, the one pinned name), the same label container.sh's
 `rdc_container_ids` filters on, so a container belongs to this project on
-any engine regardless of what renamed it afterward.
+any engine regardless of what renamed it afterward. Each row also carries the
+profile labels, `devcontainer.profile` and `devcontainer.profile.ref`, which
+`profile_select.profile_rows` merges with the profiles a repository holds.
 
 Every docker call is issued through a `CommandRunner`, the same seam the
 probe modules use, so the unit suite substitutes a fake and nothing
@@ -31,26 +33,48 @@ from pathlib import Path
 
 from . import instances, repo
 
-# The project label devcontainer.json's runArgs stamps every container with;
-# container.sh's rdc_container_ids filters on the identical pair, and the two
-# must agree or this listing and the acting targets disagree about what
-# exists.
-_PROJECT_LABEL = "devcontainer.project"
+# The project label every container of this project carries; container.sh's
+# rdc_container_ids filters on the identical pair, and the two must agree or
+# this listing and the acting targets disagree about what exists. Its value is
+# the one pinned project name, `repo.PROJECT_NAME`.
+PROJECT_LABEL = "devcontainer.project"
 
-# docker ps --format template: one tab-separated line per container, the four
+# The labels that say which profile a container was built from, and at which
+# git ref of the profiles repository. A container built before profiles has
+# neither, and its row says so with empty values.
+PROFILE_LABEL = "devcontainer.profile"
+PROFILE_REF_LABEL = "devcontainer.profile.ref"
+
+# docker ps --format template: one tab-separated line per container, the six
 # fields the table columns carry. Tab is the separator because a space inside
-# a container name (legal, discouraged) would otherwise split a field.
-_PS_FORMAT = "{{.Names}}\t{{.State}}\t{{.Image}}\t{{.RunningFor}}"
+# a container name (legal, discouraged) would otherwise split a field. A label
+# a container does not carry prints as an empty field, so the fields around it
+# keep their places.
+_PS_FIELDS = (
+    "{{.Names}}",
+    "{{.State}}",
+    "{{.Image}}",
+    "{{.RunningFor}}",
+    f'{{{{.Label "{PROFILE_LABEL}"}}}}',
+    f'{{{{.Label "{PROFILE_REF_LABEL}"}}}}',
+)
+_PS_FORMAT = "\t".join(_PS_FIELDS)
 
 
 @dataclass
 class ContainerRow:
-    """One container an engine reported for this project's label."""
+    """One container an engine reported for this project's label.
+
+    `profile` and `ref` are the values of its profile labels, empty for a container built before
+    profiles.
+    """
 
     name: str
     state: str
     image: str
     created: str
+    profile: str
+    ref: str
 
 
 @dataclass
@@ -75,14 +99,15 @@ Runner = Callable[[Sequence[str], str | None], subprocess.CompletedProcess[str]]
 def project_label(root: Path) -> str:
     """The `--filter` value matching this project's containers on any engine.
 
-    `label=<key>=<workspace name>`, composed from the label devcontainer.json
-    stamps (`_PROJECT_LABEL`) and the workspace name `repo.workspace_name`
-    derives. One composition site: `list_containers` probes with it and
+    `label=<key>=<workspace name>`, composed from the label every build
+    stamps (`PROJECT_LABEL`) and the pinned workspace name
+    `repo.workspace_name` returns, the same for every checkout. One
+    composition site: `list_containers` probes with it and
     `instance_ops.engine_remove` refuses to remove an engine that still
     holds a match, so the listing and the refusal can never disagree about
     what "this project's container" means.
     """
-    return f"label={_PROJECT_LABEL}={repo.workspace_name(root)}"
+    return f"label={PROJECT_LABEL}={repo.workspace_name(root)}"
 
 
 def _engines(root: Path, local_context: str) -> list[tuple[str, str]]:
@@ -155,7 +180,7 @@ def list_containers(
 def _parse_ps_output(stdout: str) -> list[ContainerRow]:
     """Docker's tab-separated lines into rows; a malformed line is an error.
 
-    The format template fixes four fields, so any line without exactly three
+    The format template fixes six fields, so any line without exactly five
     tabs is not docker output this module asked for; reporting it as a
     container would invent state, and skipping it would hide a container.
     """
@@ -164,12 +189,15 @@ def _parse_ps_output(stdout: str) -> list[ContainerRow]:
         if not line:
             continue
         fields = line.split("\t")
-        if len(fields) != 4:
+        if len(fields) != len(_PS_FIELDS):
             raise ValueError(
                 f"docker ps reported a line the format template does not shape: {line!r}"
             )
+        name, state, image, created, profile, ref = fields
         containers.append(
-            ContainerRow(name=fields[0], state=fields[1], image=fields[2], created=fields[3])
+            ContainerRow(
+                name=name, state=state, image=image, created=created, profile=profile, ref=ref
+            )
         )
     return containers
 

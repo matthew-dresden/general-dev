@@ -74,9 +74,9 @@ re-establishing a port forward; see `## What this skill fixes itself`.
 
 Every failure this skill states follows one of the two shapes Section 3.1's
 primitives already define rather than a new error printer: `rd_die`'s
-one-line fatal shape (`lib.sh:16-19`) for a single missing prerequisite, and
-`rd_fail`'s framed, multi-line shape naming cause and remedy (`lib.sh:30-41`)
-for everything else. `rd_require_cmd` (`lib.sh`) is the prerequisite-check
+one-line fatal shape for a single missing prerequisite, and `rd_fail`'s framed,
+multi-line shape naming cause and remedy (both in `lib.sh`) for everything
+else. `rd_require_cmd` (`lib.sh`) is the prerequisite-check
 shape the tool-presence check below follows, and `rd_engine_diagnosis`
 (`lib.sh`) is the diagnosis the engine-unreachable check below carries,
 per the Section 4.1.4 error handling contract for every target ("Engine
@@ -183,8 +183,8 @@ merely of the `## Procedure` section that walks it.
 - disk headroom
   - Prevents: Depends on: `the engine answers`; headroom on the filesystem
     behind an engine that cannot be reached is not a fact this check can obtain.
-    Prevents: `make build` or any later `docker build`/`docker run` failing
-    mid-operation with "no space left on device" (the same condition
+    Prevents: `make build PROFILE=<name>` or any later `docker build`/`docker run`
+    failing mid-operation with "no space left on device" (the same condition
     `rd_docker_failed`'s `*'no space left on device'*` case in `lib.sh` already
     diagnoses after the fact, spec Section 3.1) instead of being caught before
     it starts.
@@ -206,10 +206,10 @@ merely of the `## Procedure` section that walks it.
     environment via its own Section 7.3 variable, the same way
     `DOCKER_HANDSHAKE_TIMEOUT` is read fresh above, so no headroom value is ever
     a literal at a call site.
-- the three files complete and consistent
+- the two files complete and consistent
   - Prevents: Depends on: none, independently testable of every docker check
-    above; reads only the three files `repo.PRIVATE_FILES` names. Prevents: the
-    container's postCreate step, which reads all three, from ever running
+    above; reads only the two files `repo.PRIVATE_FILES` names. Prevents: the
+    container's postCreate step, which reads both, from ever running
     against complete, placeholder-free, mutually consistent configuration
     (`verify`'s own module docstring, spec Section 4.5).
   - Failure message: The first `verify.Finding` `verify.verify_all` returns,
@@ -227,17 +227,18 @@ merely of the `## Procedure` section that walks it.
     is always called with `overwrite=False`, so it refuses and names every
     existing path rather than replacing one already on disk
     (`gd-env-setup-local`'s own `## Checks` list states the same caveat for its
-    identical findings): the operator moves the three private files aside first,
+    identical findings): the operator moves the two private files aside first,
     then re-runs `gd-env-setup-local` (or `gd-env-setup-remote`) against the
     clean tree. State the remedies in that order, wait for the operator to act,
     then re-run `verify.verify_all` before continuing. That is an operator
-    action, not a self-fix: this skill never writes to the three files itself.
+    action, not a self-fix: this skill never writes to the two files itself.
 - `HOST_PROXY` agrees with a reachable proxy
   - Prevents: Depends on: none, independent of every docker, disk and file check
     above; reads `shell.env`'s `HOST_PROXY`/`HOST_PROXY_URL` pair and
-    reachability, not a docker or AWS fact. Prevents: `make build`, and every
-    command run inside the container, reaching for a proxy `shell.env` claims
-    exists but that is not actually there; `docs/environment-files.md`'s own
+    reachability, not a docker or AWS fact. Prevents:
+    `make build PROFILE=<name>`, and every command run inside the container,
+    reaching for a proxy `shell.env` claims exists but that is not actually
+    there; `docs/environment-files.md`'s own
     `HOST_PROXY` entry: "`true` requires a reachable `HOST_PROXY_URL` or the
     build fails."
   - Failure message: `shell.env` sets `HOST_PROXY` to `'true'` but
@@ -290,8 +291,9 @@ merely of the `## Procedure` section that walks it.
     wrong cause.
 - port forward established and the local port answering
   - Prevents: Depends on: `instance exists, is running, SSM agent online`.
-    Prevents `make build INSTANCE=<name>`, and every command that needs the
-    daemon reachable through the tunnel, from ever reaching the instance; owned
+    Prevents `make build PROFILE=<name>` for a profile on this instance, and
+    every command that needs the daemon reachable through the tunnel, from ever
+    reaching the instance; owned
     by `transport.start_forward` and `transport.wait_ready` (E6-F2-S1-T1).
   - Failure message: The SSM port forward to the instance's `DOCKER_TLS_PORT`
     did not answer within `SSM_FORWARD_TIMEOUT` (the same deadline
@@ -309,7 +311,7 @@ merely of the `## Procedure` section that walks it.
     (`$DOCKER_CONFIG/certs/<name>/`, or `~/.docker/certs/<name>/` when
     `DOCKER_CONFIG` is unset) once `<name>` is resolved (Section 4.1.1); needs
     neither the SSO session, the instance, nor the forward. Prevents
-    `make build INSTANCE=<name>` presenting an expired or absent client
+    `make build PROFILE=<name>` presenting an expired or absent client
     certificate to a server that refuses it. Implemented by `certs.status_rows`
     and `certs.classify` (E6-F1-S1-T2), the identical function
     `make cert-status` calls, over the `client` and `ca` roles: the two
@@ -333,7 +335,7 @@ merely of the `## Procedure` section that walks it.
 - docker version handshake over the tunnel
   - Prevents: Depends on:
     `port forward established and the local port answering`. Prevents
-    `make build INSTANCE=<name>`, and every command that needs the daemon
+    `make build PROFILE=<name>`, and every command that needs the daemon
     reachable through the tunnel (`hostprobe.probe_docker`'s handshake portion,
     run with the remote context selected).
   - Failure message: The identical
@@ -412,7 +414,7 @@ merely of the `## Procedure` section that walks it.
 5. Run `disk headroom` against the same engine. Apply this check's remedy on
    failure; state plainly when the underlying probe does not yet exist in
    this repository, per this document's introduction.
-6. Run `the three files complete and consistent`: `verify.verify_all(root)`,
+6. Run `the two files complete and consistent`: `verify.verify_all(root)`,
    reporting every `Finding` it returns, not only the first. Apply this check's
    remedy on any finding.
 7. Run `HOST_PROXY agrees with a reachable proxy`. Apply this check's remedy on
@@ -523,7 +525,7 @@ docker CLI present, context selected      ok      general-dev-sandbox
 general-dev-sandbox context configured    ok      configured
 the engine answers                        ok      Server 28.6.0
 disk headroom                             ok      42G free
-the three files complete and consistent   ok      verify.verify_all: no findings
+the two files complete and consistent     ok      verify.verify_all: no findings
 HOST_PROXY agrees with a reachable proxy  ok      reachable
 sso session valid                         ok      expires 18:42Z
 instance i-0abc123                        ok      running, agent online
@@ -605,7 +607,7 @@ this skill on its own.
   shape `answers.validate`'s failure semantics use, even though it does not run
   through `answers.validate` itself.
 - The operator aborts: Leaves no partial configuration. This skill writes
-  nothing to the three private files (that is `render`'s and `verify`'s concern)
+  nothing to the two private files (that is `render`'s and `verify`'s concern)
   and creates no docker context, certificate or AWS resource. Its only two
   self-fix actions, selecting an already-existing context and re-establishing an
   already-authorized forward, are themselves reversible and idempotent, so an

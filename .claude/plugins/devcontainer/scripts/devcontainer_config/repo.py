@@ -15,20 +15,31 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
+
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
+
+# The project name, pinned (decision D16): every container, volume and label is named for it, so a
+# container is the same on every machine whatever the folder its checkout sits in is called. This
+# is the one definition. `profile-resolve` prints it for the shell scripts, which read it from
+# there instead of deriving a name from the folder, and `workspace_name` returns it.
+PROJECT_NAME = "general-dev"
+
+# Where the container keeps Claude's state (decision D17): the place the profile's claude volume is
+# mounted and the value of CLAUDE_CONFIG_DIR, one constant so the two cannot differ.
+CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
 
 SHELL_ENV = "shell.env"
 DEVCONTAINER_ENV_JSON = "devcontainer-environment-variables.json"
-AWS_PROFILE_MAP = ".devcontainer/aws-profile-map.json"
 
-# The three gitignored files a fresh clone does not have (spec Section 1.7),
-# ordered as a developer meets them: the shell environment, the devcontainer
-# feature environment, and the AWS profile map. Makefile:31 holds an
-# independent copy of this same list in its PRIVATE_FILES variable (spec
-# Section 3.3); that copy must be edited alongside this tuple whenever the
-# private-file set changes. E1-F4-S1-T2 lands the assertion that keeps the
-# two copies from drifting apart.
-PRIVATE_FILES: tuple[str, ...] = (SHELL_ENV, DEVCONTAINER_ENV_JSON, AWS_PROFILE_MAP)
+# The two gitignored files a fresh clone does not have (spec Section 1.7),
+# ordered as a developer meets them: the shell environment and the devcontainer
+# feature environment. The Makefile holds an independent copy of this same
+# list in its PRIVATE_FILES variable (spec Section 3.3); that copy must be
+# edited alongside this tuple whenever the private-file set changes.
+# E1-F4-S1-T2 lands the assertion that keeps the two copies from drifting
+# apart.
+PRIVATE_FILES: tuple[str, ...] = (SHELL_ENV, DEVCONTAINER_ENV_JSON)
 
 EXAMPLE_SUFFIX = ".example"
 
@@ -207,14 +218,34 @@ def repo_slug(root: Path) -> str:
 
 
 def workspace_name(root: Path) -> str:
-    """The basename devcontainer.json expects the checkout to be mounted under.
+    """The name the container's workspace folder and project label carry: `PROJECT_NAME`.
 
-    devcontainer.json sets workspaceFolder to
-    /workspaces/${localWorkspaceFolderBasename} (spec Section 1.10); BASH_ENV
-    inside shell.env has to agree with whatever that resolves to, or every
-    non-interactive shell in the container sources nothing.
+    The workspace folder is /workspaces/<this name>, and BASH_ENV inside shell.env has to agree
+    with it, or every non-interactive shell in the container sources nothing. The name does not
+    come from `root`: a checkout in a folder with another name builds the same container. `root`
+    stays a parameter so that every caller that names a path after the workspace reads the name
+    through this one function, as `container_workspace` and `containers.project_label` do.
     """
-    return root.name
+    return PROJECT_NAME
+
+
+def container_name(profile: str) -> str:
+    """The name of the container built from `profile`: the project's name and the profile's."""
+    return f"{PROJECT_NAME}-{profile}"
+
+
+def workspace_volume(profile: str) -> str:
+    """The volume that holds the workspace of the container built from `profile`."""
+    return f"{PROJECT_NAME}-{profile}"
+
+
+def claude_volume(profile: str) -> str:
+    """The volume that holds Claude's state for `profile`, and that a rebuild keeps.
+
+    Its name is the workspace volume's name and `CLAUDE_VOLUME_SUFFIX`, so no profile may be named
+    to end in the suffix (decision D18): `gd_kit.profile.validate.name_problems` refuses one.
+    """
+    return f"{PROJECT_NAME}-{profile}{CLAUDE_VOLUME_SUFFIX}"
 
 
 def container_workspace(root: Path, workspaces_root: str = "/workspaces") -> str:
@@ -242,7 +273,7 @@ def private_paths(root: Path) -> dict[str, Path]:
 def missing_examples(root: Path) -> list[str]:
     """Example paths, under root, that are absent for a private file.
 
-    `render` must refuse before writing any of the three private files if
+    `render` must refuse before writing either private file if
     even one committed example is missing, rather than leaving a partially
     rendered configuration behind; this is what lets it check that up front.
     """

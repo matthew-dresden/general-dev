@@ -1720,7 +1720,7 @@ def test_engine_remove_refuses_while_a_project_container_exists(tmp_path: Path) 
 
     message = str(exc_info.value)
     assert "the-project-devcontainer" in message
-    assert f"make clean ENGINE={name}" in message
+    assert "make clean PROFILE=<name>" in message
     assert "CONFIRM=remove" in message
     assert len(runner.calls) == 1, "a refusal stops at the container probe"
     assert stopper.calls == []
@@ -2635,7 +2635,7 @@ def _gcp_secret_describe_argv(secret_id: str, project: str) -> tuple[str, ...]:
     )
 
 
-def test_state_for_a_gcp_engine_probes_the_vm_and_the_six_secrets(tmp_path: Path) -> None:
+def test_state_for_a_gcp_engine_probes_the_vm_and_every_secret(tmp_path: Path) -> None:
     ops = _import_instance_ops()
     certs = _import_certs()
     root = _git_root(tmp_path)
@@ -2658,9 +2658,9 @@ def test_state_for_a_gcp_engine_probes_the_vm_and_the_six_secrets(tmp_path: Path
     assert snapshot.context_exists is False
     assert snapshot.lookup_error is None
     assert runner.calls[0][1:4] == ("compute", "instances", "describe")
-    assert runner.calls[1:7] == [
-        _gcp_secret_describe_argv(secret_id, project)
-        for secret_id in certs.gcp_instance_secret_ids(name)
+    secret_ids = certs.gcp_instance_secret_ids(name)
+    assert runner.calls[1 : 1 + len(secret_ids)] == [
+        _gcp_secret_describe_argv(secret_id, project) for secret_id in secret_ids
     ]
     assert all(call[0] != "aws" and call[0] != "az" for call in runner.calls), (
         "a gcp engine runs no aws or azure probe at all"
@@ -2899,7 +2899,7 @@ def _gcp_secrets_list_argv(name: str, project: str) -> tuple[str, ...]:
 def test_cleanup_gcp_enumerates_under_the_prefix_and_deletes_what_exists(
     tmp_path: Path,
 ) -> None:
-    """The enumeration, not a fixed six-id probe: what `secrets list` answers
+    """The enumeration, not a fixed-id probe: what `secrets list` answers
     under the record's prefix is what gets deleted (an older leaf set's
     secret is cleaned too), an already-absent one is tolerated, and no aws
     surface is touched."""
@@ -2971,11 +2971,8 @@ def test_cleanup_gcp_a_failed_deletion_preserves_the_record_and_names_the_remedy
     runner = _FakeRunner()
     runner.queue(_ok("\n".join(secret_ids) + "\n"))  # the enumeration
     runner.queue(_ok(""))  # first delete succeeds
-    runner.queue(_err("ERROR: PERMISSION_DENIED"))  # second delete fails
-    runner.queue(_err("ERROR: PERMISSION_DENIED"))  # the rest fail too
-    runner.queue(_err("ERROR: PERMISSION_DENIED"))
-    runner.queue(_err("ERROR: PERMISSION_DENIED"))
-    runner.queue(_err("ERROR: PERMISSION_DENIED"))
+    for _remaining in secret_ids[1:]:
+        runner.queue(_err("ERROR: PERMISSION_DENIED"))  # every other delete fails
 
     with pytest.raises(ops.CleanupError) as exc_info:
         ops.cleanup(root, name, region=REGION, runner=runner)
@@ -2999,7 +2996,7 @@ def test_cleanup_gcp_a_missing_record_deletes_nothing_and_names_the_manual_delet
 ) -> None:
     """A genuinely absent record deletes nothing -- a composed prefix is a
     guess, and a guess that deletes in Secret Manager is not a cleanup --
-    but the error names all six manual commands, composed from the same
+    but the error names all five manual commands, composed from the same
     scaffold readers the state store composes from, and removes neither
     the docker context nor the (record-less) certificate directory."""
     ops = _import_instance_ops()

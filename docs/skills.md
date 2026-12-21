@@ -31,8 +31,7 @@ The list below is the skill roster: one item per skill directory under
   - Every skill that declares `Interview backend: <backend>` restricts
     `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` list of
     `field: prompt` items whose field names, as a set, equal
-    `answers.required_fields({"backend": <backend>, "aws_config_enabled": True,
-    "host_proxy": True})`.
+    `answers.required_fields({"backend": <backend>, "host_proxy": True})`.
   - Every skill's `## Checks` list has one item per check, with `Prevents`,
     `Failure message` and `Remedy` items nested under it, and must have a unique
     check name, a unique `Failure message`, and a non-empty `Remedy` in every
@@ -44,36 +43,39 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
 `gd-help` maps in prose.
 
 - gd-env-setup-local: `gd-env-setup-local` (env-): asks the local backend's
-  required answers (Section 5.1), writes and verifies the three private files,
-  checks prerequisites, and ends by naming `make build`
+  required answers (Section 5.1), writes and verifies the two private files, the
+  interview a profile does not replace, checks prerequisites, and ends by naming
+  `gd-profile-create` and `make build PROFILE=<name>`
 - gd-env-setup-remote: `gd-env-setup-remote` (env-): asks the local backend's
   required answers plus instance name, id, region and profile (Section 5.1),
   verifies the SSO session and instance state, gates any Terragrunt apply behind
   PRECHECK-APPLY, issues certificates, creates the docker context and port
-  forward, and ends by naming `make build INSTANCE=<name>`
+  forward, and ends by naming `gd-profile-create` for a profile whose engine is
+  the instance and `make build PROFILE=<name>`
 - gd-env-setup-azure: `gd-env-setup-azure` (env-): the azure twin of
-  `gd-env-setup-remote`: verifies the `az` login and the three private files,
+  `gd-env-setup-remote`: verifies the `az` login and the two private files,
   asks the location, VM size and the operator's Entra object id, scaffolds with
   `make instance-init INSTANCE=<name> CLOUD=azure LOCATION=<location>`, gates
   the converge behind PRECHECK-APPLY, issues certificates and publishes them
   into the instance's Key Vault, opens the relay forward with
-  `make connect-start`, and ends by naming `make build INSTANCE=<name>`
+  `make connect-start`, and ends by naming `gd-profile-create` and
+  `make build PROFILE=<name>`
 - gd-env-setup-gcp: `gd-env-setup-gcp` (env-): the gcp twin of
-  `gd-env-setup-remote`: verifies the `gcloud` login and the three private
+  `gd-env-setup-remote`: verifies the `gcloud` login and the two private
   files, asks the project, zone and optional VM size, scaffolds with `make
   instance-init INSTANCE=<name> CLOUD=gcp PROJECT=<project-id> ZONE=<zone>`,
   gates the converge behind PRECHECK-APPLY, issues certificates and publishes
   them into the instance's Secret Manager beside their checksum, waits for the
   boot-applied install, opens the IAP tunnel with `make connect-start`, and ends
-  by naming `make build INSTANCE=<name>`
+  by naming `gd-profile-create` and `make build PROFILE=<name>`
 - gd-env-doctor: `gd-env-doctor` (env-): asks nothing, delegates the thirteen
   `gd-instance-list` checks by reference rather than restating them, and reports
   every configuration, secrets, container-state and drift finding it does not
-  cover, each with an exact remedy; it only reports, it never repairs anything
-  itself
+  cover for the profile it is given with `PROFILE=<name>`, each with an exact
+  remedy; it only reports, it never repairs anything itself
 - gd-project-onboard: `gd-project-onboard` (project-): takes a fresh clone to
   ready-for-setup with `make init` and `make keybindings`, and ends by naming
-  the env- setup skill for the chosen backend
+  the env- setup skill for the chosen backend and then `gd-profile-create`
 - gd-instance-create: `gd-instance-create` (instance-): provisions one instance
   through `make instance-init`, `make instance-plan` and `make instance-deploy`
   behind PRECHECK-APPLY, linking the id with `make instance-link`
@@ -92,49 +94,71 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   requested), then verifying every derived artifact is gone
 - gd-engine-ssh: `gd-engine-ssh` (instance-): owns the ssh engine kind's
   lifecycle: scaffolds the engine.json manifest with `make engine-init`, proves
-  reachability with the one-shot `make engine-verify`, drives the forward and
-  the container through `make connect-start`/`make remote`/`make build`, and
-  tears the engine whole down with `make engine-remove` behind its
-  `CONFIRM=remove` gate, refusing while a project container still exists on the
-  engine
+  reachability with the one-shot `make engine-verify`, drives the forward with
+  `make connect-start`/`make remote`, builds a profile's container on it with
+  `make build PROFILE=<name>`, and tears the engine whole down with
+  `make engine-remove` behind its `CONFIRM=remove` gate, refusing while a project
+  container still exists on the engine
 - gd-container-local: `gd-container-local` (container-): asks nothing, delegates
   engine reachability (and with it the `rdc_backend` local-against-remote
-  selection) to `gd-instance-list`, then resolves the container itself through
-  `rdc_container_ids` and `rdc_require_container` and picks `make build`,
-  `make start`, `make restart` or `make reopen`, verifying by re-reading state
-  after every action; it never destroys anything and ends with a running
-  container
+  selection) to `gd-instance-list`, then resolves the container of one profile
+  through `rdc_container_ids` and `rdc_require_container` and picks
+  `make build PROFILE=<name>`, `make start PROFILE=<name>`,
+  `make restart PROFILE=<name>` or `make reopen PROFILE=<name>`, verifying by
+  re-reading state after every action; it never destroys anything and ends with
+  a running container
 - gd-container-remote: `gd-container-remote` (container-): the remote twin of
   `gd-container-local`: opens the SSM port forward as a background daemon with
   `make connect-start` and manages its lifecycle (status, stop, refresh, list),
-  selects the engine with `make remote`, then builds or resumes through the same
-  state diagnosis against the cloned checkout in the instance's volume
+  selects the engine with `make remote`, then builds or resumes a profile's
+  container through the same state diagnosis against the checkout cloned into
+  the profile's volume on the instance
 - gd-container-verify: `gd-container-verify` (container-): read-only state
-  verification through `make status` and `make check`, plus
+  verification through `make status` and `make check PROFILE=<name>`, plus
   `make list-containers` when the question spans engines rather than the active
-  one, flagging uncommitted or unpushed work in a remote volume and naming the
+  one, flagging uncommitted changes, branches with no upstream and unpushed
+  commits in every repository of the workspace, on any engine, and naming the
   remedy without repairing
 - gd-container-lifecycle: `gd-container-lifecycle` (container-): asks for
-  confirmation, always, taken against an inventory of what `make clean` or
-  `make rebuild` will destroy (the container, its private volumes, its image)
-  and what will survive (shared volumes, the base image); explains the
-  unpushed-work and uncommitted-config guards rather than only enforcing them,
-  never sets `FORCE` itself, destroys container state only (never an instance,
-  which stays behind `GATE-DESTROY`), and ends by reporting what was destroyed
-  and what survived from a fresh post-operation read
+  confirmation, always, taken against an inventory of what
+  `make clean PROFILE=<name>` or `make rebuild PROFILE=<name>` will destroy (the
+  container, its private volumes, its image; the Claude state volume only for a
+  clean) and what will survive (shared volumes, the base image, and for a rebuild
+  the Claude state volume); explains the unpushed-work and uncommitted-config
+  guards rather than only enforcing them, never sets `FORCE` itself, destroys
+  container state only (never an instance, which stays behind `GATE-DESTROY`),
+  and ends by reporting what was destroyed and what survived from a fresh
+  post-operation read
 - gd-creds-setup: `gd-creds-setup` (creds-): asks which credential, manages the
-  hostcreds manifest and the keychain items it names entirely through
-  `make creds-init` and `make push-creds` (never a value on a command line,
-  never a value rendered into the conversation), verifies every store by
-  re-reading the keychain rather than trusting the command's own exit code, and
-  ends by naming every credential affected and what now holds it
+  secrets of the profile and the keychain items they name entirely through
+  `make creds-init PROFILE=<name>` and `make push-creds PROFILE=<name>` (never a
+  value on a command line, never a value rendered into the conversation),
+  verifies every store by re-reading the keychain rather than trusting the
+  command's own exit code, and ends by naming every credential affected and what
+  now holds it
 - gd-creds-rotate: `gd-creds-rotate` (creds-): replaces one stored credential:
   deletes the old keychain item, stores the replacement through
-  `make creds-init`, re-pushes, and verifies by re-reading the keychain and the
-  container
+  `make creds-init PROFILE=<name>`, re-pushes, and verifies by re-reading the
+  keychain and the container
 - gd-creds-doctor: `gd-creds-doctor` (creds-): verifies the credential path end
   to end by running `gd-env-doctor`'s secrets checks on demand and driving each
   finding's repair through the creds- make targets
+- gd-profile-create: `gd-profile-create` (profile-): creates a profile as a copy
+  of an existing one with `make profile-init PROFILE=<new> FROM=<existing>`,
+  interviews for what differs, edits the copy by names only, checks it with
+  `make profile-validate PROFILE=<name>` and `make profile-check`, and ends at
+  the pull request in the profiles repository titled `feat(<name>): add the
+  profile`, never accepting a secret value
+- gd-profile-apply: `gd-profile-apply` (profile-): applies a profile to its
+  container by checking this machine with `make profile-validate PROFILE=<name>`,
+  previewing with `make profile-diff PROFILE=<name>`, pushing with
+  `make push-creds PROFILE=<name>` and verifying with
+  `make verify-container PROFILE=<name>`; rebuilds, through
+  `gd-container-lifecycle`, only when a runtime change needs it
+- gd-profile-doctor: `gd-profile-doctor` (profile-): read-only diagnosis of one
+  profile, running `make profile-validate PROFILE=<name>`,
+  `make verify-container PROFILE=<name>`, `make profile-diff PROFILE=<name>` and
+  `make status` and naming the fix for each finding; repairs nothing
 - gd-cert-lifecycle: `gd-cert-lifecycle` (cert-): asks which instance, creates
   the CA and issues the server and client certificates on first use, rotates the
   client certificate with the instance left running, reports expiry (the
@@ -165,7 +189,7 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   stops and asks for human approval on a suspected false positive, hands
   anything else it cannot fix to `gd-env-doctor` or the operator, and ends by
   reporting the exit code of a fresh `make validate` run
-- gd-help: `gd-help` (cross-cutting): the roster index: maps the seven families,
+- gd-help: `gd-help` (cross-cutting): the roster index: maps the eight families,
   names the one skill to invoke for a stated goal, and points at the make
   targets each family drives
 
@@ -341,3 +365,16 @@ Coverage over the make-target surface is test-enforced.
 - A make target added without a covering skill, a skill body losing its
   invocation map, and a flow drifting on either side of the table above each
   fail `make test`.
+
+A skill names the profile it acts on, and the roster is held to the same rule.
+
+- `tests/test_skills_profile_targets.py` fails when a `SKILL.md`, or this
+  document, runs a make target that acts on a container without
+  `PROFILE=<name>`, or `ALL=1` on the fleet forms that refuse a profile, and
+  when either holds an interface the profile build removed, such as a
+  container selector or a credentials manifest the profile replaced. It lists
+  each offending line by file and number.
+- `tests/acting_targets.py` is the one list of the acting targets and the one
+  reading of a command, so the test over the other documents asks the same
+  question. A test over `make help` keeps the list true: each target in it must
+  advertise `PROFILE=<name>`.

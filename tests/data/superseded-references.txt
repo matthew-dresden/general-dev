@@ -1,0 +1,146 @@
+# The interfaces the profile build superseded, and the one place they are named.
+#
+# tests/test_superseded_references.py scans every tracked file, and every tracked path,
+# for each entry below, and fails on any occurrence outside this file and that test. The
+# tests that assert a removal read the entries through tests/superseded_terms.py, so a
+# term is written here and nowhere else.
+#
+# A line is one entry of three kinds, its fields separated by one tab. A line that is
+# empty or starts with a hash is skipped.
+#
+#   identifier  NAME
+#       A name the removal deleted, found as a whole name: the characters beside it are
+#       not letters, digits or underscores.
+#   command  NAME
+#       A subcommand of devcontainer_config.cli the removal deleted. It is found as a
+#       whole name too, and a hyphen beside it counts as part of the name.
+#   pattern  LABEL  REGEX  SUPERSEDED  CURRENT
+#       A form no name can stand for, because the words in it are in use elsewhere. The
+#       regex is read with re.search over a whole file, so it may reach across lines with
+#       an inline (?s). SUPERSEDED is a line the regex must find. CURRENT is a line the
+#       replacement may hold, which it must leave alone. No other entry may find either
+#       line, so a hit names exactly one term. An entry holds one form: a regex of
+#       alternatives is proven by one line, so dropping an alternative would pass, and
+#       each alternative is therefore an entry of its own. A character class that lists
+#       several punctuation characters, such as the brace, the colon and the hyphen that
+#       may follow a variable name, or the two quotes round a key, lists one form for
+#       each, so it is split the same way. tests/test_superseded_references.py fails on
+#       an entry that breaks this.
+#
+# A word that is also in use by what stayed has no entry of its own. ZAI_ENABLED and
+# OPENROUTER_ENABLED are the opencode toggles of a profile, aws_profiles is the schema
+# of a profile, and git_user is a local variable of the clone credential, so each has a
+# pattern tied to the one superseded form of it.
+
+# The selectors and names a container was addressed by before a profile named it.
+pattern	container-selector	(?<![A-Za-z0-9_])CONTAINER=	make clean CONTAINER=<name>	CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>
+pattern	container-variable-braced-default	\$\{CONTAINER:	[ -n "${CONTAINER:-}" ] && echo x	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-braced-closed	\$\{CONTAINER\}	echo "${CONTAINER}"	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-braced-alternate	\$\{CONTAINER-	echo "${CONTAINER-none}"	the `CONTAINER_NAME` the selection prints
+pattern	container-variable-make	\$\(CONTAINER\)	if [ -n "$(CONTAINER)" ]; then echo x; fi	the $(CONTAINER_NAME) the selection prints
+pattern	container-variable-quoted	"\$CONTAINER"	echo "$CONTAINER"	echo "$CONTAINER_NAME"
+pattern	container-variable-named	`CONTAINER`	run it with `CONTAINER` set	the `CONTAINER_NAME` the selection prints
+pattern	build-time-name-on-a-command	\bmake\s+[a-z][a-z-]*(?:\s+[A-Z_]+=\S*)*\s+NAME=	make build FORCE=1 NAME=foo	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
+pattern	build-time-name-placeholder	(?<![A-Za-z0-9_])NAME=<	set NAME=<name> first	make creds-init PROFILE=<name> CREDS_INIT_ARGS='--stdin NAME'
+pattern	name-variable-braced-default	\$\{NAME:	rd_fail "no container named ${NAME:-}"	the NAME of the secret
+pattern	name-variable-braced-closed	\$\{NAME\}	rd_fail "no container named ${NAME}"	the NAME of the secret
+pattern	name-variable-braced-alternate	\$\{NAME-	rd_fail "no container named ${NAME-none}"	the NAME of the secret
+pattern	name-variable-quoted	"\$NAME"	echo "$NAME"	the NAME of the secret
+pattern	make-rename-target	(?m)\bmake\s+rename\b	run make rename to change it	rename the repeated heading
+pattern	make-rename-case	(?m)^\s*rename\)	  rename)	rename the repeated heading
+pattern	make-rename-rule	(?m)^rename:	rename:	rename the repeated heading
+pattern	make-rename-docker	rd_docker rename	rd_docker rename "$old" "$new"	rename the repeated heading
+pattern	make-rename-listed	stop restart rename	usage: stop restart rename	rename the repeated heading
+pattern	make-rename-message	renamed \$\{old\}	echo renamed ${old} to ${new}	rename the repeated heading
+identifier	rdc_rename
+identifier	rdc_apply_requested_name
+identifier	rdc_validate_requested_name
+
+# The volumes named for a branch, and the checkout bound into a container.
+identifier	rdc_workspace_volume
+identifier	rdc_branch
+pattern	branch-keyed-volume-repo	<repo>-<branch>	a volume named `<repo>-<branch>`	the volume `WORKSPACE_VOLUME` names
+pattern	branch-keyed-volume-project	<project>-<branch>	a volume named `<project>-<branch>`	the volume `WORKSPACE_VOLUME` names
+pattern	branch-keyed-volume-variable	\$\{PROJECT_NAME\}-<branch>	${PROJECT_NAME}-<branch>	the volume `WORKSPACE_VOLUME` names
+pattern	bind-mount-then-the-checkout	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bcheckout\b	docker bind-mounts the checkout	the checkout is cloned into a volume
+pattern	bind-mount-then-your-mac	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\byour mac\b	docker bind-mounts your mac	the checkout is cloned into a volume
+pattern	bind-mount-then-mac-path	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bmac path\b	docker bind-mounts the mac path	the checkout is cloned into a volume
+pattern	bind-mount-then-local-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\blocal folder\b	docker bind-mounts the local folder	the checkout is cloned into a volume
+pattern	bind-mount-then-workspace-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\bworkspace folder\b	docker bind-mounts the workspace folder	the checkout is cloned into a volume
+pattern	bind-mount-then-repository-folder	(?is)bind[- ]?mount[a-z]*\b[^.]{0,80}?\brepository folder\b	docker bind-mounts the repository folder	the checkout is cloned into a volume
+pattern	the-checkout-then-bind-mount	(?is)\bcheckout\b[^.]{0,80}?bind[- ]?mount[a-z]*	the checkout is bind-mounted	the checkout is cloned into a volume
+pattern	your-mac-then-bind-mount	(?is)\byour mac\b[^.]{0,80}?bind[- ]?mount[a-z]*	your mac is bind-mounted	the checkout is cloned into a volume
+pattern	mac-path-then-bind-mount	(?is)\bmac path\b[^.]{0,80}?bind[- ]?mount[a-z]*	the mac path is bind-mounted	the checkout is cloned into a volume
+pattern	local-folder-then-bind-mount	(?is)\blocal folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the local folder is bind-mounted	the checkout is cloned into a volume
+pattern	workspace-folder-then-bind-mount	(?is)\bworkspace folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the workspace folder is bind-mounted	the checkout is cloned into a volume
+pattern	repository-folder-then-bind-mount	(?is)\brepository folder\b[^.]{0,80}?bind[- ]?mount[a-z]*	the repository folder is bind-mounted	the checkout is cloned into a volume
+identifier	rdc_build_local
+pattern	dev-container-uri	dev-container\+	vscode-remote://dev-container+6162	vscode-remote://attached-container+6162
+
+# The profile map, the manifest, the settings file and the maps of AWS profiles.
+pattern	aws-profile-map-file	aws-profile-map	publishes aws-profile-map.json beside shell.env	publishes shell.env
+pattern	profile-map-secret	(?<!aws-)profile-map	the profile-map secret of a gcp instance	the shell-env secret of a gcp instance
+identifier	AWS_PROFILE_MAP
+identifier	AWS_PROFILE_MAP_FILE
+identifier	aws_profile_map
+identifier	PROFILE_MAP
+identifier	PROFILE_MAP_SOURCE
+identifier	GCP_PROFILE_MAP_SECRET
+pattern	hostcreds-map-file	hostcreds\.map	add the key to hostcreds.map.json	add the secret to the profile
+pattern	hostcreds-manifest-phrase	hostcreds manifest	edit the hostcreds manifest	add the secret to the profile
+identifier	MANIFEST_FILENAME
+identifier	MANIFEST_EXAMPLE_FILENAME
+identifier	PRIVATE_FILES_AND_MANIFEST
+identifier	ManifestError
+identifier	load_manifest
+identifier	SOURCE_GIT
+identifier	resolve_git
+identifier	resolve_accounts
+identifier	write_fragment
+identifier	rdc_push_creds
+identifier	rdc_push_git_creds
+identifier	push-git-creds
+identifier	--print-git-hosts
+pattern	per-name-credential-fragment	\.hostcreds/\$\{name\}\.env	cat .hostcreds/${name}.env	cat .hostcreds/EXAMPLE_API_TOKEN.env
+identifier	rdc_seed_git_credentials
+identifier	rdc_verify_one
+identifier	username_rules
+identifier	UsernameRule
+identifier	SeedResult
+command	creds-fragments
+command	git-creds-seed
+command	git-creds-verify
+pattern	claude-settings-file	claude-settings	edit claude-settings.json here	edit the claude settings of the profile
+identifier	CLAUDE_SETTINGS_FILE
+identifier	configure_claude_settings
+identifier	disableLoginPrompt
+
+# The identity and AWS variables a profile replaced.
+identifier	GIT_USER
+identifier	GIT_USER_EMAIL
+identifier	git_user_email
+pattern	git-user-answer-double	"git_user"	"git_user"	git_username
+pattern	git-user-answer-single	'git_user'	'git_user'	git_username
+identifier	AWS_CONFIG_ENABLED
+identifier	aws_config_enabled
+identifier	AWS_DEFAULT_OUTPUT
+identifier	WHEN_AWS
+identifier	configure_aws_profiles
+pattern	aws-profiles-answer-double	"aws_profiles"	"aws_profiles"	the aws.profiles of the profile
+pattern	aws-profiles-answer-single	'aws_profiles'	'aws_profiles'	the aws.profiles of the profile
+
+# The opencode toggles came from the environment before a profile set them.
+pattern	zai-toggle-default-from-the-host	\$\{localEnv:ZAI_ENABLED	"ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",	"ZAI_ENABLED": "1"
+pattern	openrouter-toggle-default-from-the-host	\$\{localEnv:OPENROUTER_ENABLED	"OPENROUTER_ENABLED": "${localEnv:OPENROUTER_ENABLED:1}",	"OPENROUTER_ENABLED": "1"
+pattern	zai-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?ZAI_ENABLED=	export ZAI_ENABLED=1	the profile sets ZAI_ENABLED=1 in the container
+pattern	openrouter-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?OPENROUTER_ENABLED=	OPENROUTER_ENABLED=0	the profile sets OPENROUTER_ENABLED=0 in the container
+
+# Counts that were true before a profile held the identity and the AWS profiles.
+pattern	six-secrets	(?i)\bsix secrets	the six secrets of a gcp instance	the five secrets of a gcp instance
+pattern	six-secret-vehicles	(?i)\bsix secret vehicles	the six secret vehicles of a gcp instance	the five secrets of a gcp instance
+pattern	six-published-secrets	(?i)\bsix published secrets	the six published secrets of a gcp instance	the five secrets of a gcp instance
+pattern	three-private-files	(?i)\bthree private files	verify the three private files	verify the two private files
+pattern	three-gitignored-files	(?i)\bthree gitignored files	verify the three gitignored files	verify the two private files
+pattern	three-configuration-files	(?i)\bthree configuration files	verify the three configuration files	verify the two private files
+pattern	three-files-complete	(?i)\bthree[ -]files complete	the three files complete and consistent	the two files complete and consistent
+pattern	three-files-consistency	(?i)\bthree[ -]files-consistency	the three-files-consistency check	the two-files-consistency check

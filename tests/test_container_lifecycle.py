@@ -1,0 +1,714 @@
+"""The lifecycle of a built container: check, reopen, clean, rebuild and the server prune.
+
+Every case runs the real `make` target over a disposable checkout (`tests/build_support.py`), with
+stand-ins for `docker`, `devcontainer` and `code` first on PATH (`tests/docker_stub.py`), so what
+is observed is what the target asked of an engine and in which order. No engine, no image and no
+VS Code are reached.
+
+What these cases pin, one target at a time:
+
+- `check` runs the unpushed-work guard on the local engine as it does on a remote one. The guard is
+  `devcontainer_config.workspace_guard` (`tests/test_workspace_guard.py`), run in the container from
+  its source on standard input, so a local container is checked by this checkout's copy.
+- `reopen` opens the window with `attached-container+`, by the container's name and the engine's
+  context, on every engine.
+- `rebuild` removes the workspace volume and keeps a volume labeled `devcontainer.persist`;
+  `clean` removes both and says that it does.
+- The prune of VS Code server builds leaves them alone while another container mounts the volume
+  they are in.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import uuid
+from pathlib import Path
+
+import pytest
+from build_support import (
+    CLAUDE_VOLUME,
+    NO_SUCH_VOLUME,
+    PERSIST_LABEL_FORMAT,
+    PROFILE,
+    PROJECT,
+    WORKSPACE_VOLUME,
+    Build,
+    base_configuration,
+    container_sh,
+    engine_changes,
+    head_of,
+    remote_environment,
+)
+from conftest import _function_body
+from docker_stub import Call
+from gitfixtures import commit_text
+from profile_select_support import git
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
+_GUARD_MODULE = (
+    _ROOT / ".claude" / "plugins" / "devcontainer" / "scripts" / "devcontainer_config"
+) / "workspace_guard.py"
+
+CONTAINER = "cid123"
+CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
+IMAGE = "vsc-general-dev-image"
+WORKSPACE = f"/workspaces/{PROJECT}"
+CLAUDE_STATE = "/home/vscode/.claude-state"
+SERVER_VOLUME = "vscode-server-general-dev"
+SERVER_DIR = "/home/vscode/.vscode-server/bin"
+
+PROJECT_FILTER = f"label=devcontainer.project={PROJECT}"
+PROFILE_FILTER = f"label=devcontainer.profile={PROFILE}"
+
+# The templates the script asks docker with. A rule of the stand-in names the argument it answers.
+STATE_FORMAT = "{{.State.Status}}"
+NAME_FORMAT = "{{.Name}}"
+IMAGE_FORMAT = "{{.Config.Image}}"
+MOUNTS_FORMAT = (
+    r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}{{end}}'
+)
+
+# What the guard prints when it finds nothing, and when it finds work.
+CLEAN_REPORT = f"every repository under {WORKSPACE} is clean and pushed (1 checked):\n"
+FOUND_REPORT = (
+    f"{WORKSPACE}/repos/other: 1 uncommitted change\n"
+    "     M notes.txt\n"
+    f"{WORKSPACE}: branch feature has no upstream\n"
+)
+
+
+# ---------------------------------------------------------------------------
+# a container to act on
+# ---------------------------------------------------------------------------
+
+
+def a_container(build: Build, *, guard: tuple[int, str, str] = (0, CLEAN_REPORT, "")) -> None:
+    """Answer as an engine does that holds the profile's container, running, with its volumes.
+
+    The container is there until it is removed (`rm -f`), and the workspace volume is there until
+    it is removed. The persist volume is labeled, and the guard answers as `guard` says:
+    its status, what it prints and what it says on stderr.
+    """
+    docker = build.kit.docker
+    docker.answer(
+        "ps", "-aq", PROJECT_FILTER, PROFILE_FILTER, stdout=f"{CONTAINER}\n", until=("rm", "-f")
+    )
+    docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="running\n")
+    docker.answer("inspect", CONTAINER, NAME_FORMAT, stdout=f"/{CONTAINER_NAME}\n")
+    docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+    mounts = (
+        f"{WORKSPACE_VOLUME} /workspaces\n"
+        f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n"
+        f"{SERVER_VOLUME} {SERVER_DIR}\n"
+        "vscode-extensions-cache-general-dev /home/vscode/.vscode-server/extensionsCache\n"
+    )
+    docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=mounts)
+    docker.answer("volume", "inspect", WORKSPACE_VOLUME, until=("volume", "rm", WORKSPACE_VOLUME))
+    docker.answer("volume", "inspect", CLAUDE_VOLUME)
+    docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="claude\n")
+    status, stdout, stderr = guard
+    docker.answer("exec", "python3", stdout=stdout, stderr=stderr, returncode=status)
+
+
+def guard_calls(build: Build) -> list[Call]:
+    """Every `docker exec` of a python3 reading its program from standard input."""
+    return [
+        call
+        for call in build.kit.docker.calls()
+        if "exec" in call.argv and "python3" in call.argv and "-" in call.argv
+    ]
+
+
+def removals(build: Build, noun: str) -> list[str]:
+    """The names given to `docker <noun> rm`, in order."""
+    names: list[str] = []
+    for call in build.kit.docker.calls():
+        argv = call.argv
+        if noun in argv and "rm" in argv[argv.index(noun) :]:
+            names.append(argv[-1])
+    return names
+
+
+def orphan_volumes(
+    build: Build,
+    profile: str = PROFILE,
+    *,
+    workspace: str | None = "",
+    claude: str | None = "claude",
+) -> None:
+    """Answer as an engine does that holds the volumes of `profile` and no container of it.
+
+    `workspace` and `claude` are the `devcontainer.persist` label each volume carries (an empty
+    one is no label), or `None` for a volume the engine does not hold. A volume is there until it
+    is removed (`volume rm`).
+    """
+    docker = build.kit.docker
+    held = ((f"{PROJECT}-{profile}", workspace), (f"{PROJECT}-{profile}-claude", claude))
+    for volume, label in held:
+        if label is None:
+            continue
+        removed = ("volume", "rm", volume)
+        docker.answer("volume", "inspect", volume, until=removed)
+        docker.answer(
+            "volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout=f"{label}\n", until=removed
+        )
+
+
+def stages(build: Build) -> list[str]:
+    """What the run did to the engine, in order, as the words of each call after the context."""
+    return [line.removeprefix("--context stub-local ") for _, line in build.timeline()]
+
+
+# ---------------------------------------------------------------------------
+# 9. check runs on the local engine, and refuses what the guard finds
+# ---------------------------------------------------------------------------
+
+
+def test_check_runs_on_the_local_engine(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("check")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    calls = guard_calls(build)
+    assert len(calls) == 1, f"the guard ran once, in the container: {stages(build)!r}"
+    assert calls[0].argv == (
+        "exec",
+        "-i",
+        "-u",
+        "vscode",
+        CONTAINER,
+        "python3",
+        "-",
+        WORKSPACE,
+    )
+    assert calls[0].stdin == _GUARD_MODULE.read_text(encoding="utf-8"), (
+        "the program is this checkout's guard module, on standard input"
+    )
+    assert "clean and pushed" in done.stdout
+
+
+def test_check_names_what_the_guard_found_and_fails(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make("check")
+
+    assert done.returncode != 0
+    assert len(guard_calls(build)) == 1
+    assert f"{WORKSPACE}/repos/other: 1 uncommitted change" in done.stderr, done.stderr
+    assert f"{WORKSPACE}: branch feature has no upstream" in done.stderr
+    assert f"make clean PROFILE={PROFILE} FORCE=1" in done.stderr, "the way past it is named"
+
+
+@pytest.mark.parametrize("status", [2, 125])
+def test_check_fails_when_the_guard_could_not_look(tmp_path: Path, status: int) -> None:
+    build = Build(tmp_path)
+    reason = f"the reason {uuid.uuid4().hex}"
+    a_container(build, guard=(status, "", f"{reason}\n"))
+
+    done = build.make("check")
+
+    assert done.returncode != 0, "a workspace that could not be looked at is not a clean one"
+    assert len(guard_calls(build)) == 1
+    assert "could not be inspected" in done.stderr, done.stderr
+    assert reason in done.stderr, "what the container said is not lost"
+    assert "clean and pushed" not in done.stdout
+
+
+def test_clean_stops_at_what_the_guard_found_and_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make("clean")
+
+    assert done.returncode != 0
+    assert len(guard_calls(build)) == 1, "the local engine's teardown asks the guard first"
+    assert f"{WORKSPACE}/repos/other: 1 uncommitted change" in done.stderr, done.stderr
+    assert removals(build, "volume") == [] and "rm -f" not in " ".join(stages(build))
+
+
+def test_force_is_the_only_way_past_the_guard(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make("clean", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert guard_calls(build) == [], "FORCE=1 does not ask the guard"
+    assert "skipping the unpushed-work check" in done.stdout
+    assert any(line.startswith("rm -f ") for line in stages(build)), stages(build)
+
+
+# Every value of FORCE that is not the digit 1: the guard is skipped by `FORCE=1` and by no other.
+NOT_ONE = ("0", "true", "yes", "")
+NOT_ONE_IDS = ("0", "true", "yes", "empty")
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_goes_past_the_guard(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, guard=(1, FOUND_REPORT, ""))
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert len(guard_calls(build)) == 1, "the guard was asked, and what it found stopped the run"
+    assert engine_changes(build.kit) == [], "nothing was removed"
+    assert "skipping the unpushed-work check" not in done.stdout
+
+
+# ---------------------------------------------------------------------------
+# 10. reopen attaches by name and context, on every engine
+# ---------------------------------------------------------------------------
+
+
+def authority_of(call: Call) -> tuple[str, str, str]:
+    """The kind, the hex-encoded authority and the folder of the window a `code` call opens."""
+    assert call.argv[0] == "--folder-uri", call.argv
+    scheme, _, rest = call.argv[1].partition("://")
+    assert scheme == "vscode-remote", call.argv
+    authority, _, folder = rest.partition("/")
+    kind, _, encoded = authority.partition("+")
+    return kind, encoded, "/" + folder
+
+
+def reopen_on(engine: str, tmp_path: Path) -> tuple[Build, str]:
+    """A `reopen` run on `engine`, and the context that engine's docker answers to."""
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.devcontainer.answer(
+        "read-configuration",
+        stdout=json.dumps(base_configuration(workspaceFolder=WORKSPACE)) + "\n",
+    )
+    if engine == "local":
+        done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+        context = "stub-local"
+    else:
+        environment = remote_environment(
+            tmp_path, build.kit, build.profiles, "ec2", SKIP_VSCODE_SERVER_SEED="1"
+        )
+        done = container_sh(build.root, "reopen", environment)
+        context = "remote-engine-context"
+    assert done.returncode == 0, done.stderr[-600:]
+    return build, context
+
+
+@pytest.mark.parametrize("engine", ["local", "remote"])
+def test_reopen_uses_attached_container_on_every_engine(tmp_path: Path, engine: str) -> None:
+    build, context = reopen_on(engine, tmp_path)
+
+    (opened,) = build.kit.code.calls()
+    kind, encoded, folder = authority_of(opened)
+    assert kind == "attached-container", "the window attaches to the container by its name"
+    assert json.loads(bytes.fromhex(encoded).decode("utf-8")) == {
+        "containerName": f"/{CONTAINER_NAME}",
+        "settings": {"context": context},
+    }
+    assert folder == WORKSPACE
+
+
+def test_what_the_local_branches_were_made_of_is_gone_from_the_script() -> None:
+    text = _CONTAINER_SH.read_text(encoding="utf-8")
+
+    reopen = _function_body("rdc_reopen", text=text)
+    assert "rdc_backend" not in reopen, "reopen does not branch on the engine"
+    assert "REPO_ROOT" not in reopen, "the window is never opened for the folder of this checkout"
+    check = _function_body("rdc_check", text=text)
+    assert "rdc_backend" not in check and "nothing to check" not in check, (
+        "check does not return early for the local engine"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 11. rebuild keeps what a profile's state is made of
+# ---------------------------------------------------------------------------
+
+
+def test_rebuild_removes_the_workspace_volume_and_keeps_persist_volumes(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], (
+        "the volume labeled as state that outlives the container is not removed"
+    )
+    lines = stages(build)
+    gone = next(at for at, line in enumerate(lines) if line == f"volume rm {WORKSPACE_VOLUME}")
+    built = next(at for at, line in enumerate(lines) if line.startswith("up "))
+    assert gone < built, "the workspace volume is removed before the container is built again"
+    assert [line for line in lines if "volume create" in line and "-claude" in line] == [], (
+        "and the build that follows finds the volume it kept"
+    )
+    assert f"keeping volume {CLAUDE_VOLUME}" in done.stdout
+
+
+def test_a_volume_without_the_label_is_removed_by_a_rebuild(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout="\n")
+    # The engine no longer holds the volume once the rebuild has removed it, so the build that
+    # follows finds none and makes its own, labeled as Claude state.
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        CLAUDE_VOLUME,
+        returncode=1,
+        stderr=NO_SUCH_VOLUME,
+        after=("docker", "volume", "rm", CLAUDE_VOLUME),
+    )
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert WORKSPACE_VOLUME in removals(build, "volume")
+    assert CLAUDE_VOLUME in removals(build, "volume"), "what the label does not name is not kept"
+    created = [
+        line
+        for line in stages(build)
+        if line.startswith("volume create") and line.endswith(CLAUDE_VOLUME)
+    ]
+    assert created == [f"volume create --label devcontainer.persist=claude {CLAUDE_VOLUME}"], (
+        "and the build that follows makes the volume again, with the label"
+    )
+
+
+def test_rebuild_with_force_and_no_container_removes_the_orphaned_workspace_volume_only(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME]
+
+
+# ---------------------------------------------------------------------------
+# D21. a rebuild checks everything a build needs before it removes anything
+# ---------------------------------------------------------------------------
+
+
+def assert_nothing_was_touched(build: Build, done: subprocess.CompletedProcess[str]) -> None:
+    """The rebuild failed, and it asked the engine to create, run in or remove nothing."""
+    assert done.returncode != 0
+    assert engine_changes(build.kit) == [], (
+        "the container, its volumes and its image are all still there"
+    )
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+
+
+def test_a_rebuild_with_no_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    shell_env = build.root / "shell.env"
+    shell_env.unlink()
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert str(shell_env) in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file, so no mode hides one")
+def test_a_rebuild_with_an_unreadable_shell_env_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    (build.root / "shell.env").chmod(0)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert_nothing_was_touched(build, done)
+    assert "shell.env" in done.stderr, done.stderr
+
+
+def test_a_rebuild_whose_configuration_cannot_be_read_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.devcontainer.answer(
+        "read-configuration", returncode=1, stderr="the configuration is broken\n"
+    )
+
+    done = build.make("rebuild")
+
+    assert_nothing_was_touched(build, done)
+    assert "could not read" in done.stderr, done.stderr
+
+
+def test_a_rebuild_of_an_unsaved_profile_is_refused_before_any_engine_call(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    commit_text(build.profiles, f"profiles/{PROFILE}/notes.txt", "unpushed\n", "a change")
+
+    done = build.make("rebuild")
+
+    assert done.returncode != 0
+    assert "not pushed" in done.stderr, done.stderr
+    assert build.timeline() == [], "the profile guard runs before the script that touches an engine"
+
+
+def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    git(build.root, "remote", "add", "origin", "https://git.example.invalid/team/general-dev.git")
+    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    git(build.root, "update-ref", f"refs/remotes/origin/{branch}", head_of(build.root))
+    environment = remote_environment(tmp_path, build.kit, build.profiles, "ec2", build.python)
+
+    done = container_sh(build.root, "rebuild", environment)
+
+    assert_nothing_was_touched(build, done)
+    assert "no git credentials" in done.stderr, done.stderr
+
+
+# ---------------------------------------------------------------------------
+# 12. clean removes both, and says so
+# ---------------------------------------------------------------------------
+
+
+def test_clean_removes_both_and_lists_the_persist_volume_in_its_inventory(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
+    listed = [line for line in done.stdout.splitlines() if CLAUDE_VOLUME in line]
+    assert any("devcontainer.persist" in line for line in listed), (
+        "the volume that holds state outliving the container is named for what it holds"
+    )
+    assert SERVER_VOLUME not in removals(build, "volume"), "the shared server volumes stay"
+
+
+def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, "alpha", "beta")
+    orphan_volumes(build, "alpha")
+    orphan_volumes(build, "beta")
+
+    done = build.make("clean", "alpha", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [f"{PROJECT}-alpha", f"{PROJECT}-alpha-claude"]
+    closing = [line for line in done.stdout.splitlines() if "[DONE]" in line]
+    assert len(closing) == 1, closing
+    assert {f"{PROJECT}-alpha", f"{PROJECT}-alpha-claude"} <= set(closing[0].split()), (
+        f"the closing line names what was removed, not that nothing was: {closing!r}"
+    )
+    assert f"{PROJECT}-beta" not in closing[0]
+
+
+# ---------------------------------------------------------------------------
+# 14. the orphaned workspace volume is the profile's
+# ---------------------------------------------------------------------------
+
+
+def test_orphan_workspace_volume_is_the_profile_volume(tmp_path: Path) -> None:
+    build = Build(tmp_path, "alpha", "beta")
+    orphan_volumes(build, "alpha", claude=None)
+    orphan_volumes(build, "beta", claude=None)
+
+    done = build.make("clean", "beta", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [f"{PROJECT}-beta"], (
+        "the volume is the profile's, whatever branch the checkout is on"
+    )
+    assert "orphaned workspace volume" in done.stdout
+
+
+# ---------------------------------------------------------------------------
+# 14b. a volume with no container is removed only when nothing in it can be lost
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_a_workspace_volume_with_no_container_is_refused_without_force(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make(target)
+
+    assert done.returncode != 0, "the guard cannot run without a container, so nothing is removed"
+    assert engine_changes(build.kit) == [], "neither volume is removed, the Claude volume included"
+    assert [call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)] == []
+    assert WORKSPACE_VOLUME in done.stderr, done.stderr
+    assert "no container" in done.stderr and "guard" in done.stderr, done.stderr
+    assert f"make {target} PROFILE={PROFILE} FORCE=1" in done.stderr, "the way past it is named"
+    assert "nothing left to remove" not in done.stdout
+
+
+@pytest.mark.parametrize("force", NOT_ONE, ids=NOT_ONE_IDS)
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_no_value_of_force_but_1_removes_an_orphaned_workspace_volume(
+    tmp_path: Path, target: str, force: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make(target, FORCE=force)
+
+    assert done.returncode != 0, f"FORCE={force} is not FORCE=1"
+    assert WORKSPACE_VOLUME in done.stderr, done.stderr
+    assert engine_changes(build.kit) == [], "neither volume was removed"
+
+
+def test_force_removes_an_orphaned_workspace_volume_and_a_clean_takes_the_claude_volume_too(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build)
+
+    done = build.make("clean", FORCE="1")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME, CLAUDE_VOLUME]
+
+
+def test_an_orphaned_claude_volume_is_removed_without_force(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, workspace=None)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [CLAUDE_VOLUME], "a clean takes the Claude volume unasked"
+    removing = [
+        line for line in done.stdout.splitlines() if "removing" in line and CLAUDE_VOLUME in line
+    ]
+    assert len(removing) == 1, done.stdout
+    assert "login" in removing[0] and "history" in removing[0], (
+        "the line the person reads while it goes says what it holds: " + removing[0]
+    )
+    assert "only the login" not in done.stdout + done.stderr
+
+
+def test_nothing_to_remove_is_said_when_no_volume_exists(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert engine_changes(build.kit) == []
+    assert "nothing left to remove" in done.stdout
+
+
+@pytest.mark.parametrize(
+    ("held", "refused", "label"),
+    [
+        pytest.param({"claude": ""}, CLAUDE_VOLUME, "", id="a claude volume with no label"),
+        pytest.param({"claude": "other"}, CLAUDE_VOLUME, "other", id="a claude volume labeled so"),
+        pytest.param({"workspace": "claude"}, WORKSPACE_VOLUME, "claude", id="a labeled workspace"),
+    ],
+)
+def test_a_volume_whose_label_is_not_what_the_removal_expects_is_never_removed(
+    tmp_path: Path, held: dict[str, str], refused: str, label: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, **held)
+
+    done = build.make("clean", FORCE="1")
+
+    assert done.returncode != 0, "FORCE=1 skips the guard, and the label is not the guard"
+    assert removals(build, "volume") == [], "nothing is removed, the volume that is not refused too"
+    assert refused in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr and label in done.stderr, done.stderr
+
+
+# ---------------------------------------------------------------------------
+# 13. the prune leaves a server build alone while another container mounts the volume
+# ---------------------------------------------------------------------------
+
+COMMIT = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
+OLD_BUILD = (uuid.uuid4().hex + uuid.uuid4().hex)[:40]
+
+
+def serving(build: Build, *others: str) -> None:
+    """A container whose server volume holds an old build, and `others` mount the volume too."""
+    docker = build.kit.docker
+    build.kit.code.answer("--version", stdout=f"1.99.0\n{COMMIT}\narm64\n")
+    docker.answer("exec", 'printf %s "$HOME"', stdout="/home/vscode")
+    docker.answer(
+        "exec", f"ls -1 '{SERVER_DIR}' 2> /dev/null || true", stdout=f"{OLD_BUILD}\n{COMMIT}\n"
+    )
+    docker.answer("exec", "pgrep", returncode=1)
+    holders = "".join(f"{name}\n" for name in (CONTAINER_NAME, *others))
+    docker.answer("ps", "-a", f"volume={SERVER_VOLUME}", stdout=holders)
+
+
+def pruned(build: Build) -> list[str]:
+    """The paths removed from the server volume, in order."""
+    return [
+        call.argv[-1]
+        for call in build.kit.docker.calls()
+        if call.argv[-3:-1] == ("rm", "-rf") and call.argv[-1].startswith(SERVER_DIR)
+    ]
+
+
+def test_prune_skips_while_another_container_mounts_the_volume(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    serving(build, f"{PROJECT}-other")
+
+    done = build.make("vscode-server")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert pruned(build) == [], "a build another container may be running is not removed"
+    lines = stages(build)
+    mount = next(
+        at
+        for at, line in enumerate(lines)
+        if f"inspect {CONTAINER} --format" in line and "Mounts" in line
+    )
+    holders = [
+        at
+        for at, line in enumerate(lines)
+        if line.startswith("ps ") and f"volume={SERVER_VOLUME}" in line
+    ]
+    assert len(holders) == 1, "docker is asked once which containers mount the volume"
+    assert mount < holders[0], (
+        "the volume is the one the container itself mounts at the server path"
+    )
+    assert f"{PROJECT}-other" in done.stdout, "the run says which container holds it"
+
+
+def test_prune_removes_an_unused_build_when_no_other_container_mounts_the_volume(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    serving(build)
+
+    done = build.make("vscode-server")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert pruned(build) == [f"{SERVER_DIR}/{OLD_BUILD}"]
+
+
+def test_a_server_path_with_no_named_volume_behind_it_is_not_pruned(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    serving(build)
+    without_it = f"{WORKSPACE_VOLUME} /workspaces\n"
+    build.kit.docker.answer("inspect", CONTAINER, MOUNTS_FORMAT, stdout=without_it)
+
+    done = build.make("vscode-server")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert pruned(build) == [], (
+        "with no volume to name there is no telling who else uses the builds"
+    )

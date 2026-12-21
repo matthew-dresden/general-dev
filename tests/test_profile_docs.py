@@ -11,6 +11,7 @@ It reads files and renders in memory.
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 from pathlib import Path
@@ -23,6 +24,7 @@ from gd_kit.semver import NAME_GRAMMAR
 from markdown_blocks import blocks, collapse
 from profile_support import (
     FIXTURE,
+    GOLDEN,
     SOURCE,
     changed,
     fixture_document,
@@ -263,6 +265,45 @@ def test_the_page_gives_the_command_the_profiles_repository_runs() -> None:
     assert "python3 -m gd_kit.profile validate" in _text(_PAGE)
 
 
+def test_the_page_says_where_a_profile_lives_and_the_code_says_the_same() -> None:
+    layout = "profiles/<name>/profile.json"
+    page = collapse(_text(_PAGE))
+
+    assert layout in page
+    assert "`GD_PROFILES_DIR`" in page
+    for module in (profile_module("loader"), profile_module()):
+        assert layout in collapse(module.__doc__ or ""), module.__name__
+
+
+def test_the_page_names_every_key_profile_resolve_prints() -> None:
+    page = _text(_PAGE)
+    select = importlib.import_module("devcontainer_config.profile_select")
+    selection = select.Selection(
+        profile="demo",
+        profile_file=Path("profile.json"),
+        profile_ref="ref",
+        engine="local",
+        instance="",
+        opencode_toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
+    )
+
+    printed = [key for key, _ in selection.keys()]
+
+    assert len(printed) == len(set(printed)) == 11
+    assert [key for key in printed if f"`{key}`" not in page] == []
+
+
+def test_every_command_the_page_runs_through_the_cli_exists() -> None:
+    cli = importlib.import_module("devcontainer_config.cli")
+    named = set(re.findall(r"devcontainer_config\.cli ([a-z][a-z-]*)", _text(_PAGE)))
+
+    assert {"profile-resolve", "profile-list"} <= named
+    for command in sorted(named):
+        with pytest.raises(SystemExit) as raised:
+            cli.main([command, "--help"])
+        assert raised.value.code == 0, command
+
+
 def test_the_page_says_no_value_belongs_in_a_profile() -> None:
     page = _text(_PAGE).lower()
 
@@ -369,7 +410,7 @@ def test_the_fixture_the_page_shows_is_the_one_on_disk() -> None:
 def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_number() -> None:
     tracked = [
         SOURCE,
-        *sorted((SOURCE.parent.parent / "golden").iterdir()),
+        *sorted(GOLDEN.iterdir()),
         _root() / _PAGE,
     ]
 
@@ -408,7 +449,7 @@ def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds
 
     secret_entry = profile_module("secret_entry")
 
-    assert "(environment-files.md#the-manifest-schema)" in text
+    assert "(environment-files.md#credential-names-and-keychain-items)" in text
     assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
     named = sorted(name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text)
     assert named == []
@@ -417,17 +458,19 @@ def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds
 def test_the_page_links_the_name_grammar_instead_of_restating_it() -> None:
     text = _squashed(_PAGE)
     grammar = profile_module("secret_entry").SECRET_NAME_GRAMMAR
-    manifest = _squashed(Path("docs") / "environment-files.md")
+    credentials = _squashed(Path("docs") / "environment-files.md")
 
     assert grammar not in text
-    assert f"`{grammar}`" in manifest
-    assert "(environment-files.md#the-manifest-schema)" in text
+    assert f"`{grammar}`" in credentials
+    assert "(environment-files.md#credential-names-and-keychain-items)" in text
 
 
-def test_the_manifest_schema_the_page_links_to_holds_the_reserved_names() -> None:
+def test_the_credential_rules_the_page_links_to_hold_the_reserved_names() -> None:
     page = _squashed(Path("docs") / "environment-files.md")
 
-    assert "#### The manifest schema" in _text(Path("docs") / "environment-files.md")
+    assert "#### Credential names and keychain items" in _text(
+        Path("docs") / "environment-files.md"
+    )
     assert "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
 
 

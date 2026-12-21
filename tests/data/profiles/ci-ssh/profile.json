@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "engine": {
+    "instance": "ci"
+  },
+  "github": {
+    "accounts": {
+      "github-actions": {
+        "name": "GitHub Actions",
+        "email": "github-actions@users.noreply.github.com"
+      }
+    },
+    "default": "github-actions",
+    "orgs": {},
+    "gh": false
+  },
+  "secrets": {},
+  "aws": {
+    "profiles": {},
+    "export": []
+  },
+  "claude": {
+    "provider": "anthropic-oauth"
+  },
+  "opencode": {
+    "providers": []
+  }
+}

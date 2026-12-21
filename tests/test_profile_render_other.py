@@ -1,10 +1,11 @@
 """The AWS, Claude and opencode renderers, and what holds for every renderer.
 
-`render_aws_config` is a port of the `jq` program postCreate runs today, so its text is the same
-bytes: the golden file `tests/data/profiles/golden/aws-config` is that program's own output for the
-fixture's profiles. The Claude renderer takes the provider template the caller loaded and returns
-the managed settings, adding the three Bedrock variables from the profile when the provider is
-Bedrock. The opencode renderer is the two toggles.
+`render_aws_config` is the only writer of `~/.aws/config` now that the `jq` program postCreate ran
+has been removed. Its text is the same bytes that program wrote: the golden file
+`tests/data/profiles/golden/aws-config` is that program's own output for the fixture's profiles, and
+this suite is its only specification. The Claude renderer takes the provider template the caller
+loaded and returns the managed settings, adding the three Bedrock variables from the profile when
+the provider is Bedrock. The opencode renderer is the two toggles.
 
 Every renderer is pure and deterministic: nothing here imports a module that reaches the file
 system or a process, and the same profile gives the same output in every interpreter, whatever its
@@ -47,8 +48,18 @@ def _bedrock(region: str = "us-east-1", aws_profile: str = "example-dev") -> Any
 # ---------------------------------------------------------------------------
 
 
-def test_the_aws_config_is_the_byte_for_byte_output_of_the_jq_program_it_replaces() -> None:
+def test_the_aws_config_is_the_golden_file_byte_for_byte() -> None:
     assert profile_module().render_aws_config(_profile()) == golden("aws-config")
+
+
+def test_the_fixture_gives_each_aws_profile_an_account_name_that_is_not_its_key() -> None:
+    """A renderer that read the key for the account name would pass the golden file if the two
+    were equal, so the fixture keeps them apart."""
+    profiles = fixture_document()["aws"]["profiles"]
+
+    assert profiles
+    for name, entry in profiles.items():
+        assert entry["account_name"] != name
 
 
 def test_every_profile_is_a_block_and_a_blank_line_follows_each() -> None:

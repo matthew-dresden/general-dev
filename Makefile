@@ -26,6 +26,14 @@ SECRETS_SH := $(RD_DIR)/push-secrets.sh
 CERTS_SH := $(RD_DIR)/certs.sh
 PROXY_SH := .devcontainer/tinyproxy-daemon.sh
 KEYBINDINGS_PY := .devcontainer/vscode-keybindings-install.py
+# The one version of the devcontainer CLI every build runs, whoever runs it. A build reads its
+# configuration through the CLI, so a release of it must not change what a required check builds
+# with: the pin moves in a pull request that changes this line.
+DEVCONTAINER_CLI_VERSION := 0.93.0
+# Where `make devcontainer-cli` installs it: a folder the user owns, so the install needs no sudo
+# (a hosted runner's global npm folder is owned by root, and that is why the install a workflow
+# ran before needed it).
+DEVCONTAINER_CLI_PREFIX ?= $(HOME)/.local
 # Where devcontainer_config lives (spec Section 4.5), and where gd_kit lives. Named
 # once here so no target hardcodes either path inline. PYTHONPATH is set to both
 # through PYTHON_SRC_PATH, not the repository root, because neither package is
@@ -248,12 +256,12 @@ UVX ?= uvx
 AGENT ?= both
 SCOPE ?= global
 # Every `uv run` this Makefile performs (PYTEST, and the hooks that exec it)
-# must keep its virtual environment OUTSIDE the repository. The workspace
-# directory is bind-mounted into the devcontainer as-is, and a host-OS
-# `.venv` inside it is what the container's Python/Ruff extensions resolve
-# as the workspace interpreter -- its symlinks point at a macOS Python that
-# does not exist in the Linux container, so every window open logs
-# `spawn .venv/bin/python ENOENT` before falling back to the bundled tools.
+# must keep its virtual environment OUTSIDE the repository. A host-OS
+# `.venv` inside the workspace directory is what the Python/Ruff extensions
+# resolve as the workspace interpreter -- its symlinks point at a macOS Python
+# that does not exist in a Linux container, so a window that opens the
+# directory there logs `spawn .venv/bin/python ENOENT` before falling back to
+# the bundled tools.
 # Redirecting uv's project environment removes the cause instead of
 # suppressing the symptom; a developer who already exports their own
 # UV_PROJECT_ENVIRONMENT keeps it.
@@ -308,26 +316,17 @@ SECURITY_FILES ?= $(shell git ls-files '*.py' | grep -v '^tests/')
 # configuration and documentation alike. A dash in any of them is still a dash, so
 # no path and no file type is left out.
 PROSE_FILES ?= $(shell git ls-files)
-PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json .devcontainer/aws-profile-map.json
-# The hostcreds manifest is private like the PRIVATE_FILES entries (make init
-# creates it from its committed example; lint-private refuses to let it be
-# tracked) but it is NOT rendered from setup answers -- the operator and
-# 'make creds-init' own its content -- so it stays out of PRIVATE_FILES,
-# which tests/test_private_files_consistency.py pins to
-# devcontainer_config.repo.PRIVATE_FILES (the files render/verify own). The
-# two PRIVATE_FILES consumers that must also cover the manifest iterate this
-# union instead.
-PRIVATE_FILES_AND_MANIFEST ?= $(PRIVATE_FILES) .devcontainer/hostcreds.map.json
+PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
 
 .DEFAULT_GOAL := help
-.PHONY: help connect-start disconnect status exec shell start stop restart rename check build push-creds creds-init verify-container clean rebuild push-secrets list-containers \
+.PHONY: help connect-start disconnect status exec shell start stop restart check build push-creds creds-init verify-container profile-diff clean rebuild push-secrets list-containers \
         lint lint-md lint-sh lint-python lint-types lint-security lint-workflows lint-dispatch lint-json lint-private lint-nested lint-workspace lint-secrets lint-spell lint-prose spell-fix format hooks-install hooks-check hooks-uninstall hooks-run hooks-run-push \
-        proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server \
+        proxy-start proxy-stop proxy-restart proxy-status build-no-cache rebuild-no-cache local remote reopen init up vscode-server devcontainer-cli \
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
         skills-install skills-remove skills-list release pr-title github-verify github-apply \
-        profile-check
+        profile-check profile-init profile-validate profile-list ci-git-credentials
 
 # The help surface. Every two-column row (target, scope, description) renders
 # through the single `row` helper defined inside the recipe: with a
@@ -359,7 +358,7 @@ help:
 		printf '\n\033[1m%-34s\033[0m%s\n' "$$1" "$$2"; \
 	}; \
 	note "Engines" "the two backends a target can act on:"; \
-	row "" "local" "this machine's engine; builds bind-mount this folder"; \
+	row "" "local" "this machine's engine; the checkout is cloned into a volume on it"; \
 	row "" "remote" "an EC2 engine; the repo is cloned into a volume on it"; \
 	note "Scope" "the second column of every row:"; \
 	row "" "both" "works on either engine via the active context"; \
@@ -368,12 +367,13 @@ help:
 	row "" "host" "runs on this machine and touches no engine at all"; \
 	printf '\n\033[1m%-25s\033[0m %-7s %s\n' "TARGET" "SCOPE" "WHAT IT DOES"; \
 	printf '\n\033[1mSTART HERE\033[0m\n'; \
-	row "make up"               "both"   "Get working from any state: refreshes the tunnel (remote), builds or starts as needed, then opens VS Code."; \
+	row "make up"               "both"   "Get working from any state: refreshes the tunnel (remote), builds or starts as needed, then opens VS Code. PROFILE=<name>"; \
 	note "FIRST RUN" "once per machine"; \
-	row "make init"             "host"   "Create the gitignored config files (incl. the hostcreds manifest) from their examples. Never overwrites an existing one."; \
+	row "make init"             "host"   "Create the gitignored config files from their examples. Never overwrites an existing one."; \
 	row "make keybindings"      "host"   "Bind Shift+Enter to a newline in VS Code terminals. Must run on the host, not in the container."; \
+	row "make devcontainer-cli" "host"   "Install the devcontainer CLI that build and rebuild need, at the version DEVCONTAINER_CLI_VERSION pins, under DEVCONTAINER_CLI_PREFIX (~/.local) with no sudo."; \
 	note "ENGINE" "pick where builds and containers live"; \
-	row "make local"            "host"   "Point docker and VS Code at the local engine ($(LOCAL_CONTEXT)). Nothing remote is stopped."; \
+	row "make local"            "host"   "Point docker and VS Code at the local engine ($(LOCAL_CONTEXT)). Nothing remote is stopped. Optional: a profile names its own engine."; \
 	row "make disconnect"       "host"   "What 'make local' calls. Only changes where new commands and windows point."; \
 	note "INSTANCES" "one remote engine per project under remote-instances/; instance names are project names (e.g. acme)"; \
 	row "make list-instances"   "host"   "List every instance with live status: EC2 state, id, params, certs, forward, context; ssh engines answer reachability instead."; \
@@ -394,7 +394,7 @@ help:
 	row "make cert-publish"     "remote" "Issue server material and publish it to the engine's store (Parameter Store for EC2, Key Vault for azure, Secret Manager for gcp). The daemon needs it to open its listener."; \
 	row "make cert-install"     "remote" "Have the instance fetch the published material and start its daemon. Run after cert-publish."; \
 	row "make cert-status"      "host"   "Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material."; \
-	row "make push-secrets"     "remote" "Publish shell.env and aws-profile-map.json to the engine's store (Parameter Store for EC2, Key Vault for azure, Secret Manager for gcp). Remote builds do this when needed."; \
+	row "make push-secrets"     "remote" "Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager), or into an ssh engine's running containers. PROFILE=<name> picks one."; \
 	row "make connect-start"    "remote" "Open an engine's forward as a background daemon (SSM for EC2, ssh for engine.json, relay for azure, iap for gcp); returns once docker answers. INSTANCE=<name> (or ENGINE=<name>)."; \
 	row "make connect-status"   "host"   "Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1"; \
 	row "make connect-stop"     "host"   "Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1"; \
@@ -402,26 +402,27 @@ help:
 	row "make connect-list"     "host"   "Every instance's forward: pid, port, listening or not."; \
 	row "make bucket-list"      "host"   "Every state store this fleet's naming template matches (EC2 azure gcp): name, configured or orphaned. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION."; \
 	row "make bucket-delete"    "host"   "Purge + delete state stores: INSTANCE=<name> (EC2 azure or gcp), or ALL=1 CONFIRM=delete for every one. Per kind; mixed fleet refused. EC2 needs REMOTE_AWS_REGION."; \
-	row "make remote"           "host"   "Point them at the remote engine ($(REMOTE_CONTEXT)): ensures the engine's forward in the background, then switches docker. INSTANCE=<name> targets that instance."; \
+	row "make remote"           "host"   "Point them at the remote engine ($(REMOTE_CONTEXT)): ensures its forward in the background, then switches docker. INSTANCE=<name> picks it. Optional: a profile names its engine."; \
 	note "BUILD" "every target blocks until the container is up and exits non-zero if anything fails"; \
-	row "make build"            "both"   "Create the container for the active backend. Refuses if one already exists."; \
-	row "make rebuild"          "both"   "clean, then build. Prerequisites are checked before anything is destroyed."; \
-	row "make build-no-cache"   "both"   "build with the image rebuilt from scratch."; \
-	row "make rebuild-no-cache" "both"   "rebuild with the image rebuilt from scratch. Use when a feature or base image changed."; \
-	row "make clean"            "both"   "Destroy the container, its private volumes and its image; the image is kept when a sibling still uses it. ALL=1 needs CONFIRM=destroy."; \
+	row "make build"            "both"   "Create the profile's container on the profile's engine. Refuses if that profile already has one. PROFILE=<name>"; \
+	row "make rebuild"          "both"   "clean, then build, keeping the Claude state volume. Prerequisites are checked before anything is destroyed. PROFILE=<name>"; \
+	row "make build-no-cache"   "both"   "build with the image rebuilt from scratch. PROFILE=<name>"; \
+	row "make rebuild-no-cache" "both"   "rebuild with the image rebuilt from scratch. Use when a feature or base image changed. PROFILE=<name>"; \
+	row "make clean"            "both"   "Destroy the container, its private volumes (Claude state included) and its image; the image is kept when a sibling uses it. PROFILE=<name> | ALL=1 (needs CONFIRM=destroy)"; \
 	printf '\n\033[1mLIFECYCLE\033[0m\n'; \
-	row "make status"           "both"   "Backend, container, image and volumes. Read-only, so start here. ALL=1 reads every engine, one after the other."; \
-	row "make reopen"           "both"   "Open the container in VS Code. Local opens the folder; remote names the container to attach to."; \
-	row "make exec"             "both"   "Interactive shell inside the container. CONTAINER_SHELL picks which one."; \
-	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you."; \
-	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. ALL=1 for every engine."; \
-	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. ALL=1 for every engine."; \
-	row "make rename NAME=x"    "both"   "Give the container a readable name. New ones are <repo>-<devcontainerId>, which is too long to pick from a list."; \
-	row "make check"            "both"   "Remote: report uncommitted or unpushed work in the volume, non-zero when dirty. Local: a no-op. ALL=1 for every engine."; \
+	row "make status"           "both"   "Backend, and every container this project owns with its profile, image and volumes. Read-only, so start here. Needs no PROFILE. ALL=1 reads every engine, one after the other."; \
+	row "make reopen"           "both"   "Open the container in VS Code, attached by its name and engine on every engine. PROFILE=<name>"; \
+	row "make exec"             "both"   "Interactive shell inside the container. CONTAINER_SHELL picks which one. PROFILE=<name>"; \
+	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \
+	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine."; \
+	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
+	row "make check"            "both"   "Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
-	row "make push-creds"       "both"   "Resolve every hostcreds manifest entry on this machine and push it into the container. Git entries also seed ~/.git-credentials."; \
-	row "make creds-init"       "host"   "Prompt once per missing keychain item the hostcreds manifest names and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin."; \
-	row "make verify-container" "both"   "Check the pushed credentials inside the container: fragment modes, startup block, git and aws reachability."; \
+	row "make push-creds"       "both"   "Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>"; \
+	row "make creds-init"       "host"   "Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \
+	row "make ci-git-credentials" "host" "CI only: write the runner's git sign-in (~/.git-credentials) from the token on stdin, one line per account the profile names. Refuses elsewhere. PROFILE=<name>"; \
+	row "make verify-container" "both"   "Check each item the profile declares inside the container and name each failure, never a value. PROFILE=<name>"; \
+	row "make profile-diff"     "both"   "Print what a push would add, change or remove in the container, by section and name, and change nothing. PROFILE=<name>"; \
 	note "HOST PROXY" "only needed behind a corporate proxy; remote builds force HOST_PROXY=false"; \
 	row "make proxy-start"      "local"  "Run tinyproxy on this machine. Local containers reach it via host.docker.internal."; \
 	row "make proxy-status"     "local"  "Whether it is running, and on which port."; \
@@ -451,22 +452,26 @@ help:
 	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
 	printf '\n\033[1mPROFILES\033[0m\n'; \
 	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
+	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
+	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
+	row "make profile-list"     "host"   "Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>"; \
 	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
 	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	row "make skills-list"      "host"   "Show each agent scope: installed (target), native (project), or for Claude Code the released plugin. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
-	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target> or make <target> ENGINE=x): drive local and remote engines in parallel; unset follows the active context."; \
-	row "CONTAINER=<name>"      ""       "Pick one container when several clones of this repo share an engine. 'make list-containers' lists them."; \
-	row "NAME=<x>"              ""       "Name the container build/up creates at creation; make rename NAME=x does the same after the fact."; \
-	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards."; \
+	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails."; \
+	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
+	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
+	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
 	@printf '  %-23s %s\n' "container targets"     "docker"
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
-	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, jq, python3      npm install -g @devcontainers/cli"
+	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, python3          make devcontainer-cli"
+	@printf '  %-23s %s\n' "up and reopen"         "jq                                      $(TEST_INSTALL_HINT_jq)"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
 	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
@@ -770,25 +775,63 @@ disconnect:
 	}
 	@docker context use $(LOCAL_CONTEXT)
 
+# The profile a container-level target acts on. `profile-resolve` reads
+# PROFILE, GD_PROFILES_DIR, ENGINE and FORCE from the environment make hands the
+# recipe (a variable given on the command line is exported to it), refuses what
+# a build must not start without -- a variable that is not set, a profile that
+# does not exist or is not valid, an ENGINE that disagrees with the profile's --
+# and prints the selection as KEY=VALUE lines. Reading them here exports each
+# to whatever runs next, so $(CONTAINER_SH) is told the profile, the pinned
+# project name, the names of its container and volumes and its opencode
+# toggles, and every docker call it makes is aimed at the engine the profile
+# names. container.sh derives the instance from ENGINE, and refuses a caller's
+# INSTANCE that names another engine as it always has, because the recipe hands
+# it INSTANCE as the caller gave it, whatever the selection exported. $(1) is
+# UNSAVED_PROFILE_OK for a target that acts on a container that exists and
+# builds or pushes nothing from the profile file, and empty for one that does,
+# which refuses a profile with uncommitted changes or commits that are not
+# pushed unless FORCE=1, because the container records the ref it was built
+# from.
+UNSAVED_PROFILE_OK := --allow-unsaved
+
+define PROFILE_SELECTION
+selection="$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-resolve $(1))" || exit 1; \
+while IFS= read -r line; do \
+	case "$$line" in \
+		[A-Z_]*=*) export "$$line" ;; \
+	esac; \
+done <<< "$$selection"
+endef
+
+# One run of container.sh for one profile: the selection above, then the
+# subcommand $(1) with INSTANCE as the caller gave it. $(2) is the selection's
+# flag, and $(3) variables only this run sets for the script.
+define CONTAINER_FOR_PROFILE
+$(call PROFILE_SELECTION,$(2)); \
+INSTANCE="$(INSTANCE)" $(3) $(CONTAINER_SH) $(1)
+endef
+
 # Fleet dispatcher for the container-level targets: $(1) is the container.sh
-# subcommand, whose name is also the make target's. The default is the
-# single-engine run every target always was. ALL=1 runs the subcommand once
-# per engine -- the local engine plus every configured instance, discovered
-# at run time, never parse time (the same discipline INSTANCE ?= follows) --
-# exporting RDC_ALL so the script takes every project container on that
-# engine instead of refusing ambiguity, and ENGINE so each iteration aims
-# one engine without touching the context other terminals share. CONTAINER
-# alongside ALL is refused, the one-or-the-other rule INSTANCE and ALL
-# enforce for the instance targets. clean gates its fleet form behind
-# CONFIRM=destroy (mirroring instance-destroy and bucket-delete): ALL=1
-# destroys every container this project owns on every engine, so the exact
-# confirming command is stated in the refusal; the per-container
-# unpushed-work guards still run, and FORCE=1 bypasses those too, exactly
-# as the single-container clean.
+# subcommand, whose name is also the make target's, and $(2) the selection's
+# flag (see PROFILE_SELECTION). Without ALL=1 it is the run every target always
+# was, for the one profile PROFILE names; status is the exception, which needs
+# no profile and lists every container the project label owns. ALL=1 runs the
+# subcommand once per engine -- the local engine plus every configured instance,
+# discovered at run time, never parse time (the same discipline INSTANCE ?=
+# follows) -- exporting RDC_ALL so the script takes every project container on
+# that engine, whatever profile built it, and ENGINE so each iteration aims one
+# engine without touching the context other terminals share. PROFILE alongside
+# ALL is refused, the one-or-the-other rule INSTANCE and ALL enforce for the
+# instance targets: a profile names one container and ALL=1 asks for them all.
+# clean gates its fleet form behind CONFIRM=destroy (mirroring instance-destroy
+# and bucket-delete): ALL=1 destroys every container this project owns on every
+# engine, so the exact confirming command is stated in the refusal; the
+# per-container unpushed-work guards still run, and FORCE=1 bypasses those too,
+# exactly as the single-container clean.
 define CONTAINER_FLEET_DISPATCH
 if [ "$(ALL)" = "1" ]; then \
-	if [ -n "$(CONTAINER)" ]; then \
-		printf '\033[0;31m[ERROR]\033[0m pass CONTAINER=<name> or ALL=1, not both\n' >&2; \
+	if [ -n "$(PROFILE)" ]; then \
+		printf '\033[0;31m[ERROR]\033[0m pass PROFILE=<name> or ALL=1, not both\n' >&2; \
 		printf '        ALL=1 already acts on every container this project owns, on every engine.\n' >&2; \
 		exit 2; \
 	fi; \
@@ -803,7 +846,7 @@ if [ "$(ALL)" = "1" ]; then \
 		ENGINE="$$engine" RDC_ALL=1 INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1) || exit 1; \
 	done; \
 else \
-	INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1); \
+	$(if $(filter status,$(1)),,$(call PROFILE_SELECTION,$(2)); )INSTANCE="$(INSTANCE)" $(CONTAINER_SH) $(1); \
 fi
 endef
 
@@ -811,23 +854,20 @@ status:
 	@$(call CONTAINER_FLEET_DISPATCH,status)
 
 start:
-	@$(call CONTAINER_FLEET_DISPATCH,start)
+	@$(call CONTAINER_FLEET_DISPATCH,start,$(UNSAVED_PROFILE_OK))
 
 stop:
-	@$(call CONTAINER_FLEET_DISPATCH,stop)
+	@$(call CONTAINER_FLEET_DISPATCH,stop,$(UNSAVED_PROFILE_OK))
 
 restart:
-	@$(call CONTAINER_FLEET_DISPATCH,restart)
-
-rename:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) rename
+	@$(call CONTAINER_FLEET_DISPATCH,restart,$(UNSAVED_PROFILE_OK))
 
 check:
-	@$(call CONTAINER_FLEET_DISPATCH,check)
+	@$(call CONTAINER_FLEET_DISPATCH,check,$(UNSAVED_PROFILE_OK))
 
 init:
 	@printf '\033[0;36m[INIT]\033[0m creating config files from their examples\n'
-	@for target in $(PRIVATE_FILES_AND_MANIFEST); do \
+	@for target in $(PRIVATE_FILES); do \
 		source="$$target.example"; \
 		if [ ! -f "$$source" ]; then \
 			printf '\033[0;31m[ERROR]\033[0m %s is missing, so %s cannot be created\n' "$$source" "$$target" >&2; \
@@ -842,36 +882,64 @@ init:
 	done
 	@printf '\n'
 	@remaining=0; \
-	for target in $(PRIVATE_FILES_AND_MANIFEST); do \
+	for target in $(PRIVATE_FILES); do \
 		[ -f "$$target" ] || continue; \
-		n=$$(grep -o '<[^<>]*>' "$$target" 2>/dev/null | sort -u | wc -l | tr -d ' '); \
+		n=$$(grep -v '^[[:space:]]*#' "$$target" 2>/dev/null | grep -o '<[^<>]*>' | sort -u | wc -l | tr -d ' '); \
 		if [ "$$n" -gt 0 ]; then \
 			printf '\033[1;33m[TODO]\033[0m %s has %s placeholder(s) to replace:\n' "$$target" "$$n"; \
-			grep -o '<[^<>]*>' "$$target" | sort -u | sed 's/^/          /'; \
+			grep -v '^[[:space:]]*#' "$$target" | grep -o '<[^<>]*>' | sort -u | sed 's/^/          /'; \
 			remaining=$$((remaining + n)); \
 		fi; \
 	done; \
 	if [ "$$remaining" -eq 0 ]; then \
-		printf '\033[0;32m[DONE]\033[0m no placeholders left. Next: make local (or make remote), then make build\n'; \
+		printf '\033[0;32m[DONE]\033[0m no placeholders left. Next: make profile-init PROFILE=<name> FROM=<existing>, then make build PROFILE=<name>\n'; \
 	else \
-		printf '\n\033[0;36m[NEXT]\033[0m replace the placeholders above, then: make local (or make remote), then make build\n'; \
+		printf '\n\033[0;36m[NEXT]\033[0m replace the placeholders above, then: make profile-init PROFILE=<name> FROM=<existing>, then make build PROFILE=<name>\n'; \
 		printf '        What each value does: docs/environment-files.md\n'; \
+	fi
+
+# Installs the devcontainer CLI at DEVCONTAINER_CLI_VERSION under DEVCONTAINER_CLI_PREFIX, checks
+# that the CLI it left reports that version, and then makes it findable: on a GitHub runner by
+# adding its folder to GITHUB_PATH for the steps that follow, anywhere else by saying which folder
+# to put on PATH. No workflow and no hint installs the CLI any other way.
+devcontainer-cli:
+	@command -v npm > /dev/null 2>&1 || { \
+		printf '\033[0;31m[ERROR]\033[0m npm is not installed, and the devcontainer CLI is an npm package\n' >&2; \
+		printf '        Install Node.js, which brings npm: https://nodejs.org/en/download\n' >&2; \
+		exit 1; \
+	}
+	@npm install --global --prefix "$(DEVCONTAINER_CLI_PREFIX)" "@devcontainers/cli@$(DEVCONTAINER_CLI_VERSION)"
+	@bin="$(DEVCONTAINER_CLI_PREFIX)/bin"; \
+	installed="$$("$$bin/devcontainer" --version)" || { \
+		printf '\033[0;31m[ERROR]\033[0m the devcontainer CLI under %s did not report its version\n' "$$bin" >&2; \
+		exit 1; \
+	}; \
+	[ "$$installed" = "$(DEVCONTAINER_CLI_VERSION)" ] || { \
+		printf '\033[0;31m[ERROR]\033[0m the devcontainer CLI under %s is %s, and this checkout pins %s\n' "$$bin" "$$installed" "$(DEVCONTAINER_CLI_VERSION)" >&2; \
+		exit 1; \
+	}; \
+	if [ -n "$${GITHUB_PATH:-}" ]; then \
+		printf '%s\n' "$$bin" >> "$$GITHUB_PATH"; \
+		printf '\033[0;32m[DONE]\033[0m devcontainer CLI %s installed, and %s is on the path of the steps that follow\n' "$$installed" "$$bin"; \
+	else \
+		printf '\033[0;32m[DONE]\033[0m devcontainer CLI %s installed in %s\n' "$$installed" "$$bin"; \
+		printf '        If it is not found yet, put it on your PATH: export PATH="%s:$$PATH"\n' "$$bin"; \
 	fi
 
 keybindings:
 	@python3 $(KEYBINDINGS_PY)
 
 up:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) up
+	@$(call CONTAINER_FOR_PROFILE,up)
 
 build:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) build
+	@$(call CONTAINER_FOR_PROFILE,build)
 
 build-no-cache:
-	@INSTANCE="$(INSTANCE)" NO_CACHE=1 $(CONTAINER_SH) build
+	@$(call CONTAINER_FOR_PROFILE,build,,NO_CACHE=1)
 
 rebuild-no-cache:
-	@INSTANCE="$(INSTANCE)" NO_CACHE=1 $(CONTAINER_SH) rebuild
+	@$(call CONTAINER_FOR_PROFILE,rebuild,,NO_CACHE=1)
 
 # The refusal fires in the prerequisite first (make builds disconnect before
 # local's own recipe can run), so under ENGINE `make local` stops before any
@@ -879,7 +947,7 @@ rebuild-no-cache:
 # own should the dependency ever move.
 local: disconnect
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,local)
-	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build" bind-mounts this folder\n'
+	@printf '\033[0;32m[DONE]\033[0m targeting the local engine, "make build PROFILE=<name>" clones this checkout into a volume on it\n'
 
 # The guard runs before the connect prerequisite deliberately: `make remote`
 # under ENGINE must refuse before any forward is opened, and connect itself
@@ -894,13 +962,13 @@ local: disconnect
 remote:
 	@$(call ENGINE_CONTEXT_SWITCH_REFUSAL,remote)
 	@$(MAKE) --no-print-directory connect-start
-	@printf '\033[0;32m[DONE]\033[0m targeting the remote engine, the forward runs in the background, "make build" clones into a volume\n'
+	@printf '\033[0;32m[DONE]\033[0m targeting the remote engine, the forward runs in the background, "make build PROFILE=<name>" clones into a volume\n'
 
 reopen:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) reopen
+	@$(call CONTAINER_FOR_PROFILE,reopen,$(UNSAVED_PROFILE_OK))
 
 exec:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) exec
+	@$(call CONTAINER_FOR_PROFILE,exec,$(UNSAVED_PROFILE_OK))
 
 # Every instance-* target is a thin loop over the devcontainer_config.cli
 # subcommands of the same name (the engine is devcontainer_config.instance_ops,
@@ -1123,8 +1191,9 @@ engine-remove:
 # and the installed marker, once present, must name the VM it was installed
 # on, so an azure instance replaced under CONFIRM=replace reinstalls its
 # daemon material onto the new VM),
-# then push-secrets. Prints the follow-on chain, which blocks on `make
-# remote` and so is printed rather than run.
+# then push-secrets. Prints the follow-on chain (a profile for the instance,
+# then `make up` for it), which opens the forward and builds and so is
+# printed rather than run.
 instance-deploy:
 	@$(call INSTANCE_OR_ALL_GUARD,instance-deploy)
 	@$(call ENGINE_FLEET_REFUSAL)
@@ -1248,9 +1317,8 @@ instance-deploy:
 		fi; \
 		make --no-print-directory push-secrets INSTANCE="$$name" || exit 1; \
 		printf '\033[0;32m[DONE]\033[0m %s converged. Next, in order:\n' "$$name"; \
-		printf '  make remote INSTANCE=%s      # opens the forward as a background daemon, points docker at the engine\n' "$$name"; \
-		printf '  make build INSTANCE=%s\n' "$$name"; \
-		printf '  make reopen INSTANCE=%s\n' "$$name"; \
+		printf '  make profile-init PROFILE=<name> FROM=<existing>   # first, when no profile names %s yet: set its engine.instance to that name\n' "$$name"; \
+		printf '  make up PROFILE=<name>      # <name> is a profile whose engine.instance is %s: opens the forward, builds, opens the container\n' "$$name"; \
 	) || exit 1; \
 	done <<< "$$names"
 
@@ -1258,7 +1326,7 @@ instance-deploy:
 # additionally requires CONFIRM=destroy, because a typo'd ALL should never
 # be all it takes to end the fleet. Per instance: a best-effort note of what
 # dies (the EC2 instance and its volumes, the azure VM and its disks, the
-# gcp VM and its disks -- the instance's six secrets die with cleanup, not
+# gcp VM and its disks -- the instance's five secrets die with cleanup, not
 # with Terragrunt; the containers on it only when its docker context
 # answers within DOCKER_CHECK_TIMEOUT_SECONDS, since a dead daemon is no
 # evidence either way), then terragrunt destroy, then the cli's
@@ -1298,7 +1366,7 @@ instance-destroy:
 			printf '\033[0;36m[DESTROY]\033[0m %s: the azure VM and its disks are deleted\n' "$$name"; \
 		elif [ "$$kind" = "gcp" ]; then \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the gcp VM and its disks are deleted\n' "$$name"; \
-			printf '  its six secrets are deleted by cleanup, not by Terragrunt\n'; \
+			printf '  its five secrets are deleted by cleanup, not by Terragrunt\n'; \
 		else \
 			printf '\033[0;36m[DESTROY]\033[0m %s: the EC2 instance and its volumes are deleted\n' "$$name"; \
 		fi; \
@@ -1343,38 +1411,59 @@ shell:
 	@printf '\033[0;31m[ERROR]\033[0m make shell is gone: the EC2 host has no interactive access path.\n' >&2
 	@printf '        The SSH transport was removed at cutover, and the remote engine is now\n' >&2
 	@printf '        reached over an SSM port forward that carries the docker API only.\n' >&2
-	@printf '        For a shell inside the container:  \033[1mmake exec\033[0m\n' >&2
+	@printf '        For a shell inside the container:  \033[1mmake exec PROFILE=<name>\033[0m\n' >&2
 	@exit 1
 
 vscode-server:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) vscode-server
+	@$(call CONTAINER_FOR_PROFILE,vscode-server,$(UNSAVED_PROFILE_OK))
 
-# The hostcreds push: resolves every manifest entry on this machine (the
-# container never resolves anything itself) and writes the fragments into
-# the container. Delegates to container.sh, which pipes each fragment over
-# stdin so no value rides a docker exec's argv.
+# The profile push: resolves every value the profile declares on this machine
+# (the container never resolves anything itself) and writes it into the
+# container. Delegates to container.sh, which runs the push on this machine and
+# sends each value on the standard input of the one command in the container
+# that writes it, so no value rides a docker exec's argv. It pushes for a
+# profile, so it refuses a profile with unsaved changes like a build does.
 push-creds:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) push-creds
+	@$(call CONTAINER_FOR_PROFILE,push-creds)
 
-# Host only: prompts once per keychain credential the manifest names whose
-# item is missing, storing each through 'security -i' with the value on
-# stdin. CREDS_INIT_ARGS passes flags through to the subcommand for
-# automation: make creds-init CREDS_INIT_ARGS="--stdin NAME" with the value
-# piped on stdin.
+# Host only: prompts once per keychain secret the profile declares whose item is
+# missing, storing each through 'security -i' with the value on stdin.
+# CREDS_INIT_ARGS passes flags through to the subcommand for automation: make
+# creds-init CREDS_INIT_ARGS="--stdin NAME" with the value piped on stdin. It
+# acts for a profile, so one is selected first, and it reads and writes nothing
+# of the container, so an unsaved profile is fine.
 creds-init:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init $(CREDS_INIT_ARGS)
+	@$(call PROFILE_SELECTION,$(UNSAVED_PROFILE_OK)); \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli creds-init --profile-file "$$PROFILE_FILE" $(CREDS_INIT_ARGS)
 
-# Structural plus functional verification of the pushed credentials, through
-# docker exec against the active context, so it works identically on either
-# engine.
+# CI only: signs the git of a GitHub Actions runner in for the accounts the
+# profile names, so the push of a build finds a credential to hand the
+# container. The token is read on stdin and written to ~/.git-credentials and
+# nowhere else; it is never an argument of this target or of any command it
+# runs. The target refuses outside GitHub Actions and refuses to replace a
+# credential file, since on a developer's machine it would overwrite the
+# credentials the machine keeps. It reads and writes nothing of the container,
+# so an unsaved profile is fine: a runner's checkout has no upstream.
+ci-git-credentials:
+	@$(call PROFILE_SELECTION,$(UNSAVED_PROFILE_OK)); \
+	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli ci-git-credentials --profile-file "$$PROFILE_FILE"
+
+# Checks each item the profile declares inside the container, through docker
+# exec against the active context, so it works identically on either engine.
 verify-container:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) verify
+	@$(call CONTAINER_FOR_PROFILE,verify,$(UNSAVED_PROFILE_OK))
+
+# What a push of the profile would add, change and remove in the container, by
+# section and name. Reads the container, changes nothing, and so takes a profile
+# with unsaved changes: checking an edit before it is committed is the point.
+profile-diff:
+	@$(call CONTAINER_FOR_PROFILE,profile-diff,$(UNSAVED_PROFILE_OK))
 
 clean:
-	@$(call CONTAINER_FLEET_DISPATCH,clean)
+	@$(call CONTAINER_FLEET_DISPATCH,clean,$(UNSAVED_PROFILE_OK))
 
 rebuild:
-	@INSTANCE="$(INSTANCE)" $(CONTAINER_SH) rebuild
+	@$(call CONTAINER_FOR_PROFILE,rebuild)
 
 push-secrets:
 	@INSTANCE="$(INSTANCE)" $(SECRETS_SH)
@@ -1572,6 +1661,33 @@ github-apply:
 profile-check:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.profile validate --path-env PROFILE_FILE
 
+# The three profile targets that need no container (docs/profiles.md). Each runs a
+# subcommand of `python3 -m devcontainer_config.cli` and reads its variables from the
+# environment make hands the recipe, as `profile-resolve` does, so a name that holds shell
+# syntax is one name and runs nothing: PROFILE, FROM and GD_PROFILES_DIR are never written
+# into a recipe line.
+#
+# profile-init writes profiles/<PROFILE>/profile.json as a copy of profiles/<FROM>, refuses a
+# name that is taken or outside the grammar, and names the next step. It writes the copy and
+# nothing else, and asks this machine for nothing.
+profile-init:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-init
+
+# profile-validate checks the profile as its file stands, whatever git says of it, so an edit is
+# checked before it is committed, and then asks this machine for everything the profile names.
+# It needs no container, and it selects the profile without `profile-resolve`, which exists to
+# refuse a build from a profile that is not committed and pushed. It prints the items that are
+# there, each item that is missing with the command that fixes it, and `approved: <name>` only
+# when nothing is missing. It reads each answer in memory and prints no value.
+profile-validate:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-validate
+
+# profile-list shows every profile in the profiles repository with the state of its container,
+# found on every engine by the project label, the way list-containers finds them. It needs no
+# PROFILE: it lists them all.
+profile-list:
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli profile-list --local-context "$(LOCAL_CONTEXT)"
+
 # Host only: no docker, no AWS, and no network except one (AC-10.14). The policy tests
 # in tests/test_lint_rules_intact.py start the real linters through uvx and uv, which
 # download themselves on the first run with a cold cache; every later run, and every
@@ -1629,8 +1745,8 @@ lint-nested:
 lint-workspace:
 	@if [ -e .venv ]; then \
 		printf '\033[0;31m[ERROR]\033[0m .venv exists at the repository root\n' >&2; \
-		printf '        A host-OS virtual environment here is bind-mounted into the devcontainer\n' >&2; \
-		printf '        as-is, whose Python tooling resolves it as the workspace interpreter\n' >&2; \
+		printf '        A host-OS virtual environment here is what the Python tooling of a\n' >&2; \
+		printf '        container that opens this folder resolves as the workspace interpreter,\n' >&2; \
 		printf '        and fails to spawn it (ENOENT in the Ruff and Python logs).\n' >&2; \
 		printf '        Delete it, then use the make targets, which keep every uv environment\n' >&2; \
 		printf '        outside the workspace (UV_PROJECT_ENVIRONMENT):\n' >&2; \
@@ -1708,7 +1824,7 @@ lint-json:
 
 lint-private:
 	@printf '\033[0;36m[LINT]\033[0m private files not tracked\n'
-	@for f in $(PRIVATE_FILES_AND_MANIFEST); do \
+	@for f in $(PRIVATE_FILES); do \
 		if git ls-files --error-unmatch "$$f" > /dev/null 2>&1; then \
 			printf '\033[0;31m[ERROR]\033[0m %s is tracked by git, it holds identity/secrets. Untrack it: git rm --cached %s\n' "$$f" "$$f" >&2; \
 			exit 1; \

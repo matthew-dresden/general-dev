@@ -9,8 +9,6 @@ WORK_DIR="$(pwd)"
 source "${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 
 : "${CICD:=false}"
-: "${AWS_CONFIG_ENABLED:=true}"
-: "${AWS_DEFAULT_OUTPUT:=json}"
 : "${HOST_PROXY:=false}"
 : "${HOST_PROXY_TIMEOUT:=10}"
 
@@ -37,8 +35,6 @@ FUNCTIONS_FILE="${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 TMUX_COMMANDS="${WORK_DIR}/.devcontainer/tmux-commands.sh"
 TMUX_CONF="${WORK_DIR}/.devcontainer/tmux.conf"
 PROJECT_SETUP="${WORK_DIR}/.devcontainer/project-setup.sh"
-AWS_PROFILE_MAP_FILE="${WORK_DIR}/.devcontainer/aws-profile-map.json"
-CLAUDE_SETTINGS_FILE="${WORK_DIR}/.devcontainer/claude-settings.json"
 OPENCODE_CONFIG_FILE="${WORK_DIR}/.devcontainer/opencode.json"
 REPOS_PATH="${WORK_DIR}/${DEVCONTAINER_REPOS_DIR}"
 RESMON_DISKS="${WORK_DIR}/.devcontainer/resmon-disks.py"
@@ -248,45 +244,6 @@ configure_claude_aliases() {
   log_section_done "Claude Code aliases"
 }
 
-configure_claude_settings() {
-  if ! container_user_has claude; then
-    log_section_skipped "Claude Code settings" \
-      "claude is not installed, add the claude-code feature to devcontainer.json"
-    return 0
-  fi
-  if ! container_user_has jq; then
-    log_section_skipped "Claude Code settings" \
-      "jq is not installed, add it to the apt-packages feature in devcontainer.json"
-    return 0
-  fi
-  [ -s "${CLAUDE_SETTINGS_FILE}" ] \
-    || exit_with_error "Claude Code settings not found at ${CLAUDE_SETTINGS_FILE}"
-  jq empty "${CLAUDE_SETTINGS_FILE}" > /dev/null 2>&1 \
-    || exit_with_error "${CLAUDE_SETTINGS_FILE} is not valid JSON"
-
-  local target="${USER_HOME}/.claude/settings.json"
-  log_section "Claude Code settings" \
-    "$(jq -r 'keys | join(", ")' "${CLAUDE_SETTINGS_FILE}") -> ${target}"
-
-  mkdir -p "$(dirname "${target}")"
-  [ -f "${target}" ] || echo '{}' > "${target}"
-  jq empty "${target}" > /dev/null 2>&1 \
-    || exit_with_error "${target} is not valid JSON, so it cannot be merged into"
-
-  local merged
-  merged="$(jq -s '.[0] * .[1]' "${target}" "${CLAUDE_SETTINGS_FILE}")"
-  printf '%s\n' "${merged}" > "${target}"
-
-  local key
-  while read -r key; do
-    [ "$(jq -c --arg k "${key}" '.[$k]' "${target}")" \
-      = "$(jq -c --arg k "${key}" '.[$k]' "${CLAUDE_SETTINGS_FILE}")" ] \
-      || exit_with_error "'${key}' is not set in ${target} after the merge"
-  done < <(jq -r 'keys[]' "${CLAUDE_SETTINGS_FILE}")
-
-  log_section_done "Claude Code settings"
-}
-
 # opencode, the one CLI here no devcontainer feature ships. Installed as the
 # container user into the prefix configure_npm_global_ownership just handed
 # over, so the package and its bin symlink are user-owned from the start and
@@ -294,7 +251,7 @@ configure_claude_settings() {
 # (.devcontainer/opencode.json) carries no credential: each provider block
 # injects its key through a {env:...} interpolation, which the hostcreds
 # startup block exports from the fragments 'make push-creds' wrote for the
-# manifest's keychain entries.
+# profile's keychain secrets.
 #
 # The installed copy is resolved from the shipped one at provisioning time,
 # in three steps jq applies in one pass:
@@ -331,9 +288,9 @@ configure_opencode() {
       0|1) ;;
       *) exit_with_error "$(printf '%s\n' \
         "${toggle} is '${value:-unset}', but only 0 (disabled) or 1 (enabled) is accepted." \
-        "It is set by the containerEnv block in .devcontainer/devcontainer.json, which" \
-        "reads the host environment of the same name; set ${toggle}=0 or ${toggle}=1" \
-        "on the host (or change the devcontainer.json default), then rebuild.")" ;;
+        "A profile sets it, through the override configuration that a profile build lays over" \
+        "devcontainer.json, so a container that was built any other way has no value." \
+        "Build it from a profile:  make build PROFILE=<name>")" ;;
     esac
   done
 
@@ -491,7 +448,7 @@ notify_opencode_mcp_credentials() {
   local i
   for i in "${!provider_toggles[@]}"; do
     if [ "${!provider_toggles[$i]:-}" = "1" ] && [ -z "${!provider_keys[$i]:-}" ]; then
-      WARNINGS+=("the ${provider_toggles[$i]} toggle is 1 but ${provider_keys[$i]} is absent from the environment: the hostcreds manifest fragment named ${provider_keys[$i]} did not export it. Remedy: add the ${provider_keys[$i]} entry to the gitignored hostcreds manifest, run 'make creds-init', then 'make push-creds'.")
+      WARNINGS+=("the ${provider_toggles[$i]} toggle is 1 but ${provider_keys[$i]} is absent from the environment: no secret named ${provider_keys[$i]} was pushed. Remedy: declare ${provider_keys[$i]} in the secrets of the profile, run 'make creds-init PROFILE=<name>', then 'make push-creds PROFILE=<name>'.")
     fi
   done
 
@@ -518,7 +475,7 @@ notify_opencode_mcp_credentials() {
       as_container_user "PATH='${DEVCONTAINER_EXTRA_PATH}:${USER_BIN}:${PATH}' \
         aws ssm get-parameter --region '${AWS_REGION}' --name '${params[$i]}' \
         --query Parameter.Name --output text" > /dev/null 2>&1 \
-        || WARNINGS+=("the ${mcps[$i]} MCP's credential source is absent: the parameter ${params[$i]} is not readable in ${AWS_REGION} (the read is SSO-gated). Enable step: run 'aws sso login' on the host, then 'make push-creds', and rebuild.")
+        || WARNINGS+=("the ${mcps[$i]} MCP's credential source is absent: the parameter ${params[$i]} is not readable in ${AWS_REGION} (the read is SSO-gated). Enable step: run 'aws sso login' on the host, then 'make push-creds PROFILE=<name>', and rebuild.")
     done
   else
     WARNINGS+=("the github, azure-devops and context7 MCPs' credential sources could not be probed: the aws CLI or AWS_REGION is unavailable in this build. Enable step: set AWS_REGION in shell.env and rebuild.")
@@ -562,16 +519,21 @@ configure_opencode_aliases() {
 # (GITHUB_MCP_SERVER_VERSION in shell.env, the gitignored host config) rather
 # than a hardcoded value, so an update is an edit there plus a rebuild, and
 # the download is skipped when the binary already exists (a manual rerun of
-# provisioning, since a rebuild starts from an empty home).
+# provisioning, since a rebuild starts from an empty home). Like every other
+# value of the MCP group in shell.env, the version is optional: a container
+# whose shell.env names none (the example's own, which is what a CI runner
+# builds from) gets no server binary and a provisioning-time notice, and the
+# wrapper fails at first use.
 configure_github_mcp_server() {
   if [ -x "${USER_BIN}/github-mcp-server" ]; then
     log_section_skipped "github-mcp-server" "already present at ${USER_BIN}/github-mcp-server"
     return 0
   fi
-  [ -n "${GITHUB_MCP_SERVER_VERSION:-}" ] || exit_with_error "$(printf '%s\n' \
-    "GITHUB_MCP_SERVER_VERSION is not set, so the github MCP's server binary cannot" \
-    "be downloaded. Add the version (a github/github-mcp-server release tag, without" \
-    "the leading v) to shell.env (the gitignored host config), then rebuild.")"
+  if [ -z "${GITHUB_MCP_SERVER_VERSION:-}" ]; then
+    log_section_skipped "github-mcp-server" \
+      "GITHUB_MCP_SERVER_VERSION is not set in shell.env (the gitignored host config), so the github MCP has no server binary. Enable step: add the version (a github/github-mcp-server release tag, without the leading v) and rebuild."
+    return 0
+  fi
   local arch asset_arch
   arch="$(dpkg --print-architecture)" \
     || exit_with_error "dpkg did not report the container architecture, so the github-mcp-server release asset cannot be selected"
@@ -730,48 +692,6 @@ configure_oh_my_zsh() {
   log_section_done "Oh My Zsh configuration"
 }
 
-configure_aws_profiles() {
-  if is_cicd; then
-    log_section_skipped "AWS profile configuration" "CICD mode"
-    return 0
-  fi
-  if [ "${AWS_CONFIG_ENABLED,,}" != "true" ]; then
-    log_section_skipped "AWS profile configuration" "AWS_CONFIG_ENABLED=${AWS_CONFIG_ENABLED}"
-    return 0
-  fi
-  if [ ! -s "${AWS_PROFILE_MAP_FILE}" ]; then
-    log_section_skipped "AWS profile configuration" "no profile map at ${AWS_PROFILE_MAP_FILE}"
-    return 0
-  fi
-  if ! container_user_has jq; then
-    log_section_skipped "AWS profile configuration" \
-      "jq is not installed, add it to the apt-packages feature in devcontainer.json"
-    return 0
-  fi
-
-  local profile_map
-  profile_map="$(<"${AWS_PROFILE_MAP_FILE}")"
-  jq empty <<< "${profile_map}" > /dev/null 2>&1 \
-    || exit_with_error "${AWS_PROFILE_MAP_FILE} is not valid JSON"
-
-  log_section "AWS profile configuration" "generating ~/.aws/config"
-  mkdir -p "${USER_HOME}/.aws/amazonq/cache"
-  jq -r --arg output "${AWS_DEFAULT_OUTPUT}" 'to_entries[] |
-    "[profile \(.key)]\n" +
-    "sso_start_url = \(.value.sso_start_url)\n" +
-    "sso_region = \(.value.sso_region)\n" +
-    "sso_account_name = \(.value.account_name)\n" +
-    "sso_account_id = \(.value.account_id)\n" +
-    "sso_role_name = \(.value.role_name)\n" +
-    "region = \(.value.region)\n" +
-    "output = \($output)\n" +
-    "sso_auto_populated = true\n"' <<< "${profile_map}" \
-    > "${USER_HOME}/.aws/config"
-
-  log_section_done "AWS profile configuration" \
-    "$(grep -c '^\[profile' "${USER_HOME}/.aws/config") profile(s) written"
-}
-
 validate_proxy() {
   if [ "${HOST_PROXY,,}" != "true" ]; then
     log_info "Host proxy not enabled (HOST_PROXY=${HOST_PROXY})"
@@ -797,21 +717,19 @@ configure_git() {
     log_section_skipped "Git configuration" "git is not installed"
     return 0
   fi
-  log_section "Git configuration" "identity and credential helper"
-  # Named, not left to `set -u`. Each of these comes from shell.env, and an
-  # incomplete one is an ordinary operator mistake; without these guards the
-  # script dies with "GIT_USER: unbound variable" and a line number, which
-  # names neither the variable's source nor the fix. Checked here rather than
-  # in main() so a CICD run, or a container with no git, is not required to
-  # set variables it never uses.
-  local name
-  for name in GIT_USER GIT_USER_EMAIL GIT_PROVIDER_URL; do
-    [ -n "${!name:-}" ] || exit_with_error "$(printf '%s\n' \
-      "${name} is not set in the environment." \
-      "It comes from shell.env; add it there, or to this instance's shell.env in" \
-      "Parameter Store, then rebuild.")"
-  done
-  configure_git_shared "${CONTAINER_USER}" "${GIT_USER}" "${GIT_USER_EMAIL}"
+  log_section "Git configuration" "settings and credential helper"
+  # Named, not left to `set -u`. GIT_PROVIDER_URL comes from shell.env, and an
+  # incomplete shell.env is an ordinary operator mistake; without this guard the
+  # script dies with "GIT_PROVIDER_URL: unbound variable" and a line number,
+  # which names neither the variable's source nor the fix. The commit identity
+  # is not set here: the profile decides it and `make push-creds` writes it.
+  # Checked here rather than in main() so a CICD run, or a container with no
+  # git, is not required to set a variable it never uses.
+  [ -n "${GIT_PROVIDER_URL:-}" ] || exit_with_error "$(printf '%s\n' \
+    "GIT_PROVIDER_URL is not set in the environment." \
+    "It comes from shell.env; add it there, or to this instance's shell.env in" \
+    "Parameter Store, then rebuild.")"
+  configure_git_shared "${CONTAINER_USER}"
   configure_git_credential_helper "${CONTAINER_USER}" "${GIT_PROVIDER_URL}"
   log_section_done "Git configuration"
 }
@@ -940,7 +858,6 @@ main() {
   configure_shell_env
   configure_npm_global_ownership
   configure_claude_aliases
-  configure_claude_settings
   configure_opencode
   configure_opencode_aliases
   configure_github_mcp_server
@@ -948,7 +865,6 @@ main() {
   configure_resmon_disks
   configure_vscode_settings_sync
   configure_oh_my_zsh
-  configure_aws_profiles
   validate_proxy
   configure_git
   install_git_hooks

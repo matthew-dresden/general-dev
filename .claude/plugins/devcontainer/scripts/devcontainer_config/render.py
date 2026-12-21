@@ -1,10 +1,10 @@
-"""Turn validated answers into the three private config files (spec Section 5.2).
+"""Turn validated answers into the two private config files (spec Section 5.2).
 
 Rendering rewrites the committed `.example` files rather than generating
 content from scratch. The examples carry the explanatory comments and the
 canonical variable set, so templating from them keeps one source of truth: a
 variable added to an example reaches a rendered file with no change here,
-and nobody has to keep this module and three example files in step by hand.
+and nobody has to keep this module and two example files in step by hand.
 The consequence is that `set_export` fails when the variable it was asked to
 set has no line in the example, rather than appending one, because an
 appended line would look correct while setting the value in the wrong place
@@ -40,9 +40,10 @@ RENDERED_HEADER = """\
 # to Parameter Store by `make push-secrets` for remote builds.
 #
 # Gitignored, and blocked from being committed by the pre-commit hook.
-# Carries per-developer identity and configuration only, never a credential:
-# every credential is named in the hostcreds manifest and resolved from this
-# machine by `make creds-init` and `make push-creds`, not stored in this file.
+# Carries per-developer configuration only, never a credential or an identity:
+# every credential is a secret the profile declares, stored in the keychain by
+# `make creds-init PROFILE=<name>` and pushed by `make push-creds PROFILE=<name>`,
+# not kept in this file.
 #
 # Re-run gd-env-setup-local (or gd-env-setup-remote for a
 # remote backend) to change any of it, or edit in place: the file is read
@@ -67,16 +68,6 @@ _PROXY_MIRROR_VARIABLES: tuple[str, ...] = (
     "HTTPS_PROXY",
     "http_proxy",
     "https_proxy",
-)
-
-# The six sub-fields written under each profile in
-# .devcontainer/aws-profile-map.json (spec Section 5.1's seventh field,
-# `name`, is consumed as the map key instead, so it is excluded here).
-# Derived from `answers_module.AWS_PROFILE_SUB_FIELDS` rather than restated
-# as its own tuple literal, so a sub-field added there reaches a rendered
-# profile with no change here.
-_AWS_PROFILE_MAP_SUB_FIELDS: tuple[str, ...] = tuple(
-    field for field in answers_module.AWS_PROFILE_SUB_FIELDS if field != "name"
 )
 
 # One of the two literals `answers_module.BACKENDS` declares; the module
@@ -187,12 +178,8 @@ def render_shell_env(validated: dict[str, Any], example: str, root: Path, home: 
     text = replace_header(example)
 
     text = set_export(text, "DEVELOPER_NAME", shell_quote(validated["developer_name"]))
-    text = set_export(text, "GIT_USER", shell_quote(validated["git_user"]))
-    text = set_export(text, "GIT_USER_EMAIL", shell_quote(validated["git_user_email"]))
     text = set_export(text, "GIT_PROVIDER_URL", shell_quote(validated["git_provider_url"]))
     text = set_export(text, "DEFAULT_GIT_BRANCH", shell_quote(validated["default_git_branch"]))
-    aws_config_enabled = "true" if validated["aws_config_enabled"] else "false"
-    text = set_export(text, "AWS_CONFIG_ENABLED", shell_quote(aws_config_enabled))
     text = set_export(
         text, "BASH_ENV", shell_quote(f"{repo.container_workspace(root)}/{repo.SHELL_ENV}")
     )
@@ -242,11 +229,8 @@ def render_devcontainer_env_json(validated: dict[str, Any], example: str) -> str
     document["containerEnv"].update(
         {
             "DEVELOPER_NAME": validated["developer_name"],
-            "GIT_USER": validated["git_user"],
-            "GIT_USER_EMAIL": validated["git_user_email"],
             "GIT_PROVIDER_URL": validated["git_provider_url"],
             "DEFAULT_GIT_BRANCH": validated["default_git_branch"],
-            "AWS_CONFIG_ENABLED": "true" if validated["aws_config_enabled"] else "false",
             "HOST_PROXY": "true" if proxy_on else "false",
             # See the matching comment in render_shell_env: indexing directly
             # means a validation-contract regression raises instead of
@@ -257,32 +241,13 @@ def render_devcontainer_env_json(validated: dict[str, Any], example: str) -> str
     return json.dumps(document, indent=2) + "\n"
 
 
-def render_aws_profile_map(validated: dict[str, Any]) -> str:
-    """`.devcontainer/aws-profile-map.json` content for the given answers.
-
-    An empty object when AWS profiles are switched off: the file still has
-    to exist and parse, and the container skips the step that reads it
-    (spec Section 5.2).
-    """
-    if not validated["aws_config_enabled"]:
-        return "{}\n"
-
-    document = {
-        profile["name"]: {
-            sub_field: profile[sub_field] for sub_field in _AWS_PROFILE_MAP_SUB_FIELDS
-        }
-        for profile in validated["aws_profiles"]
-    }
-    return json.dumps(document, indent=2) + "\n"
-
-
 def render_all(raw_answers: dict[str, Any], root: Path, home: Path) -> dict[str, str]:
     """Every private file's content, keyed by its `repo.PRIVATE_FILES` name.
 
     Validates `raw_answers` first (AC-FUNC-002), so an invalid payload
     raises before any file content is produced, and checks every example is
     present (AC-FUNC-003) before rendering any of them, so a render either
-    produces all three files' content or none of it.
+    produces both files' content or none of it.
     """
     validated = answers_module.ensure_valid(raw_answers)
 
@@ -301,7 +266,6 @@ def render_all(raw_answers: dict[str, Any], root: Path, home: Path) -> dict[str,
         repo.DEVCONTAINER_ENV_JSON: render_devcontainer_env_json(
             validated, example_text(repo.DEVCONTAINER_ENV_JSON)
         ),
-        repo.AWS_PROFILE_MAP: render_aws_profile_map(validated),
     }
 
 

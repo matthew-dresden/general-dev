@@ -126,7 +126,7 @@ resource "google_compute_instance" "this" {
   # VM -- so it is stated at the widest step the account's grants actually
   # need, and least privilege is enforced where it is enforceable: by the
   # platform unit's per-secret secretAccessor bindings, which let this
-  # account read exactly its own six secrets and nothing else in the
+  # account read exactly its own five secrets and nothing else in the
   # project. cloud-platform is the scope the Secret Manager REST calls
   # require; no narrower published scope covers them.
   service_account {

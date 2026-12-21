@@ -64,14 +64,14 @@ keeps no `## Questions` list, the same precedent `gd-env-setup-azure`
 states for a question that belongs to something other than the `answers`
 schema; the local development-machine interview those schemas govern is
 `gd-env-setup-local`'s and `gd-env-setup-remote`'s, and this skill requires
-the three private files to verify clean before it provisions anything
+the two private files to verify clean before it provisions anything
 rather than rendering them itself.
 
 ## Invocation map
 
 - Probe and verify local configuration
   - What this skill runs: `hostprobe`, `verify.verify_all`
-  - Notes: The machine probe plus the gcloud CLI presence check; the three
+  - Notes: The machine probe plus the gcloud CLI presence check; the two
     private files must verify clean before anything is provisioned.
 - Verify the gcloud login
   - What this skill runs: `gcloud auth list` through `hostprobe`'s runner
@@ -115,8 +115,10 @@ rather than rendering them itself.
     the standing form after setup.
 - Handshake and handoff
   - What this skill runs: The docker version handshake, then name
-    `make build INSTANCE=<name>`
-  - Notes: This skill never runs the build.
+    `gd-profile-create` for a profile whose `engine` names `<name>`, then
+    `make build PROFILE=<name>`
+  - Notes: This skill never runs either. The profile names its own engine, so
+    the build needs no `INSTANCE`.
 
 ## Checks
 
@@ -130,7 +132,7 @@ rather than rendering them itself.
     browser login, then re-probe before continuing. Never proceed on the
     assumption the login succeeded; the tunnel authenticates with this same
     session.
-- the three private files complete and consistent
+- the two private files complete and consistent
   - Prevents: a build whose rendered configuration disagrees with the machine
     that pushed it
   - Failure message: `verify.verify_all` reports a finding naming the file and
@@ -163,7 +165,7 @@ rather than rendering them itself.
     `make cert-install INSTANCE=<name>`; never shorten the wait or skip the
     marker.
 - docker answers over the IAP tunnel
-  - Prevents: `make build INSTANCE=<name>`, and every command that needs the
+  - Prevents: `make build PROFILE=<name>`, and every command that needs the
     daemon reachable through the tunnel
   - Failure message: `docker version` did not answer within
     `DOCKER_HANDSHAKE_TIMEOUT` over the forwarded port
@@ -178,7 +180,7 @@ rather than rendering them itself.
    tools, and the configured docker contexts, plus the gcloud CLI, this
    path's one extra tool (`brew install google-cloud-sdk` installs it).
    Follow the `## Checks` remedy for any failure before continuing.
-2. Verify the three private files with `verify.verify_all`. They must be
+2. Verify the two private files with `verify.verify_all`. They must be
    complete, placeholder-free and mutually consistent before anything is
    provisioned; where a finding's remedy is a re-render, name the setup
    skill that owns it and stop.
@@ -208,7 +210,7 @@ rather than rendering them itself.
    doing so is a work-unit failure.
 8. Run `make instance-deploy INSTANCE=<name>`. It ensures the instance's
    state bucket, applies the guarded plan (network with its one ingress
-   rule, Cloud Router and NAT, service account, the six secret vehicles,
+   rule, Cloud Router and NAT, service account, the five secret vehicles,
    the VM and its disks), records the engine address record
    `<certs-root>/<name>/engine-address.json` from the Terragrunt outputs,
    and pushes the secrets. Verify the record exists and parses before
@@ -249,8 +251,10 @@ rather than rendering them itself.
     version reached. On an authorization failure first, apply the
     `## Checks` remedy: `gcloud auth login`, wait, then
     `make connect-refresh INSTANCE=<name>`, and re-probe.
-14. End by naming `make build INSTANCE=<name>`, then VS Code → **Dev
-    Containers: Attach to Running Container…**. This skill runs neither.
+14. End by naming `gd-profile-create`, for a container that has no profile whose
+    `engine` names `<name>` yet, then `make build PROFILE=<name>` and
+    `make reopen PROFILE=<name>`, which attaches VS Code by the container's name.
+    This skill runs none of them.
 
 ## Failure semantics
 

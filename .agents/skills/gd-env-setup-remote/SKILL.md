@@ -47,6 +47,14 @@ this skill's own `<name>` comes from the operator's `gd-env-setup-remote
 INSTANCE=<name>` invocation directly, never from a call to `instances.resolve`
 here.
 
+The interview covers the same two files as `gd-env-setup-local` and nothing
+else: `shell.env` and `devcontainer-environment-variables.json`. Who a container
+commits as, the accounts it signs in as, its secrets, its AWS profiles and the
+provider Claude Code calls belong to a profile, so this skill asks for none of
+them. A container reaches the instance this skill sets up through a profile
+whose `engine` field names `<name>`, which `gd-profile-create` creates, and
+`docs/profiles.md` is the schema.
+
 Where this skill cannot act itself (a browser SSO login, an AWS resource
 that only an operator may create or destroy), it states the exact
 command, waits for the operator to run it, then verifies the result itself
@@ -92,8 +100,10 @@ assumes the login succeeded.
     operator-invocable forms after setup.
 - Handshake and handoff
   - What this skill runs: The docker version handshake, then name
-    `make build INSTANCE=<name>`
-  - Notes: This skill never runs the build.
+    `gd-profile-create` for a profile whose `engine` names `<name>`, then
+    `make build PROFILE=<name>`
+  - Notes: This skill never runs either. The profile names its own engine, so
+    the build needs no `INSTANCE`.
 
 Interview backend: remote
 
@@ -101,22 +111,15 @@ Interview backend: remote
 
 - backend: Not asked. Always set to `remote` for this skill.
 - developer_name: What name should appear in prompts?
-- git_user: What is your git username?
-- git_user_email: What is your git email address?
 - git_provider_url: What is your git provider's host?
 - default_git_branch: What is your default git branch?
 - template_name: What should this devcontainer template be named?
-- aws_config_enabled: Do you want AWS profile configuration written into this
-  checkout?
-- local_docker_context: Which docker context should `make build` use? Collected
+- local_docker_context: Which docker context should a local build use? Collected
   and validated for schema symmetry with `gd-env-setup-local`, but this skill
   does not select or probe it: `render` does not write it into any file, and
   this run selects the docker context it creates instead. A later switch back to
   the local backend is a different skill's concern.
 - host_proxy: Are you behind a host-side network proxy?
-- aws_profiles: Asked only when the answered `aws_config_enabled` is `true`
-  (`answers.Requiredness.WHEN_AWS`); not asked otherwise. For each AWS profile,
-  the sub-fields `answers.AWS_PROFILE_SUB_FIELDS` declares.
 - host_proxy_url: Asked only when the answered `host_proxy` is `true`
   (`answers.Requiredness.WHEN_PROXY`); not asked otherwise. What is your proxy
   URL?
@@ -134,10 +137,9 @@ without being asked, per the frontmatter's `Interview backend: remote`.
 Every check `gd-env-setup-local`'s own `## Checks` list owns
 applies here unchanged, on the same machine: the five tool-presence checks
 (docker CLI, git, jq, devcontainer CLI, uv), the docker context list being
-obtainable, and the three private files' completeness, placeholder-freedom,
-`BASH_ENV` correctness, cross-file identity agreement and
-`aws-profile-map.json` agreement with `AWS_CONFIG_ENABLED`. This skill does
-not restate them; see `gd-env-setup-local`'s own list for each
+obtainable, and the two private files' completeness, placeholder-freedom,
+`BASH_ENV` correctness and agreement between the variables both files set. This
+skill does not restate them; see `gd-env-setup-local`'s own list for each
 one's failure message and remedy. The list below lists only the checks
 this skill adds for the remote path, per Section 4.2.1's "Remote, in
 addition" list. Every check below whose remedy names an operator action
@@ -174,8 +176,8 @@ continuing.
     past PRECHECK-APPLY on its own; doing so is a work-unit failure under
     AC-4.4.
 - remote docker context answers over the port forward
-  - Prevents: `make build INSTANCE=<name>`, and every command that needs the
-    daemon reachable through the tunnel
+  - Prevents: `make build PROFILE=<name>` for a profile on this instance, and
+    every command that needs the daemon reachable through the tunnel
   - Failure message: docker version did not answer within
     DOCKER_HANDSHAKE_TIMEOUT over the forwarded port
   - Remedy: Confirm the port forward is still established (SSM_FORWARD_TIMEOUT
@@ -192,14 +194,13 @@ continuing.
    before continuing.
 2. Report the probe results, as `gd-env-setup-local` step 2 does.
 3. Run the interview from the `## Questions` list above, setting `backend`
-   to `remote` without asking it. Ask `aws_profiles` only when the answered
-   `aws_config_enabled` is `true`, and `host_proxy_url` only when the
+   to `remote` without asking it. Ask `host_proxy_url` only when the
    answered `host_proxy` is `true`; ask every other question unconditionally.
 4. Validate the collected answers with `answers.validate`, exactly as
    `gd-env-setup-local` step 4 does. If any field fails, report every
    failing field and its rule in one message and re-ask only those fields;
    do not proceed until every answer validates.
-5. Render, commit and verify the three private files exactly as
+5. Render, commit and verify the two private files exactly as
    `gd-env-setup-local` steps 6 through 8 do:
    `render.render_all`, then `render.write_all(rendered, root,
    overwrite=False)` (refusing and naming every existing path rather than
@@ -292,7 +293,9 @@ continuing.
     version reached. On failure, follow the `## Checks` remedy above: confirm
     the forward and the daemon, then re-probe with `hostprobe.probe_docker`
     before continuing.
-14. End by naming `make build INSTANCE=<name>`. This skill does not run it.
+14. End by naming `gd-profile-create`, for a container that has no profile whose
+    `engine` names `<name>` yet, and `make build PROFILE=<name>`, for one that
+    has. This skill runs neither.
 
 ## Failure semantics
 
@@ -328,7 +331,7 @@ continuing.
   finding, Procedure step 8's PRECHECK-APPLY has no recorded confirmation, or
   Procedure step 13's handshake still fails after the re-probe): Report the
   action taken, the verification that failed, and the resulting machine state:
-  the three files are on disk but not confirmed consistent, an apply is recorded
+  the two files are on disk but not confirmed consistent, an apply is recorded
   as needed but not yet confirmed, or the docker context and the forward exist
   but the daemon behind them is not confirmed reachable. Never retry silently
   and never report success having failed.

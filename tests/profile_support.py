@@ -1,8 +1,9 @@
 """Shared helpers for the `gd_kit.profile` suites: the fixture profile and a tolerant import.
 
-The fixture profile is `tests/data/profiles/fixture/profile.json`, a complete and valid profile
-written with placeholder data only. Every suite starts from a deep copy of it and changes the one
-thing it is about, so a case names the single field that makes a profile invalid and nothing else.
+The fixture profile is `tests/data/fixture-root/profiles/fixture/profile.json`, a complete profile
+written with placeholder data only, which is valid once `realize` has swapped in a number. Every
+suite starts from a deep copy of it and changes the one thing it is about, so a case names the
+single field that makes a profile invalid and nothing else.
 
 `profile_module` imports `gd_kit.profile` or one of its submodules when a case runs, never when
 the file is collected. A suite that imported the package at the top of the file would fail to
@@ -30,11 +31,16 @@ from types import ModuleType
 from typing import Any
 
 DATA = Path(__file__).resolve().parent / "data" / "profiles"
-SOURCE = DATA / "fixture" / "profile.json"
 GOLDEN = DATA / "golden"
 TEMPLATES = DATA / "templates"
 
 FIXTURE_NAME = "fixture"
+
+# The fixture is invalid as tracked, so it lives in a root of its own, and `tests/data/profiles`,
+# which `GD_PROFILES_DIR=tests/data` makes a profiles root, holds only profiles that are valid.
+# This is the one path that names it: every suite reads the fixture through `SOURCE` or `FIXTURE`.
+FIXTURE_ROOT = Path(__file__).resolve().parent / "data" / "fixture-root"
+SOURCE = FIXTURE_ROOT / "profiles" / FIXTURE_NAME / "profile.json"
 
 ACCOUNT_ID_LENGTH = 12
 

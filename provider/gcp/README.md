@@ -2,7 +2,7 @@
 
 Terraform module that provisions one remote devcontainer engine on gcp: a
 custom-mode virtual network, subnetwork, Cloud Router and Cloud NAT, and the IAP
-ingress firewall (optional), the platform unit (service account and the six
+ingress firewall (optional), the platform unit (service account and the five
 per-instance secrets with their secretAccessor bindings, optional), and the
 Linux virtual machine itself with its root disk and an optional second data
 disk.
@@ -72,7 +72,7 @@ separated, which is what makes the network substitutable behind
 
 There are three `create_*` inputs, the same count as the azure composition, by
 the same structural decision: the gcp platform submodule is ONE platform unit
-(the service account the instance assumes and the six per-instance secrets with
+(the service account the instance assumes and the five per-instance secrets with
 their secretAccessor bindings), so there is exactly one toggle for it.
 
 - The unit's resources reference one another: every binding needs both the
@@ -115,7 +115,7 @@ Plan-time validation messages:
 
 ### create_platform
 
-Default `true`. Stops creating: the service account and the six per-instance
+Default `true`. Stops creating: the service account and the five per-instance
 secrets with their secretAccessor bindings (`module.platform`'s `count` becomes
 `0`).
 
@@ -126,8 +126,8 @@ secrets with their secretAccessor bindings (`module.platform`'s `count` becomes
 
 - The secret vehicles are created here, never their contents: the values are
   written exclusively by the laptop-side publication flows (`make cert-publish`
-  for the TLS material and its checksum, push-secrets for the two configuration
-  payloads). An empty secret is the pre-publish state the VM's startup script
+  for the TLS material and its checksum, push-secrets for the configuration
+  payload). An empty secret is the pre-publish state the VM's startup script
   tolerates.
 - The account is scoped by the per-secret bindings alone -- it carries no
   project-wide IAM role -- so a reused account must already carry
@@ -203,7 +203,7 @@ toggle: `region`, `instance_name`, `vm_size`, `root_volume_size_gb`,
   - Required: optional
   - Default: `true`
   - Effect: Whether the platform submodule creates the service account and the
-    six per-instance secrets with their secretAccessor bindings.
+    five per-instance secrets with their secretAccessor bindings.
 - `create_data_volume`
   - Type: `bool`
   - Required: optional
@@ -347,7 +347,7 @@ toggle: `region`, `instance_name`, `vm_size`, `root_volume_size_gb`,
   - Required: optional
   - Default: `{}`
   - Effect: Common labels merged onto the resources that expose labels: the
-    instance, its data disk and the six per-instance secrets. The network
+    instance, its data disk and the five per-instance secrets. The network
     submodule takes no labels input -- gcp network resources expose none.
     Validated against gcp's label law (lowercase letters, digits, underscores
     and dashes).
@@ -367,7 +367,7 @@ The first six are the deploy flow's contract: the gcp branch of
 - `instance_name`: The engine address record; every gcloud surface and the IAP
   tunnel dial the VM by it.
 - `zone`: The engine address record; the IAP tunnel is dialed through it.
-- `project_id`: The engine address record; the state bucket and the six secrets
+- `project_id`: The engine address record; the state bucket and the five secrets
   live in it.
 - `region`: The engine address record; the state bucket takes its location from
   it.

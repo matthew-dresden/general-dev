@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y jq
-          sudo npm install -g @devcontainers/cli
+          make devcontainer-cli
 
       - name: Install terraform and terragrunt
         shell: bash
@@ -213,7 +213,6 @@ jobs:
         run: |
           set -euo pipefail
           make connect-stop INSTANCE=az-e2e || true
-          make clean INSTANCE=az-e2e || true
           make instance-destroy INSTANCE=az-e2e
           make bucket-delete INSTANCE=az-e2e
 

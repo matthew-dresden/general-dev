@@ -111,9 +111,19 @@ def _make_instance(root: Path, name: str) -> None:
 
 _LOCAL_CONTEXT = "orbstack-test"
 
+# The project name every container is labeled with, pinned by decision D16.
+_PINNED_PROJECT_NAME = "general-dev"
 
-def _ps_line(name: str, state: str, image: str, created: str) -> str:
-    return f"{name}\t{state}\t{image}\t{created}"
+
+def _ps_line(
+    name: str, state: str, image: str, created: str, profile: str = "", ref: str = ""
+) -> str:
+    """One `docker ps --format` line of the shape the listing asks for: six tab-separated fields.
+
+    `profile` and `ref` are the values of the profile labels, empty for a container built before
+    profiles, which docker prints as empty fields.
+    """
+    return "\t".join([name, state, image, created, profile, ref])
 
 
 def _run_container_list(
@@ -206,15 +216,18 @@ def test_an_engine_with_no_containers_reports_a_none_row(
     assert "0 container(s) listed across 1 engine(s)" in out
 
 
-def test_the_label_filter_names_this_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The filter is this checkout's name, so any fork lists its own containers."""
+def test_the_label_filter_is_the_pinned_project_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filter is the one pinned project name, not the folder the checkout sits in."""
     root = _repo_root(tmp_path)
     runner = _FakeRunner()
     runner.queue(_ok(""))
     _run_container_list(monkeypatch, root, runner)
     argv = " ".join(runner.calls[0])
-    assert f"label=devcontainer.project={root.name}" in argv, (
-        f"the probe must filter on this repo's label; got {argv!r}"
+    assert root.name != _PINNED_PROJECT_NAME
+    assert f"label=devcontainer.project={_PINNED_PROJECT_NAME}" in argv, (
+        f"the probe must filter on the project label; got {argv!r}"
     )
 
 
@@ -241,11 +254,65 @@ def test_json_mode_prints_one_object_per_engine(
     assert unreachable["lookup_error"] == "down"
 
 
-def test_a_malformed_docker_line_is_an_error_not_a_guess() -> None:
-    """A line the format template does not shape raises, never invents a container."""
+def test_the_probe_asks_docker_for_the_profile_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The format names both profile labels, so a row can say which profile built the container."""
+    root = _repo_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(_ok(""))
+    _run_container_list(monkeypatch, root, runner)
+    format_template = runner.calls[0][runner.calls[0].index("--format") + 1]
+    assert '{{.Label "devcontainer.profile"}}' in format_template
+    assert '{{.Label "devcontainer.profile.ref"}}' in format_template
+    assert len(format_template.split("\t")) == 6
+
+
+def test_each_row_carries_its_profile_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A container shows the profile and ref it was built from; one built before profiles, none."""
+    root = _repo_root(tmp_path)
+    runner = _FakeRunner()
+    runner.queue(
+        _ok(
+            _ps_line(
+                "general-dev-dev", "running", "img", "1 hour ago", "dev", "profiles/dev/v1.2.0"
+            )
+            + "\n"
+            + _ps_line("general-dev-old", "exited", "img", "9 days ago")
+        )
+    )
+    code = _run_container_list(monkeypatch, root, runner)
+    table = capsys.readouterr().out
+    assert code == 0
+    header, dev_row, old_row, _ = table.splitlines()
+    assert header.split() == ["CONTAINER", "PROFILE", "REF", "STATE", "IMAGE", "CREATED", "ENGINE"]
+    assert dev_row.split()[:4] == ["general-dev-dev", "dev", "profiles/dev/v1.2.0", "running"]
+    assert old_row.split()[:4] == ["general-dev-old", "-", "-", "exited"]
+
+    runner.queue(_ok(_ps_line("general-dev-dev", "running", "img", "1 hour ago", "dev", "abc")))
+    _run_container_list(monkeypatch, root, runner, args=["--json"])
+    (row,) = json.loads(capsys.readouterr().out)["containers"]
+    assert (row["profile"], row["ref"]) == ("dev", "abc")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param("only-one-field", id="one-field"),
+        pytest.param(_ps_line("c", "running", "img", "now").rsplit("\t", 2)[0], id="four-fields"),
+        pytest.param(_ps_line("c", "running", "img", "now") + "\textra", id="seven-fields"),
+    ],
+)
+def test_a_malformed_docker_line_is_an_error_not_a_guess(line: str) -> None:
+    """A line the format template does not shape raises, never invents a container.
+
+    The four-field line is what the template produced before the profile labels were asked for.
+    """
     containers = _import_containers()
     with pytest.raises(ValueError, match="does not shape"):
-        containers._parse_ps_output("only-one-field")
+        containers._parse_ps_output(line)
 
 
 def test_an_empty_local_context_is_refused_with_the_config_remedy(

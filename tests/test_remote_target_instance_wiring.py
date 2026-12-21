@@ -34,6 +34,7 @@ import re
 import subprocess
 from pathlib import Path
 
+from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -53,16 +54,32 @@ def _makefile_text() -> str:
 
 
 def _remote_recipe_lines() -> list[str]:
-    """Every recipe line invoking one of the instance-aware entry scripts."""
+    """Every line of the Makefile that invokes one of the instance-aware entry scripts.
+
+    A recipe line, or a line of a `define` a recipe expands (the container targets share
+    `CONTAINER_FLEET_DISPATCH` and `CONTAINER_FOR_PROFILE`, whose bodies hold the
+    invocation). A comment that names the script is not an invocation.
+    """
     return [
         line
         for line in _makefile_text().splitlines()
-        if line.startswith("\t") and re.search(r"\$\((CONTAINER_SH|SECRETS_SH|CERTS_SH)\)", line)
+        if not line.lstrip().startswith("#")
+        and re.search(r"\$\((CONTAINER_SH|SECRETS_SH|CERTS_SH)\)", line)
+    ]
+
+
+def _recipe_lines_calling_a_container_define() -> list[str]:
+    """Every recipe line that reaches `container.sh` through one of the two shared defines."""
+    return [
+        line
+        for line in _makefile_text().splitlines()
+        if line.startswith("\t")
+        and re.search(r"\$\(call (CONTAINER_FLEET_DISPATCH|CONTAINER_FOR_PROFILE),", line)
     ]
 
 
 def test_remote_recipes_exist_so_this_module_cannot_pass_vacuously() -> None:
-    lines = _remote_recipe_lines()
+    lines = _remote_recipe_lines() + _recipe_lines_calling_a_container_define()
     assert len(lines) >= 10, (
         f"expected many remote recipes, parsed {len(lines)}; the parser may have drifted "
         "and every assertion below would pass against an empty set"
@@ -284,7 +301,7 @@ def test_the_backend_is_classified_only_after_the_instance_is_resolved() -> None
     Classifying first compared the active docker context against whatever
     `config.env` defaulted `REMOTE_DOCKER_CONTEXT` to, so every instance whose
     context did not match that one default was classified `local`. `make build`
-    then took the bind-mount path and asked the remote engine to mount a path
+    then built for the local engine and asked the remote engine to mount a path
     that exists only on the laptop -- observed against a real instance, where
     the image built and container creation failed with "bind source path does
     not exist".
@@ -340,33 +357,18 @@ def test_the_resolved_parameter_prefix_reaches_the_container() -> None:
     environment that happens to share the project's folder name.
 
     Forwarding it through the generated override is what makes the container's
-    prefix the resolved one rather than a guess. The reference is guarded
-    because the dispatch prelude leaves `DEVCONTAINER_SSM_PREFIX` unset for
-    an ssh engine, where no Parameter Store prefix exists, and the remote
-    build path serves both kinds; the ssh container takes the empty value,
-    which its postCreate never reads (the seed volume wrote the payload
-    files its file-present branch checks first).
+    prefix the resolved one rather than a guess. The build hands the override
+    command the resolved prefix for an EC2 engine, guarded because the dispatch
+    prelude leaves `DEVCONTAINER_SSM_PREFIX` unset for an ssh engine, where no
+    Parameter Store prefix exists; the command sets it on the container's
+    environment (`tests/test_override_config.py` runs it for every kind).
     """
-    text = _CONTAINER_SH.read_text(encoding="utf-8")
-    assert '--arg ssmprefix "${DEVCONTAINER_SSM_PREFIX:-}"' in text, (
-        "the override generator must be given the resolved prefix, guarded "
-        "because the prelude leaves it unset for an ssh engine"
+    body = _function_body(
+        "rdc_write_override_config", text=_CONTAINER_SH.read_text(encoding="utf-8")
     )
-    # The patch is a double-quoted assignment, so the jq variable carries an escaped dollar in
-    # the source (a single-quoted `$` is what shellcheck refuses); the jq text is the source
-    # with the escape undone.
-    assert "DEVCONTAINER_SSM_PREFIX: $ssmprefix" in text.replace("\\$", "$"), (
-        "the override must set containerEnv.DEVCONTAINER_SSM_PREFIX, or the container "
-        "falls back to deriving a prefix from its workspace folder name"
+    ec2_arm = body[body.index("ec2)") : body.index("azure)")]
+    assert '"DEVCONTAINER_SSM_PREFIX=${DEVCONTAINER_SSM_PREFIX:-}"' in ec2_arm, (
+        "the override command must be given the resolved prefix, guarded because the prelude "
+        "leaves it unset for an ssh engine"
     )
-
-
-def test_the_override_preserves_any_container_env_the_configuration_declares() -> None:
-    """Adding the prefix must not drop what devcontainer.json already set."""
-    text = _CONTAINER_SH.read_text(encoding="utf-8")
-    assert "((.containerEnv // {}) + {DEVCONTAINER_SSM_PREFIX: $ssmprefix})" in text.replace(
-        "\\$", "$"
-    ), (
-        "containerEnv must be merged, not replaced; a bare assignment would discard "
-        "every variable the checked-in configuration declares"
-    )
+    assert "ssh)" not in body, "an ssh engine is given no prefix: the command clears it"

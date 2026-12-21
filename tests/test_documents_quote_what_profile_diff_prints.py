@@ -1,8 +1,9 @@
 """The documents quote the lines `make profile-diff` and `make verify-container` print, and the code
 prints those lines.
 
-The two profile skills and the profiles page describe the output of `make profile-diff`, which an
-operator reads before a push, and of `make verify-container`, which they read after one. A
+The two profile skills, the profiles page and the upgrade note of the runbook describe the output of
+`make profile-diff`, which an operator reads before a push, and of `make verify-container`, which
+they read after one. A
 description that is written from memory drifts: one skill said an empty result means the container
 matches, and the command prints one line that says so; another said the lines name a `remove` or a
 `change`, and the command marks them `+`, `~` and `-`.
@@ -40,6 +41,7 @@ _ROOT = find_root(Path(__file__).resolve().parent)
 DOCTOR = ".agents/skills/gd-profile-doctor/SKILL.md"
 APPLY = ".agents/skills/gd-profile-apply/SKILL.md"
 PAGE = "docs/profiles.md"
+SETUP = "docs/environment-setup.md"
 
 # The placeholder every document writes for a profile name.
 NAME = "<name>"
@@ -84,6 +86,7 @@ QUOTES = [
     (PAGE, BUNDLE_REMOVED_LINE),
     (PAGE, REF_LINE),
     (PAGE, UNRECORDED_LINE),
+    (SETUP, UNRECORDED_LINE),
 ]
 
 
@@ -185,6 +188,7 @@ VERIFY_QUOTES: list[tuple[str, _Maker]] = [
     (PAGE, _bundle_differs),
     (PAGE, _not_recorded),
     (PAGE, _ref_differs),
+    (SETUP, _not_recorded),
 ]
 
 

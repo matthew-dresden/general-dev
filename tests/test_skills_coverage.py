@@ -95,7 +95,7 @@ EXPECTED_FLOWS: tuple[str, ...] = (
     "INSTANCE_ID link recovery",
     "credential expiry troubleshooting",
     "scanner-blocked-commit remedy",
-    "opencode/claude agent setup pointers",
+    "claude agent setup pointers",
 )
 
 # How a skill body references a flow by name. Backticks make the

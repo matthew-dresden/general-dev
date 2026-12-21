@@ -31,16 +31,17 @@ SKILLS_TARGETS: tuple[str, ...] = ("skills-install", "skills-remove", "skills-li
 
 # The selector variables the recipes pass through, with the defaults the
 # Makefile must declare so a no-variable run behaves like the documented
-# default (both agents, global scope).
-SELECTOR_DEFAULTS: tuple[tuple[str, str], ...] = (("AGENT", "both"), ("SCOPE", "global"))
+# default (Claude Code, global scope).
+SELECTOR_DEFAULTS: tuple[tuple[str, str], ...] = (("AGENT", "claude"), ("SCOPE", "global"))
 
-# The accepted values, as the help rows must spell them for both selectors.
-_AGENT_VALUES = "opencode|claude|both"
+# The accepted values, as the help rows must spell them for both selectors: Claude Code is the one
+# agent, so its row names it alone.
+_AGENT_VALUES = "AGENT=claude"
 _SCOPE_VALUES = "global|project|runtime"
 
 
 def test_skills_selector_defaults_are_declared() -> None:
-    """`AGENT ?= both` and `SCOPE ?= global` exist so an empty value never
+    """`AGENT ?= claude` and `SCOPE ?= global` exist so an empty value never
     reaches the cli (an empty --agent would be an argparse usage error,
     not the documented default)."""
     makefile_text = _makefile_text()

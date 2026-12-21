@@ -972,6 +972,10 @@ def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it(
             "ERROR: the URL of origin is not usable: its user name holds a control character",
         ),
         (
+            "https://one%ffone@github.com/owner/repo.git",
+            "ERROR: the URL of origin is not usable: its user name is not valid UTF-8",
+        ),
+        (
             "http://[::1",
             "ERROR: the URL of origin is not usable: it is not a URL that can be read",
         ),

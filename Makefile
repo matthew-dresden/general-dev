@@ -247,13 +247,13 @@ REMOTE_CONTEXT = $(shell source $(CONFIG) && echo $$REMOTE_DOCKER_CONTEXT)
 UVX ?= uvx
 # The skills targets' selectors (U3), defaulted here once so `make
 # skills-install` with no variables behaves like the documented default
-# (both agents, global scope) and the cli subcommands receive a value even
+# (Claude Code, global scope) and the cli subcommands receive a value even
 # when the caller sets neither -- the recipes pass "$(AGENT)"/"$(SCOPE)"
 # unconditionally, and an empty value would be an argparse usage error
 # instead of the default. Both values are validated (with the valid sets
 # named) by the cli's argparse choices=, so a typo like AGENT=code fails
 # fast with the accepted values rather than acting on a guess.
-AGENT ?= both
+AGENT ?= claude
 SCOPE ?= global
 # Every `uv run` this Makefile performs (PYTEST, and the hooks that exec it)
 # must keep its virtual environment OUTSIDE the repository. A host-OS
@@ -459,10 +459,10 @@ help:
 	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
 	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
 	row "make profile-list"     "host"   "Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>"; \
-	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
-	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-list"      "host"   "Show each agent scope: installed (target), native (project), or for Claude Code the released plugin. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
+	note "SKILLS" "how this repo's .agents/skills roster reaches Claude Code on this Mac: the released plugin; no devcontainer involved"; \
+	row "make skills-install"   "host"   "Say how Claude Code gets the roster: the released plugin, nothing wired at global or project; runtime prints the one-session load. AGENT=claude SCOPE=global|project|runtime"; \
+	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, the Claude Code link an earlier release made; refuses all else. AGENT=claude SCOPE=global|project|runtime"; \
+	row "make skills-list"      "host"   "Show that earlier Claude Code link (its target) if it is still there, or the released plugin. AGENT=claude SCOPE=global|project|runtime"; \
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
 	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails."; \
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \

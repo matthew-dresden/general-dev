@@ -52,9 +52,10 @@ _ADR_LINK = f"adr/0005-remove-{_AGENT}.md"
 
 # What describes the targets, in the engine, the documents, the skills and the tests that read
 # them. The three skills and the roster document are the whole of the skills' wording; the help
-# snapshot is what `make help` prints.
+# snapshot is what `make help` prints. A line may name the agent only to link its ADR.
 _SURFACE = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config/skills_install.py",
+    "README.md",
     "docs/skills.md",
     ".agents/skills/gd-skills-install/SKILL.md",
     ".agents/skills/gd-skills-remove/SKILL.md",
@@ -110,7 +111,6 @@ def home(tmp_path: Path) -> Path:
 def test_claude_code_is_the_one_agent() -> None:
     assert si.AGENT_CLAUDE == "claude"
     assert si.AGENTS == (si.AGENT_CLAUDE,)
-    assert si.AGENT_CHOICES == (si.AGENT_CLAUDE,)
 
 
 @pytest.mark.parametrize(
@@ -118,6 +118,7 @@ def test_claude_code_is_the_one_agent() -> None:
     [
         f"AGENT_{_AGENT.upper()}",
         "AGENT_BOTH",
+        "AGENT_CHOICES",
         f"{_AGENT}_runtime_incantation",
         f"{_AGENT.upper()}_PROJECT_CONFIG_RELATIVE",
         "_install_global",
@@ -225,17 +226,15 @@ def test_the_help_row_of_a_skills_target_names_claude_code_as_the_one_agent(targ
 
 
 @pytest.mark.parametrize("relative", _SURFACE)
-def test_no_file_that_describes_the_skills_targets_names_the_removed_agent(relative: str) -> None:
-    assert _AGENT not in _text(relative).lower(), f"{relative} still names {_AGENT}"
-
-
-def test_no_line_of_the_readme_names_the_removed_agent_except_a_link_to_its_adr() -> None:
+def test_no_line_that_describes_the_skills_targets_names_the_removed_agent_but_a_link_to_its_adr(
+    relative: str,
+) -> None:
     lines = [
         line
-        for line in _text("README.md").splitlines()
+        for line in _text(relative).splitlines()
         if _AGENT in line.lower() and _ADR_LINK not in line
     ]
-    assert lines == [], f"README.md still names {_AGENT}: {lines}"
+    assert lines == [], f"{relative} still names {_AGENT}: {lines}"
 
 
 @pytest.mark.parametrize("relative", _SELECTOR_FILES)

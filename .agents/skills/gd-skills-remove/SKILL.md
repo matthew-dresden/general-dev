@@ -28,16 +28,15 @@ left untouched, and sibling entries are never examined.
 
 - Confirm scope
   - What this skill runs: None
-  - Notes: Name the agent surface (`AGENT=opencode|claude|both`) and the scope
+  - Notes: Name the agent surface (`AGENT=claude`, the one agent) and the scope
     (`SCOPE=global|project|runtime`), and state what will remain (the canonical
     file) before acting. `make skills-list` reports the current state first.
 - Unwire
-  - What this skill runs: `make skills-remove AGENT=<agent> SCOPE=<scope>`
-  - Notes: `SCOPE=global` deletes the `general-dev-skills` symlink from the
-    agent's user-level skill directory, including the one an earlier release
-    made in `~/.claude/skills`; `SCOPE=project` and `SCOPE=runtime` remove
-    nothing and say why (nothing is wired for the checkout, and an incantation
-    leaves no state).
+  - What this skill runs: `make skills-remove AGENT=claude SCOPE=<scope>`
+  - Notes: `SCOPE=global` deletes the `general-dev-skills` symlink an earlier
+    release made in `~/.claude/skills`; `SCOPE=project` and `SCOPE=runtime`
+    remove nothing and say why (nothing is wired for the checkout, and an
+    incantation leaves no state).
 - Verify
   - What this skill runs: None (read)
   - Notes: The route no longer resolves through the agent's surface, and

@@ -1794,11 +1794,10 @@ families they fall into.
   the directory set are equal, so the list cannot drift from what is actually
   installed, and enforces the rest of the structural contract in the same run:
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a
-    non-empty `description` no longer than 500 characters (opencode caps
-    descriptions at 1024; the lint enforces both limits), and a `name` matching
-    its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern. A description
-    folded onto indented lines with `>-` is measured as the one line it joins
-    into.
+    non-empty `description` no longer than 500 characters, and a `name`
+    matching its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern. A
+    description folded onto indented lines with `>-` is measured as the one
+    line it joins into.
   - Every skill that declares `Interview backend: <backend>` restricts
     `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` list of
     `field: prompt` items whose field names, as a set, equal

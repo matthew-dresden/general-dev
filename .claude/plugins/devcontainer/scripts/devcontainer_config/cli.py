@@ -147,13 +147,13 @@ temporary folder is removed, and it exits 143, the status a shell shows for that
 `skills-install`, `skills-remove` and `skills-list` are the skills surface
 (U3): thin handlers over `devcontainer_config.skills_install`, the engine
 the `make skills-install`, `make skills-remove` and `make skills-list`
-targets also drive. Each takes `--agent` and `--scope` (defaults `both`
+targets also drive. Each takes `--agent` and `--scope` (defaults `claude`
 and `global`, the same values the Makefile declares; `argparse`'s
 `choices=` is the validation, so an invalid value is a usage error listing
-the accepted ones). `skills-install` at the `runtime` scope prints the
-agent's one-shot incantation -- `OPENCODE_CONFIG` for opencode,
-`--plugin-dir` for Claude Code -- and never executes it; Claude Code has
-no other route, because it installs the released plugin. The engine
+the accepted ones, and Claude Code is the one agent). `skills-install` at the
+`runtime` scope prints Claude Code's one-shot incantation, `--plugin-dir`,
+and never executes it; Claude Code has no other route, because it installs
+the released plugin. The engine
 owns every refusal and every filesystem rule (delete only our own
 repository-pointing symlink), this layer only prints its messages and
 maps `SkillsInstallError` to exit 1.
@@ -436,14 +436,14 @@ _SHELL_BLOCK_DESCRIPTION = (
 # The skills surface (U3): three thin handlers over
 # devcontainer_config.skills_install, the engine the make skills-* targets
 # also drive. AGENT and SCOPE carry the make variables' values and carry
-# the same defaults the Makefile declares (AGENT ?= both, SCOPE ?= global),
+# the same defaults the Makefile declares (AGENT ?= claude, SCOPE ?= global),
 # so a direct cli call behaves like the target with no variables set.
 # argparse's choices= is the validation: an invalid value is a usage error
 # (exit 2) whose message lists the valid ones, and nothing reaches the
 # engine unvalidated.
 _SKILLS_AGENT_HELP = (
-    f"Which agent surface to act on: {', '.join(skills_install.AGENTS)}, "
-    f"or {skills_install.AGENT_BOTH} (the default)."
+    f"Which agent surface to act on: {', '.join(skills_install.AGENTS)} "
+    "(the default, and the only one)."
 )
 
 _SKILLS_SCOPE_HELP = (
@@ -454,15 +454,12 @@ _SKILLS_SCOPE_HELP = (
 )
 
 _SKILLS_INSTALL_DESCRIPTION = (
-    "Wire an agent's skill surface to this checkout's canonical .agents/"
-    "skills home. SCOPE=global creates the general-dev-skills symlink in "
-    "opencode's user-level skill directory (absolute target, recorded); "
-    "SCOPE=project reports that opencode reads the checkout natively; "
-    "SCOPE=runtime prints the agent's one-shot incantation (OPENCODE_CONFIG "
-    "for opencode, --plugin-dir for Claude Code) and never executes it. "
-    "Claude Code is not wired: it installs the released plugin, and the "
-    "global and project scopes say so. Never copies a skill body: a copy "
-    "would be a second source of truth."
+    "Report an agent's route to this checkout's canonical .agents/skills "
+    "home. Claude Code is not wired: it installs the released plugin, and "
+    "SCOPE=global and SCOPE=project say so and change nothing. "
+    "SCOPE=runtime prints Claude Code's one-shot incantation (--plugin-dir) "
+    "and never executes it. Never copies a skill body: a copy would be a "
+    "second source of truth."
 )
 
 _SKILLS_REMOVE_DESCRIPTION = (
@@ -475,11 +472,11 @@ _SKILLS_REMOVE_DESCRIPTION = (
 )
 
 _SKILLS_LIST_DESCRIPTION = (
-    "Report each selected agent's state at SCOPE: installed (with the "
-    "resolved target) or not installed for the global scope, native for "
-    "opencode at the project scope; Claude Code reports that it installs "
-    "the released plugin. The runtime scope holds no persistent state and "
-    "names where its one-shot incantation is printed."
+    "Report the selected agent's state at SCOPE: for the global scope the "
+    "link an earlier release made (with the resolved target) if it is still "
+    "there; otherwise Claude Code reports that it installs the released "
+    "plugin. The runtime scope holds no persistent state and names where "
+    "its one-shot incantation is printed."
 )
 
 
@@ -825,8 +822,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     skills_install_parser.add_argument(
         "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
+        default=skills_install.AGENT_CLAUDE,
+        choices=skills_install.AGENTS,
         help=_SKILLS_AGENT_HELP,
     )
     skills_install_parser.add_argument(
@@ -844,8 +841,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     skills_remove_parser.add_argument(
         "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
+        default=skills_install.AGENT_CLAUDE,
+        choices=skills_install.AGENTS,
         help=_SKILLS_AGENT_HELP,
     )
     skills_remove_parser.add_argument(
@@ -863,8 +860,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     skills_list_parser.add_argument(
         "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
+        default=skills_install.AGENT_CLAUDE,
+        choices=skills_install.AGENTS,
         help=_SKILLS_AGENT_HELP,
     )
     skills_list_parser.add_argument(

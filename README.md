@@ -373,14 +373,14 @@ clones under clones visible: the Definition section of
 - `ccd`, `claude --dangerously-skip-permissions`
 - `ccdr`, `claude --dangerously-skip-permissions --resume`
 - The skills suite: `make skills-install`, `make skills-remove` and
-  `make skills-list` wire, unwire and report this repo's `.agents/skills` roster
-  in opencode on this Mac, selected by `AGENT=opencode|claude|both` and
+  `make skills-list` report how this repo's `.agents/skills` roster reaches
+  Claude Code on this Mac, selected by `AGENT=claude` and
   `SCOPE=global|project|runtime`.
-  - For example, `make skills-install AGENT=opencode SCOPE=global` symlinks the
-    roster into `~/.config/opencode/skills`.
-  - Claude Code installs the released plugin instead; see
+  - Claude Code installs the released plugin, so nothing is wired; see
     [docs/skills.md](docs/skills.md).
-  - Symlinks, never copies.
+  - For example, `make skills-install AGENT=claude SCOPE=runtime` prints the
+    one-session load of this checkout.
+  - Pointers, never copies.
 - `make verify-container PROFILE=<name>` re-checks inside the container each
   item the profile declares, naming each failure and never a value.
 - One remote engine per project under `remote-instances/`, matching the

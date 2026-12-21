@@ -3,23 +3,22 @@
 The engine behind `make skills-install`, `make skills-remove` and
 `make skills-list` takes its repository root and home directory as explicit
 parameters -- there is no `Path.home()` and no repository discovery inside
-the module -- so this suite drives every scope, agent, success and refusal
+the module -- so this suite drives every scope, success and refusal
 against throwaway directories under `tmp_path`, touching neither the real
 home nor a real checkout.
 
-The fixtures reconstruct, in miniature, the two inputs the engine reads at
-generation time: `.devcontainer/opencode.json` (whose provider/model block
-the opencode runtime incantation embeds, because an `OPENCODE_CONFIG`
-override replaces the project config) and the released plugin's root
-manifest, `.claude-plugin/plugin.json` (whose presence the Claude Code
-one-session load requires). Both are written as synthetic JSON with
-placeholder values, never copied from the real files, so the tests pin the
-mechanism rather than any particular provider's coordinates.
+The fixture reconstructs, in miniature, the input the engine reads at
+generation time: the released plugin's root manifest,
+`.claude-plugin/plugin.json`, whose presence the Claude Code one-session load
+requires. It is written as synthetic JSON with placeholder values, never copied
+from the real file, so the tests pin the mechanism rather than any particular
+plugin's coordinates.
 
-Claude Code is not wired by this engine: it installs the released plugin. The
-tests pin that as behavior, a message and no filesystem change, and keep the
-cases for the link an earlier release created, which `remove` and `list` still
-act on so it can be taken away.
+Claude Code is the one agent, and it is not wired by this engine: it installs the
+released plugin. The tests pin that as behavior, a message and no filesystem
+change, and keep the cases for the link an earlier release created, which
+`remove` and `list` still act on so it can be taken away.
+`tests/test_skills_agent_removal.py` pins that no other agent is accepted.
 
 The `claude --help` seam is injectable (`claude_runtime_incantation`'s
 `claude_help_text` parameter), which is what keeps the supported and
@@ -33,7 +32,6 @@ guard-loop tests. The timeout test drives a busy-looping fake -- no
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import stat
 import uuid
@@ -42,12 +40,6 @@ from pathlib import Path
 
 import pytest
 from devcontainer_config import skills_install as si
-
-# A placeholder provider/model pair the synthetic .devcontainer/opencode.json
-# carries; the opencode incantation test asserts this model value survives
-# into the printed JSON, proving the project config was read at generation
-# time rather than the override being skills-only.
-_PROJECT_MODEL = "example-org/example-model"
 
 # The user-skill siblings the remove-refusal property test plants beside the
 # link this module owns: a remove run must leave every one of them exactly
@@ -73,10 +65,6 @@ def repo(tmp_path: Path) -> Path:
     (skills / "gd-sample").mkdir()
     (skills / "gd-sample" / "SKILL.md").write_text("# sample\n", encoding="utf-8")
     _write_json(
-        root / ".devcontainer" / "opencode.json",
-        {"$schema": "https://opencode.ai/config.json", "model": _PROJECT_MODEL},
-    )
-    _write_json(
         root / ".claude-plugin" / "plugin.json",
         {"name": _PLUGIN_NAME, "version": "0.1.0", "skills": "./.agents/skills"},
     )
@@ -95,13 +83,13 @@ def _lexists(path: Path) -> bool:
     return path.is_symlink() or path.exists()
 
 
-def _link(home: Path, agent: str) -> Path:
-    return si.global_skills_dir(home, agent) / si.SKILL_LINK_NAME
+def _link(home: Path) -> Path:
+    return si.global_skills_dir(home, si.AGENT_CLAUDE) / si.SKILL_LINK_NAME
 
 
 def _legacy_claude_link(repo: Path, home: Path) -> Path:
     """The `general-dev-skills` link an earlier release created for Claude Code."""
-    link = _link(home, si.AGENT_CLAUDE)
+    link = _link(home)
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(si.canonical_skills_root(repo))
     return link
@@ -114,9 +102,9 @@ def _foreign_target(tmp_path: Path) -> Path:
     return foreign
 
 
-def _user_skill_siblings(home: Path, agent: str) -> list[Path]:
-    """The agent dir pre-populated with the operator's own skill entries."""
-    agent_dir = si.global_skills_dir(home, agent)
+def _user_skill_siblings(home: Path) -> list[Path]:
+    """Claude Code's skill dir pre-populated with the operator's own skill entries."""
+    agent_dir = si.global_skills_dir(home, si.AGENT_CLAUDE)
     agent_dir.mkdir(parents=True)
     planted = []
     for sibling in _USER_SKILL_SIBLINGS:
@@ -128,108 +116,8 @@ def _user_skill_siblings(home: Path, agent: str) -> list[Path]:
 
 
 # ---------------------------------------------------------------------------
-# install: global scope
+# install
 # ---------------------------------------------------------------------------
-
-
-def test_install_global_links_opencode_and_leaves_claude_code_to_the_released_plugin(
-    repo: Path, home: Path
-) -> None:
-    messages = si.install(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
-    canonical = si.canonical_skills_root(repo)
-    assert len(messages) == 2
-    link = _link(home, si.AGENT_OPENCODE)
-    assert link.is_symlink(), f"{link} was not created as a symlink"
-    assert link.resolve() == canonical.resolve()
-    # The absolute target is a recorded decision for a Mac-personal install, not a silent
-    # one: the agent's own message must carry it.
-    assert messages[0].startswith(f"{si.AGENT_OPENCODE} ") and str(canonical) in messages[0]
-    # Claude Code reads one folder level under ~/.claude/skills, so a link to a folder of
-    # skill folders delivers none of them: nothing is created, and the message says why.
-    assert not si.global_skills_dir(home, si.AGENT_CLAUDE).exists()
-    assert messages[1].startswith(f"{si.AGENT_CLAUDE} global: not wired by this repository")
-    assert si.RELEASED_PLUGIN_DOCS in messages[1]
-
-
-def test_install_global_message_records_the_absolute_target(repo: Path, home: Path) -> None:
-    messages = si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert len(messages) == 1
-    assert str(si.canonical_skills_root(repo)) in messages[0]
-    assert "absolute target" in messages[0]
-
-
-def test_install_global_is_idempotent_over_our_own_link(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    link_before = os.readlink(_link(home, si.AGENT_OPENCODE))
-    messages = si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert "already installed" in messages[0]
-    assert os.readlink(_link(home, si.AGENT_OPENCODE)) == link_before
-
-
-def test_install_global_refuses_a_foreign_symlink_at_the_name(
-    repo: Path, home: Path, tmp_path: Path
-) -> None:
-    _user_skill_siblings(home, si.AGENT_OPENCODE)
-    link = _link(home, si.AGENT_OPENCODE)
-    link.symlink_to(_foreign_target(tmp_path))
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert str(link) in str(exc_info.value)
-    assert link.is_symlink(), "the refused entry must be left exactly as found"
-
-
-def test_install_global_refuses_a_broken_symlink_at_the_name(
-    repo: Path, home: Path, tmp_path: Path
-) -> None:
-    link = _link(home, si.AGENT_OPENCODE)
-    link.parent.mkdir(parents=True)
-    link.symlink_to(tmp_path / "gone" / "nowhere")
-    with pytest.raises(si.SkillsInstallError):
-        si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert link.is_symlink()
-
-
-def test_install_global_refuses_a_real_directory_at_the_name(repo: Path, home: Path) -> None:
-    _user_skill_siblings(home, si.AGENT_OPENCODE)
-    link = _link(home, si.AGENT_OPENCODE)
-    link.mkdir()
-    (link / "SKILL.md").write_text("# theirs\n", encoding="utf-8")
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert "not a symlink" in str(exc_info.value)
-    assert (link / "SKILL.md").is_file(), "the real directory must survive the refusal"
-
-
-def test_install_global_single_agent_touches_only_that_agent(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert _link(home, si.AGENT_OPENCODE).is_symlink()
-    assert not si.global_skills_dir(home, si.AGENT_CLAUDE).exists(), (
-        "AGENT=opencode must not create the Claude Code directory at all"
-    )
-
-
-def test_install_global_refuses_when_the_canonical_home_is_missing(
-    tmp_path: Path, home: Path
-) -> None:
-    bare = tmp_path / "bare-checkout"
-    bare.mkdir()
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.install(bare, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
-    assert str(si.canonical_skills_root(bare)) in str(exc_info.value)
-
-
-# ---------------------------------------------------------------------------
-# install: project scope
-# ---------------------------------------------------------------------------
-
-
-def test_install_project_opencode_is_native(repo: Path, home: Path) -> None:
-    messages = si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_PROJECT)
-    assert "native" in messages[0]
-    assert "nothing to wire" in messages[0]
-    assert not _link(home, si.AGENT_OPENCODE).exists(), (
-        "the project scope must not create any global entry"
-    )
 
 
 def test_install_project_claude_installs_the_released_plugin_and_wires_nothing(
@@ -246,22 +134,22 @@ def test_install_project_claude_installs_the_released_plugin_and_wires_nothing(
     )
 
 
+def test_install_global_claude_says_the_released_plugin_and_leaves_an_earlier_link_alone(
+    repo: Path, home: Path
+) -> None:
+    """Install creates no link, and does not take one away: that is `remove`'s job."""
+    link = _legacy_claude_link(repo, home)
+    messages = si.install(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+    assert messages == [
+        f"claude global: not wired by this repository -- Claude Code installs this roster "
+        f"from the released plugin; see {si.RELEASED_PLUGIN_DOCS}"
+    ]
+    assert link.is_symlink(), "install must leave the link an earlier release made as found"
+
+
 # ---------------------------------------------------------------------------
 # remove
 # ---------------------------------------------------------------------------
-
-
-def test_remove_global_deletes_only_our_link_and_never_the_siblings(repo: Path, home: Path) -> None:
-    planted = _user_skill_siblings(home, si.AGENT_OPENCODE)
-    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    messages = si.remove(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    assert "removed" in messages[0]
-    assert not _link(home, si.AGENT_OPENCODE).exists()
-    assert si.canonical_skills_root(repo).is_dir(), "the canonical home is never touched"
-    for entry in planted:
-        assert entry.is_dir() and (entry / "SKILL.md").is_file(), (
-            f"{entry} is the operator's own skill and must be untouched"
-        )
 
 
 def test_remove_global_absent_reports_nothing_to_remove(repo: Path, home: Path) -> None:
@@ -271,10 +159,10 @@ def test_remove_global_absent_reports_nothing_to_remove(repo: Path, home: Path) 
 
 
 def test_remove_global_refuses_a_non_symlink(repo: Path, home: Path) -> None:
-    link = _link(home, si.AGENT_OPENCODE)
+    link = _link(home)
     link.mkdir(parents=True)
     with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.remove(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
+        si.remove(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
     assert "not a symlink" in str(exc_info.value)
     assert link.is_dir()
 
@@ -282,7 +170,7 @@ def test_remove_global_refuses_a_non_symlink(repo: Path, home: Path) -> None:
 def test_remove_global_refuses_a_symlink_resolving_outside_the_repo(
     repo: Path, home: Path, tmp_path: Path
 ) -> None:
-    link = _link(home, si.AGENT_CLAUDE)
+    link = _link(home)
     link.parent.mkdir(parents=True)
     link.symlink_to(_foreign_target(tmp_path))
     with pytest.raises(si.SkillsInstallError) as exc_info:
@@ -294,30 +182,32 @@ def test_remove_global_refuses_a_symlink_resolving_outside_the_repo(
 def test_remove_global_takes_away_the_link_an_earlier_release_made_for_claude_code(
     repo: Path, home: Path
 ) -> None:
-    planted = _user_skill_siblings(home, si.AGENT_CLAUDE)
+    planted = _user_skill_siblings(home)
     link = _legacy_claude_link(repo, home)
     messages = si.remove(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
     assert "removed" in messages[0]
     assert not _lexists(link)
     assert si.canonical_skills_root(repo).is_dir(), "the canonical home is never touched"
-    assert all((entry / "SKILL.md").is_file() for entry in planted)
+    for entry in planted:
+        assert entry.is_dir() and (entry / "SKILL.md").is_file(), (
+            f"{entry} is the operator's own skill and must be untouched"
+        )
 
 
 def test_remove_project_changes_nothing(repo: Path, home: Path) -> None:
     before = sorted(path.relative_to(repo) for path in repo.rglob("*"))
-    messages = si.remove(repo, home, si.AGENT_BOTH, si.SCOPE_PROJECT)
-    assert len(messages) == 2
-    assert "native" in messages[0]
-    assert "nothing was removed" in messages[1]
-    assert si.RELEASED_PLUGIN_DOCS in messages[1]
+    messages = si.remove(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
+    assert len(messages) == 1
+    assert "nothing was removed" in messages[0]
+    assert si.RELEASED_PLUGIN_DOCS in messages[0]
     assert sorted(path.relative_to(repo) for path in repo.rglob("*")) == before
 
 
 def test_remove_runtime_changes_nothing(repo: Path, home: Path) -> None:
-    messages = si.remove(repo, home, si.AGENT_BOTH, si.SCOPE_RUNTIME)
+    link = _legacy_claude_link(repo, home)
+    messages = si.remove(repo, home, si.AGENT_CLAUDE, si.SCOPE_RUNTIME)
     assert all("nothing to remove" in message for message in messages)
-    assert not _link(home, si.AGENT_OPENCODE).exists()
-    assert not _link(home, si.AGENT_CLAUDE).exists()
+    assert link.is_symlink(), "the runtime scope must not take away the link of an earlier release"
 
 
 # ---------------------------------------------------------------------------
@@ -325,114 +215,52 @@ def test_remove_runtime_changes_nothing(repo: Path, home: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_report_global_not_installed(repo: Path, home: Path) -> None:
-    messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
-    assert messages[0] == f"{si.AGENT_OPENCODE} global: not installed"
-    assert messages[1].startswith(f"{si.AGENT_CLAUDE} global: not wired by this repository")
-    assert si.RELEASED_PLUGIN_DOCS in messages[1]
+def test_report_global_not_installed_names_the_released_plugin(repo: Path, home: Path) -> None:
+    messages = si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+    assert len(messages) == 1
+    assert messages[0].startswith(f"{si.AGENT_CLAUDE} global: not wired by this repository")
+    assert si.RELEASED_PLUGIN_DOCS in messages[0]
 
 
 def test_report_global_installed_names_the_target(repo: Path, home: Path) -> None:
-    si.install(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
-    _legacy_claude_link(repo, home)
-    messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_GLOBAL)
-    assert len(messages) == 2
-    for message in messages:
-        assert "installed" in message
-        assert str(si.canonical_skills_root(repo).resolve()) in message
+    link = _legacy_claude_link(repo, home)
+    messages = si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
+    assert len(messages) == 1
+    assert messages[0].startswith(f"{si.AGENT_CLAUDE} global: installed ({link} -> ")
+    assert str(si.canonical_skills_root(repo).resolve()) in messages[0]
 
 
-def test_report_project_is_native_for_opencode_and_the_released_plugin_for_claude(
-    repo: Path, home: Path
-) -> None:
-    messages = si.report(repo, home, si.AGENT_BOTH, si.SCOPE_PROJECT)
-    assert messages[0] == (
-        f"{si.AGENT_OPENCODE} project: native ({si.canonical_skills_root(repo).resolve()})"
-    )
-    assert messages[1].startswith(f"{si.AGENT_CLAUDE} project: not wired by this repository")
-    assert si.RELEASED_PLUGIN_DOCS in messages[1]
+def test_report_project_is_the_released_plugin(repo: Path, home: Path) -> None:
+    messages = si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_PROJECT)
+    assert len(messages) == 1
+    assert messages[0].startswith(f"{si.AGENT_CLAUDE} project: not wired by this repository")
+    assert si.RELEASED_PLUGIN_DOCS in messages[0]
 
 
 def test_report_runtime_has_no_persistent_state(repo: Path, home: Path) -> None:
-    messages = si.report(repo, home, si.AGENT_OPENCODE, si.SCOPE_RUNTIME)
+    messages = si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_RUNTIME)
     assert "no persistent state" in messages[0]
     assert "make skills-install" in messages[0]
 
 
 def test_report_global_refuses_a_foreign_entry(repo: Path, home: Path, tmp_path: Path) -> None:
-    link = _link(home, si.AGENT_OPENCODE)
+    link = _link(home)
     link.parent.mkdir(parents=True)
     link.symlink_to(_foreign_target(tmp_path))
     with pytest.raises(si.SkillsInstallError):
-        si.report(repo, home, si.AGENT_OPENCODE, si.SCOPE_GLOBAL)
+        si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
 
 
 def test_report_global_refuses_a_non_symlink(repo: Path, home: Path) -> None:
-    link = _link(home, si.AGENT_CLAUDE)
+    link = _link(home)
     link.mkdir(parents=True)
     with pytest.raises(si.SkillsInstallError):
         si.report(repo, home, si.AGENT_CLAUDE, si.SCOPE_GLOBAL)
 
 
 # ---------------------------------------------------------------------------
-# runtime incantations
+# runtime incantation
 # ---------------------------------------------------------------------------
-
-
-def test_install_runtime_prints_incantations_and_touches_nothing(
-    repo: Path, home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`install(..., SCOPE_RUNTIME)` prints both incantations, creates nothing.
-
-    The Claude Code help reader is stubbed here because the public
-    `install` entry point has no help-text parameter to inject through and
-    the alternative -- running the real `claude --help` -- would make this
-    test depend on a binary CI does not install. The stub returns exactly
-    the supported shape the live read produces.
-    """
-    monkeypatch.setattr(si, "_read_claude_help", lambda: f"  {si.CLAUDE_PLUGIN_DIR_FLAG} <path>")
-    messages = si.install(repo, home, si.AGENT_BOTH, si.SCOPE_RUNTIME)
-    assert len(messages) == 2
-    assert "OPENCODE_CONFIG" in messages[0]
-    assert f"claude {si.CLAUDE_PLUGIN_DIR_FLAG}" in messages[1]
-    assert not _link(home, si.AGENT_OPENCODE).exists()
-    assert not _link(home, si.AGENT_CLAUDE).exists()
-
-
-# ---------------------------------------------------------------------------
-# runtime incantations
-# ---------------------------------------------------------------------------
-
-
-def test_opencode_incantation_embeds_the_project_config_and_the_skills_override(
-    repo: Path,
-) -> None:
-    incantation = si.opencode_runtime_incantation(repo)
-    assert "OPENCODE_CONFIG" in incantation
-    assert "opencode" in incantation
-    # The replace-semantics is stated where the operator reads it, and the
-    # embedded JSON carries the project config read at generation time.
-    assert "replaces the project config" in incantation
-    assert _PROJECT_MODEL in incantation
-    override = json.loads(incantation.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0])
-    assert override["model"] == _PROJECT_MODEL
-    assert override["skills"] == {"paths": [str(si.canonical_skills_root(repo).resolve())]}
-
-
-def test_opencode_incantation_refuses_a_missing_project_config(tmp_path: Path) -> None:
-    bare = tmp_path / "bare"
-    bare.mkdir()
-    with pytest.raises(si.SkillsInstallError) as exc_info:
-        si.opencode_runtime_incantation(bare)
-    assert ".devcontainer/opencode.json" in str(exc_info.value)
-
-
-def test_opencode_incantation_refuses_malformed_project_json(tmp_path: Path) -> None:
-    root = tmp_path / "broken"
-    (root / ".devcontainer").mkdir(parents=True)
-    (root / ".devcontainer" / "opencode.json").write_text("{not json", encoding="utf-8")
-    with pytest.raises(si.SkillsInstallError):
-        si.opencode_runtime_incantation(root)
 
 
 def _command_line(incantation: str) -> list[str]:
@@ -587,17 +415,16 @@ def test_invalid_agent_is_refused_with_the_valid_set(
         verb(repo, home, "bogus-agent", scope)
     message = str(exc_info.value)
     assert "bogus-agent" in message
-    for valid in si.AGENT_CHOICES:
+    for valid in si.AGENTS:
         assert valid in message
 
 
-@pytest.mark.parametrize("agent", [si.AGENT_OPENCODE, si.AGENT_CLAUDE, si.AGENT_BOTH])
 @pytest.mark.parametrize("verb", [si.install, si.remove, si.report])
 def test_invalid_scope_is_refused_with_the_valid_set(
-    repo: Path, home: Path, verb: Callable[[Path, Path, str, str], list[str]], agent: str
+    repo: Path, home: Path, verb: Callable[[Path, Path, str, str], list[str]]
 ) -> None:
     with pytest.raises(si.SkillsInstallError) as exc_info:
-        verb(repo, home, agent, "bogus-scope")
+        verb(repo, home, si.AGENT_CLAUDE, "bogus-scope")
     message = str(exc_info.value)
     assert "bogus-scope" in message
     for valid in si.SCOPES:

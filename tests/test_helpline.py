@@ -107,9 +107,9 @@ def test_wrapped_row_scoped_columns_and_alignment() -> None:
 def test_wrapped_row_with_scope_keeps_both_columns_on_line_one() -> None:
     """A scoped wrapped row's line 1 carries the padded target and the scope."""
     description = (
-        "Wire an agent to the canonical skills home: global symlink (default), "
-        "project verify/wire, or the runtime one-shot incantation (printed, never "
-        "run). AGENT=opencode|claude|both SCOPE=global|project|runtime"
+        "Say how an agent gets the canonical skills home: the released plugin "
+        "(nothing wired at global or project), or the runtime one-shot "
+        "incantation (printed, never run). AGENT=claude SCOPE=global|project|runtime"
     )
     rendered = render_row("make skills-install", "host", description)
     lines = rendered.splitlines()

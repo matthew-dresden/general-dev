@@ -5,7 +5,8 @@
 the default last so that it is the active one. The token comes from `gh auth token --user` on the
 Mac, which runs without the token variables `gh` reads in place of its own sign-in, since one of
 them would answer for every account. A profile that says `gh: false` leaves no `hosts.yml`, and an
-account the profile drops is signed out. The file is mode 600 whatever `gh` made it.
+account the profile drops is signed out (`test_profile_push_signout` pins how). The file is mode
+600 whatever `gh` made it.
 
 `gh` itself is a stand-in in the container folder (`profile_push_support`), which keeps `hosts.yml`
 in the shape `gh` does, so the cases read the file the push produced.
@@ -156,7 +157,4 @@ def test_an_account_dropped_from_the_profile_is_signed_out(tmp_path: Path) -> No
     users, active = _signed_in(container.read(".config/gh/hosts.yml"))
     assert users == ["personal-user"] and active == "personal-user"
     assert any("work-user" in item for item in report.removed)
-    assert [call.argv for call in container.calls if call.argv[:3] == ("gh", "auth", "logout")] == [
-        ("gh", "auth", "logout", "--hostname", "github.com", "--user", "work-user")
-    ]
     assert verify_profile(only_personal, container).ok

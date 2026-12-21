@@ -94,6 +94,8 @@ make reopen PROFILE=<name>
   ([The first profile](docs/profiles.md#the-first-profile)).
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
+- On release 1.0.0 and removed an account from a profile: [Upgrading from
+  release 1.0.0](docs/environment-setup.md#upgrading-from-release-100).
 - In the container, run `claude`, then `/login`, once per container.
 
 Once per machine rather than once per container:

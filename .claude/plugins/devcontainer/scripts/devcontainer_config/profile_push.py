@@ -20,6 +20,11 @@ target under that umask, sets the mode and renames it into place, so no reader s
 and a zero umask in the exec widens nothing. A failure names the item and quotes the first line of
 stderr, except for a step that carries a secret, whose stderr is not quoted at all.
 
+A `gh` account that the profile no longer declares is signed out of the container only: the
+sign-out is `--no-revoke`, since the token in the container is a copy of the Mac's own and a
+revocation would end the Mac's sign-in. It runs before any write, since it also removes git's saved
+credentials for the host, which the push writes.
+
 The opencode toggles are never written: they are variables of the container's environment, which
 a push cannot change. `PushReport.rebuild` names the ones that differ, and the container has to be
 rebuilt to change them.
@@ -112,7 +117,11 @@ _SHARED_UMASK = "022"
 _GROUP_AND_OTHER = 0o077
 
 _GH_LOGIN = ("gh", "auth", "login", "--with-token", "--insecure-storage", "--hostname")
-_GH_LOGOUT = ("gh", "auth", "logout", "--hostname")
+# A sign-out is local to the container. Without `--no-revoke`, `gh` revokes the account's token on
+# GitHub, and the container holds a copy of the token the Mac holds for that account, so the Mac's
+# own sign-in would end with it. A `gh` that does not know the flag fails the step, and the push
+# with it, quoting what `gh` said, which names the flag.
+_GH_LOGOUT = ("gh", "auth", "logout", "--no-revoke", "--hostname")
 
 
 class PushError(RuntimeError):
@@ -435,6 +444,10 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
     sign-in. Nothing is read or run here, so the plan names where each value comes from and holds
     none.
 
+    The sign-outs come first. Besides the account, a sign-out removes git's saved credentials for
+    the host, which is the `~/.git-credentials` this plan writes, so nothing may be written ahead
+    of the last one that it would take away.
+
     Raises:
         PushError: a name in the profile cannot be written, or the profile cannot be rendered.
     """
@@ -446,9 +459,10 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
     except (hostcreds.HostCredsError, RenderError) as error:
         raise PushError(str(error)) from error
     desired = desired_state(profile)
-    operations: list[Operation] = [
-        WriteFile(files[path], Fragment(spec, profile.name)) for spec, path in fragments
-    ]
+    operations: list[Operation] = []
+    if profile.github.gh:
+        operations += _gh_sign_outs(profile, observed)
+    operations += [WriteFile(files[path], Fragment(spec, profile.name)) for spec, path in fragments]
     operations.append(
         WriteFile(files[CREDENTIALS_PATH], GitStore(GITHUB_HOST, git_usernames(profile)))
     )
@@ -460,7 +474,7 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
         WriteFile(FileSpec(ITEM_GIT_INCLUDE, GITCONFIG_PATH, SHARED_FILE), GitconfigWithInclude())
     )
     if profile.github.gh:
-        operations += _gh_operations(profile, observed)
+        operations += _gh_sign_ins(profile)
     if profile.aws.profiles:
         operations.append(WriteFile(files[AWS_CONFIG_PATH], Literal(texts[AWS_CONFIG_PATH])))
     operations.append(WriteFile(files[CLAUDE_SETTINGS_PATH], Literal(settings_text)))
@@ -468,15 +482,19 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
     return Plan(tuple(operations), rebuild_toggles(diff(desired, observed)))
 
 
-def _gh_operations(profile: Profile, observed: State) -> list[Operation]:
-    """Sign out what is dropped, sign in the rest with the default last so it is active."""
-    default = profile.github.default
+def _gh_sign_outs(profile: Profile, observed: State) -> list[Operation]:
+    """Sign `gh` out of each account the container holds and the profile no longer declares."""
     declared = {account.username for account in profile.github.accounts}
+    return [GhLogout(GITHUB_HOST, username) for username in sorted(observed.gh_accounts - declared)]
+
+
+def _gh_sign_ins(profile: Profile) -> list[Operation]:
+    """Sign in every declared account with the default last so it is active, then set the mode."""
+    default = profile.github.default
+    others = sorted(a.username for a in profile.github.accounts if a.username != default)
     operations: list[Operation] = [
-        GhLogout(GITHUB_HOST, username) for username in sorted(observed.gh_accounts - declared)
+        GhLogin(GITHUB_HOST, username) for username in (*others, default)
     ]
-    others = sorted(declared - {default})
-    operations += [GhLogin(GITHUB_HOST, username) for username in (*others, default)]
     operations.append(SetMode(ITEM_GH_HOSTS, GH_HOSTS_PATH, PRIVATE_FILE))
     return operations
 

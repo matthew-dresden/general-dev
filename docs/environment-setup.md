@@ -657,6 +657,24 @@ none of them needs more than these steps.
   give the secret the old `service` in the profile ([Credential names and
   keychain items](environment-files.md#credential-names-and-keychain-items)).
 
+## Upgrading from release 1.0.0
+
+On release 1.0.0, a push that dropped an account from a profile signed the
+account out of the container with `gh auth logout`, which revokes the account's
+token on GitHub. The container held a copy of the token that this machine holds
+for the account, so the sign-in of that account on this machine ended with it.
+Later releases sign out locally and revoke nothing ([Signing an account
+out](profiles.md#signing-an-account-out)).
+
+- What is seen: `gh auth status` on this machine reports `Failed to log in` for
+  the account that was dropped, and `gh api user` answers
+  `HTTP 401: Bad credentials`. The accounts that stayed in the profile are not
+  affected. The same push also left `~/.git-credentials` in the container
+  empty.
+- What ends it: sign the account in again on this machine with
+  `gh auth login --hostname github.com`, then run
+  `make push-creds PROFILE=<name>`, which writes the credentials again.
+
 ## Remote engines
 
 A profile runs on a remote engine when its `engine` field is

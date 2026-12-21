@@ -16,6 +16,7 @@ under `configuration`, with the path of the file it came from. The profiles are 
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import Mapping
@@ -27,11 +28,16 @@ from build_support import (
     CLAUDE_STATE_DIR,
     CONFIG_DIR,
     PROJECT,
+    REPO_CONFIG_DIR,
     SERVER_VOLUMES,
     WORKSPACES_ROOT,
     base_configuration,
+    bundle_features,
+    core_features,
+    golden_features,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES, LEGACY_BUNDLES
 from profile_select_support import child_environment
 from profile_support import changed, fixture_document, write_profile
 
@@ -60,8 +66,19 @@ ENGINE_VALUES = {
 # ---------------------------------------------------------------------------
 
 
-def a_profile(tmp_path: Path, providers: list[str] | None = None, name: str = PROFILE) -> Path:
-    """A valid profile file in the folder `name`, listing `providers` for opencode if given."""
+def a_profile(
+    tmp_path: Path,
+    providers: list[str] | None = None,
+    name: str = PROFILE,
+    *,
+    bundles: list[str] | None = None,
+    tool_ref: str | None = None,
+) -> Path:
+    """A valid profile file in the folder `name`, listing `providers` for opencode if given.
+
+    `bundles` and `tool_ref` are the profile's own keys, left out of the file when they are None,
+    which is what a profile written before they existed says.
+    """
     document = fixture_document()
     if providers is not None:
         # A provider the profile lists needs its key among the secrets, so the profile is valid.
@@ -71,6 +88,10 @@ def a_profile(tmp_path: Path, providers: list[str] | None = None, name: str = PR
             (("opencode", "providers"), providers),
             (("secrets",), {"EXAMPLE_API_TOKEN": {"source": "keychain"}, **keys}),
         )
+    if bundles is not None:
+        document = changed(document, (("bundles",), bundles))
+    if tool_ref is not None:
+        document = changed(document, (("tool_ref",), tool_ref))
     return write_profile(tmp_path / "profiles", document, name)
 
 
@@ -110,9 +131,11 @@ def override_of(
     kind: str = "local",
     profile: str = PROFILE,
     values: Mapping[str, str] | None = None,
+    bundles: list[str] | None = None,
+    tool_ref: str | None = None,
 ) -> dict[str, object]:
     """The override the command prints for a good input; the run must have succeeded."""
-    profile_file = a_profile(tmp_path, providers, profile)
+    profile_file = a_profile(tmp_path, providers, profile, bundles=bundles, tool_ref=tool_ref)
     done = run_override(
         json.dumps(base_configuration() if base is None else base),
         settings_for(profile_file, kind, **(values or {})),
@@ -340,6 +363,8 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         "CLAUDE_CONFIG_DIR": CLAUDE_STATE_DIR,
         "ZAI_ENABLED": "1",
         "OPENROUTER_ENABLED": "0",
+        "DEVCONTAINER_BUNDLES": ",".join(DEFAULT_BUNDLES),
+        "DEVCONTAINER_TOOL_REF": "",
         **ENGINE_PATCHES[kind],
     }
     assert added == expected, (
@@ -563,3 +588,336 @@ def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_
 
     assert override["workspaceMount"] == f"source={PROJECT}-{PROFILE},target={root},type=volume"
     assert override["workspaceFolder"] == f"{root}/{PROJECT}"
+
+
+# ---------------------------------------------------------------------------
+# 11: the features, which are the core and the bundles the profile lists
+# ---------------------------------------------------------------------------
+#
+# The Dev Containers CLI reads the override in place of `devcontainer.json`, so the override's
+# `features` is what is installed: the core, which the static file holds and `read-configuration`
+# prints, and then the file of each bundle the profile lists, from the `bundles` folder beside the
+# static file. These cases run against this repository's own files.
+
+REAL_CONFIG = {"CONFIG_DIR": str(REPO_CONFIG_DIR)}
+
+BUNDLES_VARIABLE = "DEVCONTAINER_BUNDLES"
+TOOL_REF_VARIABLE = "DEVCONTAINER_TOOL_REF"
+
+# A pinned release of the tooling, and a commit id of the shape a profile may pin on a developer's
+# machine; neither is read by the override, which only records the text.
+RELEASE_TAG = "devcontainer--v1.1.0"
+
+
+def features_of(override: Mapping[str, object]) -> dict[str, object]:
+    return mapping(override["features"])
+
+
+def canonical(names: list[str]) -> list[str]:
+    """`names` in the canonical order of the bundles, whatever order they were given in."""
+    return [name for name in BUNDLES if name in names]
+
+
+def expected_features(*bundles: str) -> dict[str, object]:
+    """The core and then the features of each of `bundles`, from this repository's own files."""
+    features = core_features()
+    for name in bundles:
+        features.update(bundle_features(name))
+    return features
+
+
+def a_config_folder(
+    tmp_path: Path, *, without: tuple[str, ...] = (), replaced: Mapping[str, str] | None = None
+) -> Path:
+    """A config folder in `tmp_path` holding a copy of this repository's `bundles` folder.
+
+    The files of the bundles in `without` are left out, and each file in `replaced` holds the text
+    it is given in place of its own.
+    """
+    source = REPO_CONFIG_DIR / "bundles"
+    assert source.is_dir(), f"{source} does not exist"
+    config = tmp_path / "config"
+    shutil.copytree(
+        source,
+        config / "bundles",
+        ignore=shutil.ignore_patterns(*(f"{name}.json" for name in without)),
+    )
+    for name, text in (replaced or {}).items():
+        (config / "bundles" / f"{name}.json").write_text(text, encoding="utf-8")
+    return config
+
+
+def a_config_folder_before_bundles(tmp_path: Path) -> Path:
+    """A config folder with no `bundles` folder, which is what release 1.0.0 had."""
+    config = tmp_path / "config-before-bundles"
+    config.mkdir()
+    return config
+
+
+def refused(
+    tmp_path: Path,
+    *,
+    bundles: list[str] | None = None,
+    tool_ref: str | None = None,
+    kind: str = "local",
+    base: Mapping[str, object] | None = None,
+    **settings: str,
+) -> str:
+    """What the command says on standard error when it refuses the input, which it must."""
+    profile_file = a_profile(tmp_path, bundles=bundles, tool_ref=tool_ref)
+    done = run_override(
+        json.dumps(base_configuration() if base is None else base),
+        settings_for(profile_file, kind, **settings),
+    )
+    assert done.returncode == 1, (done.returncode, done.stdout[:300], done.stderr[-300:])
+    assert done.stdout == "", "a refusal prints no half of an override"
+    assert done.stderr.startswith("ERROR:"), done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
+    return done.stderr
+
+
+def test_the_features_are_the_core_and_the_bundles_the_profile_lists(tmp_path: Path) -> None:
+    override = override_of(tmp_path, bundles=["terraform", "aws"], values=REAL_CONFIG)
+
+    features = features_of(override)
+
+    assert features == expected_features("aws", "terraform")
+    assert list(features) == list(expected_features("aws", "terraform")), (
+        "the core in the order its file holds it, then the bundles in the canonical order, "
+        "whatever order the profile listed them in"
+    )
+    for left_out in ("azure", "k8s", "node-extra"):
+        installed = sorted(set(features) & set(bundle_features(left_out)))
+        assert installed == [], f"the {left_out} bundle is not listed and {installed} is installed"
+
+
+def test_the_features_of_the_base_are_replaced_and_not_added_to(tmp_path: Path) -> None:
+    """The base here carries a feature of a bundle the profile does not list, as a static file
+    that held every feature would. The override is read in place of that file, so it has to leave
+    the feature out, and a merge with the base would keep it."""
+    azure = bundle_features("azure")
+    base = base_configuration(features={**core_features(), **azure})
+
+    override = override_of(tmp_path, base=base, bundles=["aws"], values=REAL_CONFIG)
+
+    assert features_of(override) == expected_features("aws")
+    assert not set(azure) & set(features_of(override))
+
+
+def test_a_profile_without_bundles_gets_the_four_of_release_1_0_0_and_the_image_it_always_had(
+    tmp_path: Path,
+) -> None:
+    override = override_of(tmp_path, values=REAL_CONFIG)
+
+    features = features_of(override)
+
+    assert features == golden_features(), (
+        "the features of the default are release 1.0.0's whole block, every id and every option"
+    )
+    assert features == expected_features(*DEFAULT_BUNDLES)
+    assert set(DEFAULT_BUNDLES) == set(LEGACY_BUNDLES)
+    assert not set(features) & set(bundle_features("node-extra")), (
+        "node-extra is installed only when a profile lists it"
+    )
+
+
+def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path) -> None:
+    override = override_of(tmp_path, bundles=[], values=REAL_CONFIG)
+
+    assert features_of(override) == core_features()
+    assert list(features_of(override)) == list(core_features())
+    assert container_env_of(override).get(BUNDLES_VARIABLE) == "", (
+        "the variable is there and empty, so no bundles differs from a container built before "
+        "the record existed, which has no variable"
+    )
+
+
+def test_a_profile_that_lists_node_extra_gets_its_three_features_after_the_others(
+    tmp_path: Path,
+) -> None:
+    override = override_of(tmp_path, bundles=["node-extra", "aws"], values=REAL_CONFIG)
+
+    assert list(features_of(override)) == list(expected_features("aws", "node-extra"))
+    assert len(bundle_features("node-extra")) == 3
+
+
+@pytest.mark.parametrize(
+    ("listed", "tool_ref"),
+    [
+        (None, None),
+        (["terraform", "aws"], None),
+        ([], None),
+        (["node-extra"], RELEASE_TAG),
+        (["azure", "k8s"], "feature/pinned-for-a-test"),
+        (None, "0123456789abcdef0123456789abcdef01234567"),
+    ],
+    ids=["no keys", "two bundles", "no bundles", "a release", "a branch", "a commit"],
+)
+def test_the_container_is_told_its_bundles_and_its_tool_ref(
+    tmp_path: Path, listed: list[str] | None, tool_ref: str | None
+) -> None:
+    override = override_of(tmp_path, bundles=listed, tool_ref=tool_ref, values=REAL_CONFIG)
+
+    environment = container_env_of(override)
+
+    expected = ",".join(DEFAULT_BUNDLES if listed is None else canonical(listed))
+    assert environment.get(BUNDLES_VARIABLE) == expected, (
+        "the canonical comma list, which is the profile's own list when it lists none"
+    )
+    assert environment.get(TOOL_REF_VARIABLE) == (tool_ref or ""), (
+        "the profile's text, or empty when the profile pins nothing; present in both"
+    )
+    assert environment["KEPT"] == "from the base", "the rest of the environment is kept"
+
+
+@pytest.mark.parametrize("bundles", [["terraform"], [], ["azure", "k8s", "node-extra"]])
+def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
+    tmp_path: Path, bundles: list[str]
+) -> None:
+    stderr = refused(
+        tmp_path,
+        bundles=bundles,
+        kind="ec2",
+        DEVCONTAINER_SSM_PREFIX=SSM_PREFIX,
+        CONFIG_DIR=str(REPO_CONFIG_DIR),
+    )
+
+    assert "ec2" in stderr and "aws" in stderr, stderr
+    assert '"bundles"' in stderr, f"the message names the profile key to change: {stderr!r}"
+
+
+@pytest.mark.parametrize("bundles", [None, ["aws"], ["aws", "terraform"]])
+def test_an_ec2_engine_whose_profile_installs_aws_is_built(
+    tmp_path: Path, bundles: list[str] | None
+) -> None:
+    override = override_of(
+        tmp_path, kind="ec2", bundles=bundles, values={**ENGINE_VALUES, **REAL_CONFIG}
+    )
+
+    assert set(bundle_features("aws")) <= set(features_of(override))
+
+
+@pytest.mark.parametrize("kind", ["local", "ssh", "azure", "gcp"])
+def test_an_engine_that_is_not_ec2_is_built_whether_or_not_the_profile_installs_aws(
+    tmp_path: Path, kind: str
+) -> None:
+    override = override_of(
+        tmp_path, kind=kind, bundles=["terraform"], values={**ENGINE_VALUES, **REAL_CONFIG}
+    )
+
+    assert not set(bundle_features("aws")) & set(features_of(override))
+
+
+def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path) -> None:
+    config = a_config_folder(tmp_path, without=("terraform",))
+
+    stderr = refused(tmp_path, bundles=["aws", "terraform"], CONFIG_DIR=str(config))
+
+    assert str(config / "bundles" / "terraform.json") in stderr, stderr
+
+
+def test_a_bundle_the_profile_does_not_list_may_have_no_file(tmp_path: Path) -> None:
+    config = a_config_folder(tmp_path, without=("terraform",), replaced={"azure": "{not json"})
+
+    override = override_of(tmp_path, bundles=["aws"], values={"CONFIG_DIR": str(config)})
+
+    assert features_of(override) == expected_features("aws")
+
+
+def test_a_bundle_file_that_is_not_what_it_is_taken_for_is_refused_naming_the_file(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder(tmp_path, replaced={"aws": json.dumps({"features": {}})})
+
+    stderr = refused(tmp_path, bundles=["aws"], CONFIG_DIR=str(config))
+
+    assert str(config / "bundles" / "aws.json") in stderr, stderr
+
+
+def test_a_bundle_that_repeats_a_feature_of_the_core_is_refused_naming_the_file_and_the_id(
+    tmp_path: Path,
+) -> None:
+    repeated = next(iter(core_features()))
+    config = a_config_folder(tmp_path, replaced={"azure": json.dumps({"features": {repeated: {}}})})
+
+    stderr = refused(tmp_path, bundles=["azure"], CONFIG_DIR=str(config))
+
+    assert str(config / "bundles" / "azure.json") in stderr and repeated in stderr, stderr
+
+
+def test_a_bundle_that_repeats_a_feature_of_another_bundle_is_refused_naming_both_files(
+    tmp_path: Path,
+) -> None:
+    (repeated,) = bundle_features("azure")
+    config = a_config_folder(tmp_path, replaced={"k8s": json.dumps({"features": {repeated: {}}})})
+
+    stderr = refused(tmp_path, bundles=["azure", "k8s"], CONFIG_DIR=str(config))
+
+    for name in ("azure", "k8s"):
+        assert str(config / "bundles" / f"{name}.json") in stderr, stderr
+    assert repeated in stderr
+
+
+# What a config folder from before bundles holds: every feature in its `devcontainer.json`, which
+# `read-configuration` prints under `configuration`, and no `bundles` folder.
+def before_bundles(**extra: object) -> dict[str, object]:
+    return base_configuration(features=golden_features(), **extra)
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [None, list(LEGACY_BUNDLES), list(reversed(LEGACY_BUNDLES))],
+    ids=["no bundles key", "the four", "the four, in another order"],
+)
+def test_a_config_folder_before_bundles_carries_its_features_unchanged_for_the_four(
+    tmp_path: Path, listed: list[str] | None
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    override = override_of(
+        tmp_path, base=before_bundles(), bundles=listed, values={"CONFIG_DIR": str(config)}
+    )
+
+    assert list(features_of(override)) == list(golden_features()), (
+        "the features are the file's own, in the file's own order, and are not rebuilt"
+    )
+    assert features_of(override) == golden_features()
+    assert container_env_of(override).get(BUNDLES_VARIABLE) == ",".join(LEGACY_BUNDLES)
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        ["aws", "terraform"],
+        [],
+        ["node-extra"],
+        [*LEGACY_BUNDLES, "node-extra"],
+    ],
+    ids=["two of the four", "none", "only node-extra", "the four and node-extra"],
+)
+def test_a_config_folder_before_bundles_refuses_any_other_selection_naming_the_four(
+    tmp_path: Path, listed: list[str]
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    stderr = refused(tmp_path, base=before_bundles(), bundles=listed, CONFIG_DIR=str(config))
+
+    assert ", ".join(LEGACY_BUNDLES) in stderr, f"the message names the four: {stderr!r}"
+    assert '"bundles"' in stderr, f"and the key to change: {stderr!r}"
+
+
+def test_a_pinned_tool_ref_is_named_when_its_config_folder_is_before_bundles(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    stderr = refused(
+        tmp_path,
+        base=before_bundles(),
+        bundles=["aws"],
+        tool_ref="devcontainer--v1.0.0",
+        CONFIG_DIR=str(config),
+    )
+
+    assert "devcontainer--v1.0.0" in stderr, stderr
+    assert ", ".join(LEGACY_BUNDLES) in stderr, stderr

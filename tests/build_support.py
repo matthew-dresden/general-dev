@@ -29,11 +29,20 @@ from pathlib import Path
 
 from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, command_timeout, run
+from gd_kit.profile.bundles import CORE
 from gitfixtures import generated_root, init_repo, rev_parse
 from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInCall, StandInPython
 
 _ROOT = Path(__file__).resolve().parents[1]
+
+# The folder of this repository's own container definition: the static `devcontainer.json`, which
+# holds the core features, and the `bundles` folder beside it, one file for each optional bundle.
+REPO_CONFIG_DIR = _ROOT / ".devcontainer"
+
+# The committed copy of the whole `features` block of release 1.0.0's `devcontainer.json`. A clone
+# in CI is shallow and holds no tag, so the release's own file cannot be read there.
+GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-v1.0.0-features.json"
 
 # What a build runs, relative to the repository root.
 _COPIED = (
@@ -97,6 +106,49 @@ SHELL_ENV = (
 )
 
 
+def read_features(path: Path) -> dict[str, object]:
+    """The object under `features` in the JSON file `path`; the case fails naming the file if it
+    is not there or holds no such object."""
+    assert path.is_file(), f"{path} does not exist"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    features = document.get("features") if isinstance(document, dict) else None
+    assert isinstance(features, dict), f"{path} holds no object under 'features'"
+    return {str(feature): options for feature, options in features.items()}
+
+
+def static_features() -> dict[str, object]:
+    """The `features` the repository's static `devcontainer.json` holds, which `read-configuration`
+    prints under `configuration`: the core, since every bundle has a file of its own."""
+    return read_features(REPO_CONFIG_DIR / "devcontainer.json")
+
+
+def bundle_features(name: str) -> dict[str, object]:
+    """The features the repository's file for the bundle `name` installs."""
+    return read_features(REPO_CONFIG_DIR / "bundles" / f"{name}.json")
+
+
+def feature_basename(feature_id: str) -> str:
+    """The name that ends a feature's id: `ghcr.io/x/features/python:1` is `python`."""
+    return feature_id.rsplit("/", 1)[1].split(":")[0]
+
+
+def core_features() -> dict[str, object]:
+    """The static file's features that gd-kit's `CORE` names, as `read-configuration` prints them
+    for a checkout whose file holds the core and nothing more."""
+    return {
+        feature_id: options
+        for feature_id, options in static_features().items()
+        if feature_basename(feature_id) in CORE
+    }
+
+
+def golden_features() -> dict[str, object]:
+    """The whole `features` block of release 1.0.0's `devcontainer.json`, as committed."""
+    document = json.loads(GOLDEN_FEATURES.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{GOLDEN_FEATURES} is not a JSON object"
+    return {str(feature): options for feature, options in document.items()}
+
+
 def base_configuration(**configuration: object) -> dict[str, object]:
     """What `devcontainer read-configuration` prints for a checkout in `CHECKOUT`.
 
@@ -109,6 +161,7 @@ def base_configuration(**configuration: object) -> dict[str, object]:
         "name": "devcontainer",
         "remoteUser": "vscode",
         "build": {"dockerfile": "Dockerfile"},
+        "features": core_features(),
         "workspaceFolder": f"/workspaces/{CHECKOUT}",
         "shutdownAction": "none",
         "containerEnv": {"KEPT": "from the base"},

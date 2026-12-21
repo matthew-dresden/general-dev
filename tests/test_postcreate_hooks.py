@@ -1074,6 +1074,75 @@ def test_a_shell_env_that_names_a_github_mcp_server_version_goes_on_to_the_downl
     assert "SKIPPED" not in done.stdout
 
 
+def _run_notify_opencode_mcp_credentials(
+    tmp_path: Path, *, az_installed: bool, azure_login: bool
+) -> list[str]:
+    """The warnings the real `notify_opencode_mcp_credentials` collects, run in bash with the
+    repository's own shared functions.
+
+    The container user's path holds a stand-in `az` only when `az_installed`, which is how a
+    container built with or without the azure bundle looks to `container_user_has`, and the home
+    holds an `.azure` folder only when `azure_login`. It holds no gws or gcloud state and the AWS
+    CLI is not on the path, so the function has a notice for each of those too, which is how a
+    case sees that it ran.
+    """
+    functions = _repo_root() / ".devcontainer" / "devcontainer-functions.sh"
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    if az_installed:
+        az = tools / "az"
+        az.write_text("#!/bin/sh\n", encoding="utf-8")
+        az.chmod(0o755)
+    home = tmp_path / "home"
+    (home / ".azure" if azure_login else home).mkdir(parents=True)
+    script = "\n".join(
+        [
+            "set -eo pipefail",
+            f"source '{functions}'",
+            "WARNINGS=()",
+            f"USER_HOME='{home}'",
+            f"CONTAINER_USER_PATH='{tools}'",
+            "unset AWS_REGION ZAI_ENABLED OPENROUTER_ENABLED",
+            f"notify() {{{_function_body('notify_opencode_mcp_credentials')}}}",
+            "notify",
+            'for warning in "${WARNINGS[@]}"; do printf "WARNING: %s\\n" "$warning"; done',
+        ]
+    )
+    done = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False, timeout=60
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return [line for line in done.stdout.splitlines() if line.startswith("WARNING: ")]
+
+
+def test_no_azure_login_notice_is_printed_when_the_container_has_no_azure_cli(
+    tmp_path: Path,
+) -> None:
+    """A profile that leaves out the azure bundle builds a container with no `az`, and telling
+    that container's user to run `az login` is telling them to run a command that is not there."""
+    notices = _run_notify_opencode_mcp_credentials(tmp_path, az_installed=False, azure_login=False)
+
+    assert any("gcloud auth login" in notice for notice in notices), "the function ran"
+    assert not [notice for notice in notices if "az login" in notice], notices
+
+
+def test_the_azure_login_notice_is_printed_when_the_cli_is_there_and_no_login_is(
+    tmp_path: Path,
+) -> None:
+    notices = _run_notify_opencode_mcp_credentials(tmp_path, az_installed=True, azure_login=False)
+
+    assert len([notice for notice in notices if "az login" in notice]) == 1, notices
+
+
+def test_no_azure_login_notice_is_printed_when_the_cli_is_there_and_a_login_is(
+    tmp_path: Path,
+) -> None:
+    notices = _run_notify_opencode_mcp_credentials(tmp_path, az_installed=True, azure_login=True)
+
+    assert any("gcloud auth login" in notice for notice in notices), "the function ran"
+    assert not [notice for notice in notices if "az login" in notice], notices
+
+
 def test_configure_github_mcp_server_asset_name_matches_upstream() -> None:
     """The release asset is named the way upstream names it: a case-sensitive
     `Linux` prefix and `x86_64` where dpkg says `amd64` (`Linux_x86_64.tar.gz`

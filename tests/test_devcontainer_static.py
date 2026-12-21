@@ -17,8 +17,15 @@ import re
 from pathlib import Path
 
 import pytest
-from build_support import PROJECT, SERVER_VOLUMES
+from build_support import (
+    PROJECT,
+    SERVER_VOLUMES,
+    bundle_features,
+    feature_basename,
+    static_features,
+)
 from devcontainer_config import repo
+from gd_kit.profile.bundles import BUNDLES, CORE
 
 _CONFIG = Path(__file__).resolve().parents[1] / ".devcontainer" / "devcontainer.json"
 
@@ -78,6 +85,23 @@ def test_the_vscode_server_volumes_are_named_for_the_pinned_project() -> None:
         }
         for source, target in SERVER_VOLUMES
     ]
+
+
+def test_the_file_holds_the_core_features_in_the_order_gd_kit_names_them_and_nothing_else() -> None:
+    """The core is what every container has. The bundles a profile adds are the files of
+    `.devcontainer/bundles`, and the override of a build puts them in, so a feature that stays in
+    this file is installed whatever the profile says."""
+    held = [feature_basename(feature_id) for feature_id in static_features()]
+
+    assert held == list(CORE)
+
+
+@pytest.mark.parametrize("bundle", BUNDLES)
+def test_no_feature_of_a_bundle_is_in_the_file(bundle: str) -> None:
+    held = set(static_features())
+
+    leaked = sorted(held & set(bundle_features(bundle)))
+    assert leaked == [], f"{leaked} belong to the {bundle} bundle, and the file holds the core only"
 
 
 @pytest.mark.parametrize("toggle", TOGGLES)

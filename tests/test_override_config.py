@@ -48,8 +48,10 @@ from gd_kit.profile.bundles import (
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     DOCKERFILE_STEPS,
+    LAYOUT_ENV,
     LEGACY_BUNDLES,
     LEGACY_FEATURE_IDS,
+    LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
 from markdown_blocks import collapse
@@ -457,6 +459,9 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         "CLAUDE_CONFIG_DIR": CLAUDE_STATE_DIR,
         BUNDLES_ENV: ",".join(DEFAULT_BUNDLES),
         TOOL_REF_ENV: "",
+        # The config folder of these cases has no `bundles` folder, so it is from before bundles
+        # and the build records that layout beside the selection.
+        LAYOUT_ENV: LEGACY_LAYOUT,
         **ENGINE_PATCHES[kind],
     }
     assert added == expected, (

@@ -1385,7 +1385,9 @@ What the override holds:
   selection, as
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
-  build. A container built before bundles were recorded, which is one of any
+  build, and the layout of a config from before bundles as
+  `DEVCONTAINER_LAYOUT` ([the rule](profiles.md#cross-field-rules)). A container
+  built before bundles were recorded, which is one of any
   release before 2.0.0, has neither variable, so it is told from one built with
   no bundles ([A container built before bundles were
   recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)).

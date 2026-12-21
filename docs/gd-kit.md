@@ -64,7 +64,11 @@ Each module has one job. The import name is `gd_kit`.
   the Dockerfile installs and not a feature, each with the command that step
   puts on the path. `BUNDLES_ENV` and
   `TOOL_REF_ENV` are the names of the two environment variables a build records
-  its selection in, `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`. What
+  its selection in, `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`.
+  `LAYOUT_ENV` is the name of a third, `DEVCONTAINER_LAYOUT`, which a build of a
+  config from before bundles sets to `LEGACY_LAYOUT`, and
+  `LEGACY_LAYOUT_COMMANDS` is the commands of bundles that such a container
+  holds whatever is selected ([the rule](profiles.md#cross-field-rules)). What
   each bundle holds is in [profiles.md](profiles.md#bundles).
 - `runner` and `gitcmd`: The injected command runner every function that runs
   `git` or `gh` takes, and the one git subprocess wrapper the rest share.

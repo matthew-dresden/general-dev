@@ -39,7 +39,10 @@ from gd_kit.profile.bundles import (
     BUNDLES,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
+    LAYOUT_ENV,
     LEGACY_BUNDLES,
+    LEGACY_LAYOUT,
+    LEGACY_LAYOUT_COMMANDS,
     TOOL_REF_ENV,
 )
 from profile_push_support import (
@@ -225,11 +228,13 @@ def _runner(returncode: int, stdout: str = "") -> ContainerRunner:
 # ---------------------------------------------------------------------------
 
 
-def test_the_two_variables_are_the_names_the_override_writes() -> None:
+def test_the_variables_are_the_names_the_override_writes() -> None:
     """The names are the contract with the override, which writes the variables the collector
     reads, and they are spelled once, in gd-kit."""
     assert BUNDLES_ENV == "DEVCONTAINER_BUNDLES"
     assert TOOL_REF_ENV == "DEVCONTAINER_TOOL_REF"
+    assert LAYOUT_ENV == "DEVCONTAINER_LAYOUT"
+    assert LEGACY_LAYOUT == "legacy"
 
 
 # ---------------------------------------------------------------------------
@@ -723,7 +728,7 @@ def test_what_a_login_prints_is_not_taken_for_a_command(tmp_path: Path) -> None:
 
 
 def test_a_container_user_with_no_login_shell_is_one_problem_for_each_bundle() -> None:
-    checks = module("profile_checks").bundle_checks(profile_of(name=NAME))
+    checks = module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed())
 
     problems = {check.run(_runner(21)) for check in checks}
 
@@ -732,7 +737,7 @@ def test_a_container_user_with_no_login_shell_is_one_problem_for_each_bundle() -
 
 
 def test_a_probe_that_ends_in_another_way_says_how() -> None:
-    checks = module("profile_checks").bundle_checks(profile_of(name=NAME))
+    checks = module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed())
 
     problems = {check.run(_runner(5)) for check in checks}
 
@@ -749,7 +754,7 @@ def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:
         asked.append(tuple(argv))
         return subprocess.CompletedProcess(list(argv), 0, "", "")
 
-    for check in module("profile_checks").bundle_checks(profile_of(name=NAME)):
+    for check in module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed()):
         check.run(record)
 
     for name, argv in zip(BUNDLES, asked, strict=True):
@@ -758,3 +763,74 @@ def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:
             command for other in BUNDLES if other != name for command in BUNDLE_COMMANDS[other]
         }
         assert not others & set(argv)
+
+
+# ---------------------------------------------------------------------------
+# verify-container: a container built before bundles
+# ---------------------------------------------------------------------------
+
+
+def _asked_by(profile: Profile, *, legacy_layout: bool) -> dict[str, tuple[str, ...]]:
+    """The commands each bundle's check asks for, by the name the check reports, when the
+    container records the layout or does not."""
+    asked: dict[str, tuple[str, ...]] = {}
+    state = nothing_observed(legacy_layout=legacy_layout)
+    for check in module("profile_checks").bundle_checks(profile, state):
+        asked[check.item] = tuple(check.commands)
+    return asked
+
+
+def test_what_a_layout_from_before_bundles_installs_regardless_is_read_from_release_1_0_0() -> None:
+    """The set is derived from the contents of release 1.0.0 (`_release_1_0_0_commands`): of the
+    commands of the bundles that release did not select, those it installs anyway."""
+    held = set(_release_1_0_0_commands())
+    expected = {
+        name: tuple(command for command in BUNDLE_COMMANDS[name] if command in held)
+        for name in BUNDLES
+        if name not in LEGACY_BUNDLES and held & set(BUNDLE_COMMANDS[name])
+    }
+
+    assert dict(LEGACY_LAYOUT_COMMANDS) == expected
+    assert dict(LEGACY_LAYOUT_COMMANDS) == {
+        "gcp": ("gcloud",),
+        "python": ("mypy", "pytest", "bandit", "pipenv", "virtualenv"),
+    }
+
+
+def test_a_container_that_records_the_layout_is_not_asked_to_lack_what_it_installs() -> None:
+    profile = profile_of((("bundles",), list(LEGACY_BUNDLES)), name=NAME)
+
+    asked = _asked_by(profile, legacy_layout=True)
+
+    assert "no bundle gcp" not in asked, "every command of gcp is installed by that layout"
+    assert asked["no bundle python"] == ("ruff",), "the layout installs the rest, not ruff"
+    assert asked["no bundle node"] == BUNDLE_COMMANDS["node"], "no command of node is installed"
+    assert asked["no bundle google-workspace"] == BUNDLE_COMMANDS["google-workspace"]
+    for name in LEGACY_BUNDLES:
+        assert asked[f"bundle {name}"] == BUNDLE_COMMANDS[name], "a selected bundle is whole"
+
+
+def test_a_selected_bundle_is_asked_whole_where_the_layout_installs_part_of_it() -> None:
+    selected = [*LEGACY_BUNDLES, "gcp", "python"]
+    profile = profile_of((("bundles",), selected), name=NAME)
+
+    asked = _asked_by(profile, legacy_layout=True)
+
+    for name in ("gcp", "python"):
+        assert asked[f"bundle {name}"] == BUNDLE_COMMANDS[name]
+        assert f"no bundle {name}" not in asked
+
+
+def test_a_container_that_does_not_record_the_layout_is_asked_for_every_bundle_whole() -> None:
+    profile = profile_of((("bundles",), list(LEGACY_BUNDLES)), name=NAME)
+
+    asked = _asked_by(profile, legacy_layout=False)
+
+    assert asked == {
+        **{f"bundle {name}": BUNDLE_COMMANDS[name] for name in LEGACY_BUNDLES},
+        **{
+            f"no bundle {name}": BUNDLE_COMMANDS[name]
+            for name in BUNDLES
+            if name not in LEGACY_BUNDLES
+        },
+    }

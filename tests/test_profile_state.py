@@ -36,6 +36,7 @@ def _empty_state() -> Any:
         bundles=frozenset(),
         tool={},
         files=frozenset(),
+        legacy_layout=False,
     )
 
 

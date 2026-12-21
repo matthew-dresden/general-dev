@@ -29,8 +29,10 @@ from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
+    LAYOUT_ENV,
     LEGACY_BUNDLES,
     LEGACY_FEATURE_IDS,
+    LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
 
@@ -315,8 +317,8 @@ def test_a_config_folder_from_before_bundles_records_its_layout_and_one_with_bun
     current = override_for(config_dir=str(REPO_CONFIG_DIR), bundles=("aws",))["containerEnv"]
     assert isinstance(current, dict)
 
-    assert legacy.get("DEVCONTAINER_LAYOUT") == "legacy"
-    assert "DEVCONTAINER_LAYOUT" not in current
+    assert legacy.get(LAYOUT_ENV) == LEGACY_LAYOUT
+    assert LAYOUT_ENV not in current
 
 
 def test_a_config_folder_with_the_legacy_file_turns_both_provider_variables_off(

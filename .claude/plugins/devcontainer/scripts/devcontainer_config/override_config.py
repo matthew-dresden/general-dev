@@ -11,9 +11,10 @@ for one profile knows:
   `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
   of the profile's `-claude` volume (decision D17), records the profile's bundles and `tool_ref`
-  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes), carries what the
-  engine kind's postCreate bootstrap reads, and, for a config root from before the container
-  dropped opencode, sets that root's two provider variables to `0` (`legacy_toggles`);
+  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes), records the
+  layout of a config root from before bundles (`layout_record`), carries what the engine kind's
+  postCreate bootstrap reads, and, for a config root from before the container dropped opencode,
+  sets that root's two provider variables to `0` (`legacy_toggles`);
 - the features are the core, which the base holds, and the bundles the profile lists, from the
   files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
   `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
@@ -21,11 +22,11 @@ for one profile knows:
   feature of the core, whose options the override sets, and the extensions and settings the bundles
   own are merged into the base's `customizations.vscode` (the rules are `bundle_merge`'s). A config
   folder with no `bundles` folder is from before bundles and installs the four of release 1.0.0
-  whatever the profile says, so it accepts only those four and its features and customizations are
-  carried unchanged, once the features are known to be there: the absent folder is the only sign of
-  the layout, so a `devcontainer.json` that lacks one of `LEGACY_FEATURE_IDS` is refused, naming the
-  ids. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its store runs the
-  AWS CLI;
+  whatever the profile says, with gcloud and the Python tools besides, so it accepts only those
+  four and its features and customizations are carried unchanged, once the features are known to be
+  there: the absent folder is the only sign of the layout, so a `devcontainer.json` that lacks one
+  of `LEGACY_FEATURE_IDS` is refused, naming the ids. An `ec2` engine needs the `aws` bundle,
+  because the bootstrap that reads its store runs the AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to. The bundles of the profile
   are also passed to the image build as the build argument `GD_BUNDLES`, which gates the steps of
@@ -59,8 +60,10 @@ from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
+    LAYOUT_ENV,
     LEGACY_BUNDLES,
     LEGACY_FEATURE_IDS,
+    LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
 
@@ -127,7 +130,8 @@ LEGACY_TOGGLE_OFF = "0"
 # What the container records of its profile's selection, which only a rebuild changes, is
 # `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is nothing to say
 # (no bundles, no `tool_ref`), so a container that has the variable empty differs from one built
-# before the record, which has no variable.
+# before the record, which has no variable. `LAYOUT_ENV` records something about the image and not
+# about the selection, and only for a config folder from before bundles (`layout_record`).
 
 # The bundle that puts the AWS CLI on the path, found by the command and not by its name, which is
 # gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, so a profile on that
@@ -392,8 +396,9 @@ def _bundled(
 
     A config folder with no `bundles` folder is from before bundles, so its `configuration` holds
     every feature and customization and they are carried unchanged, which is right only for the
-    selection that folder's container always had: the four bundles of release 1.0.0. The absent
-    folder is all that says so, which is why the features that folder holds are checked against
+    selection that folder's container always had: the four bundles of release 1.0.0 (and gcloud and
+    the Python tools, which `layout_record` has the container record). The absent folder is all
+    that says so, which is why the features that folder holds are checked against
     `LEGACY_FEATURE_IDS`. Nothing is set for it.
     """
     core = _object_of(configuration, "features")
@@ -457,9 +462,9 @@ def _subject_of(config_dir: str, tool_ref: str | None) -> str:
 
 def _before_bundles_refusal(config_dir: str, bundles: Sequence[str], tool_ref: str | None) -> str:
     return (
-        f"ERROR: {_subject_of(config_dir, tool_ref)} predates bundles, so its container always "
-        f"holds {', '.join(LEGACY_BUNDLES)} and nothing else, and this profile's bundles are "
-        f"{', '.join(bundles) or 'none'}\n"
+        f"ERROR: {_subject_of(config_dir, tool_ref)} predates bundles, so it builds its container "
+        f"with {', '.join(LEGACY_BUNDLES)} whatever the profile selects, and this profile's "
+        f"bundles are {', '.join(bundles) or 'none'}\n"
         'Set "bundles" to exactly those four, or leave it out, or move tool_ref to a release that '
         "has .devcontainer/bundles."
     )
@@ -517,6 +522,19 @@ def legacy_toggles(config_dir: str) -> dict[str, str]:
     return {name: LEGACY_TOGGLE_OFF for name in LEGACY_TOGGLES}
 
 
+def layout_record(config_dir: str) -> dict[str, str]:
+    """`LAYOUT_ENV` set to `LEGACY_LAYOUT` when the config folder is from before bundles, else none.
+
+    Such a folder has no `bundles` folder, and the image it builds holds more than its bundles
+    name, since release 1.0.0 and 1.0.1 gate nothing: gcloud and the Python tools are in every
+    container. The record is how a check of what the container holds knows to expect that
+    (`gd_kit.profile.bundles.LEGACY_LAYOUT_COMMANDS`); a layout with bundles records nothing.
+    """
+    if bundle_files.folder_of(Path(config_dir)) is not None:
+        return {}
+    return {LAYOUT_ENV: LEGACY_LAYOUT}
+
+
 def build_override(
     configuration: Mapping[str, object],
     *,
@@ -561,6 +579,7 @@ def build_override(
         **legacy_toggles(config_dir),
         BUNDLES_ENV: ",".join(bundles),
         TOOL_REF_ENV: tool_ref or "",
+        **layout_record(config_dir),
         **engine_patch(engine),
     }
     override["runArgs"] = [

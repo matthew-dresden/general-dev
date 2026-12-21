@@ -345,6 +345,7 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset({".config/git/identity-gone-user", ".aws/config", ".config/gh/hosts.yml"}),
+        legacy_layout=False,
     )
     bare = profile_of(
         (("github", "gh"), False),

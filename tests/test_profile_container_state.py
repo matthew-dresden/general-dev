@@ -24,7 +24,7 @@ from typing import Protocol
 
 import pytest
 from gd_kit.profile import Entry, Profile
-from gd_kit.profile.bundles import BUNDLES_ENV, TOOL_REF_ENV
+from gd_kit.profile.bundles import BUNDLES_ENV, LAYOUT_ENV, LEGACY_LAYOUT, TOOL_REF_ENV
 from profile_push_support import (
     FakeContainer,
     a_container,
@@ -255,6 +255,9 @@ class _Recorded(Protocol):
     @property
     def tool(self) -> Mapping[str, str]: ...
 
+    @property
+    def legacy_layout(self) -> bool: ...
+
 
 def _collected(profile: Profile, container: FakeContainer) -> _Recorded:
     state: _Recorded = module("profile_state").collect(
@@ -283,7 +286,7 @@ def test_the_bundles_are_read_back_in_three_states_a_set_none_and_not_recorded(
     assert (state.bundles is None) is (expected is None)
 
 
-def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writes(
+def test_the_collector_asks_for_the_three_variables_by_the_names_the_override_writes(
     tmp_path: Path,
 ) -> None:
     """The names are spelled once, in gd-kit, so the override that writes them and the collector
@@ -296,6 +299,7 @@ def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writ
     collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
     assert BUNDLES_ENV in collector.argv
     assert TOOL_REF_ENV in collector.argv
+    assert LAYOUT_ENV in collector.argv
 
 
 @pytest.mark.parametrize(
@@ -322,7 +326,7 @@ def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
 @pytest.mark.parametrize(
     ("record", "expected"),
     [
-        pytest.param("legacy", True, id="the layout from before bundles"),
+        pytest.param(LEGACY_LAYOUT, True, id="the layout from before bundles"),
         pytest.param(None, False, id="no record: the variable is not there"),
         pytest.param("", False, id="an empty record"),
         pytest.param("bundles", False, id="a value that is not the name of that layout"),
@@ -333,12 +337,12 @@ def test_the_layout_a_container_records_is_read_back_and_only_that_name_of_it_co
 ) -> None:
     _, values = a_mac()
     container = a_container(
-        tmp_path, values, environment={} if record is None else {"DEVCONTAINER_LAYOUT": record}
+        tmp_path, values, environment={} if record is None else {LAYOUT_ENV: record}
     )
 
     state = _collected(profile_of(), container)
 
-    assert getattr(state, "legacy_layout", None) is expected
+    assert state.legacy_layout is expected
 
 
 def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:

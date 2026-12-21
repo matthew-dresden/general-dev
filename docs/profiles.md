@@ -372,13 +372,17 @@ field it depends on does not hide a problem in this one.
     that leaves it out is refused, and `aws` is never added for it.
   - A config with no `bundles` folder predates bundles, as the config of a
     `tool_ref` older than release 2.0.0 does, and its `devcontainer.json` holds
-    every feature. Its container therefore always holds the four bundles release
-    1.0.0 installed, so a profile on it lists exactly those four or leaves
-    `bundles` out, and any other selection is refused with a message that names
-    the four. The absent folder is the only sign of that layout, so a build also
-    refuses such a config whose `devcontainer.json` lacks a feature that the four
-    bundle files of this checkout install, comparing the ids without their
-    version tags, and names the ids it lacks.
+    every feature. Its container is therefore built with the four bundles
+    release 1.0.0 installed, so a profile on it lists exactly those four or
+    leaves `bundles` out, and any other selection is refused with a message that
+    names the four. That layout installs more than the four, whatever is
+    selected: releases 1.0.0 and 1.0.1 put gcloud, `mypy`, `pytest`, `bandit`,
+    `pipenv` and `virtualenv` in every container. A build records the layout as
+    `DEVCONTAINER_LAYOUT=legacy`, so that [the verification](#verifying) does
+    not fail the container for them. The absent folder is the only sign of that
+    layout, so a build also refuses such a config whose `devcontainer.json`
+    lacks a feature that the four bundle files of this checkout install,
+    comparing the ids without their version tags, and names the ids it lacks.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is
@@ -688,7 +692,10 @@ back with `printenv`. A push cannot change an environment variable, so it reads
 each entry, reports one that differs as needing a rebuild, and writes nothing
 for it. One function, `rebuild_entries` in `devcontainer_config.profile_push`,
 picks those entries, and `profile-diff`, `push-creds` and `verify-container` all
-use it.
+use it. A third variable, `DEVCONTAINER_LAYOUT`, is written only for a config
+from before bundles ([the rule](#cross-field-rules)). It is no entry and is
+compared with nothing: it says what the image holds, which the probe under
+[Verifying](#verifying) reads.
 
 - A bundle the profile selects and the container was not built with is added
   (`+ bundles <name>`), and one the container was built with and the profile no
@@ -779,6 +786,12 @@ is. Each fails the other way with the commands named:
   container and the profile selects the bundle`
 - `FAIL no bundle azure: 'az' is in the container and the profile does not
   select the bundle`
+
+A container that records [the layout from before
+bundles](#cross-field-rules) is not expected to lack the commands that layout
+installs whatever is selected. A bundle with no other command has no check and
+no line, so `gcp` is not listed for such a container, and `python` is checked
+for `ruff` alone. A selected bundle is still expected whole.
 
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each

@@ -3,20 +3,23 @@
 `collect` runs one script in the container and turns its answer into a
 `gd_kit.profile.state.State`: the names of the secrets and the AWS sessions in `~/.hostcreds`,
 of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each scope commits as,
-the managed files that exist, and the bundles and the ref that the container's environment
-records. The script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs
-and nothing has to be installed in the container. It prints a name for each thing and never a
-value: it reads the user part out of a `github.com` credential line and the account name out of
-`hosts.yml` in the container, and the rest of those files stays there.
+the managed files that exist, and the bundles, the ref and the layout that the container's
+environment records. The script is sent on stdin (`sh -s`), so the copy in this checkout is the one
+that runs and nothing has to be installed in the container. It prints a name for each thing and
+never a value: it reads the user part out of a `github.com` credential line and the account name
+out of `hosts.yml` in the container, and the rest of those files stays there.
 
-The environment records what a container was built with in two variables, and each is read with
+The environment records what a container was built with in three variables, and each is read with
 `printenv`, which tells a variable that is set and empty from one that is not set. That difference
 is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and empty) and not
 recorded (it is not there, as in a container built before bundles were recorded, by any release
 before 2.0.0), which the state holds as None and never as a guess. A bundle name that
 is not in the vocabulary is held as `UNRECOGNIZED`, since the record is read out of the container
 like every name. The ref is held as text and compared, and no report prints it; an unset variable
-and an empty one both mean no ref.
+and an empty one both mean no ref. The layout is held as a flag that is True only when the
+variable holds exactly `LEGACY_LAYOUT`, the value the override writes for an image built from a
+config folder from before bundles. Any other value, an unset variable included, is False, which
+leaves the whole probe of what the container holds in force.
 
 A user part is not always a name: a credential line a person or another tool wrote can hold a
 token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
@@ -52,7 +55,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol
 
-from gd_kit.profile.bundles import BUNDLES, BUNDLES_ENV, TOOL_REF_ENV
+from gd_kit.profile.bundles import BUNDLES, BUNDLES_ENV, LAYOUT_ENV, LEGACY_LAYOUT, TOOL_REF_ENV
 from gd_kit.profile.fields import github_username_problem
 from gd_kit.profile.model import Profile
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH
@@ -137,6 +140,7 @@ settings="$1"
 prefix="$2"
 bundles_name="$3"
 tool_ref_name="$4"
+layout_name="$5"
 for relative in @FILES@; do
   if [ -e "$HOME/$relative" ]; then printf 'file %s\n' "$relative"; fi
 done
@@ -162,6 +166,7 @@ if [ -f "$HOME/@HOSTS@" ]; then
 fi
 if value="$(printenv "$bundles_name" 2>/dev/null)"; then printf 'bundles %s\n' "$value"; fi
 if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then printf 'tool %s\n' "$value"; fi
+if value="$(printenv "$layout_name" 2>/dev/null)"; then printf 'layout %s\n' "$value"; fi
 """
 
 COLLECT_SCRIPT = (
@@ -179,13 +184,14 @@ COLLECT_SCRIPT = (
 _READ_SCRIPT = TARGET_PRELUDE + '; cat "$target"'
 _READ_IF_PRESENT_SCRIPT = TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$target"; fi'
 
-# What the collector prints a name for, and the places each name goes. The two lines that report
+# What the collector prints a name for, and the places each name goes. The three lines that report
 # the environment's record are apart from the names, since each may be empty and means something
-# then: `bundles <comma list>` and `tool <ref text>`.
+# then: `bundles <comma list>`, `tool <ref text>` and `layout <value>`.
 _GIT_ACCOUNT = "git-account"
 _NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account")
 _BUNDLES = "bundles"
 _TOOL = "tool"
+_LAYOUT = "layout"
 
 _ROUTE = re.compile(
     rf'^\[includeIf "hasconfig:remote\.\*\.url:https://{re.escape(GITHUB_HOST)}/([^/"]+)/\*\*"\]\n'
@@ -266,6 +272,7 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
             hostcreds.AWS_EXPORT_FILE_PREFIX,
             BUNDLES_ENV,
             TOOL_REF_ENV,
+            LAYOUT_ENV,
         ],
         COLLECT_SCRIPT,
     )
@@ -294,6 +301,7 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
         bundles=answer.bundles,
         tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
         files=frozenset(files),
+        legacy_layout=answer.legacy_layout,
     )
 
 
@@ -314,13 +322,14 @@ def _not_a_name() -> CollectError:
 @dataclass(frozen=True)
 class _Answer:
     """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings exist, the
-    bundles the environment records (None when it records none, which is not an empty set) and the
-    ref it records (empty for none)."""
+    bundles the environment records (None when it records none, which is not an empty set), the
+    ref it records (empty for none) and whether it records the layout from before bundles."""
 
     names: dict[str, list[str]]
     settings_present: bool
     bundles: frozenset[str] | None
     tool_ref: str
+    legacy_layout: bool
 
 
 def _parse(output: str) -> _Answer:
@@ -329,6 +338,7 @@ def _parse(output: str) -> _Answer:
     settings_present = False
     bundles: frozenset[str] | None = None
     tool_ref = ""
+    legacy_layout = False
     for line in output.splitlines():
         kind, separator, name = line.partition(" ")
         if line == "settings":
@@ -341,11 +351,13 @@ def _parse(output: str) -> _Answer:
             bundles = _bundle_names(name)
         elif kind == _TOOL and name.isprintable():
             tool_ref = name
+        elif kind == _LAYOUT and name.isprintable():
+            legacy_layout = name == LEGACY_LAYOUT
         elif kind in _NAME_KINDS and name.strip() and name.isprintable():
             found[kind].append(name)
         else:
             raise _not_a_name()
-    return _Answer(found, settings_present, bundles, tool_ref)
+    return _Answer(found, settings_present, bundles, tool_ref, legacy_layout)
 
 
 def _bundle_names(record: str) -> frozenset[str]:

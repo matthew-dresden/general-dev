@@ -22,7 +22,10 @@ spells a bundle again:
 - `BUNDLE_COMMANDS`: the commands each bundle puts on the path, which a check of a built container
   looks for;
 - `DOCKERFILE_STEPS`: the bundles whose tools a step of the Dockerfile installs and not a feature,
-  each with the command that step puts on the path.
+  each with the command that step puts on the path;
+- `LEGACY_LAYOUT_COMMANDS`: the commands of bundles a profile may leave out that a container built
+  before bundles holds anyway, and `LAYOUT_ENV` with `LEGACY_LAYOUT`, the record that says a
+  container was built so.
 
 Standard library only, and nothing here reads a file or a profile.
 """
@@ -86,7 +89,29 @@ DOCKERFILE_STEPS: Mapping[str, str] = MappingProxyType(
     {"aws": "session-manager-plugin", "gcp": "gcloud"}
 )
 
-# The names of the container environment variables that record what a container was built with.
-# The override writes them and the state reader reads them back, so each is spelled once, here.
+# What a container built from a config folder with no `bundles` folder (release 1.0.0 and 1.0.1)
+# holds that its four bundles do not name, by bundle and command. Those releases do not gate the
+# Dockerfile step that installs gcloud, so it is in every container, and their Python feature
+# installs flake8, black, yapf, mypy, pydocstyle, pycodestyle, bandit, pipenv, virtualenv, pytest,
+# pylint and aws-sso-util in every container (the `.devcontainer/Dockerfile` and
+# `.devcontainer/devcontainer.json` of the tag `devcontainer--v1.0.0`). Of those, the commands that
+# a bundle of this checkout expects absent when a profile leaves it out are gcloud (`gcp`) and
+# mypy, pytest, bandit, pipenv and virtualenv (`python`); `ruff` is not among them, and
+# `aws-sso-util` belongs to the `aws` bundle, which that layout holds whatever is selected.
+LEGACY_LAYOUT_COMMANDS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "gcp": ("gcloud",),
+        "python": ("mypy", "pytest", "bandit", "pipenv", "virtualenv"),
+    }
+)
+
+# The names of the container environment variables that record how a container was built. The
+# override writes them and the state reader reads them back, so each is spelled once, here.
+# `BUNDLES_ENV` and `TOOL_REF_ENV` record the profile's selection on every build. `LAYOUT_ENV` is
+# written only for a config folder from before bundles, with the value `LEGACY_LAYOUT`, and says
+# the image is one of those releases' (`LEGACY_LAYOUT_COMMANDS`): a container built before the
+# record existed, or built from a layout with bundles, has no such variable.
 BUNDLES_ENV = "DEVCONTAINER_BUNDLES"
 TOOL_REF_ENV = "DEVCONTAINER_TOOL_REF"
+LAYOUT_ENV = "DEVCONTAINER_LAYOUT"
+LEGACY_LAYOUT = "legacy"

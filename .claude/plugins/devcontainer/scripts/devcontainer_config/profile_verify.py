@@ -17,17 +17,16 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from gd_kit.profile.model import Profile
-from gd_kit.profile.state import Entry
+from gd_kit.profile.state import Entry, desired_state, diff
 
 from devcontainer_config import hostcreds
 from devcontainer_config.profile_checks import Finding, bundle_checks, declared_checks, run_checks
 from devcontainer_config.profile_push import (
-    compare,
     rebuild_entries,
     rebuild_problem,
     settings_for,
 )
-from devcontainer_config.profile_state import ContainerRunner
+from devcontainer_config.profile_state import ContainerRunner, collect
 
 UNDECLARED = "is in the container and the profile does not declare it"
 
@@ -94,14 +93,17 @@ def verify(profile: Profile, *, templates_dir: Path, container: ContainerRunner)
     declared_passed, declared_findings = run_checks(
         declared_checks(profile, settings_text), container
     )
-    bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
+    # The state is read once: the probe of the bundles needs what the container records of its
+    # layout, and the comparison needs the rest.
+    observed = collect(profile, container, settings_text)
+    bundle_passed, bundle_findings = run_checks(bundle_checks(profile, observed), container)
     passed = (*declared_passed, *bundle_passed)
     # What is in the image is not what a push writes, so a bundle's finding is a rebuild's.
     findings = (
         *declared_findings,
         *(replace(finding, rebuild=True) for finding in bundle_findings),
     )
-    difference = compare(profile, settings_text, container)
+    difference = diff(desired_state(profile), observed)
     rebuild = rebuild_entries(difference)
     extra = [
         Finding(entry.label, UNDECLARED) for entry in difference.removed if entry not in rebuild

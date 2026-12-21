@@ -614,12 +614,13 @@ def verify_profile(
     return report
 
 
-def nothing_observed() -> object:
+def nothing_observed(*, legacy_layout: bool = False) -> object:
     """The state of a container that holds nothing a push writes.
 
     It was built with the bundles the fixture profile selects and no ref, as `a_container` builds
     one: a build records those and a push neither adds nor removes them, so a plan against this
-    state has nothing to report as needing a rebuild.
+    state has nothing to report as needing a rebuild. `legacy_layout` says whether it also records
+    that its image came from a config folder from before bundles.
     """
     return profile_module().State(
         secrets=frozenset(),
@@ -631,4 +632,5 @@ def nothing_observed() -> object:
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset(),
+        legacy_layout=legacy_layout,
     )

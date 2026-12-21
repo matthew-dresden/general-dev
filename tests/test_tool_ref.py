@@ -1,0 +1,936 @@
+"""The resolver of a pinned tool ref, run against real bare repositories as origin.
+
+A profile may pin the tooling a container is built from to a git ref, and `tool_ref.resolve` turns
+the ref into a commit on origin, checks that the commit is no older than the first release that
+reads profiles, and exports the commit's `.devcontainer/` folder into a cache folder named for the
+commit. Every case here makes origin a real bare repository under `tmp_path` and runs real git
+against it (`tests/tool_ref_support.py`), so what is asserted is what git answered.
+
+A stand-in for git appears twice, each time for a failure that git cannot be made to produce on
+purpose, and the case says so.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import subprocess
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+import pytest
+from gd_kit.runner import Runner, subprocess_runner
+from gitfixtures import generated_root
+from tool_ref_support import (
+    CONFIG,
+    CONFIG_FILES,
+    EXECUTABLE,
+    FLOOR,
+    Origin,
+    RecordingRunner,
+    Resolved,
+    archived,
+    command_timeout,
+    exported,
+    git,
+    seeded_origin,
+    subcommand,
+    tool_ref_module,
+    unused_port,
+)
+
+DEV_HINT = (
+    f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit while "
+    "developing the tooling:  make build PROFILE=<name> DEV=1"
+)
+EXPORT_RULE = (
+    "An export holds regular files under .devcontainer/ only, so that no path leads out of the "
+    "folder that is built."
+)
+NO_FOLDER_RULE = (
+    "The build reads its configuration from .devcontainer/, so a ref without it cannot be built."
+)
+ORIGIN_REMEDY = "Check the network and this machine's git credentials for origin."
+EMPTY_ORIGIN = (
+    "ERROR: the URL of origin is empty\n"
+    "This checkout needs an origin remote:  git remote add origin <url>"
+)
+OLDER_REMEDY = f"Pin {FLOOR} or a later release."
+
+
+def resolve(
+    url: str,
+    ref: str,
+    cache: Path,
+    *,
+    dev: bool = False,
+    runner: Runner = subprocess_runner,
+) -> Resolved:
+    """`tool_ref.resolve` of `ref` against the origin at `url`."""
+    resolution: Resolved = tool_ref_module().resolve(
+        ref, origin=url, cache_dir=cache, dev=dev, runner=runner
+    )
+    return resolution
+
+
+def refusal(attempt: Callable[[], object]) -> str:
+    """The message of the `ToolRefError` the attempt raises; the case fails when it raises none."""
+    with pytest.raises(tool_ref_module().ToolRefError) as raised:
+        attempt()
+    return str(raised.value)
+
+
+def not_on_origin(ref: str, url: str) -> str:
+    return (
+        f"ERROR: tool_ref '{ref}' is not on origin ({url})\n"
+        "It is neither a tag nor a branch there. Check the spelling, or push it.\n"
+        "List what origin has:  git ls-remote --tags origin"
+    )
+
+
+def commit_not_on_origin(commit: str, url: str) -> str:
+    return (
+        f"ERROR: tool_ref '{commit[:12]}' is not on origin ({url})\n"
+        "No branch or tag there reaches that commit. Check the id, or push the branch that holds "
+        "it.\n"
+        "List what origin has:  git ls-remote origin"
+    )
+
+
+def older_than_the_floor(ref: str) -> str:
+    return (
+        f"ERROR: tool_ref '{ref}' is older than {FLOOR}, the first release that reads profiles\n"
+        f"{OLDER_REMEDY}"
+    )
+
+
+def cannot_export(ref: str, reason: str, second_line: str = EXPORT_RULE) -> str:
+    return f"ERROR: tool_ref '{ref}' cannot be exported: {reason}\n{second_line}"
+
+
+def changed_export(cache: Path, commit: str, path: str) -> str:
+    return (
+        f"ERROR: the cached export for {commit} was changed ({path})\n"
+        f"Delete {cache / 'export' / commit} and build again."
+    )
+
+
+def other_commit(commit: str) -> str:
+    """The id of a commit that is in no repository, of the same length as `commit`."""
+    return (uuid.uuid4().hex * 4)[: len(commit)]
+
+
+@pytest.fixture
+def origin(tmp_path: Path) -> Origin:
+    return seeded_origin(tmp_path)
+
+
+@pytest.fixture
+def cache(tmp_path: Path) -> Path:
+    return generated_root(tmp_path)
+
+
+def new_release(origin: Origin, tag: str = "release-1", *, annotated: bool = False) -> str:
+    """A commit after the seed that changes the config folder, tagged `tag`; its id."""
+    commit = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "later"}\n'})
+    origin.tag(tag, annotated=annotated)
+    return commit
+
+
+# ---------------------------------------------------------------------------
+# a tag
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+def test_a_tag_resolves_to_its_commit_and_exports_the_config_folder(
+    origin: Origin, cache: Path, annotated: bool
+) -> None:
+    commit = new_release(origin, annotated=annotated)
+
+    resolution = resolve(origin.url, "release-1", cache)
+
+    assert resolution.kind == "tag"
+    assert resolution.ref == "release-1"
+    assert resolution.commit == commit == origin.rev("release-1^{commit}")
+    assert resolution.config_root == cache / "export" / commit
+    assert exported(resolution.config_root) == archived(origin, commit)
+    assert (origin.rev("release-1") != commit) is annotated
+
+
+def test_the_export_keeps_every_byte_and_the_executable_bit(origin: Origin, cache: Path) -> None:
+    commit = new_release(origin)
+
+    root = resolve(origin.url, "release-1", cache).config_root
+
+    files = exported(root)
+    for relative, content in CONFIG_FILES.items():
+        mode = 0o755 if relative in EXECUTABLE else 0o644
+        assert files[relative] == (content, mode)
+    assert set(files) == set(archived(origin, commit))
+
+
+def test_the_cache_holds_a_bare_repository_and_one_export_folder_per_commit(
+    origin: Origin, cache: Path
+) -> None:
+    commit = new_release(origin)
+
+    resolve(origin.url, "release-1", cache)
+
+    assert (cache / "origin.git" / "HEAD").is_file()
+    assert not (cache / "origin.git" / ".git").exists()
+    assert sorted(path.name for path in (cache / "export").iterdir()) == [commit]
+    assert [path.name for path in (cache / "export" / commit).iterdir()] == [CONFIG]
+
+
+def test_a_cache_folder_that_does_not_exist_yet_is_made(origin: Origin, cache: Path) -> None:
+    new_release(origin)
+    nested = cache / "not" / "made" / "yet"
+
+    resolution = resolve(origin.url, "release-1", nested)
+
+    assert resolution.config_root.is_dir()
+    assert nested in resolution.config_root.parents
+
+
+def test_the_checkout_the_command_runs_in_is_never_fetched_into(
+    origin: Origin, cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new_release(origin)
+    refs_before = git(origin.work, "for-each-ref")
+    monkeypatch.chdir(origin.work)
+
+    resolve(origin.url, "release-1", cache)
+
+    assert git(origin.work, "for-each-ref") == refs_before
+    assert not (origin.work / ".git" / "FETCH_HEAD").exists()
+
+
+def test_a_moved_tag_gets_a_new_folder_and_the_old_one_stays(origin: Origin, cache: Path) -> None:
+    first = new_release(origin, "moving")
+    one = resolve(origin.url, "moving", cache)
+    second = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "moved"}\n'})
+    origin.tag("moving", at=second)
+
+    two = resolve(origin.url, "moving", cache)
+
+    assert (one.commit, two.commit) == (first, second)
+    assert one.config_root != two.config_root
+    assert exported(one.config_root) == archived(origin, first)
+    assert exported(two.config_root) == archived(origin, second)
+
+
+def test_a_tag_that_is_not_on_origin_is_refused_with_where_to_look(
+    origin: Origin, cache: Path
+) -> None:
+    message = refusal(lambda: resolve(origin.url, "devcontainer--v9.9.9", cache))
+
+    assert message == not_on_origin("devcontainer--v9.9.9", origin.url)
+
+
+def test_a_name_that_matches_only_part_of_a_ref_is_not_found(origin: Origin, cache: Path) -> None:
+    new_release(origin, "release-10")
+
+    assert refusal(lambda: resolve(origin.url, "release-1", cache)) == not_on_origin(
+        "release-1", origin.url
+    )
+    assert refusal(lambda: resolve(origin.url, "release-*", cache)) == not_on_origin(
+        "release-*", origin.url
+    )
+
+
+# ---------------------------------------------------------------------------
+# a branch and a commit
+# ---------------------------------------------------------------------------
+
+
+def test_a_branch_is_refused_without_dev_and_resolves_to_its_tip_with_it(
+    origin: Origin, cache: Path
+) -> None:
+    tip = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "branch"}\n'})
+    origin.branch("feature/x")
+
+    message = refusal(lambda: resolve(origin.url, "feature/x", cache))
+    resolution = resolve(origin.url, "feature/x", cache, dev=True)
+
+    assert message == (
+        f"ERROR: tool_ref 'feature/x' is a branch on origin, and a branch moves\n{DEV_HINT}"
+    )
+    assert (resolution.kind, resolution.commit) == ("branch", tip)
+    assert exported(resolution.config_root) == archived(origin, tip)
+
+
+def test_a_commit_is_refused_without_dev_before_origin_is_asked(
+    origin: Origin, cache: Path
+) -> None:
+    commit = origin.rev("HEAD")
+    runner = RecordingRunner()
+
+    message = refusal(lambda: resolve(origin.url, commit, cache, runner=runner))
+
+    assert message == (
+        f"ERROR: tool_ref '{commit[:12]}' is a commit, and only a release tag may be pinned "
+        f"without DEV=1\n{DEV_HINT}"
+    )
+    assert runner.calls == []
+
+
+def test_a_commit_that_origin_reaches_resolves_with_dev(origin: Origin, cache: Path) -> None:
+    earlier = origin.rev("HEAD")
+    origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "tip"}\n'})
+    origin.branch("main")
+
+    resolution = resolve(origin.url, earlier, cache, dev=True)
+
+    assert (resolution.kind, resolution.commit, resolution.ref) == ("commit", earlier, earlier)
+    assert exported(resolution.config_root) == archived(origin, earlier)
+
+
+def test_a_commit_that_origin_does_not_hold_is_not_on_origin(origin: Origin, cache: Path) -> None:
+    missing = other_commit(origin.rev("HEAD"))
+
+    message = refusal(lambda: resolve(origin.url, missing, cache, dev=True))
+
+    assert message == commit_not_on_origin(missing, origin.url)
+
+
+def test_a_commit_that_only_a_deleted_branch_reached_is_not_on_origin(
+    origin: Origin, cache: Path
+) -> None:
+    stray = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "stray"}\n'})
+    origin.branch("short-lived", at=stray)
+    resolve(origin.url, stray, cache, dev=True)
+    origin.delete_branch("short-lived")
+
+    message = refusal(lambda: resolve(origin.url, stray, cache, dev=True))
+
+    assert message == commit_not_on_origin(stray, origin.url)
+
+
+def test_a_commit_is_found_through_a_tag_when_no_branch_holds_it(
+    origin: Origin, cache: Path
+) -> None:
+    tagged = new_release(origin)
+
+    resolution = resolve(origin.url, tagged, cache, dev=True)
+
+    assert resolution.commit == tagged
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_a_name_that_is_a_tag_and_a_branch_is_ambiguous(
+    origin: Origin, cache: Path, dev: bool
+) -> None:
+    new_release(origin, "both")
+    origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "branch side"}\n'})
+    origin.branch("both")
+
+    message = refusal(lambda: resolve(origin.url, "both", cache, dev=dev))
+
+    assert message == (
+        "ERROR: tool_ref 'both' is both a tag and a branch on origin, so it names two things\n"
+        "A profile cannot say which one it means. Rename or delete one of them on origin."
+    )
+
+
+# ---------------------------------------------------------------------------
+# the floor
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("annotated_floor", [False, True], ids=["lightweight", "annotated"])
+def test_the_floor_release_and_a_release_after_it_both_pass(
+    tmp_path: Path, cache: Path, annotated_floor: bool
+) -> None:
+    origin = seeded_origin(tmp_path, annotated_floor=annotated_floor)
+    later = new_release(origin)
+
+    at_the_floor = resolve(origin.url, FLOOR, cache)
+    after_it = resolve(origin.url, "release-1", cache)
+
+    assert at_the_floor.commit == origin.rev(f"{FLOOR}^{{commit}}")
+    assert after_it.commit == later
+
+
+def test_a_tag_that_does_not_contain_the_floor_is_older_than_it(
+    origin: Origin, cache: Path
+) -> None:
+    old = origin.commit_orphan({f"{CONFIG}/devcontainer.json": b"{}\n"})
+    origin.tag("devcontainer--v0.9.0", at=old)
+
+    message = refusal(lambda: resolve(origin.url, "devcontainer--v0.9.0", cache))
+
+    assert message == older_than_the_floor("devcontainer--v0.9.0")
+
+
+def test_a_branch_and_a_commit_that_do_not_contain_the_floor_are_older_than_it(
+    origin: Origin, cache: Path
+) -> None:
+    old = origin.commit_orphan({f"{CONFIG}/devcontainer.json": b"{}\n"})
+    origin.branch("ancient", at=old)
+
+    on_a_branch = refusal(lambda: resolve(origin.url, "ancient", cache, dev=True))
+    as_a_commit = refusal(lambda: resolve(origin.url, old, cache, dev=True))
+
+    assert on_a_branch == older_than_the_floor("ancient")
+    assert as_a_commit == older_than_the_floor(old[:12])
+
+
+def test_an_origin_with_no_floor_tag_is_refused_naming_it(tmp_path: Path, cache: Path) -> None:
+    origin = seeded_origin(tmp_path, floor=False)
+    new_release(origin)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+
+    assert message == (
+        f"ERROR: origin has no tag {FLOOR}, so tool_ref cannot be checked against it\n"
+        "Fetch tags into origin or use the origin this repository is released from."
+    )
+
+
+def test_a_ref_that_is_not_on_origin_is_reported_before_the_missing_floor(
+    tmp_path: Path, cache: Path
+) -> None:
+    origin = seeded_origin(tmp_path, floor=False)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+
+    assert message == not_on_origin("release-1", origin.url)
+
+
+def test_a_branch_is_refused_for_dev_before_the_floor_is_looked_for(
+    tmp_path: Path, cache: Path
+) -> None:
+    origin = seeded_origin(tmp_path, floor=False)
+
+    message = refusal(lambda: resolve(origin.url, "main", cache))
+
+    assert "DEV=1" in message
+
+
+# ---------------------------------------------------------------------------
+# what an export refuses
+# ---------------------------------------------------------------------------
+
+
+def test_a_symlink_in_the_config_folder_is_refused_and_nothing_is_kept(
+    origin: Origin, cache: Path
+) -> None:
+    commit = origin.commit_symlink(f"{CONFIG}/link", f"{CONFIG}/devcontainer.json")
+    origin.tag("linked", at=commit)
+
+    message = refusal(lambda: resolve(origin.url, "linked", cache))
+
+    assert message == cannot_export("linked", f"{CONFIG}/link is a symlink")
+    assert not list((cache / "export").glob("*"))
+
+
+def test_a_submodule_in_the_config_folder_is_refused(origin: Origin, cache: Path) -> None:
+    commit = origin.commit_submodule(f"{CONFIG}/vendored")
+    origin.tag("vendored", at=commit)
+
+    message = refusal(lambda: resolve(origin.url, "vendored", cache))
+
+    assert message == cannot_export("vendored", f"{CONFIG}/vendored is a submodule")
+
+
+def test_a_config_entry_that_is_a_file_is_not_a_folder_and_is_refused(
+    origin: Origin, cache: Path
+) -> None:
+    commit = origin.commit(
+        {**{path: None for path in CONFIG_FILES}, CONFIG: b"a file where the folder was\n"}
+    )
+    origin.tag("flat", at=commit)
+
+    message = refusal(lambda: resolve(origin.url, "flat", cache))
+
+    assert message == cannot_export("flat", f"{CONFIG} is not a path inside {CONFIG}/")
+
+
+def test_a_path_that_climbs_out_of_the_config_folder_is_refused(
+    origin: Origin, cache: Path
+) -> None:
+    crafted = origin.commit_with_entry(b"..", parent=origin.rev("HEAD"))
+    origin.publish(crafted, "refs/tags/climbing")
+
+    message = refusal(lambda: resolve(origin.url, "climbing", cache))
+
+    assert message == cannot_export("climbing", f"{CONFIG}/.. is not a path inside {CONFIG}/")
+
+
+def test_a_file_mode_other_than_the_two_git_uses_is_refused(origin: Origin, cache: Path) -> None:
+    crafted = origin.commit_with_entry(b"odd", parent=origin.rev("HEAD"), mode=b"100664")
+    origin.publish(crafted, "refs/tags/odd-mode")
+
+    message = refusal(lambda: resolve(origin.url, "odd-mode", cache))
+
+    assert message == cannot_export(
+        "odd-mode",
+        f"{CONFIG}/odd has the mode 100664, and an export holds 100644 and 100755 only",
+    )
+
+
+def test_a_ref_with_no_config_folder_is_refused(origin: Origin, cache: Path) -> None:
+    commit = origin.commit({path: None for path in CONFIG_FILES})
+    origin.tag("bare", at=commit)
+
+    message = refusal(lambda: resolve(origin.url, "bare", cache))
+
+    assert message == cannot_export("bare", f"it has no {CONFIG} folder", NO_FOLDER_RULE)
+
+
+def test_a_file_name_that_is_not_utf8_is_refused_and_does_not_end_in_a_traceback(
+    origin: Origin, cache: Path
+) -> None:
+    crafted = origin.commit_with_entry(b"\xff\xfe", parent=origin.rev("HEAD"))
+    origin.publish(crafted, "refs/tags/not-utf8")
+
+    message = refusal(lambda: resolve(origin.url, "not-utf8", cache))
+
+    assert message == (
+        "ERROR: git ls-tree printed text that is not valid UTF-8\n"
+        "A ref or a file name uses bytes that are not UTF-8, which this tool does not read."
+    )
+
+
+# ---------------------------------------------------------------------------
+# the cache
+# ---------------------------------------------------------------------------
+
+
+def test_a_partial_folder_left_by_a_crash_is_never_used_and_is_replaced(
+    origin: Origin, cache: Path
+) -> None:
+    commit = new_release(origin)
+    partial = cache / "export" / f".partial-{commit}"
+    (partial / CONFIG).mkdir(parents=True)
+    (partial / CONFIG / "left-by-a-crash.txt").write_text("half an export", encoding="utf-8")
+
+    resolution = resolve(origin.url, "release-1", cache)
+
+    assert exported(resolution.config_root) == archived(origin, commit)
+    assert not partial.exists()
+
+
+def test_an_intact_entry_is_reused_without_fetching_or_exporting_again(
+    origin: Origin, cache: Path
+) -> None:
+    new_release(origin)
+    first = resolve(origin.url, "release-1", cache)
+    stamps = {
+        path: path.stat().st_mtime_ns for path in first.config_root.rglob("*") if path.is_file()
+    }
+    runner = RecordingRunner()
+
+    second = resolve(origin.url, "release-1", cache, runner=runner)
+
+    assert second == first
+    assert "ls-remote" in runner.subcommands()
+    assert "fetch" not in runner.subcommands()
+    assert "unpack-file" not in runner.subcommands()
+    assert {path: path.stat().st_mtime_ns for path in stamps} == stamps
+
+
+def _change(root: Path) -> str:
+    (root / CONFIG / "devcontainer.json").write_bytes(b"changed after the export\n")
+    return f"{CONFIG}/devcontainer.json"
+
+
+def _remove(root: Path) -> str:
+    (root / CONFIG / "Dockerfile").unlink()
+    return f"{CONFIG}/Dockerfile"
+
+
+def _add(root: Path) -> str:
+    (root / CONFIG / "added.sh").write_bytes(b"echo not in the commit\n")
+    return f"{CONFIG}/added.sh"
+
+
+def _make_executable(root: Path) -> str:
+    (root / CONFIG / "data.bin").chmod(0o755)
+    return f"{CONFIG}/data.bin"
+
+
+def _swap_for_a_link(root: Path) -> str:
+    path = root / CONFIG / "bundles" / "aws.json"
+    path.unlink()
+    path.symlink_to(root / CONFIG / "devcontainer.json")
+    return f"{CONFIG}/bundles/aws.json"
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [_change, _remove, _add, _make_executable, _swap_for_a_link],
+    ids=["changed", "removed", "added", "mode", "link"],
+)
+def test_a_cached_entry_that_was_changed_names_the_file_and_the_folder_to_delete(
+    origin: Origin, cache: Path, tamper: Callable[[Path], str]
+) -> None:
+    commit = new_release(origin)
+    root = resolve(origin.url, "release-1", cache).config_root
+    path = tamper(root)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+
+    assert message == changed_export(cache, commit, path)
+
+
+def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Path) -> None:
+    commit = new_release(origin)
+    root = resolve(origin.url, "release-1", cache).config_root
+    shutil.rmtree(root)
+
+    resolution = resolve(origin.url, "release-1", cache)
+
+    assert exported(resolution.config_root) == archived(origin, commit)
+
+
+# ---------------------------------------------------------------------------
+# what is never printed and never passed
+# ---------------------------------------------------------------------------
+
+
+def secret_text() -> str:
+    """A value that no output may hold; made for each run, so no literal credential is written."""
+    return f"s3cr3t{uuid.uuid4().hex}"
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["user:{secret}", "{secret}"],
+    ids=["user and password", "token as the user"],
+)
+def test_the_credentials_in_an_https_origin_are_in_no_message_and_no_argument(
+    cache: Path, template: str
+) -> None:
+    secret = secret_text()
+    userinfo = template.format(secret=secret)
+    port = unused_port()
+    seen: list[tuple[str, int, str]] = []
+
+    def snapshot(argv: Sequence[str]) -> None:
+        """What the credential store file held, and how it was protected, while git ran."""
+        for word in argv:
+            if word.startswith("credential.helper=store "):
+                helper = shlex.split(word.removeprefix("credential.helper="))
+                store = Path(helper[1].removeprefix("--file="))
+                mode = store.stat().st_mode & 0o777
+                seen.append((store.read_text(encoding="utf-8"), mode, str(store)))
+
+    runner = RecordingRunner(before=snapshot)
+    url = f"https://{userinfo}@127.0.0.1:{port}/repo.git"
+    shown = f"https://127.0.0.1:{port}/repo.git"
+
+    message = refusal(lambda: resolve(url, "release-1", cache, runner=runner))
+
+    lines = message.splitlines()
+    assert lines[0].startswith(f"ERROR: cannot read origin ({shown}): ")
+    assert lines[1:] == [ORIGIN_REMEDY]
+    assert secret not in message
+    assert all(secret not in word for word in runner.words())
+    assert seen
+    for content, mode, store in seen:
+        assert content == f"https://{userinfo}@127.0.0.1:{port}\n"
+        assert mode == 0o600
+        assert not Path(store).exists()
+
+
+def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resolves(
+    origin: Origin, cache: Path
+) -> None:
+    secret = secret_text()
+    new_release(origin)
+    runner = RecordingRunner()
+
+    resolution = resolve(
+        f"file://user:{secret}@localhost{origin.bare}", "release-1", cache, runner=runner
+    )
+
+    assert resolution.kind == "tag"
+    assert runner.calls
+    assert all(secret not in word for word in runner.words())
+
+
+@pytest.mark.parametrize(
+    ("text", "git_url", "shown", "store"),
+    [
+        ("{path}", "{path}", "{path}", None),
+        (
+            "git@github.com:owner/repo.git",
+            "git@github.com:owner/repo.git",
+            "git@github.com:owner/repo.git",
+            None,
+        ),
+        (
+            "https://github.com/owner/repo.git",
+            "https://github.com/owner/repo.git",
+            "https://github.com/owner/repo.git",
+            None,
+        ),
+        (
+            "https://user:{secret}@github.com/owner/repo.git",
+            "https://github.com/owner/repo.git",
+            "https://github.com/owner/repo.git",
+            "https://user:{secret}@github.com\n",
+        ),
+        (
+            "http://{secret}@github.com:8080/owner/repo.git",
+            "http://github.com:8080/owner/repo.git",
+            "http://github.com:8080/owner/repo.git",
+            "http://{secret}@github.com:8080\n",
+        ),
+        (
+            "ssh://git@github.com/owner/repo.git",
+            "ssh://git@github.com/owner/repo.git",
+            "ssh://github.com/owner/repo.git",
+            None,
+        ),
+        (
+            "ssh://git:{secret}@github.com/owner/repo.git",
+            "ssh://git@github.com/owner/repo.git",
+            "ssh://github.com/owner/repo.git",
+            None,
+        ),
+        (
+            "ssh://:{secret}@github.com/owner/repo.git",
+            "ssh://github.com/owner/repo.git",
+            "ssh://github.com/owner/repo.git",
+            None,
+        ),
+        ("  /some/path.git\n", "/some/path.git", "/some/path.git", None),
+    ],
+)
+def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_secret(
+    text: str, git_url: str, shown: str, store: str | None
+) -> None:
+    secret = secret_text()
+    fill = {"secret": secret, "path": "/some/path.git"}
+
+    origin = tool_ref_module().parse_origin(text.format(**fill))
+
+    assert origin.url == git_url.format(**fill)
+    assert origin.display == shown.format(**fill)
+    assert origin.credentials == (None if store is None else store.format(**fill))
+    assert secret not in origin.url
+    assert secret not in origin.display
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("", EMPTY_ORIGIN),
+        ("   \n", EMPTY_ORIGIN),
+        (
+            "--upload-pack=touch /tmp/x",
+            "ERROR: the URL of origin is not usable: "
+            "it starts with '-', which git would read as an option",
+        ),
+        ("/one\n/two", "ERROR: the URL of origin is not usable: it holds a control character"),
+    ],
+)
+def test_an_origin_that_is_empty_or_unsafe_is_refused_before_git_runs(
+    cache: Path, text: str, problem: str
+) -> None:
+    runner = RecordingRunner()
+
+    message = refusal(lambda: resolve(text, "release-1", cache, runner=runner))
+
+    assert message == problem
+    assert runner.calls == []
+
+
+# ---------------------------------------------------------------------------
+# failures of origin, of git and of the folder
+# ---------------------------------------------------------------------------
+
+
+def test_an_origin_that_cannot_be_read_says_what_git_said(tmp_path: Path, cache: Path) -> None:
+    missing = tmp_path / "no-such-origin.git"
+
+    message = refusal(lambda: resolve(str(missing), "release-1", cache))
+
+    assert message == (
+        f"ERROR: cannot read origin ({missing}): "
+        f"fatal: '{missing}' does not appear to be a git repository\n{ORIGIN_REMEDY}"
+    )
+
+
+def test_an_empty_ref_is_refused(origin: Origin, cache: Path) -> None:
+    runner = RecordingRunner()
+
+    message = refusal(lambda: resolve(origin.url, "", cache, runner=runner))
+
+    assert message == (
+        "ERROR: tool_ref is empty\n"
+        "A profile that sets no tool_ref builds from this checkout and has nothing to resolve."
+    )
+    assert runner.calls == []
+
+
+@pytest.mark.parametrize("folder", ["", "relative/cache"])
+def test_a_cache_folder_that_is_not_absolute_is_refused(origin: Origin, folder: str) -> None:
+    message = refusal(lambda: resolve(origin.url, "release-1", Path(folder)))
+
+    assert message == (
+        f"ERROR: the tool cache folder '{Path(folder)}' is not an absolute path\n"
+        "Set TOOL_CACHE_DIR to one."
+    )
+
+
+def test_a_cache_folder_that_cannot_be_written_is_refused_naming_it(
+    origin: Origin, cache: Path
+) -> None:
+    new_release(origin)
+    blocked = cache / "a-file"
+    blocked.write_text("in the way", encoding="utf-8")
+
+    message = refusal(lambda: resolve(origin.url, "release-1", blocked))
+
+    assert message.startswith(f"ERROR: cannot write the tool cache ({blocked}): ")
+    assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can write.")
+
+
+def test_git_that_is_not_installed_is_a_named_failure(
+    origin: Origin, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nowhere = generated_root(tmp_path)
+    monkeypatch.setenv("PATH", str(nowhere))
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache))
+
+    assert message == "ERROR: git is not installed or not on PATH"
+
+
+def test_a_git_command_that_fails_after_its_objects_were_found_is_reported_by_name(
+    origin: Origin, cache: Path
+) -> None:
+    """A stand-in answers `merge-base` with a failure, since both commits are known to be here.
+
+    Git cannot be made to fail a check of ancestry between two commits it holds, so the runner
+    stands in for that one command and passes every other to git.
+    """
+    new_release(origin)
+
+    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        if subcommand(argv) == "merge-base":
+            return subprocess.CompletedProcess(
+                list(argv), 128, "", "fatal: the object database is damaged\nsecond line"
+            )
+        return subprocess_runner(argv, stdin)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+
+    assert message == "ERROR: git merge-base failed: fatal: the object database is damaged"
+
+
+def test_a_failed_fetch_is_reported_as_an_unreadable_origin(origin: Origin, cache: Path) -> None:
+    """A stand-in fails the `fetch`, which a bare repository on disk never refuses to serve."""
+    new_release(origin)
+
+    def runner(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        if subcommand(argv) == "fetch":
+            return subprocess.CompletedProcess(list(argv), 128, "", "fatal: early EOF\nmore")
+        return subprocess_runner(argv, stdin)
+
+    message = refusal(lambda: resolve(origin.url, "release-1", cache, runner=runner))
+
+    assert message == f"ERROR: cannot read origin ({origin.url}): fatal: early EOF\n{ORIGIN_REMEDY}"
+
+
+# ---------------------------------------------------------------------------
+# an origin that uses the other object format
+# ---------------------------------------------------------------------------
+
+
+def test_an_origin_that_hashes_with_sha256_resolves_and_exports(
+    tmp_path: Path, cache: Path
+) -> None:
+    origin = seeded_origin(tmp_path, object_format="sha256")
+    commit = new_release(origin)
+
+    resolution = resolve(origin.url, "release-1", cache)
+
+    assert len(resolution.commit) == 64
+    assert resolution.commit == commit
+    assert exported(resolution.config_root) == archived(origin, commit)
+    assert git(cache / "origin.git", "rev-parse", "--show-object-format") == "sha256"
+
+
+def test_a_sha256_commit_is_found_with_dev(tmp_path: Path, cache: Path) -> None:
+    origin = seeded_origin(tmp_path, object_format="sha256")
+    commit = origin.rev("HEAD")
+
+    resolution = resolve(origin.url, commit, cache, dev=True)
+
+    assert (resolution.kind, resolution.commit) == ("commit", commit)
+
+
+# ---------------------------------------------------------------------------
+# what is printed
+# ---------------------------------------------------------------------------
+
+
+def test_the_resolution_prints_four_key_value_lines_in_a_fixed_order(
+    origin: Origin, cache: Path
+) -> None:
+    commit = new_release(origin)
+
+    resolution = resolve(origin.url, "release-1", cache)
+    text = tool_ref_module().render(resolution)
+
+    assert text == (
+        "TOOL_REF=release-1\n"
+        "TOOL_KIND=tag\n"
+        f"TOOL_COMMIT={commit}\n"
+        f"TOOL_CONFIG_ROOT={cache / 'export' / commit}\n"
+    )
+
+
+def test_the_floor_is_the_release_the_validator_names() -> None:
+    assert tool_ref_module().FLOOR == FLOOR
+
+
+# ---------------------------------------------------------------------------
+# the setting
+# ---------------------------------------------------------------------------
+
+_CONFIG_ENV = Path(__file__).resolve().parents[1] / ".devcontainer" / "remote-docker" / "config.env"
+
+
+def sourced_cache_dir(home: Path, environment: Mapping[str, str]) -> str:
+    """What `TOOL_CACHE_DIR` is once `config.env` has been sourced, as a script of the repo does."""
+    done = subprocess.run(
+        ["bash", "-c", '. "$1" && printf %s "$TOOL_CACHE_DIR"', "bash", str(_CONFIG_ENV)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=command_timeout(),
+        env={"PATH": os.environ["PATH"], "HOME": str(home), **environment},
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_config_env_puts_the_cache_under_home_unless_the_variable_is_set(tmp_path: Path) -> None:
+    home = generated_root(tmp_path)
+    elsewhere = str(generated_root(tmp_path))
+
+    default = sourced_cache_dir(home, {})
+    chosen = sourced_cache_dir(home, {"TOOL_CACHE_DIR": elsewhere})
+
+    assert Path(default).is_absolute()
+    assert Path(default).parent == home
+    assert chosen == elsewhere
+
+
+def test_the_cache_setting_and_its_rule_are_documented_once() -> None:
+    root = Path(__file__).resolve().parents[1]
+    mentions = [
+        path.relative_to(root).as_posix()
+        for path in sorted((root / "docs").glob("*.md"))
+        if "TOOL_CACHE_DIR" in path.read_text(encoding="utf-8")
+    ]
+
+    assert mentions == ["docs/environment-files.md"]

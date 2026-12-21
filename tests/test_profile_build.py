@@ -812,6 +812,80 @@ def test_a_checkout_on_a_detached_head_is_seeded_and_the_clone_is_detached_there
     assert "HEAD is detached and holds 1 commit(s)" in guarded.stdout, guarded.stdout
 
 
+def _as_actions_checkout_leaves_it(tmp_path: Path, build: Build, *, head_branch: bool) -> None:
+    """Replace the build's checkout with what `actions/checkout@v4` leaves on a runner.
+
+    It is a clone with one commit, made by a `fetch --depth=1` from an origin that holds the
+    commit on a branch. With `head_branch` it is the branch of the pull request, checked out
+    as `-B <branch> refs/remotes/origin/<branch>`, which tracks its counterpart on origin. Without
+    it, it is the merge commit of the pull request: fetched into `refs/remotes/pull/1/merge` and
+    checked out detached, a ref the seed does not carry. The untracked `shell.env` is there too.
+    """
+    branch = git(build.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    origin = tmp_path / "origin.git"
+    subprocess.run(
+        ["git", "init", "-q", "--bare", str(origin)],
+        check=True,
+        capture_output=True,
+        timeout=command_timeout(),
+    )
+    git(build.root, "push", "-q", str(origin), f"HEAD:refs/heads/{branch}")
+    git(build.root, "push", "-q", str(origin), "HEAD:refs/pull/1/merge")
+    runner = tmp_path / "runner"
+    subprocess.run(
+        ["git", "init", "-q", str(runner)],
+        check=True,
+        capture_output=True,
+        timeout=command_timeout(),
+    )
+    git(runner, "remote", "add", "origin", origin.as_uri())
+    if head_branch:
+        git(runner, "fetch", "-q", "--no-tags", "--depth=1", "origin", _branch_refspec(branch))
+        git(runner, "checkout", "-q", "--force", "-B", branch, f"refs/remotes/origin/{branch}")
+    else:
+        git(runner, "fetch", "-q", "--no-tags", "--depth=1", "origin", _merge_refspec())
+        git(runner, "checkout", "-q", "--force", "refs/remotes/pull/1/merge")
+    assert git(runner, "rev-parse", "--is-shallow-repository").strip() == "true"
+    (runner / "shell.env").write_text(SHELL_ENV, encoding="utf-8")
+    build.root = runner
+
+
+def _branch_refspec(branch: str) -> str:
+    return f"+refs/heads/{branch}*:refs/remotes/origin/{branch}*"
+
+
+def _merge_refspec() -> str:
+    return "+refs/pull/1/merge:refs/remotes/pull/1/merge"
+
+
+@pytest.mark.parametrize(
+    ("head_branch", "guard_exit", "finding"),
+    [
+        (True, 0, None),
+        (False, 1, "HEAD is detached and holds 1 commit(s) that no branch or remote ref contains"),
+    ],
+    ids=["the head branch of the pull request", "the detached merge commit"],
+)
+def test_the_clone_of_what_a_runner_checks_out_is_clean_for_a_branch_and_unpushed_when_detached(
+    tmp_path: Path, head_branch: bool, guard_exit: int, finding: str | None
+) -> None:
+    """`make check` runs the guard over the clone the seed made. The default checkout of a pull
+    request is a merge commit on no branch that no remote ref of the clone holds, so the guard
+    calls it unpushed work and exits 1; the head branch, with its upstream on origin, is pushed."""
+    build = Build(tmp_path)
+    _as_actions_checkout_leaves_it(tmp_path, build, head_branch=head_branch)
+
+    cloned, _ = _seeded_clone(tmp_path, build)
+
+    guarded = _guard_over(cloned)
+    assert guarded.returncode == guard_exit, guarded.stdout + guarded.stderr
+    if finding is None:
+        branch = git(cloned, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        assert _upstream_of(cloned, branch) == f"origin/{branch}", git(cloned, "branch", "-vv")
+    else:
+        assert finding in guarded.stdout, guarded.stdout
+
+
 def test_a_pushed_branch_with_a_slash_in_its_name_keeps_its_upstream(tmp_path: Path) -> None:
     """The upstream is the whole name after `refs/heads/`, slash included."""
     build = Build(tmp_path)

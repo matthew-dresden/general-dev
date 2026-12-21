@@ -306,6 +306,8 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
     "lists, read from the bundles folder of CONFIG_DIR, in place of the base's "
     "own, installs the pipx tools of the bundles through the Python feature, "
     "merges the extensions and the settings of the bundles into the base's, "
+    "passes the bundles to the image build as the argument GD_BUNDLES, which "
+    "gates the Dockerfile steps of the bundles no feature installs, "
     "and records the bundles and the tool_ref in the container's "
     "environment. The settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
     "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "

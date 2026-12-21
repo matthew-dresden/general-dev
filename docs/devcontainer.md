@@ -69,6 +69,22 @@ a container on this machine's engine or on a remote instance's.
   - The third layer installs the Google Cloud SDK, `gcloud`, from Google's own
     apt repository, after checking the pinned fingerprint of its signing key; a
     mismatch fails the build.
+  - The second and third layers install the tools of the `aws` and the `gcp`
+    bundle, which no feature installs, so each runs only for its bundle. The
+    Dockerfile declares `ARG GD_BUNDLES=""`, the empty default meaning a build
+    given no bundles installs neither tool, and the override passes the bundles
+    of the profile as `build.args.GD_BUNDLES`, comma separated. Each layer
+    begins, right after `set -euo pipefail`, with a one-line gate that exits
+    successfully unless that list names its bundle as a whole word, so `aws` does
+    not select a layer for `awsx`. The signature and fingerprint checks that
+    follow the gate are unchanged.
+  - `devcontainer_config.dockerfile_steps` reads the Dockerfile on every build
+    of a config folder that has bundles. It refuses a layer that uses the
+    argument in any other way, a layer that names a word that is not a bundle,
+    an argument that is not declared once with that default before the first
+    layer it gates, and a Dockerfile with no layer for a bundle of the profile
+    that claims one. The refusal names the Dockerfile and comes before anything
+    is made, because a layer that always runs, or never does, says nothing.
 - Features: the file holds the core, the features every container has: Python
   3.14, Node 25, common-utils, github-cli, docker-in-docker, claude-code, uv and
   apt-packages (`jq` is in its list). The core's Python feature installs no tool
@@ -118,10 +134,12 @@ a container on this machine's engine or on a remote instance's.
     build adds](profiles.md#cross-field-rules), one for such a config and one
     for an EC2 engine, are in the profile reference.
   - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
-    plugin, are in every container, whatever the bundles are.
+    plugin, are in a container only when its profile lists the bundle that owns
+    them. A config built from a release before bundles runs both layers, as that
+    release always did.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
-  layer rather than by a devcontainer Feature: no registry Feature for it
-  exists.
+  layer, for the `aws` bundle, rather than by a devcontainer Feature: no
+  registry Feature for it exists.
   - The spec originally named
     `ghcr.io/devcontainers-extra/features/aws-ssm-session-manager-plugin:1` as
     the mechanism, but that Feature has never existed in any registry, and the

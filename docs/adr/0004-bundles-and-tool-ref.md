@@ -30,6 +30,16 @@ name and carry no value.
   their canonical order and the commands each puts on the path are written once,
   in `gd_kit.profile.bundles` ([gd-kit](../gd-kit.md)), and what each bundle
   holds is in [the profile reference](../profiles.md#bundles).
+- A tool no feature installs is installed by a step the build gates. The AWS
+  session manager plugin and the Google Cloud CLI have no registry feature, so
+  steps of the Dockerfile install them. The override passes the bundles of the
+  profile to the image build as the argument `GD_BUNDLES`, and each step begins
+  with a gate that skips it unless the argument names its bundle. The argument
+  defaults to empty, so a build given no bundles installs neither tool. A
+  Dockerfile that gates its steps in any other way, or has no step for a bundle
+  that claims one, is refused before the build starts, since a step that always
+  runs or never does would say nothing
+  ([the layers](../devcontainer.md#definition)).
 - The default and the legacy layout. A profile that leaves `bundles` out gets
   the bundles release `devcontainer--v1.0.0` installed in every container, with
   the same options, so a profile written before bundles asks for what it always
@@ -149,8 +159,11 @@ name and carry no value.
   the tag of its registry entry, and each npm package by version. The
   `nanolayer` tool those features use and the transitive dependencies of the npm
   packages are not pinned, as the apt-packages feature of release 1.0.0 was not.
-- The tools the Dockerfile installs, `gcloud` and the AWS session manager
-  plugin, are in every container whatever its bundles are.
+- A release from before the gate holds a Dockerfile whose steps always run. The
+  override refuses it for a profile that lists `aws` or `gcp`, naming the
+  Dockerfile and the bundle, so a `tool_ref` older than the gate cannot be built
+  with those two bundles, and a config from before bundles, which has no gated
+  step, is built as it always was.
 - `ci-pinned` ties a required check to the frozen content of release 1.0.0,
   whose Dockerfile downloads the session manager plugin from a path that moves
   and whose features are major tags and `latest`. A release cannot be patched, so

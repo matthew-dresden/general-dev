@@ -27,7 +27,11 @@ for one profile knows:
   ids. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its store and the
   opencode wrappers run the AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
-  file and not from the folder the paths in the base are relative to;
+  file and not from the folder the paths in the base are relative to. The bundles of the profile
+  are also passed to the image build as the build argument `GD_BUNDLES`, which gates the steps of
+  the Dockerfile that install the tools of the bundles no feature installs (`dockerfile_steps`),
+  so a bundle left out has none of its tools, and a Dockerfile that does not gate them as it must
+  is refused;
 - `updateRemoteUserUID` is false, so the container user keeps the uid its image gives it on every
   host. The build hands the workspace and the Claude volume to that uid, and they are named volumes
   and not binds of the host's files; the Dev Containers CLI on a Linux host would otherwise change
@@ -60,7 +64,7 @@ from gd_kit.profile.bundles import (
     TOOL_REF_ENV,
 )
 
-from devcontainer_config import bundle_merge, containers, repo
+from devcontainer_config import bundle_merge, containers, dockerfile_steps, repo
 from devcontainer_config import bundles as bundle_files
 
 JsonObject = dict[str, object]
@@ -559,14 +563,62 @@ def build_override(
             "target": repo.CLAUDE_STATE_DIR,
         },
     ]
-    build = _object_of(configuration, "build")
-    if build.get("dockerfile"):
-        build["dockerfile"] = f"{config_dir}/{build['dockerfile']}"
-        build["context"] = (
-            f"{config_dir}/{build['context']}" if build.get("context") else config_dir
-        )
+    build = _build_of(configuration, config_dir=config_dir, bundles=bundles)
+    if build is not None:
         override["build"] = build
     return override
+
+
+def _build_of(
+    configuration: Mapping[str, object], *, config_dir: str, bundles: Sequence[str]
+) -> JsonObject | None:
+    """The `build` of the container with its Dockerfile and context made absolute, or None when
+    the base builds no Dockerfile and so has nothing to change.
+
+    A config folder that has bundles gates the steps of its Dockerfile by bundle, so its build is
+    given the bundles of the profile as the build argument `GD_BUNDLES`, which the Dev Containers
+    CLI hands to the image build, and the Dockerfile is checked to gate its steps as it must and to
+    hold one for each bundle that claims a step (`dockerfile_steps`). The arguments the base holds
+    are kept. A folder from before bundles has no gated step, so it is given no argument.
+
+    Raises:
+        OverrideConfigError: `build` or its `args` is not an object, the Dockerfile cannot be used
+            for the bundles, or a bundle that claims a step has no Dockerfile to hold it in.
+    """
+    build = _object_of(configuration, "build")
+    dockerfile = build.get("dockerfile")
+    gated = bundle_files.folder_of(Path(config_dir)) is not None
+    if gated:
+        _require_the_steps(config_dir, dockerfile, bundles)
+    if not dockerfile:
+        return None
+    if gated:
+        build["args"] = {
+            **_object_of(build, "args", "build.args"),
+            dockerfile_steps.BUILD_ARG: ",".join(bundles),
+        }
+    build["dockerfile"] = f"{config_dir}/{dockerfile}"
+    build["context"] = f"{config_dir}/{build['context']}" if build.get("context") else config_dir
+    return build
+
+
+def _require_the_steps(config_dir: str, dockerfile: object, bundles: Sequence[str]) -> None:
+    """The Dockerfile of a config folder that has bundles gates its steps, and holds one for each
+    bundle of `bundles` that claims a step; a build with no Dockerfile holds none, so it is
+    refused for such a bundle."""
+    try:
+        if dockerfile:
+            dockerfile_steps.require_steps(Path(config_dir) / str(dockerfile), bundles)
+            return
+    except dockerfile_steps.DockerfileError as error:
+        raise OverrideConfigError(f"ERROR: {error}") from error
+    needing = dockerfile_steps.claimed(bundles)
+    if needing:
+        raise OverrideConfigError(
+            f"ERROR: the bundles {', '.join(needing)} install a tool in a step of the "
+            f"Dockerfile, and the configuration in {config_dir} builds no Dockerfile\n"
+            "Build from the Dockerfile of the config, or take those bundles out of the profile."
+        )
 
 
 def _label_arguments(*labels: tuple[str, str]) -> list[str]:

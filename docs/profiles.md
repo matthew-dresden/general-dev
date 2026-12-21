@@ -271,6 +271,10 @@ The core holds the Python and Node runtimes, and the `python` and `node` bundles
 hold the tools around them, so listing either name asks for the bundle and is
 never refused as a core name.
 
+What a bundle file holds, and how a build merges its tools, extensions and
+settings into the core, is in [the container
+definition](devcontainer.md#definition).
+
 A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
 the four bundles that release `devcontainer--v1.0.0` installed in every
 container, so a profile written before bundles existed asks for what it always

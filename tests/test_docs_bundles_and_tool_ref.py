@@ -47,14 +47,22 @@ _RUNBOOK = "docs/environment-setup.md"
 _ADR_DIRECTORY = "docs/adr"
 _ADR = f"{_ADR_DIRECTORY}/0004-bundles-and-tool-ref.md"
 _PROFILE_ADR = f"{_ADR_DIRECTORY}/0003-profiles.md"
+_REMOVAL_ADR = f"{_ADR_DIRECTORY}/0005-remove-opencode.md"
 _SKILLS = ".agents/skills"
 _LOCAL = f"{_SKILLS}/gd-container-local/SKILL.md"
 _LIFECYCLE = f"{_SKILLS}/gd-container-lifecycle/SKILL.md"
 _REMOTE = f"{_SKILLS}/gd-container-remote/SKILL.md"
 _HELP = f"{_SKILLS}/gd-help/SKILL.md"
 _HELP_SNAPSHOT = "tests/data/make-help.txt"
+_CODE = ".claude/plugins/devcontainer/scripts/devcontainer_config"
 
 _ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
+
+# The release that records bundles and removes the second agent, which the documents name where
+# they say what a release before it did. It is written once here, so a sentence that names another
+# number fails against it, and renumbering the release moves one line of this file and shows every
+# sentence to reword.
+_RELEASE = "2.0.0"
 
 
 def _text(relative: str) -> str:
@@ -71,6 +79,18 @@ def _block_that(relative: str, *needles: str) -> str:
     """The one block of the document that holds every needle."""
     found = [block for block in blocks(_text(relative)) if all(n in block for n in needles)]
     assert len(found) == 1, f"{relative} has {len(found)} blocks that hold {needles}"
+    return found[0]
+
+
+def _sentences_that_hold(text: str, anchor: str) -> list[str]:
+    """Each sentence of `text`, read with its line breaks collapsed, that holds `anchor`."""
+    return [s for s in re.split(r"(?<=[.!?])\s+", collapse(text)) if anchor in s]
+
+
+def _sentence_that_holds(relative: str, anchor: str) -> str:
+    """The one sentence of the file that holds `anchor`."""
+    found = _sentences_that_hold(_text(relative), anchor)
+    assert len(found) == 1, f"{relative} has {len(found)} sentences that hold {anchor!r}"
     return found[0]
 
 
@@ -160,7 +180,7 @@ def test_the_readme_leaves_what_a_bundle_holds_to_the_profile_reference() -> Non
 # ---------------------------------------------------------------------------
 
 
-_UPGRADE = "## Upgrading from a release before 2.0.0"
+_UPGRADE = f"## Upgrading from a release before {_RELEASE}"
 _NOT_RECORDED = "### A container built before bundles were recorded"
 
 
@@ -213,6 +233,135 @@ def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> N
         linked
     ), "no document links either part of the upgrade note"
     assert linked <= anchors, f"the runbook has no heading for {sorted(linked - anchors)}"
+
+
+def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_each_home() -> None:
+    """Three things break an upgrade that nobody was told of, and each is said where it is held."""
+    note = _section(_RUNBOOK, _UPGRADE)
+    asks = [b for b in blocks(note.split("\n### ", 1)[0]) if b.startswith("- ")]
+    record = f"adr/{Path(_REMOVAL_ADR).name}"
+
+    assert len(asks) == 3, f"the note opens with {len(asks)} things it asks, not three"
+    removed_section, old_link, fewer_tools = asks
+    assert f"({record}#consequences)" in removed_section
+    assert "pin of gd-kit" in removed_section, "the pin moves in the same change as the edit"
+    assert f"({record}#decision)" in old_link
+    assert "by hand" in old_link
+    assert "(profiles.md#bundles)" in fewer_tools
+    anchors = _anchors(_REMOVAL_ADR)
+    assert {"consequences", "decision"} <= anchors, "the record has no heading to link to"
+    restated = [
+        command
+        for commands in kit.BUNDLE_COMMANDS.values()
+        for command in commands
+        if f"`{command}`" in "\n".join(asks)
+    ]
+    assert restated == [], f"the note names {restated}, which the profile reference holds"
+
+
+# Each sentence that says which release a fact is about, by the file and a phrase of the sentence
+# that is not the number. The phrase finds the sentence and the number is `_RELEASE`, so a sentence
+# changed to another release, or one that is moved out from under its phrase, fails here. A phrase
+# is words and not a line number, so a document that is reflowed around it keeps passing. The
+# heading of the upgrade note is pinned by `_UPGRADE`.
+_SENTENCES_THAT_NAME_THE_RELEASE = [
+    (_README, "need one rebuild"),
+    (_PROFILES, "a `tool_ref` older than release"),
+    (_PROFILES, "both mean no ref"),
+    (_PROFILES, "Not recorded: the variable is not there"),
+    (_RUNBOOK, "is a breaking change, and an upgrade asks"),
+    (_RUNBOOK, "pin of gd-kit"),
+    (_RUNBOOK, "records no bundles and no `tool_ref`"),
+    (_RUNBOOK, "or a later one sets in every container"),
+    (_CONTAINER_PAGE, "has neither variable"),
+    (_ADR, "(1.0.0 and 1.0.1), records no bundles"),
+    (_REMOVAL_ADR, "every container held two coding agents"),
+    (_REMOVAL_ADR, "This is a breaking change, released as"),
+    (_LIFECYCLE, "records no bundles and prints"),
+    (f"{_SKILLS}/gd-profile-apply/SKILL.md", "A container that records no bundles"),
+    (f"{_SKILLS}/gd-profile-create/SKILL.md", "which is one of any release"),
+    (f"{_SKILLS}/gd-profile-doctor/SKILL.md", "A container that records no bundles"),
+    (f"{_SKILLS}/gd-profile-doctor/SKILL.md", "or a line such as `FAIL no bundle azure"),
+    (f"{_CODE}/profile_state.py", "which the state holds as None"),
+    (f"{_CODE}/profile_verify.py", "is told the same, since only a rebuild records them"),
+]
+
+
+@pytest.mark.parametrize(
+    ("relative", "anchor"),
+    _SENTENCES_THAT_NAME_THE_RELEASE,
+    ids=[f"{relative}: {anchor}" for relative, anchor in _SENTENCES_THAT_NAME_THE_RELEASE],
+)
+def test_each_sentence_that_names_the_release_names_the_one_release(
+    relative: str, anchor: str
+) -> None:
+    sentence = _sentence_that_holds(relative, anchor)
+
+    assert _RELEASE in sentence, f"{relative} says {sentence!r}, which does not name {_RELEASE}"
+
+
+def test_the_sentence_finder_tells_a_sentence_of_this_release_from_one_of_another() -> None:
+    right = (
+        f"One. A container built before bundles, by any release before {_RELEASE}, has none. End."
+    )
+    wrong = right.replace(_RELEASE, "9.9.9")
+
+    (found,) = _sentences_that_hold(right, "A container built before bundles")
+    (other,) = _sentences_that_hold(wrong, "A container built before bundles")
+
+    assert _RELEASE in found and _RELEASE not in other
+    assert _sentences_that_hold(right, "no such phrase") == []
+
+
+# ---------------------------------------------------------------------------
+# docs/profiles.md: what the default leaves out of what release 1.0.x installed
+# ---------------------------------------------------------------------------
+
+_RELEASE_1_FEATURES = "tests/data/devcontainer-v1.0.0-features.json"
+_BUNDLE_FILES = ".devcontainer/bundles"
+
+
+def _release_1_options(feature: str) -> dict[str, object]:
+    """The options release 1.0.0 gave the feature `feature`, named without its tag."""
+    golden: object = json.loads(_text(_RELEASE_1_FEATURES))
+    assert isinstance(golden, dict)
+    found = [value for key, value in golden.items() if key.rpartition(":")[0] == feature]
+    assert len(found) == 1, f"release 1.0.0 holds {len(found)} features named {feature}"
+    assert isinstance(found[0], dict)
+    return found[0]
+
+
+def _bundled_pipx_tools() -> set[str]:
+    tools: set[str] = set()
+    for path in sorted((_ROOT / _BUNDLE_FILES).glob("*.json")):
+        pipx = json.loads(path.read_text(encoding="utf-8")).get("pipx", [])
+        tools.update(str(tool) for tool in pipx)
+    return tools
+
+
+def test_the_profile_reference_says_what_the_default_does_not_carry_over() -> None:
+    """The default is the four bundles of release 1.0.0, which is not all that release installed.
+
+    The tools and the versions are read from the golden of that release, and from the bundle files
+    for the bundles they went to, so a tool that moves, or a bundle that gains one, fails here."""
+    flat = collapse(_section(_PROFILES, "### `bundles`"))
+    python = _release_1_options("ghcr.io/devcontainers/features/python")
+    node = _release_1_options("ghcr.io/devcontainers/features/node")
+    installed = str(python["toolsToInstall"]).split(",")
+    bundled = _bundled_pipx_tools()
+    replaced = [tool for tool in installed if tool not in bundled]
+    carried = [tool for tool in installed if tool in bundled]
+
+    assert kit.BUNDLE_COMMANDS["gcp"] == ("gcloud",), "the carried tool is the one the bundle holds"
+    assert "That release and 1.0.1 installed more in every container: `gcloud`" in flat
+    assert "`gcloud` is the `gcp` bundle's now" in flat
+    for tool in installed:
+        assert f"`{tool}`" in flat, f"the reference does not name {tool}, which release 1.0.0 held"
+    assert "ruff" in bundled and "adds `ruff`, which replaces" in flat
+    after = flat.split("which replaces", 1)[1].split(". ", 1)[0]
+    assert all(f"`{tool}`" in after for tool in replaced), f"{replaced} are in no bundle now"
+    assert not any(f"`{tool}`" in after for tool in carried), f"{carried} are in a bundle"
+    assert f"Python {python['version']}" in flat and f"Node {node['version']}" in flat
 
 
 # ---------------------------------------------------------------------------
@@ -358,11 +507,23 @@ def test_the_container_page_holds_the_refusals_the_cache_page_does_not() -> None
     assert "says what the resolver checks" not in flat, "the cache page says where, not what"
 
 
-def test_the_profile_reference_says_every_kind_of_ref_is_detached_at_the_resolved_commit() -> None:
+def test_the_container_page_says_how_every_kind_of_ref_is_cloned_and_detached() -> None:
+    """How the seed clones a pinned ref is said once, where a pinned build is, and the profile
+    reference links it."""
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "A tag or a branch is cloned with `git clone --branch <ref>`" in flat
+    assert "a commit is cloned by no name" in flat
+    assert "Each is then detached at the commit the resolver found" in flat
+
+
+def test_the_profile_reference_says_the_clone_is_detached_and_links_how_it_is_made() -> None:
     flat = collapse(_section(_PROFILES, "### `tool_ref`"))
 
-    assert "detaches the clone at the commit the resolver found" in flat
-    assert "whether the ref is a tag, a branch or a commit" in flat
+    assert "is a clone with `HEAD` detached and never on a branch" in flat, (
+        "the guard's reading of the clone needs that said where the guard's consequence is"
+    )
+    assert "(devcontainer.md#a-pinned-tool_ref) says how a build clones it" in flat
 
 
 def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:
@@ -390,7 +551,15 @@ _ONE_HOME = {
         {_PROFILES},
     ),
     "what a profile that leaves the bundles out does not get": (
-        "no Python tool, no TypeScript and no ESLint",
+        "none of the tools of the `python` bundle, no TypeScript and no ESLint",
+        {_PROFILES},
+    ),
+    "what the default does not carry over from release 1.0.x": (
+        "adds `ruff`, which replaces",
+        {_PROFILES},
+    ),
+    "what release 1.0.x built on": (
+        "built on Ubuntu 24.04 with Python 3.14 and Node 25",
         {_PROFILES},
     ),
     "what a plain devcontainer up installs": (
@@ -642,6 +811,86 @@ def test_the_container_page_says_the_node_bundle_is_at_latest_and_pins_nothing()
 
     assert "pinned to an exact release" not in flat, "no feature is pinned to a release"
     assert "each feature and each npm package at `latest` ([Versions](#versions))" in flat
+
+
+def test_the_versions_section_says_feature_tools_are_not_checked_against_a_signature() -> None:
+    """The two Dockerfile steps check a signature against a key they pin, and a feature's tools are
+    installed by the feature, so this repository's code checks none of them."""
+    versions = _section(_CONTAINER_PAGE, "## Versions").split("\n### ", 1)[0]
+    dockerfile = (_ROOT / ".devcontainer/Dockerfile").read_text(encoding="utf-8")
+    found = _sentences_that_hold(versions, "not checked against a signature")
+    assert len(found) == 1, f"the section has {len(found)} sentences that say it"
+    sentence = found[0]
+
+    for tool in ("gws", "eslint", "typescript"):
+        assert f"`{tool}`" in sentence, f"the sentence does not name {tool}"
+        assert tool not in dockerfile.lower(), f"a step of the Dockerfile installs {tool}"
+    assert "by this repository's code" in sentence
+    assert "gpg --batch --verify" in dockerfile and "signed-by=" in dockerfile
+    assert "the two Dockerfile steps above" in sentence, "it says which two steps check one"
+
+
+# How the build refuses a TOOL_RESOLVE_TIMEOUT: the one pattern a value has to match.
+_TIMEOUT_PATTERN = re.compile(r'"\$\{TOOL_RESOLVE_TIMEOUT:-\}" =~ (\S+) \]\]')
+
+
+def test_the_container_page_lists_only_values_of_the_resolve_timeout_the_script_refuses() -> None:
+    script = (_ROOT / ".devcontainer/remote-docker/container.sh").read_text(encoding="utf-8")
+    (pattern,) = _TIMEOUT_PATTERN.findall(script)
+    item = collapse(
+        _item_starting(_CONTAINER_PAGE, "- `TOOL_RESOLVE_TIMEOUT`", "### A pinned `tool_ref`")
+    )
+    (refused,) = re.findall(r"any other value \(([^)]*)\)", item)
+    values = re.findall(r"`([^`]+)`", refused)
+
+    assert "no leading zero" in item, "the script refuses a number that starts with a zero"
+    assert "010" in values and len(values) >= 3
+    assert all(re.fullmatch(pattern[1:-1], value) is None for value in values), values
+    assert re.fullmatch(pattern[1:-1], "120"), "and the default is one it accepts"
+
+
+def test_the_container_page_gives_each_meaning_of_none_by_option() -> None:
+    """`none` means two things: npm is left as Node ships it, and minikube is not installed."""
+    flat = _flat(_CONTAINER_PAGE)
+    k8s = json.loads(_text(f"{_BUNDLE_FILES}/k8s.json"))["features"]
+    (options,) = [value for key, value in k8s.items() if "kubectl-helm-minikube" in key]
+
+    assert options["minikube"] == "none"
+    assert "`none` marks an option that adds nothing: for `npmVersion` it leaves npm as" in flat
+    assert "and for `minikube` it skips minikube" in flat
+
+
+def test_the_feature_contents_golden_records_only_extensions_that_a_source_excludes() -> None:
+    """The golden says which extensions a feature adds only where a source excludes one, so the
+    sentence that describes it says that and not that it records every extension a feature adds."""
+    recorded = {
+        extension
+        for extensions in json.loads(_text("tests/data/feature-contents.json"))[
+            "extensions"
+        ].values()
+        for extension in extensions
+    }
+    excluded: set[str] = set()
+    sources = [".devcontainer/devcontainer.json"] + [
+        path.relative_to(_ROOT).as_posix()
+        for path in sorted((_ROOT / _BUNDLE_FILES).glob("*.json"))
+    ]
+    for source in sources:
+        vscode = json.loads(_text(source)).get("customizations", {}).get("vscode", {})
+        excluded.update(e.removeprefix("-") for e in vscode.get("extensions", []) if e[:1] == "-")
+
+    assert recorded <= excluded, f"{sorted(recorded - excluded)} are not excluded by any source"
+    assert "the extensions it adds that a source excludes" in _flat(_CONTAINER_PAGE)
+
+
+def test_the_record_says_what_a_config_from_before_bundles_builds_and_what_it_refuses() -> None:
+    flat = collapse(_section(_ADR, "## Consequences"))
+
+    assert "A config from before bundles, which is that of release 1.0.0 or 1.0.1" in flat
+    assert "has no bundle files and no gated step" in flat
+    assert "(../profiles.md#bundles)" in flat, "what those releases installed is said there"
+    assert "refuses every other selection, `aws` alone, `gcp` alone and `[]` included" in flat
+    assert "No release is such a config" in flat, "a bundles folder with an ungated Dockerfile"
 
 
 def test_the_profile_reference_names_the_two_tools_of_the_node_bundle_and_no_third() -> None:

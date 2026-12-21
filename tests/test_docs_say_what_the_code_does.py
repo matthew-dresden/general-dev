@@ -96,6 +96,15 @@ EMPTY_ITEM_ELSEWHERE_WHY = (
 PUSH_WRITES_WHEN = (
     "the third step of a push only resolves values, and the first write is the fourth"
 )
+DEFAULT_WHY = (
+    "releases 1.0.0 and 1.0.1 installed gcloud and eleven Python tools in every container, and the "
+    "default bundles do not carry them over"
+)
+VERSIONS_WHY = (
+    "the base and Node are the latest LTS, which is not always the newest release, and the build "
+    "log shows Yarn Classic from npm for a Node that ships no Corepack"
+)
+OWNERSHIP_WHY = "docs/devcontainer.md lists what the ownership tests fail, and says it once"
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -302,6 +311,81 @@ STALE: list[tuple[str, str, str]] = [
         "nothing in the container changes before the last two",
         PUSH_WRITES_WHEN,
     ),
+    ("docs/profiles.md", "asks for what it always got", DEFAULT_WHY),
+    ("docs/adr/0004-bundles-and-tool-ref.md", "asks for what it always got", DEFAULT_WHY),
+    ("docs/environment-setup.md", "gets what those releases installed", DEFAULT_WHY),
+    (
+        "docs/adr/0005-remove-opencode.md",
+        "The image keeps `gcloud` and the Session Manager plugin",
+        "gcloud is the gcp bundle's, so a profile that leaves bundles out has none",
+    ),
+    (
+        "packages/gd-kit/src/gd_kit/profile/bundles.py",
+        "builds the image it always did",
+        DEFAULT_WHY,
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "cannot be built with those two bundles",
+        "a config from before bundles builds with aws among the four, and its Dockerfile has no "
+        "gate to refuse for",
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "such a config must also hold the features of that default",
+        "the profile reference holds the rule, and the record keeps the reason",
+    ),
+    (
+        "README.md",
+        "wired into an agent on this Mac by the `skills-*` make targets",
+        "nothing is wired: Claude Code installs the released plugin, and the targets report that",
+    ),
+    (
+        "docs/devcontainer.md",
+        "`none` marks an option that means what the runtime ships",
+        "the minikube option of the k8s bundle is none and means do not install",
+    ),
+    (
+        "docs/devcontainer.md",
+        "written as digits with no unit, and any other value",
+        "the script refuses a number with a leading zero as well",
+    ),
+    (
+        "docs/devcontainer.md",
+        "are in a container only when its profile lists the bundle that owns them",
+        "a profile that leaves bundles out selects aws without listing it",
+    ),
+    (
+        "docs/devcontainer.md",
+        "BUSL-1.1; the installed Terraform and Terragrunt versions satisfy the floors",
+        "only where the terraform bundle is selected",
+    ),
+    (
+        "docs/devcontainer.md",
+        "Everything the container installs is the latest at build time",
+        VERSIONS_WHY,
+    ),
+    ("docs/devcontainer.md", "It is the one version that is not the latest.", VERSIONS_WHY),
+    (
+        "docs/devcontainer.md",
+        "through Corepack, with the npm fallback the feature documents",
+        VERSIONS_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "and which extensions it adds, is in `tests/data/feature-contents.json`",
+        "the file records the extensions that a source excludes, and not every one a feature adds",
+    ),
+    (
+        "docs/devcontainer.md",
+        "the settings are merged key by key",
+        "a setting that holds an object is compared whole and not key by key",
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "They fail a setting that no namespace or extension explains",
+        OWNERSHIP_WHY,
+    ),
 ]
 
 
@@ -426,6 +510,20 @@ SAYS: list[tuple[str, str]] = [
     ("docs/environment-files.md", r"A build needs no `jq`"),
     (".devcontainer/remote-docker/README.md", r"also need `jq`, which a build does not"),
     ("docs/environment-files.md", r"A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`"),
+    ("README.md", r"Claude Code reaches it through the released plugin"),
+    ("docs/devcontainer.md", r"the base image and Node are the latest LTS"),
+    ("docs/devcontainer.md", r"sets yarn up itself[^.]*Yarn Classic from npm"),
+    (
+        "docs/devcontainer.md",
+        r"an object value is compared whole, as \[ADR 0004\]\(adr/0004-bundles-and-tool-ref\.md\)",
+    ),
+    ("docs/adr/0004-bundles-and-tool-ref.md", r"a value that is an object is compared whole"),
+    ("docs/devcontainer.md", r"only when its profile selects the bundle that owns them"),
+    (
+        "docs/devcontainer.md",
+        r"Where the `terraform` bundle is selected, the installed Terraform and Terragrunt "
+        r"versions",
+    ),
 ]
 
 
@@ -468,6 +566,16 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "what a clean and a rebuild do with a volume that has no container",
         r"(?i)`FORCE=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
         r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?FORCE=1",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "what releases 1.0.0 and 1.0.1 installed that the default bundles do not",
+        r"`flake8`",
+        ("docs/profiles.md",),
+    ),
+    (
+        "how the seed clones a pinned ref and detaches it at the commit the resolver found",
+        r"(?i)(?:detaches the clone|is then detached) at the commit the resolver found",
         ("docs/devcontainer.md",),
     ),
 ]

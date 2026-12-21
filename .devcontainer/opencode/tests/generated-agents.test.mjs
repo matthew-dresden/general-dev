@@ -20,6 +20,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
 const manifest = JSON.parse(readFileSync(join(ROOT, "lib", "generated-agents.json"), "utf-8"))
 const inputs = JSON.parse(readFileSync(join(ROOT, "lib", "agents.inputs.json"), "utf-8"))
 const configText = readFileSync(join(ROOT, "opencode.json"), "utf-8")
+const config = JSON.parse(configText)
+
+// opencode 2 reads agents from agents/ and takes their permissions as an ordered list of
+// action/resource/effect rules (agents.mdx and permissions.mdx in anomalyco/opencode at v2.6.6),
+// so the generated frontmatter is pinned as that list: the last matching rule wins.
+const rule = (action, resource, effect) =>
+  `- "action": "${action}"\n    "resource": "${resource}"\n    "effect": "${effect}"`
 
 let fail = 0
 const check = (name, ok, detail = "") => {
@@ -45,9 +52,11 @@ const policyOk = JSON.stringify(Object.keys(manifest.policy).sort()) === JSON.st
   Object.entries(manifest.policy).every(([p, prefixes]) => prefixes.every((x) => x === `${p}-glm-*`))
 check("policy map reconciles with inputs", policyOk, JSON.stringify(manifest.policy))
 
-// 4. depth in manifest matches opencode.json subagent_depth
-const depthInConfig = Number(/"subagent_depth":\s*(\d+)/.exec(configText)?.[1])
+// 4. depth in manifest matches opencode.json experimental.subagent_depth (a top-level
+// subagent_depth is ignored by opencode 2, so it is neither read nor accepted)
+const depthInConfig = config.experimental?.subagent_depth
 check("depth matches config", manifest.depth === depthInConfig, `manifest=${manifest.depth} config=${depthInConfig}`)
+check("no top-level subagent_depth in the installed config", config.subagent_depth === undefined)
 
 // 5. default_agent is a per-user seam value: absent from the shipped config
 // (and therefore from the installed config until a per-user override sets
@@ -63,14 +72,15 @@ for (const provider of inputs.providers) {
   for (const model of inputs.models[provider]) {
     for (const role of [...inputs.roles, "worker"]) {
       const name = role === "worker" ? `${provider}-${model}` : `${role}-${provider}-${model}`
-      const ok = existsSync(join(ROOT, "agent", `${name}.md`))
+      const ok = existsSync(join(ROOT, "agents", `${name}.md`))
       check(`agent file exists: ${name}`, ok)
     }
   }
 }
+check("no V1 agent folder", !existsSync(join(ROOT, "agent")))
 
 // 7. generated frontmatter contracts, pinned from the generator's own output.
-const frontmatter = (file) => readFileSync(join(ROOT, "agent", file), "utf-8").split("---")[1] ?? ""
+const frontmatter = (file) => readFileSync(join(ROOT, "agents", file), "utf-8").split("---")[1] ?? ""
 
 for (const provider of inputs.providers) {
   // Flagship plan agents may reach BOTH same-provider workers; flash plan
@@ -79,21 +89,26 @@ for (const provider of inputs.providers) {
   const flashModel = inputs.models[provider].find((m) => m.endsWith("flash"))
   if (fullModel) {
     const fm = frontmatter(`plan-${provider}-${fullModel}.md`)
-    check(`flagship plan task rule: ${provider}`, fm.includes(`"${provider}-glm-*": "allow"`))
+    check(`flagship plan subagent rule: ${provider}`,
+      fm.includes(rule("subagent", "*", "deny")) && fm.includes(rule("subagent", `${provider}-glm-*`, "allow")))
   }
   if (flashModel) {
     const fm = frontmatter(`plan-${provider}-${flashModel}.md`)
     check(`flash plan locked: ${provider}`,
-      fm.includes(`"${provider}-${flashModel}": "allow"`) && !fm.includes(`"${provider}-glm-*"`))
+      fm.includes(rule("subagent", `${provider}-${flashModel}`, "allow")) && !fm.includes(`"${provider}-glm-*"`))
   }
-  // Plan agents gate bash behind ask with the read-only allowlist, deny edit.
+  // Plan agents gate the shell behind ask with the read-only allowlist after it, deny edit.
   for (const model of inputs.models[provider]) {
     const fm = frontmatter(`plan-${provider}-${model}.md`)
-    check(`plan bash gate + edit deny: ${provider}-${model}`,
-      fm.includes(`"*": "ask"`) && fm.includes(`"git grep*": "allow"`) && fm.includes(`"edit": "deny"`))
-    // Build agents carry NO bash rule: they inherit full permissions.
+    check(`plan shell gate + edit deny: ${provider}-${model}`,
+      fm.includes(rule("shell", "*", "ask")) && fm.includes(rule("shell", "git grep*", "allow")) &&
+      fm.includes(rule("edit", "*", "deny")) &&
+      fm.indexOf(rule("shell", "*", "ask")) < fm.indexOf(rule("shell", "git grep*", "allow")))
+    check(`plan carries none of the V1 permission keys: ${provider}-${model}`,
+      !/"(bash|task|lsp|list)"/.test(fm) && !fm.includes(`"permission":`))
+    // Build agents carry NO shell rule: they inherit full permissions.
     const buildFm = frontmatter(`build-${provider}-${model}.md`)
-    check(`build has no bash rule: ${provider}-${model}`, !buildFm.includes("bash"))
+    check(`build has no shell rule: ${provider}-${model}`, !buildFm.includes(`"shell"`) && !buildFm.includes("bash"))
   }
 }
 

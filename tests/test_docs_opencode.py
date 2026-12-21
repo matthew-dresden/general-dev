@@ -255,3 +255,47 @@ def test_the_seam_files_are_documented() -> None:
             f"{_DOC_RELATIVE_PATH} does not name the seam file {seam!r}; the per-user "
             "override path would be undocumented"
         )
+
+
+_COUNT_WORDS = {
+    1: "One",
+    2: "Two",
+    3: "Three",
+    4: "Four",
+    5: "Five",
+    6: "Six",
+    7: "Seven",
+    8: "Eight",
+    9: "Nine",
+    10: "Ten",
+}
+
+
+def test_the_mcp_section_and_the_readme_count_the_shipped_servers() -> None:
+    """The count in words, in the MCP section's first sentence and in the README, is the number of
+    servers the shipped config defines, so a server added or removed moves both."""
+    word = _COUNT_WORDS[len(_shipped_mcp_names())]
+    assert (
+        _section_text(_MCP_SECTION_HEADING).split("\n\n")[1].startswith(f"{word} MCP servers ship")
+    ), f"{_DOC_RELATIVE_PATH}'s MCP section does not open with the count {word!r}"
+    readme = collapse((repo_root() / "README.md").read_text(encoding="utf-8"))
+    assert f"the {word.lower()} shipped MCP servers" in readme
+
+
+def test_the_doc_installs_the_two_x_package_and_the_continue_alias() -> None:
+    """The install line names `@opencode/cli@latest`, never the 1.x `opencode-ai`, and the resume
+    alias is `ocdr` for `opencode --continue`, the flag the 2.x CLI has."""
+    text = _doc_text_normalized()
+    assert "`npm install --global @opencode/cli@latest`" in text
+    assert "opencode-ai" not in text
+    assert "`ocdr` (`opencode --continue`)" in text
+    assert "--resume" not in text
+
+
+def test_the_doc_names_the_two_x_agent_folder_and_the_depth_setting() -> None:
+    """The generated agents are said to land in `~/.config/opencode/agents`, and the depth
+    setting is named where opencode 2 reads it, `experimental.subagent_depth`."""
+    text = _doc_text_normalized()
+    assert "`~/.config/opencode/agents`" in text
+    assert "`~/.config/opencode/agent`" not in text
+    assert "`experimental.subagent_depth`" in text

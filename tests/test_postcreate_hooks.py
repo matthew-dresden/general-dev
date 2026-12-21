@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from conftest import (
     _function_body,
     _postcreate_text,
@@ -459,13 +460,14 @@ def test_configure_shell_env_renders_the_hostcreds_startup_block() -> None:
 _SHIPPED_CONFIG_RELATIVE_PATH = ".devcontainer/opencode.json"
 _OPENCODE_DIR_RELATIVE_PATH = ".devcontainer/opencode"
 
-# The eight MCP servers the shipped config defines, exactly. Stripe and
+# The seven MCP servers the shipped config defines, exactly. Stripe and
 # image-gen are deliberately absent: they are personal to the live host
-# config and are documented, never shipped.
+# config and are documented, never shipped. So is the Google Workspace one:
+# the gws CLI has no MCP command and ships no MCP binary, so no entry for it
+# could ever start (`test_the_gws_mcp_server_stays_removed`).
 _SHIPPED_MCP_NAMES = {
     "playwright",
     "context7",
-    "gws",
     "gcp",
     "aws-mcp",
     "azure-devops",
@@ -523,17 +525,49 @@ def _frontmatter(agent_file: Path) -> str:
     return parts[1]
 
 
+def _agent(root: Path, name: str) -> dict[str, Any]:
+    """The parsed frontmatter of the generated agent `name` under `root`'s `agents/` folder.
+
+    Parsed with a real YAML loader, so a frontmatter that is not valid YAML fails here, and the
+    assertions read the structure opencode 2 reads: `permissions` is an ordered list of rules.
+    """
+    path = root / "agents" / f"{name}.md"
+    assert path.is_file(), f"the generator wrote no agents/{name}.md"
+    data = yaml.safe_load(_frontmatter(path))
+    assert isinstance(data, dict), f"{name} frontmatter is not a mapping"
+    return data
+
+
+def _manifest(root: Path) -> dict[str, Any]:
+    """The generator's manifest, `lib/generated-agents.json`, under `root`."""
+    path = root / "lib" / "generated-agents.json"
+    assert path.is_file(), "the generator wrote no lib/generated-agents.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(manifest, dict)
+    return manifest
+
+
+def _rules(agent: Mapping[str, Any], action: str) -> list[tuple[str, str]]:
+    """The `(resource, effect)` pairs of the agent's `permissions` for `action`, in order."""
+    return [
+        (rule["resource"], rule["effect"])
+        for rule in agent["permissions"]
+        if rule["action"] == action
+    ]
+
+
 # A synthetic installed-config the committed generator is run against. The
 # generator reads `ROOT/opencode.json` where ROOT is the installed config's
 # directory, so the fixture builds that layout in tmp_path: the committed
 # lib/ tree copied in, and this config written as the config the postcreate
 # jq-rewrite would produce (toggles on, model matrix applied).
-_GENERATOR_SYNTHETIC_CONFIG = {
+_GENERATOR_SYNTHETIC_DEPTH = 3
+_GENERATOR_SYNTHETIC_CONFIG: dict[str, object] = {
     "$schema": "https://opencode.ai/config.json",
     "shell": "zsh",
     "model": "zai-max/glm-5.3",
     "small_model": "zai-max/glm-5.3-flash",
-    "subagent_depth": 3,
+    "experimental": {"subagent_depth": _GENERATOR_SYNTHETIC_DEPTH},
     "provider": {
         "zai-max": {
             "name": "z.ai max coding plan",
@@ -550,35 +584,56 @@ _GENERATOR_SYNTHETIC_CONFIG = {
 }
 
 
-@pytest.fixture
-def generated_agent_tree(tmp_path: Path) -> Path:
-    """A synthetic installed-config tree with the committed generator run in it.
+def _installed_opencode_layout(root: Path, config: Mapping[str, object]) -> None:
+    """The installed config folder as `configure_opencode` lays it out, before the generator runs.
 
-    The committed `.devcontainer/opencode/lib/generate-agents.mjs` is designed
-    to run from the installed copy (`~/.config/opencode`), where its own ROOT
-    resolution places agents in `agent/` and the manifest in
-    `lib/generated-agents.json`. The fixture rebuilds that layout under
-    `tmp_path` from the committed lib/ and runs the generator for real, so the
-    frontmatter contracts below are pinned against the generator's actual
-    output, not against a copy of it.
+    `lib/` and `tests/` are copied whole and `plugins/model-profiles.js` alone, as the postcreate
+    does, and `agents/` exists from the start because the generator does not create it.
     """
-    root = tmp_path / "opencode-home"
+    source = _repo_root() / _OPENCODE_DIR_RELATIVE_PATH
     root.mkdir()
-    shutil.copytree(_repo_root() / _OPENCODE_DIR_RELATIVE_PATH / "lib", root / "lib")
-    # The installed config carries agent/ from the start: the postcreate
-    # creates it before running the generator (the generator does not mkdir).
-    (root / "agent").mkdir()
-    (root / "opencode.json").write_text(
-        json.dumps(_GENERATOR_SYNTHETIC_CONFIG, indent=2), encoding="utf-8"
-    )
-    subprocess.run(
+    shutil.copytree(source / "lib", root / "lib")
+    shutil.copytree(source / "tests", root / "tests")
+    (root / "plugins").mkdir()
+    shutil.copy(source / "plugins" / "model-profiles.js", root / "plugins" / "model-profiles.js")
+    (root / "agents").mkdir()
+    (root / "opencode.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+
+def _run_generator(root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         ["node", str(root / "lib" / "generate-agents.mjs")],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=command_timeout(),
     )
-    return root
+
+
+@pytest.fixture
+def generated_agent_run(tmp_path: Path) -> tuple[Path, subprocess.CompletedProcess[str]]:
+    """The installed-config tree and the finished run of the committed generator in it.
+
+    The committed `.devcontainer/opencode/lib/generate-agents.mjs` is designed
+    to run from the installed copy (`~/.config/opencode`), where its own ROOT
+    resolution places agents in `agents/` and the manifest in
+    `lib/generated-agents.json`. The fixture rebuilds that layout under
+    `tmp_path` from the committed tree and runs the generator for real, so the
+    frontmatter contracts below are pinned against the generator's actual
+    output, not against a copy of it. It does not judge the run: the test that names the
+    generator's contract does.
+    """
+    root = tmp_path / "opencode-home"
+    _installed_opencode_layout(root, _GENERATOR_SYNTHETIC_CONFIG)
+    return root, _run_generator(root)
+
+
+@pytest.fixture
+def generated_agent_tree(
+    generated_agent_run: tuple[Path, subprocess.CompletedProcess[str]],
+) -> Path:
+    """The installed-config tree the generator ran in."""
+    return generated_agent_run[0]
 
 
 # --------------------------------------------------------------- shipped config
@@ -629,7 +684,7 @@ def test_shipped_config_has_no_per_user_or_generated_keys() -> None:
     directory, never as a config key.
     """
     config = _shipped_opencode_config()
-    for key in ("username", "default_agent", "enabled_providers", "agent"):
+    for key in ("username", "default_agent", "enabled_providers", "agent", "agents"):
         assert key not in config, (
             f"{key!r} must not ship in .devcontainer/opencode.json: it is per-user "
             "or resolved at provisioning time, and a shipped value would override it"
@@ -648,8 +703,8 @@ def test_shipped_config_model_keys_point_at_zai_max() -> None:
     assert config["small_model"] == "zai-max/glm-5.3-flash"
 
 
-def test_shipped_config_defines_exactly_the_eight_mcp_servers() -> None:
-    """The MCP set is exactly the eight shipped servers; nothing dead.
+def test_shipped_config_defines_exactly_the_seven_mcp_servers() -> None:
+    """The MCP set is exactly the seven shipped servers; nothing dead.
 
     Stripe and image-gen are excluded by design (they are personal to the
     live host config); a stray entry here would ship a server no container
@@ -661,9 +716,69 @@ def test_shipped_config_defines_exactly_the_eight_mcp_servers() -> None:
     )
 
 
+# Every spelling of the removed Google Workspace MCP server, built at runtime so that this module
+# is not itself a place the server is named: its wrapper script, the environment variables the
+# wrapper read, and the phrase the postcreate notice and the documents used for it. The gws CLI
+# itself stays (a bundle installs it), so its name and its `~/.config/gws` state are not here.
+_GWS = "gw" + "s"
+_GWS_MCP_TOKENS = (f"{_GWS}-mcp", f"{_GWS.upper()}_MCP", f"{_GWS} MCP")
+
+
+def _tracked_text_files() -> list[Path]:
+    """Every tracked file that is text, from `git ls-files`; this module is left out."""
+    listing = subprocess.run(
+        ["git", "ls-files", "-z"],
+        cwd=_repo_root(),
+        capture_output=True,
+        check=True,
+        timeout=command_timeout(),
+    ).stdout
+    paths = [_repo_root() / name.decode() for name in listing.split(b"\0") if name]
+    return [
+        path
+        for path in paths
+        if path.is_file()
+        and not path.is_symlink()
+        and path.resolve() != Path(__file__).resolve()
+        and b"\0" not in path.read_bytes()[:8192]
+    ]
+
+
+def test_the_gws_mcp_server_stays_removed() -> None:
+    """The Google Workspace MCP server cannot start in a container, so nothing names it.
+
+    The gws CLI (`@googleworkspace/cli`) has no `mcp` command and ships no MCP binary, so the
+    wrapper that looked for one failed on every start. Neither the config entry nor the wrapper nor
+    the postcreate notice about its OAuth state may come back, and no tracked file may name the
+    server: a document that still did would describe a server the config does not ship.
+    """
+    assert _GWS not in _shipped_opencode_config()["mcp"], "the gws entry is back in the config"
+    wrapper = _repo_root() / _OPENCODE_DIR_RELATIVE_PATH / "bin" / f"{_GWS}-mcp"
+    assert not wrapper.exists(), f"{wrapper.name} is back under .devcontainer/opencode/bin/"
+    offenders = {
+        str(path.relative_to(_repo_root())): [
+            token
+            for token in _GWS_MCP_TOKENS
+            if token in path.read_text(encoding="utf-8", errors="replace")
+        ]
+        for path in _tracked_text_files()
+    }
+    named = {name: tokens for name, tokens in offenders.items() if tokens}
+    assert not named, f"tracked files still name the removed gws MCP server: {named}"
+
+
+def test_no_gws_notice_is_printed_by_the_credential_probe(tmp_path: Path) -> None:
+    """A container with no gws state is told nothing about it: no server reads it."""
+    notices = _run_notify_opencode_mcp_credentials(tmp_path, az_installed=False, azure_login=False)
+
+    assert any("gcloud auth login" in notice for notice in notices), "the function ran"
+    assert not [notice for notice in notices if _GWS in notice.lower()], notices
+    assert f".config/{_GWS}" not in _function_body("notify_opencode_mcp_credentials")
+
+
 @pytest.mark.parametrize(
     "mcp_name",
-    ["context7", "github", "azure-devops", "gws"],
+    ["context7", "github", "azure-devops"],
 )
 def test_wrapper_backed_mcp_commands_use_the_workspace_placeholder(mcp_name: str) -> None:
     """Every committed-wrapper MCP runs the wrapper under .devcontainer/opencode/bin/.
@@ -691,23 +806,48 @@ def test_shipped_config_gcp_mcp_runs_gwhiz_from_path() -> None:
 
 
 def test_shipped_config_carries_the_live_runtime_settings() -> None:
-    """The runtime settings carried from the live host config stay pinned."""
+    """The runtime settings carried from the live host config stay pinned, spelled as
+    opencode 2 spells them (`update`, `snapshots`, `experimental.subagent_depth`).
+
+    Sources, all in `anomalyco/opencode` at v2.6.6: `services/site/src/docs/content/config.mdx`
+    (`update`, `snapshots`, `experimental.subagent_depth`) and `migrate-v1.mdx` (which fields keep
+    their V1 shape: `shell`, `model`, `formatter`, `tool_output`, `permission`).
+    """
     config = _shipped_opencode_config()
     assert config["shell"] == "zsh"
-    assert config["subagent_depth"] == 3
+    assert config.get("experimental") == {"subagent_depth": 3}
     assert config["share"] == "disabled"
-    assert config["autoupdate"] is True
-    assert config["snapshot"] is True
+    assert config.get("update") == "auto"
+    assert config.get("snapshots") is True
     assert config["permission"] == {"*": "allow"}
     assert config["formatter"] is True
-    assert config["lsp"] is False
     assert config["tool_output"] == {"max_lines": 2000, "max_bytes": 51200}
-    assert config["compaction"] == {"auto": True, "tail_turns": 40, "buffer": 100000}
-    assert config["plugin"] == [
-        "opencode-glm-quota@latest",
-        "opencode-cross-session-messaging@latest",
+    assert config["compaction"] == {"auto": True, "buffer": 100000}
+
+
+def test_shipped_config_names_nothing_that_opencode_2_ignores_or_cannot_run() -> None:
+    """No key of the shipped config is one opencode 2 drops, warns about or cannot honor.
+
+    `migrate-v1.mdx` ("Accepted but unsupported fields", "Supported fields without direct native
+    equivalents") lists them: a top-level `subagent_depth` (it moved under `experimental`),
+    `compaction.tail_turns` (retained context is a token budget now), and `lsp` (accepted, but 2.x
+    runs no language server, so the setting does nothing). The V1 spellings `autoupdate`,
+    `snapshot` and `plugin` are gone with the 2.x names that replace them, and a V1 plugin does not
+    run in 2.x (`build/plugins/migrate-v1.mdx`: the loader needs a default export with an `id` and
+    a `setup` function), so the three V1-only packages the file used to list are not listed
+    either: each of them exports a function or a `server` hook.
+    """
+    config = _shipped_opencode_config()
+    for key in ("subagent_depth", "lsp", "autoupdate", "snapshot", "plugin"):
+        assert key not in config, f"{key!r} ships in .devcontainer/opencode.json"
+    assert "tail_turns" not in config["compaction"]
+    shipped = json.dumps(config)
+    for package in (
+        "opencode-glm-quota",
+        "opencode-cross-session-messaging",
         "opencode-auto-continue",
-    ]
+    ):
+        assert package not in shipped, f"{package} is a V1 plugin and cannot load in opencode 2"
 
 
 def test_shipped_config_carries_model_limits_and_compaction_buffer() -> None:
@@ -737,7 +877,7 @@ def test_shipped_config_carries_model_limits_and_compaction_buffer() -> None:
             f"{provider_id}/{model_id} limit {limit!r} must carry positive integer values"
         )
     assert config["compaction"].get("buffer") == 100000, (
-        "the shipped compaction block must pin buffer=100000 alongside auto/tail_turns"
+        "the shipped compaction block must pin buffer=100000 alongside auto"
     )
 
 
@@ -930,15 +1070,50 @@ def test_configure_opencode_installs_and_runs_the_agent_generator() -> None:
     )
 
 
+def test_configure_opencode_installs_the_latest_two_x_cli_and_checks_it_runs() -> None:
+    """The container installs `@opencode/cli@latest`, the 2.x line, and never `opencode-ai`.
+
+    `opencode-ai` stops at 1.19.6 and `@opencode/cli` is where 2.x is published (its README and
+    `services/site/src/docs/content/index.mdx` in `anomalyco/opencode` at v2.6.6 install it with
+    npm). Its `opencode` bin keeps the command name, so the `--version` check, the aliases and the
+    generator stay as they were, and the check still follows the install.
+    """
+    body = _configure_opencode_body()
+    install = re.search(r"npm install --global (\S+)", body)
+    assert install is not None, "configure_opencode no longer installs opencode with npm"
+    assert install.group(1).rstrip("'\"") == "@opencode/cli@latest", install.group(1)
+    assert "opencode-ai" not in _postcreate_text(), "the 1.x package name is still in postcreate"
+    assert "npm install --global @opencode/cli@latest failed" in body, (
+        "the install failure names the package that failed"
+    )
+    version_check = body.index("opencode --version")
+    assert body.index("@opencode/cli@latest") < version_check, (
+        "the version check precedes the install"
+    )
+    assert "exit_with_error" in body[version_check : version_check + 200], (
+        "a binary that does not run no longer aborts provisioning"
+    )
+
+
+def test_configure_opencode_creates_the_two_x_agents_folder() -> None:
+    """The generator writes into `agents/`, the folder opencode 2 prefers; `agent/` is the V1 name.
+
+    `migrate-v1.mdx` ("Agent files") says 2.x still discovers `agent/` but prefers `agents/`, and
+    the generator now writes the 2.x frontmatter, which is read the same wherever the file is.
+    """
+    body = _configure_opencode_body()
+    assert '"${installed}/agents"' in body, "the installed config has no agents folder created"
+    assert '"${installed}/agent"' not in body, "the V1 agent folder is still created"
+
+
 def test_configure_opencode_notifies_when_mcp_credential_sources_are_absent() -> None:
     """Every MCP whose credential source is missing gets a provisioning-time
     notice naming the documented enable step: github/azure-devops/context7
-    (SSM reads), gws (OAuth state), gcp and azure (login state)."""
+    (SSM reads), gcp and azure (login state)."""
     assert re.search(
         r"notify_opencode_mcp_credentials\s*$", _configure_opencode_body(), re.MULTILINE
     )
     notify_body = _function_body("notify_opencode_mcp_credentials")
-    assert ".config/gws" in notify_body, "the gws OAuth state check is missing"
     assert ".config/gcloud" in notify_body, "the gcp login-state check is missing"
     assert ".azure" in notify_body, "the azure login-state check is missing"
     assert "SSM_ORG_PREFIX" in notify_body, "the github/azure-devops SSM source check is missing"
@@ -991,6 +1166,18 @@ def test_configure_opencode_aliases_define_ocd_and_ocdr() -> None:
     assert "alias ocd=" in body and "alias ocdr=" in body
     assert "interactive_rcs" in body, "the aliases must land in the same rc files ccd/ccdr use"
     assert re.search(r"^\s*configure_opencode_aliases\s*$", _main_body(), re.MULTILINE)
+
+
+def test_the_resume_alias_uses_a_flag_the_two_x_cli_has() -> None:
+    """`ocdr` continues the last session with `--continue`: the 2.x root command has no `--resume`.
+
+    The 2.x CLI declares `--continue` (alias `-c`, "Continue the last session"), `--session`
+    (`-s`) and `--prompt` (`-p`) on the root command
+    (`packages/cli/src/commands/commands.ts` in `anomalyco/opencode` at v2.6.6) and no `--resume`.
+    """
+    body = _function_body("configure_opencode_aliases")
+    assert "alias ocdr='opencode --continue'" in body
+    assert "--resume" not in body
 
 
 def test_run_project_setup_sources_the_per_user_seam_file() -> None:
@@ -1096,8 +1283,8 @@ def _run_notify_opencode_mcp_credentials(
     only when `aws_installed`, which is how a container built with or without the azure or the aws
     bundle looks to `container_user_has`, and the home holds an `.azure` folder only when
     `azure_login`. `aws_region` is the `AWS_REGION` the build's `shell.env` gave, or None when it
-    gave none. It holds no gws or gcloud state, so the function has a notice for each of those
-    too, which is how a case sees that it ran.
+    gave none. It holds no gcloud state, so the function has a notice for that too, which is how
+    a case sees that it ran.
     """
     functions = _repo_root() / ".devcontainer" / "devcontainer-functions.sh"
     tools = tmp_path / "tools"
@@ -1321,7 +1508,6 @@ def test_no_organization_literal_in_committed_files(literal: str) -> None:
             ("SSM_ORG_PREFIX", "AWS_REGION", "ADO_ORG", "ADO_USER"),
         ),
         ("context7-mcp", ("SSM_CONTEXT7_PREFIX", "AWS_REGION")),
-        ("gws-mcp", ()),
     ),
 )
 def test_mcp_wrappers_are_bash_and_parameterized(
@@ -1343,15 +1529,6 @@ def test_mcp_wrappers_are_bash_and_parameterized(
         )
 
 
-def test_gws_wrapper_names_its_enable_step() -> None:
-    """The gws wrapper is not organization-parameterized (it carries no SSM
-    value): its failure message names the install it needs instead."""
-    text = (_repo_root() / _OPENCODE_DIR_RELATIVE_PATH / "bin" / "gws-mcp").read_text(
-        encoding="utf-8"
-    )
-    assert "brew install gws" in text
-
-
 # ---------------------------------------------------------------- generator contract
 
 
@@ -1367,106 +1544,195 @@ def test_generator_config_path_points_at_the_installed_config() -> None:
     )
 
 
-def test_flagship_plan_agent_task_rule_allows_both_same_provider_workers(
+def test_generator_writes_the_two_x_agent_files(
+    generated_agent_run: tuple[Path, subprocess.CompletedProcess[str]],
+) -> None:
+    """The generator exits 0 and writes one file per agent into `agents/`, never into `agent/`.
+
+    Two providers, two models each, and the roles build, plan and worker make twelve files.
+    """
+    root, done = generated_agent_run
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not (root / "agent").exists(), "the V1 agent folder is back"
+    assert len(list((root / "agents").glob("*.md"))) == 12
+
+
+def test_generated_agents_use_the_two_x_frontmatter(generated_agent_tree: Path) -> None:
+    """Every generated agent carries only fields opencode 2 reads, with ordered `permissions`.
+
+    `services/site/src/docs/content/agents.mdx` (anomalyco/opencode at v2.6.6) lists the fields a
+    Markdown agent takes and says the V1 `permission` map, `tools`, `bash` and `task` keys are
+    deprecated; `permissions.mdx` defines a rule as `action`, `resource` and `effect` with the
+    actions `shell` and `subagent` in place of `bash` and `task`, and says `lsp` is not an action.
+    """
+    names = sorted(path.stem for path in (generated_agent_tree / "agents").glob("*.md"))
+    assert names, "no agent was generated"
+    for name in names:
+        agent = _agent(generated_agent_tree, name)
+        assert set(agent) == {"description", "mode", "model", "permissions"}, (name, sorted(agent))
+        assert agent["mode"] in {"primary", "subagent", "all"}, name
+        rules = agent["permissions"]
+        assert isinstance(rules, list) and rules, f"{name} has no ordered permission rules"
+        for rule in rules:
+            assert set(rule) == {"action", "resource", "effect"}, (name, rule)
+            assert rule["effect"] in {"allow", "ask", "deny"}, (name, rule)
+            assert rule["action"] not in {"bash", "task", "lsp", "list"}, (name, rule)
+
+
+def test_flagship_plan_agent_subagent_rule_allows_both_same_provider_workers(
     generated_agent_tree: Path,
 ) -> None:
-    """A flagship plan agent's task rule allows both same-provider workers
-    (`<provider>-glm-*`), not just its own model."""
+    """A flagship plan agent may launch both same-provider workers (`<provider>-glm-*`), not just
+    its own model, and nothing else: the deny-all rule comes first, so the allow wins."""
     for provider in ("zai-max", "openrouter"):
-        frontmatter = _frontmatter(generated_agent_tree / "agent" / f"plan-{provider}-glm-5.3.md")
-        assert '"*": "deny"' in frontmatter
-        assert f'"{provider}-glm-*": "allow"' in frontmatter, (
+        agent = _agent(generated_agent_tree, f"plan-{provider}-glm-5.3")
+        assert _rules(agent, "subagent") == [("*", "deny"), (f"{provider}-glm-*", "allow")], (
             f"plan-{provider}-glm-5.3 does not allow both same-provider workers"
         )
 
 
 def test_flash_plan_agent_locks_to_its_exact_worker(generated_agent_tree: Path) -> None:
-    """A flash plan agent's task rule locks to its exact flash worker."""
+    """A flash plan agent's subagent rule locks to its exact flash worker."""
     for provider in ("zai-max", "openrouter"):
-        frontmatter = _frontmatter(
-            generated_agent_tree / "agent" / f"plan-{provider}-glm-5.3-flash.md"
-        )
-        assert '"*": "deny"' in frontmatter
-        assert f'"{provider}-glm-5.3-flash": "allow"' in frontmatter
-        assert f'"{provider}-glm-*"' not in frontmatter, (
-            f"plan-{provider}-glm-5.3-flash leaks the wildcard task rule"
-        )
+        agent = _agent(generated_agent_tree, f"plan-{provider}-glm-5.3-flash")
+        assert _rules(agent, "subagent") == [
+            ("*", "deny"),
+            (f"{provider}-glm-5.3-flash", "allow"),
+        ], f"plan-{provider}-glm-5.3-flash leaks the wildcard subagent rule"
 
 
 def test_flash_build_driver_delegates_all_work_to_the_flash_worker(
     generated_agent_tree: Path,
 ) -> None:
-    """A flash build driver manages the loop only: its task rule allows only
+    """A flash build driver manages the loop only: its subagent rule allows only
     its flash worker, and its body states the all-work delegation."""
     for provider in ("zai-max", "openrouter"):
-        agent_file = generated_agent_tree / "agent" / f"build-{provider}-glm-5.3-flash.md"
-        frontmatter = _frontmatter(agent_file)
-        assert '"*": "deny"' in frontmatter
-        assert f'"{provider}-glm-5.3-flash": "allow"' in frontmatter
-        body = agent_file.read_text(encoding="utf-8")
+        agent = _agent(generated_agent_tree, f"build-{provider}-glm-5.3-flash")
+        assert _rules(agent, "subagent") == [("*", "deny"), (f"{provider}-glm-5.3-flash", "allow")]
+        path = generated_agent_tree / "agents" / f"build-{provider}-glm-5.3-flash.md"
+        body = path.read_text(encoding="utf-8")
         assert "ALWAYS and only delegated" in body, (
             f"build-{provider}-glm-5.3-flash does not carry the all-work delegation contract"
         )
 
 
-def test_build_agents_carry_no_bash_rule(generated_agent_tree: Path) -> None:
-    """Build agents inherit full permissions: their frontmatter carries no
-    bash rule at all (only the task rule)."""
+def test_build_agents_carry_no_shell_rule(generated_agent_tree: Path) -> None:
+    """Build agents inherit full permissions: their rules are the subagent rules and nothing else,
+    so no `shell` (V1 `bash`) rule gates them."""
     for provider in ("zai-max", "openrouter"):
         for model in ("glm-5.3", "glm-5.3-flash"):
-            frontmatter = _frontmatter(
-                generated_agent_tree / "agent" / f"build-{provider}-{model}.md"
-            )
-            assert "bash" not in frontmatter, (
-                f"build-{provider}-{model} carries a bash rule; build agents must "
-                "inherit the full permission set"
+            agent = _agent(generated_agent_tree, f"build-{provider}-{model}")
+            assert {rule["action"] for rule in agent["permissions"]} == {"subagent"}, (
+                f"build-{provider}-{model} carries a rule other than the subagent rules; "
+                "build agents must inherit the full permission set"
             )
 
 
-def test_plan_agents_gate_bash_and_allow_git_grep(generated_agent_tree: Path) -> None:
-    """Plan agents gate bash behind ask with a read-only allowlist, and the
-    allowlist carries the git grep family."""
-    manifest = json.loads(
-        (generated_agent_tree / "lib" / "generated-agents.json").read_text(encoding="utf-8")
-    )
+def test_plan_agents_gate_shell_and_allow_git_grep(generated_agent_tree: Path) -> None:
+    """Plan agents deny edits and gate the shell behind `ask` with a read-only allowlist after it,
+    so the last matching rule lets an allowlisted command run; the allowlist carries git grep."""
+    manifest = _manifest(generated_agent_tree)
     assert "git grep*" in manifest["readOnlyBash"], (
         "the read-only bash allowlist lost the git grep family"
     )
     for provider in ("zai-max", "openrouter"):
         for model in ("glm-5.3", "glm-5.3-flash"):
-            frontmatter = _frontmatter(
-                generated_agent_tree / "agent" / f"plan-{provider}-{model}.md"
-            )
-            assert '"edit": "deny"' in frontmatter
-            assert '"*": "ask"' in frontmatter, f"plan-{provider}-{model} does not gate bash"
-            assert '"git grep*": "allow"' in frontmatter, (
-                f"plan-{provider}-{model} does not allow git grep"
-            )
+            agent = _agent(generated_agent_tree, f"plan-{provider}-{model}")
+            assert _rules(agent, "edit") == [("*", "deny")]
+            shell = _rules(agent, "shell")
+            assert shell[0] == ("*", "ask"), f"plan-{provider}-{model} does not gate the shell"
+            assert shell[1:] == [(pattern, "allow") for pattern in manifest["readOnlyBash"]]
 
 
 def test_worker_agents_are_subagents(generated_agent_tree: Path) -> None:
     """Every provider-model pair gets its subagent-mode worker file."""
     for provider in ("zai-max", "openrouter"):
         for model in ("glm-5.3", "glm-5.3-flash"):
-            frontmatter = _frontmatter(generated_agent_tree / "agent" / f"{provider}-{model}.md")
-            assert '"mode": "subagent"' in frontmatter
+            agent = _agent(generated_agent_tree, f"{provider}-{model}")
+            assert agent["mode"] == "subagent"
+            assert agent["model"] == f"{provider}/{model}"
+
+
+def test_the_generator_reads_the_depth_from_the_two_x_setting(
+    generated_agent_tree: Path, tmp_path: Path
+) -> None:
+    """The depth in the manifest is `experimental.subagent_depth`; the V1 top-level key is not read.
+
+    opencode 2 ignores a top-level `subagent_depth` with a warning (`migrate-v1.mdx`, "Accepted but
+    unsupported fields"), so a generator that read it would build agents for a depth the
+    application does not enforce. A config that has only the V1 key fails fast, naming the 2.x one.
+    """
+    assert _manifest(generated_agent_tree)["depth"] == _GENERATOR_SYNTHETIC_DEPTH
+    v1_only = {
+        key: value for key, value in _GENERATOR_SYNTHETIC_CONFIG.items() if key != "experimental"
+    }
+    root = tmp_path / "v1-only"
+    _installed_opencode_layout(root, {**v1_only, "subagent_depth": _GENERATOR_SYNTHETIC_DEPTH})
+    done = _run_generator(root)
+    assert done.returncode != 0
+    assert "experimental.subagent_depth" in done.stderr, done.stderr
 
 
 # ---------------------------------------------------------------- self-test suites
+
+
+_OPENCODE_SELF_TEST_SUITES = (
+    "bash-allowlist.test.mjs",
+    "generated-agents.test.mjs",
+    "model-profiles.test.mjs",
+    "zai-quota-wait.test.mjs",
+)
 
 
 def test_opencode_self_test_suites_are_shipped() -> None:
     """The four self-test suites ship under .devcontainer/opencode/tests/ and
     the bash-allowlist suite carries the git grep fixture."""
     tests_dir = _repo_root() / _OPENCODE_DIR_RELATIVE_PATH / "tests"
-    for suite in (
-        "bash-allowlist.test.mjs",
-        "generated-agents.test.mjs",
-        "model-profiles.test.mjs",
-        "zai-quota-wait.test.mjs",
-    ):
+    for suite in _OPENCODE_SELF_TEST_SUITES:
         assert (tests_dir / suite).is_file(), f"the {suite} suite is not shipped"
     allowlist = (tests_dir / "bash-allowlist.test.mjs").read_text(encoding="utf-8")
     assert '"git grep -n' in allowlist, (
         "the bash-allowlist suite has no observed-read-only git grep fixture"
     )
+
+
+@pytest.mark.parametrize("suite", _OPENCODE_SELF_TEST_SUITES)
+def test_opencode_self_test_suite_passes_in_the_installed_layout(
+    generated_agent_tree: Path, suite: str
+) -> None:
+    """Each shipped suite exits 0 when node runs it from the installed config folder.
+
+    That is where the postcreate copies it and where its own ROOT resolution points, so this runs
+    the suite against the same layout the container has: the generated agents, the manifest, the
+    model-profiles plugin and its registry. Nothing else in the repository runs these suites, so
+    without this test a change to the plugin or the generator would only fail inside a container.
+    """
+    done = subprocess.run(
+        ["node", f"tests/{suite}"],
+        cwd=generated_agent_tree,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=command_timeout(),
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_model_profiles_plugin_is_an_opencode_2_plugin() -> None:
+    """The plugin's default export is a definition with an `id` and a `setup` function, and it
+    registers no V1 hook.
+
+    `packages/core/src/plugin/module.ts` in `anomalyco/opencode` at v2.6.6 accepts a plugin module
+    only when its `default` export has a string `id` and a `setup` (or `effect`) function, and
+    `build/plugins/migrate-v1.mdx` says V1 plugins do not run: `chat.params` and `config` are gone,
+    replaced by a model transform. A `.js` file under `plugins/` is discovered without a config
+    entry (`plugins.mdx`, "Discover"), so the file needs no package import to load.
+    """
+    text = (_repo_root() / _OPENCODE_DIR_RELATIVE_PATH / "plugins" / "model-profiles.js").read_text(
+        encoding="utf-8"
+    )
+    assert re.search(r'export default \{\s*id: "[a-z][a-z0-9.-]*"', text), "no default definition"
+    assert re.search(r"\bsetup\(", text), "the definition has no setup function"
+    assert "ctx.model.transform" in text, "the registry is no longer applied by a model transform"
+    for v1 in ('"chat.params"', "chat.params:", "config:", "@opencode-ai/plugin"):
+        assert v1 not in text, f"the plugin still carries the V1 hook or package {v1!r}"

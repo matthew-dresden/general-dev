@@ -1,52 +1,122 @@
-// Unit tests for the model profiles registry application.
-const { ModelProfiles } = await import("../plugins/model-profiles.js?v=" + Date.now())
+// Unit tests for the model profiles plugin (opencode 2 plugin API) and the registry it applies.
+//
+// opencode 2 loads a plugin module only when its default export has a string id and a setup
+// function, and registers model changes through ctx.model.transform (a synchronous, replayable
+// edit of the model collection). The fakes below follow the documented shapes of that API:
+// build/plugins/server.mdx and build/plugins/migrate-v1.mdx in anomalyco/opencode at v2.6.6.
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const loadPlugin = async () => (await import("../plugins/model-profiles.js?v=" + Date.now())).default
 
 let fail = 0
 const check = (name, ok) => { if (!ok) fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}`) }
 
-function fakeConfig() {
+// A fake plugin context holding only the domain the plugin uses. transform() records the
+// callback the way the real registry does, so the test can replay it as often as it likes.
+function fakeContext() {
+  const transforms = []
   return {
-    provider: {
-      "zai-max": { models: { "glm-5.3": {}, "glm-5.3-flash": {}, "glm-5.2": {} } },
-      openrouter: { models: { "glm-5.3": {}, "glm-5.3-flash": {}, "claude-opus-5": {} } },
-      opencode: { options: {} }, // provider with no models key
+    ctx: {
+      options: {},
+      model: {
+        transform: async (callback) => {
+          transforms.push(callback)
+          return { dispose: async () => {} }
+        },
+      },
+    },
+    transforms,
+  }
+}
+
+// A fake model editor over a plain list of model records, with the documented ModelEditor
+// surface the plugin may call: list(providerID?) and update(providerID, modelID, fn).
+function fakeEditor(models) {
+  return {
+    list: (providerID) => models.filter((m) => providerID === undefined || m.providerID === providerID),
+    update: (providerID, modelID, update) => {
+      const model = models.find((m) => m.providerID === providerID && m.id === modelID)
+      if (!model) throw new Error(`no model ${providerID}/${modelID}`)
+      update(model)
     },
   }
 }
 
-const p = await ModelProfiles({})
-check("plugin returns config hook", typeof p.config === "function")
-const cfg = fakeConfig()
-p.config(cfg)
+const fakeModels = () => [
+  { providerID: "zai-max", id: "glm-5.3" },
+  { providerID: "zai-max", id: "glm-5.3-flash" },
+  { providerID: "zai-max", id: "glm-5.2" },
+  { providerID: "openrouter", id: "glm-5.3" },
+  { providerID: "openrouter", id: "glm-5.3-flash" },
+  { providerID: "openrouter", id: "claude-opus-5" },
+]
 
-const zm = cfg.provider["zai-max"].models
-const or = cfg.provider.openrouter.models
+const find = (models, providerID, id) => models.find((m) => m.providerID === providerID && m.id === id)
 
-check("zai-max glm-5.3 got flagship profile",
-  zm["glm-5.3"].options.reasoning_effort === "max" && zm["glm-5.3"].options.temperature === 1.0 && zm["glm-5.3"].options.thinking.type === "enabled")
+const plugin = await loadPlugin()
+check("default export has a stable string id", typeof plugin.id === "string" && plugin.id.length > 0)
+check("default export has a setup function", typeof plugin.setup === "function")
+check("default export has no V1 hook", plugin.config === undefined && plugin["chat.params"] === undefined)
+
+const { ctx, transforms } = fakeContext()
+await plugin.setup(ctx)
+check("setup registers exactly one model transform", transforms.length === 1)
+
+const models = fakeModels()
+transforms[0](fakeEditor(models))
+
+const zm = (id) => find(models, "zai-max", id)
+const or = (id) => find(models, "openrouter", id)
+
+check("zai-max glm-5.3 got the flagship profile as a body overlay",
+  zm("glm-5.3").body.reasoning_effort === "max" && zm("glm-5.3").body.temperature === 1.0 && zm("glm-5.3").body.thinking.type === "enabled")
 check("openrouter glm-5.3 identical to zai-max (single source)",
-  JSON.stringify(or["glm-5.3"].options) === JSON.stringify(zm["glm-5.3"].options))
-check("glm-5.3-flash got effort high",
-  zm["glm-5.3-flash"].options.reasoning_effort === "high" && or["glm-5.3-flash"].options.reasoning_effort === "high")
-check("unknown glm-5.2 untouched", zm["glm-5.2"].options === undefined)
-check("claude-opus-5 no-op: no options object created", or["claude-opus-5"].options === undefined)
-check("provider without models key survives", cfg.provider.opencode !== undefined)
+  JSON.stringify(or("glm-5.3").body) === JSON.stringify(zm("glm-5.3").body))
+check("glm-5.3-flash got effort high on both providers",
+  zm("glm-5.3-flash").body.reasoning_effort === "high" && or("glm-5.3-flash").body.reasoning_effort === "high")
+check("unknown glm-5.2 untouched", zm("glm-5.2").body === undefined)
+check("claude-opus-5 is a no-op: no body object created", or("claude-opus-5").body === undefined)
+check("the profile is not written into settings or options", zm("glm-5.3").settings === undefined && zm("glm-5.3").options === undefined)
 
-// profile precedence over existing per-provider options
-const cfg2 = fakeConfig()
-cfg2.provider.openrouter.models["glm-5.3"].options = { reasoning_effort: "low", custom: "keep" }
-p.config(cfg2)
-const o = cfg2.provider.openrouter.models["glm-5.3"].options
-check("registry wins over provider options, unknown keys preserved",
-  o.reasoning_effort === "max" && o.custom === "keep")
+// profile precedence over an existing body: the registry wins, unknown keys survive
+const owned = fakeModels()
+find(owned, "openrouter", "glm-5.3").body = { reasoning_effort: "low", custom: "keep" }
+transforms[0](fakeEditor(owned))
+const ob = find(owned, "openrouter", "glm-5.3").body
+check("registry wins over an existing body, unknown keys preserved", ob.reasoning_effort === "max" && ob.custom === "keep")
 
-// disabled via env
+// the transform is replayed on every registry rebuild: replaying must not change the result
+const replayed = fakeModels()
+transforms[0](fakeEditor(replayed))
+const once = JSON.stringify(replayed)
+transforms[0](fakeEditor(replayed))
+check("replaying the transform is idempotent", JSON.stringify(replayed) === once)
+
+// disabled via env: nothing is registered
 process.env.MODEL_PROFILES_DISABLED = "1"
-const p2 = await ModelProfiles({})
-const cfg3 = fakeConfig()
-if (typeof p2.config === "function") p2.config(cfg3)
-check("disabled plugin leaves config untouched", cfg3.provider.openrouter.models["glm-5.3"].options === undefined)
+const off = fakeContext()
+await (await loadPlugin()).setup(off.ctx)
+check("disabled plugin registers no transform", off.transforms.length === 0)
 delete process.env.MODEL_PROFILES_DISABLED
+
+// log: each applied profile is logged once even though the transform is replayed
+const dir = mkdtempSync(join(tmpdir(), "model-profiles-"))
+const logPath = join(dir, "applied.log")
+process.env.MODEL_PROFILES_LOG = logPath
+const logged = fakeContext()
+await (await loadPlugin()).setup(logged.ctx)
+const loggedModels = fakeModels()
+logged.transforms[0](fakeEditor(loggedModels))
+logged.transforms[0](fakeEditor(loggedModels))
+const lines = readFileSync(logPath, "utf-8").trim().split("\n")
+check("each applied profile is logged once", lines.length === 4 && new Set(lines.map((l) => l.slice(l.indexOf(" ") + 1))).size === 4)
+check("the log names provider, model and the keys applied",
+  lines.some((l) => l.endsWith(" applied zai-max/glm-5.3: temperature,thinking,reasoning_effort")) &&
+  lines.some((l) => l.endsWith(" applied openrouter/glm-5.3-flash: temperature,thinking,reasoning_effort")))
+delete process.env.MODEL_PROFILES_LOG
+rmSync(dir, { recursive: true, force: true })
 
 // --- lib/model-profiles.js + lib/request-body.js ---
 const { applyProfileToBody, resolveProfile } = await import("../lib/model-profiles.js?v=" + Date.now())

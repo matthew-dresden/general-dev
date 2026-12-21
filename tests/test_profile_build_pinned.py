@@ -13,8 +13,10 @@ network are reached, and a case that needs the resolver itself runs it against a
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
+import uuid
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -25,12 +27,15 @@ from build_support import (
     TOOL_RESOLVE,
     WORKSPACE_VOLUME,
     Build,
+    base_configuration,
     engine_changes,
+    resolution_of,
 )
 from conftest import _function_body
 from docker_stub import Call, command_timeout
 from profile_select_support import git
 from python_stand_in import StandInCall
+from tool_ref_support import tool_ref_module
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
@@ -271,6 +276,60 @@ def test_a_resolver_that_does_not_answer_is_ended_by_the_timeout_the_environment
     _no_engine_change_was_made(build)
 
 
+@pytest.mark.parametrize("value", ["0", "inf", "abc", "-1", "10s", "1.5", "010", " 5", "5 "])
+def test_a_timeout_that_is_not_a_whole_number_of_seconds_is_refused_before_anything_is_made(
+    tmp_path: Path, value: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("build", **{TIMEOUT_SETTING: value})
+
+    assert done.returncode != 0
+    assert (
+        f"{TIMEOUT_SETTING} is '{value}', which is not a whole number of seconds of 1 or more"
+        in done.stderr
+    ), done.stderr
+    assert "no unit" in done.stderr, "and the message says what a value looks like"
+    assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not run with it"
+    _no_engine_change_was_made(build)
+
+
+@pytest.mark.parametrize("value", ["1", "7", "120", "3600"])
+def test_a_timeout_that_is_a_whole_number_of_seconds_is_used(tmp_path: Path, value: str) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("build", **{TIMEOUT_SETTING: value})
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert len(build.python.calls(TOOL_RESOLVE)) == 1
+
+
+@pytest.mark.parametrize("status", [125, 126, 127, 137, 143])
+def test_a_resolver_that_a_signal_or_the_timeout_command_ended_is_refused_naming_the_status(
+    tmp_path: Path, status: int
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    build.python.answer(TOOL_RESOLVE, returncode=status)
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert f"Resolving tool_ref '{REF}' ended with status {status}" in done.stderr, done.stderr
+    assert "128 plus the number of the signal" in done.stderr
+    _no_engine_change_was_made(build)
+
+
+def test_a_resolver_that_refuses_keeps_the_status_it_gave(tmp_path: Path) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    build.python.answer(TOOL_RESOLVE, returncode=2, stderr=REFUSAL)
+
+    done = build.make("build")
+
+    assert done.returncode == 2, "a status the resolver chose is passed on as it came"
+    assert REFUSAL in done.stderr
+    assert "ended with status" not in done.stderr
+
+
 INCOMPLETE_ANSWER = "without a commit, a kind and a folder that holds .devcontainer"
 
 
@@ -415,11 +474,15 @@ def test_a_pinned_build_clones_origin_at_the_ref_of_a_tag_or_a_branch(
     assert done.returncode == 0, done.stderr[-800:]
     clone = _clone(build)
     assert clone.stdin is not None
+    assert build.resolution is not None
     lines = clone.stdin.splitlines()
     assert f"clone --branch '{ref}' '{ORIGIN_URL}' " in clone.stdin, clone.stdin
-    assert not any("checkout" in line for line in lines), (
-        "nothing is detached after a tag or branch"
+    cloning = next(n for n, line in enumerate(lines) if " clone " in f" {line} ")
+    detaching = [n for n, line in enumerate(lines) if "checkout --detach" in line]
+    assert len(detaching) == 1 and detaching[0] > cloning, (
+        "the clone is detached at the commit the resolver found, whatever the kind of the ref"
     )
+    assert lines[detaching[0]].count(f"'{build.resolution.commit}'") == 1
     assert f"{WORKSPACE_VOLUME}:" in " ".join(clone.argv)
     assert not any(word.startswith(f"{build.root}:") for word in clone.argv), (
         "this checkout is not mounted: the seed clones origin, as a remote engine's does"
@@ -467,6 +530,110 @@ def test_the_credential_of_a_pinned_clone_travels_on_standard_input_and_in_no_ar
     assert build.secret not in done.stdout + done.stderr
 
 
+# What can stand before the host in the URL of origin, which a token can be: a user and a password,
+# a token as the user name, and a password that holds an at sign.
+USER_INFO = {
+    "user and password": "builder:{secret}",
+    "token as the user": "{secret}",
+    "an at sign in the password": "builder:p@ss{secret}",
+}
+ORIGIN_HOST_AND_PATH = ORIGIN_URL.removeprefix("https://")
+
+
+def _origin_holding(build: Build, form: str) -> tuple[str, str]:
+    """Make the origin of the checkout carry `form` of user-info; the URL and the secret in it."""
+    secret = f"url-secret-{uuid.uuid4().hex}"
+    url = f"https://{USER_INFO[form].format(secret=secret)}@{ORIGIN_HOST_AND_PATH}"
+    git(build.root, "remote", "set-url", "origin", url)
+    return url, secret
+
+
+@pytest.mark.parametrize("form", USER_INFO)
+def test_a_secret_in_the_url_of_origin_is_not_printed_and_not_cloned_with(
+    tmp_path: Path, form: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    url, secret = _origin_holding(build, form)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert secret not in done.stdout + done.stderr
+    assert f"cloning {ORIGIN_URL} ({REF}) into {WORKSPACE_VOLUME}" in done.stdout
+    clone = _clone(build)
+    assert clone.stdin is not None
+    assert f"clone --branch '{REF}' '{ORIGIN_URL}' " in clone.stdin
+    holding = [line for line in clone.stdin.splitlines() if secret in line]
+    assert all(".git-credentials" in line for line in holding), (
+        "the credential is in the file the seed writes for git and in no other line of it"
+    )
+    stdin = _the_one_resolution(build).stdin
+    assert stdin is not None and stdin.strip() == url, (
+        "the resolver is given origin whole, on its standard input, which is where it reads it"
+    )
+
+
+@pytest.mark.parametrize("form", USER_INFO)
+def test_a_failed_pinned_clone_names_origin_with_no_user_info(tmp_path: Path, form: str) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    _, secret = _origin_holding(build, form)
+    build.kit.docker.answer("run", "sh", "-s", returncode=1, stderr="fatal: the clone failed\n")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert f"Cloning {ORIGIN_URL} into the volume failed" in done.stderr, done.stderr
+    assert secret not in done.stdout + done.stderr
+
+
+# What a pinned build says of an origin that is not an https URL: how the address is described
+# after "origin is", for the form that holds a secret and for the forms that do not.
+NOT_HTTPS = {
+    "an ssh URL": "ssh://git@git.example.invalid/team/general-dev.git",
+    "an ssh URL with user-info": "ssh://git:{secret}@git.example.invalid/team/general-dev.git",
+    "an scp-like ssh address": "git@git.example.invalid:team/general-dev.git",
+    "a git URL": "git://git.example.invalid/team/general-dev.git",
+    "a file URL": "file:///srv/git/general-dev.git",
+    "a local path": "/srv/git/general-dev.git",
+}
+
+
+@pytest.mark.parametrize("described", NOT_HTTPS)
+def test_a_pinned_build_refuses_an_origin_that_is_not_http_or_https_before_anything_is_made(
+    tmp_path: Path, described: str
+) -> None:
+    secret = f"url-secret-{uuid.uuid4().hex}"
+    url = NOT_HTTPS[described].format(secret=secret)
+    build = Build(tmp_path, tool_ref=REF)
+    git(build.root, "remote", "set-url", "origin", url)
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert (
+        f"A pinned tool_ref needs an https origin, and this checkout's origin is {described}"
+        in done.stderr
+    ), done.stderr
+    assert "git remote set-url origin https://<host>/<owner>/<repo>.git" in done.stderr
+    assert url not in done.stdout + done.stderr, "the message names the kind of address, not it"
+    assert secret not in done.stdout + done.stderr
+    assert build.python.calls(TOOL_RESOLVE) == []
+    _no_engine_change_was_made(build)
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_a_pinned_build_does_not_refuse_an_origin_that_is_http_or_https(
+    tmp_path: Path, scheme: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    git(build.root, "remote", "set-url", "origin", f"{scheme}://{ORIGIN_HOST_AND_PATH}")
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert "needs an https origin" not in done.stderr
+
+
 def test_a_pinned_build_needs_the_credential_for_origin_even_on_the_local_engine(
     tmp_path: Path,
 ) -> None:
@@ -493,3 +660,40 @@ def test_a_pinned_build_of_a_checkout_with_no_origin_is_refused_before_anything_
     assert "git remote add origin" in done.stderr
     assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"
     _no_engine_change_was_made(build)
+
+
+# ---------------------------------------------------------------------------
+# the stand-in resolver says what the real one says, and the export is what is read
+# ---------------------------------------------------------------------------
+
+
+def test_the_stand_ins_answer_is_the_text_the_resolver_prints(tmp_path: Path) -> None:
+    answer = resolution_of(tmp_path, REF)
+    module = tool_ref_module()
+
+    printed = module.render(
+        module.Resolution(answer.ref, answer.kind, answer.commit, answer.config_root)
+    )
+
+    assert answer.lines == printed
+
+
+def test_an_export_that_sets_no_workspace_folder_is_refused_naming_the_exported_file(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    configuration = base_configuration()
+    inner = configuration["configuration"]
+    assert isinstance(inner, dict)
+    del inner["workspaceFolder"]
+    build.kit.devcontainer.answer("read-configuration", stdout=json.dumps(configuration) + "\n")
+
+    done = build.make("build")
+
+    exported = build.resolution.config_root / ".devcontainer" / "devcontainer.json"
+    assert done.returncode != 0
+    assert f"{exported} does not set workspaceFolder" in done.stderr, done.stderr
+    assert str(build.root / ".devcontainer" / "devcontainer.json") not in done.stderr, (
+        "this checkout's file is not the one that was read"
+    )

@@ -91,6 +91,8 @@ class RemoteBuild:
         unpushed_commit: bool = False,
         shell_env: bool = True,
         seed_fails: bool = False,
+        clone_fails: bool = False,
+        origin_url: str = ORIGIN,
         tool_ref: str | None = None,
         tool_kind: str = "tag",
         refusal: str | None = None,
@@ -119,9 +121,11 @@ class RemoteBuild:
             (self.root / "shell.env").unlink()
         if seed_fails:
             self.kit.docker.answer("run", "sh", "-c", returncode=1, stderr="the seed failed\n")
+        if clone_fails:
+            self.kit.docker.answer("run", "sh", "-s", returncode=1, stderr="the clone failed\n")
         self.secret = f"secret-{uuid.uuid4().hex}"
         if origin:
-            git(self.root, "remote", "add", "origin", ORIGIN)
+            git(self.root, "remote", "add", "origin", origin_url)
         self.branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD").strip()
         if tag_like_the_branch:
             git(self.root, "tag", self.branch)
@@ -181,6 +185,38 @@ def test_a_remote_workspace_is_cloned_from_origin_with_the_credential_on_stdin(
         for call in stub.calls():
             assert build.secret not in call.line, f"the credential is in an argument: {call.line}"
     assert build.secret not in build.done.stdout + build.done.stderr
+
+
+@pytest.mark.parametrize("userinfo", ["builder:{secret}", "{secret}"], ids=["password", "token"])
+def test_a_secret_in_the_url_of_origin_is_not_printed_and_not_cloned_with(
+    tmp_path: Path, userinfo: str
+) -> None:
+    """One function serves a remote build that pins nothing, so it is held to the pinned rule."""
+    secret = f"url-secret-{uuid.uuid4().hex}"
+    url = ORIGIN.replace("https://", f"https://{userinfo.format(secret=secret)}@")
+    build = RemoteBuild(tmp_path, "ssh", origin_url=url)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    assert secret not in build.done.stdout + build.done.stderr
+    assert f"cloning {ORIGIN} ({build.branch}) into {WORKSPACE_VOLUME}" in build.done.stdout
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    assert f"clone --branch '{build.branch}' '{ORIGIN}' " in clone.stdin
+    holding = [line for line in clone.stdin.splitlines() if secret in line]
+    assert all(".git-credentials" in line for line in holding)
+
+
+@pytest.mark.parametrize("userinfo", ["builder:{secret}", "{secret}"], ids=["password", "token"])
+def test_a_failed_remote_clone_names_origin_with_no_user_info(
+    tmp_path: Path, userinfo: str
+) -> None:
+    secret = f"url-secret-{uuid.uuid4().hex}"
+    url = ORIGIN.replace("https://", f"https://{userinfo.format(secret=secret)}@")
+    build = RemoteBuild(tmp_path, "ssh", origin_url=url, clone_fails=True)
+
+    assert build.done.returncode != 0
+    assert f"Cloning {ORIGIN} into the volume failed" in build.done.stderr, build.done.stderr
+    assert secret not in build.done.stdout + build.done.stderr
 
 
 @pytest.mark.parametrize("kind", ["ssh", "ec2"])

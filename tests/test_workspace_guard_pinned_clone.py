@@ -1,17 +1,18 @@
 """The unpushed-work guard over the clone a pinned build makes: a tag that no branch contains.
 
 A profile that pins a `tool_ref` is built from a clone of origin at that ref, whatever the engine.
-The seed runs `git clone --branch <ref> <origin> <workspace>` for a tag or a branch, and a plain
-`git clone` followed by `git checkout --detach <commit>` for a commit
-(`rdc_origin_checkout_steps` in `.devcontainer/remote-docker/container.sh`), so the volume holds a
-detached HEAD. The guard that `make check` runs, and that `make clean` and `make rebuild` run before
-they remove the volume, reads a detached HEAD's commits as unpushed when no remote-tracking ref and
-no local branch contains them.
+The seed clones origin, by the name of the ref for a tag or a branch, and then detaches HEAD at the
+commit the resolver found (`rdc_origin_checkout_steps` in
+`.devcontainer/remote-docker/container.sh`), so the volume holds a detached HEAD. The guard that
+`make check` runs, and that `make clean` and `make rebuild` run before they remove the volume,
+reads a detached HEAD's commits as unpushed when no remote-tracking ref and no local branch
+contains them.
 
 A clone of origin holds every branch of origin as a remote-tracking ref. So a release tag on a
 commit that a branch of origin contains is not unpushed work, and a tag whose commit no branch
 contains is. These cases prove both against two real repositories, an origin and the clone of it,
-made with real git and the same commands as the seed, and run the guard unchanged:
+made with real git and the lines the seed runs, which are the ones the function prints
+(`tests/seed_steps_support.py`), and run the guard unchanged:
 
 - a tag on `main`: the guard finds nothing, and its exit status is 0;
 - a tag that no branch contains: the guard finds the detached HEAD, naming the commit, and its exit
@@ -29,6 +30,7 @@ from pathlib import Path
 import pytest
 from gitfixtures import commit_text, generated_root, init_repo, rev_parse
 from profile_select_support import git, subprocess_timeout
+from seed_steps_support import origin_checkout_steps, run_steps
 from test_workspace_guard import Report, branch_of, guard, pairs, scan
 
 # What the seed names the folder of the clone in the workspace: any one name will do here, since the
@@ -57,10 +59,6 @@ class Origin:
         git(self.path, "checkout", "--quiet", self.branch)
 
 
-def _run(argv: list[str], cwd: Path) -> None:
-    subprocess.run(argv, cwd=cwd, check=True, capture_output=True, timeout=subprocess_timeout())
-
-
 def is_detached(clone: Path) -> bool:
     """True when HEAD of `clone` is not on a branch."""
     done = subprocess.run(
@@ -72,19 +70,28 @@ def is_detached(clone: Path) -> bool:
     return done.returncode != 0
 
 
-def clone_at_a_tag(origin: Origin, tmp_path: Path, tag: str) -> Path:
-    """The workspace of a container seeded as a tag or a branch is: `git clone --branch <ref>`."""
+def seeded_workspace(origin: Origin, tmp_path: Path, ref: str, kind: str, commit: str) -> Path:
+    """The workspace of a container the seed made: the lines the seed runs, which the function that
+    prints them gives, run over a clone of origin read as a URL, as a container reads it."""
     workspace = generated_root(tmp_path)
-    _run(["git", "clone", "--quiet", "--branch", tag, str(origin.path), CLONE_FOLDER], workspace)
+    steps = origin_checkout_steps(
+        ref, f"file://{origin.path}", str(workspace / CLONE_FOLDER), kind, commit
+    )
+    done = run_steps(steps, workspace)
+    assert done.returncode == 0, done.stderr
     return workspace
+
+
+def clone_at_a_tag(origin: Origin, tmp_path: Path, tag: str) -> Path:
+    """The workspace of a container seeded as a tag, whose commit the resolver found."""
+    return seeded_workspace(
+        origin, tmp_path, tag, "tag", rev_parse(origin.path, f"{tag}^{{commit}}")
+    )
 
 
 def clone_at_a_commit(origin: Origin, tmp_path: Path, commit: str) -> Path:
-    """The workspace of a container seeded as a commit is: a clone, then `checkout --detach`."""
-    workspace = generated_root(tmp_path)
-    _run(["git", "clone", "--quiet", str(origin.path), CLONE_FOLDER], workspace)
-    _run(["git", "checkout", "--quiet", "--detach", commit], workspace / CLONE_FOLDER)
-    return workspace
+    """The workspace of a container seeded as a commit."""
+    return seeded_workspace(origin, tmp_path, commit, "commit", commit)
 
 
 def exit_status(workspace: Path, capsys: pytest.CaptureFixture[str]) -> int:

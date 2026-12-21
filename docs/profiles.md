@@ -440,12 +440,13 @@ sets one of those three variables, since the profile owns them.
 
 ## Desired state and difference
 
-`desired_state(profile)` reduces a profile to a `State` of names only: the
-secret names, the exported AWS profile names, the accounts `gh` and git are
-signed in as, the account each scope commits as, the Claude provider, the
-opencode toggles and the paths of the files a push manages. A `State` never
-holds a value, so a report built from one cannot leak a secret, an email address
-or a URL.
+`desired_state(profile)` reduces a profile to a `State` of names: the secret
+names, the exported AWS profile names, the accounts `gh` and git are signed in
+as, the account each scope commits as, the Claude provider, the opencode
+toggles, the bundles, the ref the container is built with and the paths of the
+files a push manages. A `State` holds no secret, no email address and no URL,
+and a report built from one prints names only: the ref is compared, and a line
+says `tool ref` and never the ref.
 
 - `gh_accounts` is every account when `github.gh` is true and none otherwise.
 - `git_accounts` is the default account and every account an organization routes
@@ -453,6 +454,12 @@ or a URL.
 - `identity` maps a scope to the account it commits as: each organization by
   name, and the default under `(default)`, which GitHub does not allow as an
   organization name, so no organization can collide with it.
+- `bundles` is the set of bundles the profile resolves to: the default four when
+  the key is left out, and the empty set for `[]`. The state of a container has
+  a third value, which is no set at all: a container built before the build
+  recorded its bundles has no record, and its `bundles` is unknown.
+- `tool` is `ref` mapped to the profile's `tool_ref`, and empty when the profile
+  has none.
 - `files` always holds `/etc/claude-code/managed-settings.json`,
   `.git-credentials`, `.config/git/config` and `.config/git/profile-identity`,
   one `.config/git/identity-<account>` for each routed account,
@@ -463,7 +470,9 @@ or a URL.
 container by the caller, and returns the `Entry` values a push would add, change
 and remove. An `Entry` is a section and a name and nothing else. A name only the
 desired state holds is added, a name only the actual state holds is removed, and
-a name both hold with a different account, provider or toggle is changed. The
+a name both hold with a different account, provider, toggle or ref is changed. A
+container that records no bundles is the one changed entry `(not recorded)`: no
+bundle is added or removed, since nothing says which the container holds. The
 entries are sorted, and `is_empty` is true when the container already matches.
 
 ## Pushing a profile
@@ -488,13 +497,16 @@ A push has four steps, and nothing in the container changes before the fourth.
    characters or more.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
-   opencode toggles differ. It holds no value, so it can be printed.
+   opencode toggles, bundles and ref differ. It holds no value, so it can be
+   printed.
 3. It resolves every value: each secret from the keychain, each account from
    `git credential fill` and `gh auth token` on the Mac, and each file it
    rewrites from the container. A value the Mac cannot give stops the push
    here, naming the item.
 4. It runs the steps in order and stops at the first that fails, then checks
-   everything it wrote with the checks that `verify` runs.
+   everything it wrote with the file and sign-in checks that `verify` runs. The
+   probe of the bundles is `verify`'s alone, since a push cannot install a tool
+   and so cannot answer for one.
 
 A value travels on standard input and never on a command line. A failed step
 names its item and quotes the first line of the error, except for a step that
@@ -593,11 +605,54 @@ The provider a container holds is found by comparing the managed settings,
 byte for byte, with the render for the profile's own provider. A file that
 differs is a changed provider, and no stamp is kept beside it.
 
-### Toggles that need a rebuild
+### Entries that need a rebuild
 
-The opencode toggles are variables of the container's environment, which a push
-cannot change. A push reads each one from the environment and reports a toggle
-that is unset or differs as needing a rebuild, and it writes nothing for it.
+The opencode toggles, the bundles and the ref are what a container's environment
+records of how it was built. The build writes `DEVCONTAINER_BUNDLES` and
+`DEVCONTAINER_TOOL_REF` beside the toggles, `gd_kit.profile.bundles` spells the
+two names once, and the collector reads them back with `printenv`, as it reads a
+toggle. A push cannot change an environment variable, so it reads each entry,
+reports one that differs as needing a rebuild, and writes nothing for it. One
+function, `rebuild_entries` in `devcontainer_config.profile_push`, picks those
+entries, and `profile-diff`, `push-creds` and `verify-container` all use it.
+
+- A toggle that is unset or differs is `opencode <name>`.
+- A bundle the profile selects and the container was not built with is added
+  (`+ bundles <name>`), and one the container was built with and the profile no
+  longer selects is removed (`- bundles <name>`).
+- A ref that differs, or that only one side has, is `tool ref`. It is compared
+  and never printed. An unset `DEVCONTAINER_TOOL_REF` and an empty one both mean
+  no ref, since release 1.0.0 had no `tool_ref` and pinned nothing.
+
+Each line of `profile-diff` names the profile in the command that fixes it:
+
+```text
++ bundles terraform (needs a rebuild: make rebuild PROFILE=<name>)
+- bundles azure (needs a rebuild: make rebuild PROFILE=<name>)
+~ tool ref (needs a rebuild: make rebuild PROFILE=<name>)
+```
+
+`make push-creds PROFILE=<name>` prints one line for each such entry after what
+it wrote, such as `bundles azure: differs from the container's environment,
+which only a rebuild changes`. A bundle name in the container's record that this
+checkout does not know is read as `(unrecognized)`, since the record is read out
+of the container like every name.
+
+The bundles are read in three states, which are different facts:
+
+- A set: `DEVCONTAINER_BUNDLES` lists them, such as `aws,terraform`.
+- None: the variable is there and empty. A profile with `"bundles": []` matches
+  it, and a profile that selects a bundle adds each one it selects.
+- Not recorded: the variable is not there, which is how a container built by
+  release `devcontainer--v1.0.0` is. It is not read as the four bundles that
+  release installed or as any other set, since the absence of a record says
+  nothing of what the container holds.
+
+For the last, `profile-diff` prints one line and says a rebuild records the
+bundles: `~ bundles (not recorded) (needs a rebuild: make rebuild
+PROFILE=<name>, which records it)`. `verify-container` fails it the same way
+until the container is rebuilt once. What such a container holds is found by the
+probe under Verifying, which does not read the record.
 
 ### Verifying
 
@@ -607,9 +662,40 @@ each file exists, is not empty, has its mode and its directory's mode, and, when
 it holds no secret, is exactly the text the profile renders. It also checks
 that the container's own git store answers for each account with no VS Code
 window attached, that `gh` is signed in as each account with the default active,
-and that the include is the last thing in `~/.gitconfig`. Then it compares the
-container with the desired state: what the container holds and the profile does
-not declare is a finding, and so is a toggle that needs a rebuild.
+and that the include is the last thing in `~/.gitconfig`. It probes the bundles,
+which is described below. Then it compares the container with the desired state:
+what the container holds and the profile does not declare is a finding, and so
+is an entry that needs a rebuild ([Entries that need a
+rebuild](#entries-that-need-a-rebuild)): a toggle, a bundle or the ref. A
+finding for one reads `FAIL <section> <name>: differs from the container's
+environment, which only a rebuild changes`, such as these two:
+
+- `FAIL bundles terraform: differs from the container's environment, which only
+  a rebuild changes`
+- `FAIL tool ref: differs from the container's environment, which only a rebuild
+  changes`
+
+A container that records no bundles fails with the remedy and with no guess at
+what it holds: `FAIL bundles (not recorded): the container was built before
+bundles were recorded, and only a rebuild records them`. It fails until the
+container is rebuilt once.
+
+The probe is separate from the record, so it answers for a container whatever
+the record says. There is one check for each bundle, in the canonical order. It
+runs the commands of the bundle (`BUNDLE_COMMANDS` in `gd_kit.profile.bundles`)
+through the container user's login shell, the shell of the user's `passwd`
+entry started as a login, because the node feature sets the path of the global
+npm tools for a login and a plain `docker exec` does not have it. It asks for
+each command with `command -v` and reads only the `found <command>` lines of its
+own answer, so what a login prints is not taken for a command. A selected
+bundle passes as `PASS bundle <name>` when every one of its commands is found,
+and a bundle the profile leaves out passes as `PASS no bundle <name>` when none
+is. Each fails the other way with the commands named:
+
+- `FAIL bundle terraform: 'terraform', 'terragrunt', 'tflint' are not in the
+  container and the profile selects the bundle`
+- `FAIL no bundle azure: 'az' is in the container and the profile does not
+  select the bundle`
 
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each
@@ -632,10 +718,17 @@ check says where its proof ends:
 - The `gh` check, made when `github.gh` is true, proves that `hosts.yml` lists
   each account and that the default is the active one. It does not prove that
   a token is valid or that `gh auth status` succeeds.
+- The bundle probe proves that the container user's login shell finds each
+  command of a selected bundle and none of a bundle the profile leaves out. It
+  does not prove that a command runs, that it is the version the bundle pins, or
+  that a shell opened another way, such as a plain `docker exec`, has the same
+  path.
 - The comparison with the desired state proves that nothing undeclared remains
   among the secrets, AWS sessions, `gh` and git accounts, managed files and
-  identity routes. It asks the Mac nothing, and it looks at no file of the
-  store but the `*.env` fragments.
+  identity routes, and that the container's record of its toggles, bundles and
+  ref is the profile's. It asks the Mac nothing, and it looks at no file of the
+  store but the `*.env` fragments. The record says what the container was built
+  with and not what it holds, which is the probe's to say.
 
 ### Running it from make
 
@@ -661,13 +754,15 @@ and no value is ever on its command line.
   fails when any check failed. A `github.com` line of the credential file whose
   user part is not a GitHub user name fails as `git.accounts (unrecognized)`,
   since the container holds an account the profile does not declare
-  ([what a push observes](#pushing-a-profile)).
+  ([what a push observes](#pushing-a-profile)). A bundle whose commands are not
+  as the profile says fails as `bundle <name>` or `no bundle <name>`
+  ([Verifying](#verifying)).
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
-  section and name and nothing else, and changes nothing. A toggle that needs a
-  rebuild says so. When the container already matches it prints one line, `the
-  container matches the profile <name>`. A `github.com` line of the credential
-  file whose user part is not a GitHub user name shows as
+  section and name and nothing else, and changes nothing. A toggle, a bundle or
+  the ref that needs a rebuild says so. When the container already matches it
+  prints one line, `the container matches the profile <name>`. A `github.com`
+  line of the credential file whose user part is not a GitHub user name shows as
   `git.accounts (unrecognized)`.
 
   ```text

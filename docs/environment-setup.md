@@ -571,9 +571,9 @@ A shell that was open before the push keeps the environment it started with, so
 open a new one to see a change. A tmux session keeps its environment the same
 way.
 
-A change a push cannot make, such as an opencode toggle, is reported by the push
-as needing a rebuild ([Toggles that need a
-rebuild](profiles.md#toggles-that-need-a-rebuild)): run
+A change a push cannot make, such as an opencode toggle, `bundles` or
+`tool_ref`, is reported by the push as needing a rebuild ([Entries that need a
+rebuild](profiles.md#entries-that-need-a-rebuild)): run
 `make rebuild PROFILE=<name>`; the Claude login and history are kept
 ([why](devcontainer.md#one-container-for-each-profile)). Either way, commit the
 change to the profile through a pull request.

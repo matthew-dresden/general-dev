@@ -6,7 +6,7 @@ A push is four steps, and nothing in the container changes before the last.
 2. Plan. `plan` is a pure function of the profile, the observed state, the managed settings text
    and the keychain project. It returns operations that say what to write and where each value
    comes from (a `Source`), what to remove because the profile no longer declares it, and which
-   opencode toggles differ. It holds no secret, so it can be printed.
+   entries of the container's environment differ. It holds no secret, so it can be printed.
 3. Prepare. Each operation resolves its source into a `Step`: the argv, the stdin that carries any
    value, and whether root runs it. Every value is asked of the Mac and every file the push
    rewrites is read in this step, so a credential the Mac cannot answer for, or a `~/.gitconfig`
@@ -25,9 +25,11 @@ sign-out is `--no-revoke`, since the token in the container is a copy of the Mac
 revocation would end the Mac's sign-in. It runs before any write, since it also removes git's saved
 credentials for the host, which the push writes.
 
-The opencode toggles are never written: they are variables of the container's environment, which
-a push cannot change. `PushReport.rebuild` names the ones that differ, and the container has to be
-rebuilt to change them.
+The opencode toggles, the bundles and the ref are never written: they are what the container's
+environment records of how it was built, which a push cannot change. `PushReport.rebuild` names
+the entries that differ, and the container has to be rebuilt to change them. One function,
+`rebuild_entries`, picks those entries, and the diff, the push report and the verification all use
+it, so none of the three can disagree with another about what needs a rebuild.
 
 The Claude settings are the provider's template in `.devcontainer/claude-providers/` rendered
 through `gd_kit.profile.render_claude_settings`.
@@ -53,7 +55,7 @@ from gd_kit.profile.render_git import (
 )
 from gd_kit.profile.state import (
     GH_HOSTS_PATH,
-    SECTION_OPENCODE,
+    REBUILD_SECTIONS,
     Diff,
     Entry,
     State,
@@ -422,10 +424,10 @@ class GhLogout:
 
 @dataclass(frozen=True)
 class Plan:
-    """What a push does: the operations in order, and the toggles that need a rebuild."""
+    """What a push does: the operations in order, and the entries that need a rebuild."""
 
     operations: tuple[Operation, ...]
-    rebuild: tuple[str, ...]
+    rebuild: tuple[Entry, ...]
 
     @property
     def removed_items(self) -> tuple[str, ...]:
@@ -479,7 +481,7 @@ def plan(profile: Profile, observed: State, settings_text: str, keychain_project
         operations.append(WriteFile(files[AWS_CONFIG_PATH], Literal(texts[AWS_CONFIG_PATH])))
     operations.append(WriteFile(files[CLAUDE_SETTINGS_PATH], Literal(settings_text)))
     operations += _removals(desired, observed)
-    return Plan(tuple(operations), rebuild_toggles(diff(desired, observed)))
+    return Plan(tuple(operations), rebuild_entries(diff(desired, observed)))
 
 
 def _gh_sign_outs(profile: Profile, observed: State) -> list[Operation]:
@@ -522,15 +524,40 @@ def _removals(desired: State, observed: State) -> list[Operation]:
     return removals
 
 
-def rebuild_toggles(difference: Diff) -> tuple[str, ...]:
-    """The opencode toggles of a profile that the container's environment does not have."""
+def rebuild_entries(difference: Diff) -> tuple[Entry, ...]:
+    """The entries of `difference` that only a rebuild applies, sorted by section and name.
+
+    They are the entries of the sections the container's environment records (`REBUILD_SECTIONS`:
+    the opencode toggles, the bundles and the ref), whether the profile adds them, changes them or
+    no longer has them. A push cannot do any of the three, so each is reported and none is written.
+    This is the one place that choice is made: the diff, the push report and the verification all
+    read it from here.
+    """
     return tuple(
         sorted(
-            entry.name
-            for entry in (*difference.added, *difference.changed)
-            if entry.section == SECTION_OPENCODE
+            (
+                entry
+                for entry in (*difference.added, *difference.changed, *difference.removed)
+                if entry.section in REBUILD_SECTIONS
+            ),
+            key=lambda entry: (entry.section, entry.name),
         )
     )
+
+
+# What a report says of an entry that needs a rebuild, as the problem after its item: what is
+# wrong, and that only a rebuild changes it. The one entry that says a record is missing is
+# worded for that, since a rebuild records what a container was built with and changes nothing.
+REBUILD_DIFFERS = "differs from the container's environment, which only a rebuild changes"
+REBUILD_UNRECORDED = (
+    "the container was built before bundles were recorded, and only a rebuild records them"
+)
+
+
+def rebuild_problem(entry: Entry) -> str:
+    """What is wrong with an entry that needs a rebuild, as the push report and the verification
+    say it after the entry's item."""
+    return REBUILD_UNRECORDED if entry.unrecorded else REBUILD_DIFFERS
 
 
 def compare(profile: Profile, settings_text: str, container: ContainerRunner) -> Diff:
@@ -545,18 +572,20 @@ def compare(profile: Profile, settings_text: str, container: ContainerRunner) ->
 def diff_lines(profile_name: str, difference: Diff) -> tuple[str, ...]:
     """What `difference` says, one line for each entry: a mark, the section and the name.
 
-    `+` is what a push would add, `~` what it would change and `-` what it would remove. A
-    toggle that differs says which command changes it, since a push cannot. No line holds a
-    value. A difference with no entry is one line that says the container matches.
+    `+` is what a push would add, `~` what it would change and `-` what it would remove. An
+    entry that only a rebuild applies says which command does, since a push cannot, and the
+    entry that says a container records no bundles adds that the rebuild records them. No line
+    holds a value. A difference with no entry is one line that says the container matches.
     """
     if difference.is_empty:
         return (f"the container matches the profile {profile_name}",)
-    toggles = set(rebuild_toggles(difference))
+    rebuild = set(rebuild_entries(difference))
 
     def line(mark: str, entry: Entry) -> str:
-        text = f"{mark} {entry.section} {entry.name}"
-        if entry.section == SECTION_OPENCODE and entry.name in toggles:
-            text += f" (needs a rebuild: make rebuild PROFILE={profile_name})"
+        text = f"{mark} {entry.label}"
+        if entry in rebuild:
+            records = ", which records it" if entry.unrecorded else ""
+            text += f" (needs a rebuild: make rebuild PROFILE={profile_name}{records})"
         return text
 
     return (
@@ -611,21 +640,17 @@ def run_step(step: Step, container: ContainerRunner) -> None:
 
 @dataclass(frozen=True)
 class PushReport:
-    """What a push did, by item, and the toggles that wait for a rebuild. It holds no value."""
+    """What a push did, by item, and the entries that wait for a rebuild. It holds no value."""
 
     written: tuple[str, ...]
     removed: tuple[str, ...]
-    rebuild: tuple[str, ...]
+    rebuild: tuple[Entry, ...]
 
     def lines(self) -> tuple[str, ...]:
         return (
             *(f"wrote {item}" for item in self.written),
             *(f"removed {item}" for item in self.removed),
-            *(
-                f"opencode toggle {name} differs from the container's environment: "
-                "rebuild the container to apply it"
-                for name in self.rebuild
-            ),
+            *(f"{entry.label}: {rebuild_problem(entry)}" for entry in self.rebuild),
         )
 
 

@@ -3,11 +3,19 @@
 `collect` runs one script in the container and turns its answer into a
 `gd_kit.profile.state.State`: the names of the secrets and the AWS sessions in `~/.hostcreds`,
 of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each scope commits as,
-the managed files that exist, and the opencode toggles of the container's environment. The
-script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs and nothing
-has to be installed in the container. It prints a name for each thing and never a value: it
-reads the user part out of a `github.com` credential line and the account name out of `hosts.yml`
-in the container, and the rest of those files stays there.
+the managed files that exist, and the opencode toggles, the bundles and the ref that the
+container's environment records. The script is sent on stdin (`sh -s`), so the copy in this
+checkout is the one that runs and nothing has to be installed in the container. It prints a name
+for each thing and never a value: it reads the user part out of a `github.com` credential line and
+the account name out of `hosts.yml` in the container, and the rest of those files stays there.
+
+The environment records what a container was built with in two variables, and each is read the way
+a toggle is, with `printenv`, which tells a variable that is set and empty from one that is not
+set. That difference is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and
+empty) and not recorded (it is not there, as in a container built by release 1.0.0), which the
+state holds as None and never as a guess. A bundle name that is not in the vocabulary is held as
+`UNRECOGNIZED`, since the record is read out of the container like every name. The ref is held as
+text and compared, and no report prints it; an unset variable and an empty one both mean no ref.
 
 A user part is not always a name: a credential line a person or another tool wrote can hold a
 token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
@@ -39,10 +47,11 @@ from __future__ import annotations
 import re
 import subprocess
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol
 
+from gd_kit.profile.bundles import BUNDLES, BUNDLES_ENV, TOOL_REF_ENV
 from gd_kit.profile.fields import github_username_problem
 from gd_kit.profile.model import OPENCODE_PROVIDERS, Profile
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, opencode_toggle_name
@@ -55,7 +64,7 @@ from gd_kit.profile.render_git import (
     account_identity_path,
     render_identity,
 )
-from gd_kit.profile.state import DEFAULT_IDENTITY_SCOPE, GH_HOSTS_PATH, State
+from gd_kit.profile.state import DEFAULT_IDENTITY_SCOPE, GH_HOSTS_PATH, TOOL_ENTRY, State
 
 from devcontainer_config import hostcreds
 
@@ -125,7 +134,9 @@ users && depth > child {
 _COLLECT_TEMPLATE = r"""set -u
 settings="$1"
 prefix="$2"
-shift 2
+bundles_name="$3"
+tool_ref_name="$4"
+shift 4
 for relative in @FILES@; do
   if [ -e "$HOME/$relative" ]; then printf 'file %s\n' "$relative"; fi
 done
@@ -149,6 +160,8 @@ fi
 if [ -f "$HOME/@HOSTS@" ]; then
   awk '@AWK@' "$HOME/@HOSTS@"
 fi
+if value="$(printenv "$bundles_name" 2>/dev/null)"; then printf 'bundles %s\n' "$value"; fi
+if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then printf 'tool %s\n' "$value"; fi
 for name in "$@"; do
   if value="$(printenv "$name" 2>/dev/null)"; then printf 'opencode %s %s\n' "$name" "$value"; fi
 done
@@ -169,9 +182,13 @@ COLLECT_SCRIPT = (
 _READ_SCRIPT = TARGET_PRELUDE + '; cat "$target"'
 _READ_IF_PRESENT_SCRIPT = TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$target"; fi'
 
-# What the collector prints a name for, and the places each name goes.
+# What the collector prints a name for, and the places each name goes. The two lines that report
+# the environment's record are apart from the names, since each may be empty and means something
+# then: `bundles <comma list>` and `tool <ref text>`.
 _GIT_ACCOUNT = "git-account"
 _NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account", "opencode")
+_BUNDLES = "bundles"
+_TOOL = "tool"
 
 _ROUTE = re.compile(
     rf'^\[includeIf "hasconfig:remote\.\*\.url:https://{re.escape(GITHUB_HOST)}/([^/"]+)/\*\*"\]\n'
@@ -251,6 +268,8 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
             "--",
             CLAUDE_SETTINGS_PATH,
             hostcreds.AWS_EXPORT_FILE_PREFIX,
+            BUNDLES_ENV,
+            TOOL_REF_ENV,
             *toggles,
         ],
         COLLECT_SCRIPT,
@@ -260,9 +279,10 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
             f"collecting the state of the container failed (exit {done.returncode}): "
             f"{first_line(done.stderr)}"
         )
-    names, settings_present = _parse(done.stdout)
+    answer = _parse(done.stdout)
+    names = answer.names
     files = set(names["file"])
-    if settings_present:
+    if answer.settings_present:
         files.add(CLAUDE_SETTINGS_PATH)
     identity = (
         _identity(profile, read_file(container, IDENTITY_PATH)) if IDENTITY_PATH in files else {}
@@ -273,8 +293,12 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
         gh_accounts=frozenset(names["gh-account"]),
         git_accounts=frozenset(names["git-account"]),
         identity=MappingProxyType(identity),
-        provider=_provider(profile, container, expected_settings) if settings_present else None,
+        provider=(
+            _provider(profile, container, expected_settings) if answer.settings_present else None
+        ),
         opencode=MappingProxyType(dict(_toggle(line) for line in names["opencode"])),
+        bundles=answer.bundles,
+        tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
         files=frozenset(files),
     )
 
@@ -293,10 +317,24 @@ def _not_a_name() -> CollectError:
     )
 
 
-def _parse(output: str) -> tuple[dict[str, list[str]], bool]:
-    """The answer of `COLLECT_SCRIPT`: the names of each kind, and whether the settings exist."""
+@dataclass(frozen=True)
+class _Answer:
+    """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings exist, the
+    bundles the environment records (None when it records none, which is not an empty set) and the
+    ref it records (empty for none)."""
+
+    names: dict[str, list[str]]
+    settings_present: bool
+    bundles: frozenset[str] | None
+    tool_ref: str
+
+
+def _parse(output: str) -> _Answer:
+    """The answer of `COLLECT_SCRIPT`."""
     found: dict[str, list[str]] = {kind: [] for kind in _NAME_KINDS}
     settings_present = False
+    bundles: frozenset[str] | None = None
+    tool_ref = ""
     for line in output.splitlines():
         kind, separator, name = line.partition(" ")
         if line == "settings":
@@ -305,11 +343,24 @@ def _parse(output: str) -> tuple[dict[str, list[str]], bool]:
             continue  # which account is active is a check's to make, and a state has no place
         elif kind == _GIT_ACCOUNT and separator:
             found[kind].append(_account_name(name))
+        elif kind == _BUNDLES and name.isprintable():
+            bundles = _bundle_names(name)
+        elif kind == _TOOL and name.isprintable():
+            tool_ref = name
         elif kind in _NAME_KINDS and name.strip() and name.isprintable():
             found[kind].append(name)
         else:
             raise _not_a_name()
-    return found, settings_present
+    return _Answer(found, settings_present, bundles, tool_ref)
+
+
+def _bundle_names(record: str) -> frozenset[str]:
+    """The bundles of a record, a comma list that is empty for none: each is a bundle of the
+    vocabulary, or `UNRECOGNIZED`, since what a container's environment holds is not trusted to be
+    a name."""
+    if not record:
+        return frozenset()
+    return frozenset(name if name in BUNDLES else UNRECOGNIZED for name in record.split(","))
 
 
 def _account_name(user: str) -> str:

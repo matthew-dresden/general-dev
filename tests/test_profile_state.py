@@ -34,6 +34,8 @@ def _empty_state() -> Any:
         identity={},
         provider=None,
         opencode={},
+        bundles=frozenset(),
+        tool={},
         files=frozenset(),
     )
 
@@ -283,6 +285,8 @@ def test_a_fresh_container_is_missing_everything_the_profile_declares() -> None:
             *(("identity", scope) for scope in desired.identity),
             ("claude", "provider"),
             *(("opencode", name) for name in desired.opencode),
+            *(("bundles", name) for name in desired.bundles),
+            *(("tool", name) for name in desired.tool),
             *(("files", path) for path in desired.files),
         ]
     )
@@ -299,6 +303,8 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
         opencode={**desired.opencode, "OLD_ENABLED": "1"},
+        bundles=desired.bundles | {"node-extra"},
+        tool={"ref": "devcontainer--v1.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
     )
 
@@ -313,6 +319,8 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
             ("git.accounts", "old-user"),
             ("identity", "old-org"),
             ("opencode", "OLD_ENABLED"),
+            ("bundles", "node-extra"),
+            ("tool", "ref"),
             ("files", ".config/old"),
             ("files", "/etc/old.json"),
         ]

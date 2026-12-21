@@ -22,7 +22,16 @@ from pathlib import Path
 import devcontainer_config.profile_push as profile_push
 import pytest
 from devcontainer_config.repo import find_root
-from gd_kit.profile.state import SECTION_OPENCODE, SECTION_SECRETS, Diff, Entry
+from gd_kit.profile.state import (
+    NOT_RECORDED,
+    SECTION_BUNDLES,
+    SECTION_OPENCODE,
+    SECTION_SECRETS,
+    SECTION_TOOL,
+    TOOL_ENTRY,
+    Diff,
+    Entry,
+)
 from markdown_blocks import collapse
 from profile_push_support import FakeContainer, a_container, a_mac, profile_of, verify_profile
 
@@ -39,13 +48,6 @@ REMOVED_NAME = "RETIRED_TOKEN"
 TOGGLE_NAME = "ZAI_ENABLED"
 ADDED_BUNDLE = "terraform"
 REMOVED_BUNDLE = "azure"
-NOT_RECORDED = "(not recorded)"
-
-# The sections and the entry the environment's record gives names to. They are the names the
-# difference carries, and a document quotes them as the command prints them.
-BUNDLES_SECTION = "bundles"
-TOOL_SECTION = "tool"
-REF_NAME = "ref"
 
 
 def _line(difference: Diff) -> str:
@@ -58,10 +60,10 @@ NONE_LINE = _line(Diff((), (), ()))
 ADDED_LINE = _line(Diff((Entry(SECTION_SECRETS, ADDED_NAME),), (), ()))
 REMOVED_LINE = _line(Diff((), (), (Entry(SECTION_SECRETS, REMOVED_NAME),)))
 TOGGLE_LINE = _line(Diff((), (Entry(SECTION_OPENCODE, TOGGLE_NAME),), ()))
-BUNDLE_ADDED_LINE = _line(Diff((Entry(BUNDLES_SECTION, ADDED_BUNDLE),), (), ()))
-BUNDLE_REMOVED_LINE = _line(Diff((), (), (Entry(BUNDLES_SECTION, REMOVED_BUNDLE),)))
-REF_LINE = _line(Diff((), (Entry(TOOL_SECTION, REF_NAME),), ()))
-UNRECORDED_LINE = _line(Diff((), (Entry(BUNDLES_SECTION, NOT_RECORDED),), ()))
+BUNDLE_ADDED_LINE = _line(Diff((Entry(SECTION_BUNDLES, ADDED_BUNDLE),), (), ()))
+BUNDLE_REMOVED_LINE = _line(Diff((), (), (Entry(SECTION_BUNDLES, REMOVED_BUNDLE),)))
+REF_LINE = _line(Diff((), (Entry(SECTION_TOOL, TOOL_ENTRY),), ()))
+UNRECORDED_LINE = _line(Diff((), (Entry(SECTION_BUNDLES, NOT_RECORDED),), ()))
 
 # (the document, the line it quotes)
 QUOTES = [

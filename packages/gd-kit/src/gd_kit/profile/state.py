@@ -2,14 +2,20 @@
 
 `desired_state` reduces a profile to a `State`: the names of its secrets, of the AWS profiles the
 Mac exports and of the accounts `gh` and git are signed in as, the account each scope commits as,
-the Claude provider, the opencode toggles and the paths of the files a push manages. A `State`
-holds no value: no secret, no email address, no URL. The `actual` side of a comparison is a
-`State` of the same shape, collected from a container by the unit that reads one.
+the Claude provider, the opencode toggles, the bundles and the ref the container is built with, and
+the paths of the files a push manages. A `State` holds no secret, no email address and no URL. The
+`actual` side of a comparison is a `State` of the same shape, collected from a container by the
+unit that reads one.
+
+The opencode toggles, the bundles and the ref are what a container's environment records, which a
+push cannot change, so only a rebuild changes them (`REBUILD_SECTIONS`). The bundles are the one
+section whose actual side may be unknown: a container built before the environment recorded them
+has no record, and its `bundles` is None, which is neither none (an empty set) nor any set.
 
 `diff(desired, actual)` says what a push would add, change and remove, as `Entry` values that carry
-a section and a name and nothing else, so a report of a difference never holds a value, and an
-entry is the same whichever side it came from. The entries are sorted, so two comparisons of the
-same two states return equal differences.
+a section and a name and nothing else, so a report of a difference never holds a value (the ref is
+compared and is named `ref`), and an entry is the same whichever side it came from. The entries are
+sorted, so two comparisons of the same two states return equal differences.
 """
 
 from __future__ import annotations
@@ -42,6 +48,8 @@ SECTION_GIT_ACCOUNTS = "git.accounts"
 SECTION_IDENTITY = "identity"
 SECTION_CLAUDE = "claude"
 SECTION_OPENCODE = "opencode"
+SECTION_BUNDLES = "bundles"
+SECTION_TOOL = "tool"
 SECTION_FILES = "files"
 
 SECTIONS = (
@@ -52,15 +60,29 @@ SECTIONS = (
     SECTION_IDENTITY,
     SECTION_CLAUDE,
     SECTION_OPENCODE,
+    SECTION_BUNDLES,
+    SECTION_TOOL,
     SECTION_FILES,
 )
 
+# The sections a container's environment records, so only a rebuild changes an entry of one.
+REBUILD_SECTIONS = (SECTION_OPENCODE, SECTION_BUNDLES, SECTION_TOOL)
+
 PROVIDER_ENTRY = "provider"
+TOOL_ENTRY = "ref"
+
+# What the one entry of a container that records no bundles is named. It is no bundle's name, and
+# it is the only entry that says a record is missing.
+NOT_RECORDED = "(not recorded)"
 
 
 @dataclass(frozen=True)
 class State:
-    """Names only: what a container holds, or what a profile says it should."""
+    """Names only: what a container holds, or what a profile says it should.
+
+    `bundles` is a set of bundle names, which is empty for none, or None for a container that
+    records no bundles. `tool` is `{"ref": text}` for a ref and empty for none.
+    """
 
     secrets: frozenset[str]
     aws_export: frozenset[str]
@@ -69,6 +91,8 @@ class State:
     identity: Mapping[str, str]
     provider: str | None
     opencode: Mapping[str, str]
+    bundles: frozenset[str] | None
+    tool: Mapping[str, str]
     files: frozenset[str]
 
 
@@ -78,6 +102,16 @@ class Entry:
 
     section: str
     name: str
+
+    @property
+    def label(self) -> str:
+        """The section and the name, as a report writes the entry."""
+        return f"{self.section} {self.name}"
+
+    @property
+    def unrecorded(self) -> bool:
+        """True for the one entry that says the container records no bundles."""
+        return self.section == SECTION_BUNDLES and self.name == NOT_RECORDED
 
 
 @dataclass(frozen=True)
@@ -116,6 +150,8 @@ def desired_state(profile: Profile) -> State:
         ),
         provider=profile.claude.provider,
         opencode=MappingProxyType(render_opencode_toggles(profile)),
+        bundles=frozenset(profile.bundles),
+        tool=MappingProxyType({} if profile.tool_ref is None else {TOOL_ENTRY: profile.tool_ref}),
         files=frozenset(files),
     )
 
@@ -124,8 +160,10 @@ def diff(desired: State, actual: State) -> Diff:
     """What a push of `desired` would add to, change in and remove from `actual`.
 
     A name only `desired` holds is added and a name only `actual` holds is removed. A name both
-    hold with a different value, which only the account of a scope, the provider and an opencode
-    toggle have, is changed. Only names are returned.
+    hold with a different value, which only the account of a scope, the provider, an opencode
+    toggle and the ref have, is changed. A side that records no bundles, which only an actual state
+    can be, is one changed entry named `NOT_RECORDED`, and no bundle is added or removed then,
+    since nothing says which the container holds. Only names are returned.
     """
     added: list[Entry] = []
     changed: list[Entry] = []
@@ -139,9 +177,16 @@ def diff(desired: State, actual: State) -> Diff:
     ):
         added += [Entry(section, name) for name in wanted - held]
         removed += [Entry(section, name) for name in held - wanted]
+    if desired.bundles is None or actual.bundles is None:
+        if desired.bundles is not actual.bundles:
+            changed.append(Entry(SECTION_BUNDLES, NOT_RECORDED))
+    else:
+        added += [Entry(SECTION_BUNDLES, name) for name in desired.bundles - actual.bundles]
+        removed += [Entry(SECTION_BUNDLES, name) for name in actual.bundles - desired.bundles]
     for section, wanted_map, held_map in (
         (SECTION_IDENTITY, desired.identity, actual.identity),
         (SECTION_OPENCODE, desired.opencode, actual.opencode),
+        (SECTION_TOOL, desired.tool, actual.tool),
         (SECTION_CLAUDE, _provider(desired), _provider(actual)),
     ):
         added += [Entry(section, name) for name in wanted_map.keys() - held_map.keys()]

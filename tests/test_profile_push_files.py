@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from gd_kit.profile import Entry
 from profile_push_support import (
     Edit,
     a_container,
@@ -146,14 +147,14 @@ def test_an_opencode_toggle_that_differs_from_the_container_is_reported_as_needi
 
     report = push_profile(profile, container, mac)
 
-    assert report.rebuild == ("ZAI_ENABLED",)
+    assert report.rebuild == (Entry("opencode", "ZAI_ENABLED"),)
     assert any("ZAI_ENABLED" in line and "rebuild" in line for line in report.lines())
     assert container.environment == {"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0", **recorded()}
     written = "".join(call.stdin or "" for call in container.calls)
     assert "ZAI_ENABLED" not in written, "a push never writes a toggle"
     found = verify_profile(profile, container).findings
     assert [(item.item, "rebuild" in item.problem) for item in found] == [
-        ("opencode toggle ZAI_ENABLED", True)
+        ("opencode ZAI_ENABLED", True)
     ]
 
     matching = a_container(
@@ -169,4 +170,7 @@ def test_a_toggle_the_container_does_not_have_is_reported_too(tmp_path: Path) ->
 
     report = push_profile(profile_of(), container, mac)
 
-    assert report.rebuild == ("OPENROUTER_ENABLED", "ZAI_ENABLED")
+    assert report.rebuild == (
+        Entry("opencode", "OPENROUTER_ENABLED"),
+        Entry("opencode", "ZAI_ENABLED"),
+    )

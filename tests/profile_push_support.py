@@ -614,7 +614,12 @@ def verify_profile(
 
 
 def nothing_observed() -> object:
-    """The state of a container that holds nothing."""
+    """The state of a container that holds nothing a push writes.
+
+    It was built with the bundles the fixture profile selects and no ref, as `a_container` builds
+    one: a build records those and a push neither adds nor removes them, so a plan against this
+    state has the opencode toggles to report as needing a rebuild and nothing else.
+    """
     return profile_module().State(
         secrets=frozenset(),
         aws_export=frozenset(),
@@ -623,5 +628,7 @@ def nothing_observed() -> object:
         identity={},
         provider=None,
         opencode={},
+        bundles=frozenset(DEFAULT_BUNDLES),
+        tool={},
         files=frozenset(),
     )

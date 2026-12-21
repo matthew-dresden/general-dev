@@ -40,9 +40,13 @@ the push step.
   - Notes: Read-only, and it accepts a profile that is not saved. Prints one
     line for each entry a push would add (`+`), change (`~`) or remove
     (`-`), with its section and name, such as `+ secrets EXAMPLE_API_TOKEN`,
-    and changes nothing. A toggle that only a rebuild applies says so. When
-    the container already matches it prints the one line
-    `the container matches the profile <name>`.
+    and changes nothing. A toggle, a bundle or the ref that only a rebuild
+    applies says so, as in
+    `+ bundles terraform (needs a rebuild: make rebuild PROFILE=<name>)`. A
+    container that records no bundles, which is one built by release 1.0.0,
+    prints `~ bundles (not recorded) (needs a rebuild: make rebuild
+    PROFILE=<name>, which records it)`. When the container already matches it
+    prints the one line `the container matches the profile <name>`.
 - Push
   - What this skill runs: `make push-creds PROFILE=<name>`
   - Notes: Writes what the profile declares into the container from this
@@ -53,14 +57,17 @@ the push step.
 - Verify
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Read-only. Checks each item inside the container and names each
-    failure, never a value. A `PASS` proves files, modes, text and git's
-    answers, not that a shell exports a secret or that an AWS session is
-    unexpired (`docs/profiles.md`, Verifying).
+    failure, never a value. It also probes the commands of every bundle in the
+    container user's login shell, and a toggle, a bundle or the ref that only a
+    rebuild applies is a failure that says so. A `PASS` proves files, modes,
+    text and git's answers, not that a shell exports a secret or that an AWS
+    session is unexpired (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
-  - Notes: Only when a runtime change needs it, such as an opencode toggle. It
-    destroys container state, so the skill hands it to `gd-container-lifecycle`
-    and runs it only through that skill's own confirmation.
+  - Notes: Only when a runtime change needs it, such as an opencode toggle, a
+    bundle or the ref. It destroys container state, so the skill hands it to
+    `gd-container-lifecycle` and runs it only through that skill's own
+    confirmation.
 
 ## Checks
 
@@ -94,13 +101,17 @@ the push step.
   - Remedy: Re-run `make push-creds PROFILE=<name>` once; if the same item
     fails again, hand the finding to `gd-creds-doctor` and stop.
 - a change that only a rebuild applies is not reported as applied
-  - Prevents: an opencode toggle that the profile sets and the running
-    container does not yet have
+  - Prevents: an opencode toggle, a bundle or a ref that the profile sets and
+    the running container does not yet have
   - Failure message: `make profile-diff PROFILE=<name>` still lists a line such
     as `~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)`
-    after the push
+    after the push, or the line for a container that records no bundles,
+    `~ bundles (not recorded) (needs a rebuild: make rebuild PROFILE=<name>,
+    which records it)`
   - Remedy: Name `gd-container-lifecycle` for the rebuild, with what it
-    destroys and what survives; this skill does not rebuild by itself.
+    destroys and what survives; this skill does not rebuild by itself. A
+    container that records no bundles needs the one rebuild to record them, and
+    the skill does not read it as having any bundle.
 
 ## Failure semantics
 

@@ -35,6 +35,7 @@ from build_support import (
     remote_environment,
 )
 from docker_stub import StubKit
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInCall, StandInPython
 
@@ -196,11 +197,14 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     tmp_path: Path,
 ) -> None:
     """The real command, the real engine, and an answer from the container as the collector gives
-    it: one name per line, and a toggle with its value."""
+    it: one name per line, a toggle with its value, and the bundles the container records."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
     build.kit.docker.answer(
-        "exec", "sh", "-s", stdout="secret OLD_SECRET\nopencode ZAI_ENABLED 0\n"
+        "exec",
+        "sh",
+        "-s",
+        stdout=f"secret OLD_SECRET\nopencode ZAI_ENABLED 0\nbundles {','.join(DEFAULT_BUNDLES)}\n",
     )
 
     done = build.make("profile-diff")
@@ -217,6 +221,23 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     collector = [call for call in build.kit.docker.calls() if "sh" in call.argv]
     assert collector, "the collector was run in the container"
     assert collector[0].argv[:5] == ("exec", "-i", "-u", USER, CONTAINER)
+
+
+def test_profile_diff_of_a_container_that_records_no_bundles_says_a_rebuild_records_them(
+    tmp_path: Path,
+) -> None:
+    """An answer with no `bundles` line is a container built before the record existed."""
+    build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
+    a_running_container(build)
+    build.kit.docker.answer("exec", "sh", "-s", stdout="opencode ZAI_ENABLED 1\n")
+
+    done = build.make("profile-diff")
+
+    assert done.returncode == 0, done.stderr
+    assert (
+        f"~ bundles (not recorded) (needs a rebuild: make rebuild PROFILE={PROFILE}, "
+        "which records it)"
+    ) in done.stdout.splitlines()
 
 
 def test_profile_diff_without_a_container_says_so(tmp_path: Path) -> None:

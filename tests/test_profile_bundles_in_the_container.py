@@ -397,7 +397,6 @@ def test_what_a_container_that_records_nothing_holds_is_found_by_the_probe_alone
     found = _findings(profile, container)
 
     assert found == [
-        ("bundles (not recorded)", UNRECORDED),
         ("no bundle azure", "'az' is in the container and the profile does not select the bundle"),
         (
             "no bundle k8s",
@@ -408,6 +407,7 @@ def test_what_a_container_that_records_nothing_holds_is_found_by_the_probe_alone
             "'terraform', 'terragrunt', 'tflint' are in the container and the profile does not "
             "select the bundle",
         ),
+        ("bundles (not recorded)", UNRECORDED),
     ]
 
 

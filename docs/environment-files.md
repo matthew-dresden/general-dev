@@ -232,6 +232,16 @@ workspace folder with it:
   - macOS: `brew install jq`
   - Linux / WSL: `sudo apt-get install jq`
 
+A build of a profile that sets `tool_ref` also needs the coreutils `timeout`,
+which bounds the call that resolves the ref ([A pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref)), and so do `make test` and
+`make coverage`:
+
+- coreutils, for `timeout`
+  - macOS: `brew install coreutils`, which installs it as `gtimeout`; either
+    name is accepted
+  - Linux / WSL: `sudo apt-get install -y coreutils`
+
 Every target checks its own prerequisites and fails with the install command for
 whatever is missing. What `make devcontainer-cli` installs, and where, is in the
 runbook's [Prerequisites](environment-setup.md#prerequisites).

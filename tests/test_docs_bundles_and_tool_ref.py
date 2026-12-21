@@ -29,6 +29,7 @@ import re
 from pathlib import Path
 
 import pytest
+from devcontainer_config.profile_checks import BundleCheck
 from devcontainer_config.repo import find_root
 from gd_kit.profile import bundles as kit
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
@@ -176,6 +177,26 @@ def test_the_upgrade_note_says_what_the_rebuild_removes_and_what_to_run_before_i
     assert "(devcontainer.md#guarding-unpushed-work)" in flat
 
 
+def test_the_verification_step_names_the_probe_and_where_a_failure_is_sent() -> None:
+    flat = collapse(_section(_RUNBOOK, "## 14. Verify the container"))
+
+    for selected in (True, False):
+        item = BundleCheck("<name>", (), selected).item
+        assert f"`PASS {item}`" in flat, f"step 14 does not name the line of {item!r}"
+    assert "`make push-creds PROFILE=<name>`" in flat
+    assert "`make rebuild PROFILE=<name>`" in flat
+    assert "`bundles (not recorded)`" in flat
+
+
+@pytest.mark.parametrize("relative", [_README, _RUNBOOK, "docs/environment-files.md"])
+def test_each_list_of_prerequisites_names_the_timeout_a_pinned_build_needs(relative: str) -> None:
+    flat = _flat(relative)
+
+    assert "`timeout`" in flat and "`gtimeout`" in flat
+    assert "`brew install coreutils`" in flat
+    assert "devcontainer.md#a-pinned-tool_ref)" in flat, "it does not link what a pinned build is"
+
+
 def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> None:
     anchors = _anchors(_RUNBOOK)
     linked = {
@@ -188,6 +209,60 @@ def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> N
         linked
     ), "no document links either part of the upgrade note"
     assert linked <= anchors, f"the runbook has no heading for {sorted(linked - anchors)}"
+
+
+# ---------------------------------------------------------------------------
+# what a build clones: this checkout, unless the profile pins a tool_ref
+# ---------------------------------------------------------------------------
+
+# A statement of what the local engine clones: this checkout, with the commits of its checked-out
+# branch in the container. A profile that pins a `tool_ref` clones origin at the ref on every
+# engine, so a block that says it names the exception.
+_CLONES_THIS_CHECKOUT = re.compile(
+    r"clone of this checkout|clones? (?:the commits of )?this checkout"
+    r"|(?:clones?|from) the Mac checkout"
+    r"|carries the checked-out branch|reachable from (?:its |the )?checked-out branch",
+    re.IGNORECASE,
+)
+
+
+def _documents_and_skills() -> list[str]:
+    paths = [
+        _README,
+        ".devcontainer/remote-docker/README.md",
+        *sorted(p.relative_to(_ROOT).as_posix() for p in (_ROOT / "docs").glob("*.md")),
+        *sorted(p.relative_to(_ROOT).as_posix() for p in (_ROOT / _SKILLS).glob("*/SKILL.md")),
+    ]
+    assert len(paths) > 30, "the scan reads next to nothing"
+    return paths
+
+
+def test_the_scan_finds_a_statement_that_a_build_clones_this_checkout() -> None:
+    for text in (
+        "The local engine clones this checkout, and a remote one clones origin.",
+        "The container works in a clone of this checkout.",
+        "The commits reachable from the checked-out branch are in it.",
+        "The local seed carries the checked-out branch only.",
+        "from the Mac checkout on the local one",
+    ):
+        assert _CLONES_THIS_CHECKOUT.search(text), text
+    assert not _CLONES_THIS_CHECKOUT.search("A remote engine clones origin at the ref.")
+
+
+@pytest.mark.parametrize("relative", _documents_and_skills())
+def test_a_statement_that_a_build_clones_this_checkout_names_the_pinned_exception(
+    relative: str,
+) -> None:
+    unqualified = [
+        block
+        for block in blocks(_text(relative))
+        if _CLONES_THIS_CHECKOUT.search(block) and "tool_ref" not in block
+    ]
+
+    assert unqualified == [], (
+        f"{relative} says a build clones this checkout and does not say a profile that pins a "
+        "`tool_ref` clones origin at the ref:\n" + "\n".join(unqualified)
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -60,6 +60,9 @@ behind is exactly the case where the exit code and the truth disagree.
     the request is a rebuild, `make build PROFILE=<name>` against the
     already-existing container
   - Confirmation: None: reads and a harmless refusal (`## Inventory` step 4).
+    For a profile that pins a `tool_ref` the rebuild pre-flight also resolves
+    the ref against origin and writes the tool cache (`## Guards`), and it
+    still changes no container, volume or image.
 - Inventory across engines
   - What this skill runs: `make status ALL=1` and `make check ALL=1`
   - Confirmation: None: reads, one engine after the other, fail-fast on the
@@ -231,9 +234,9 @@ differently than the target it is about to run.
     `--separate-git-dir`), and that `FORCE=1` skips the guard. A workspace with
     no repository, or one the guard could not read or inspect (exit status 2),
     is an error and never a pass: the target refuses it, and only `FORCE=1`
-    goes on. The guard sees the clone in the container only. The local seed
-    carries the checked-out branch, so a branch that is only on the Mac is not
-    in the container and is not flagged.
+    goes on. The guard sees the clone in the container only. Unless the profile
+    pins a `tool_ref`, the local seed carries the checked-out branch, so a
+    branch that is only on the Mac is not in the container and is not flagged.
   - With no container: the guard runs inside a container, so a workspace
     volume that is left is not looked at. `rdc_remove_orphans` refuses to
     remove it for a clean or for a rebuild unless `FORCE=1` is given, and
@@ -270,7 +273,11 @@ differently than the target it is about to run.
     current release makes is read by nothing, so it is deleted. A remote
     engine clones origin, so its prerequisites also require that this
     checkout's branch exists on origin, that no commit of it is missing there,
-    and that an origin remote and this machine's credential for it exist. The
+    and that an origin remote and this machine's credential for it exist. A
+    profile that pins a `tool_ref` has neither of those two checks of this
+    checkout's `.devcontainer` and branch, since the build reads the export of
+    the ref and clones origin at it on every engine; its prerequisites are the
+    ones listed in `docs/devcontainer.md`, A pinned `tool_ref`. The
     selection adds one more refusal of its own: a profile folder with
     uncommitted changes or commits that are not pushed, because the container
     records the profile ref it was built from. Never reached by a clean on its
@@ -282,10 +289,10 @@ differently than the target it is about to run.
   - What `FORCE=1` discards: Each of these checks is skipped under `FORCE=1`, so
     the rebuilt container is built from `.devcontainer` content that exists only
     on this operator's own machine, without the commits of this checkout that
-    origin lacks, and from a profile file whose ref does not describe it, with
-    nothing in git able to reproduce any of them. `FORCE=1` is one switch for
-    both guards, so it also skips the first (`docs/devcontainer.md`, What
-    `FORCE=1` skips).
+    origin lacks (for a profile that pins no `tool_ref`), and from a profile
+    file whose ref does not describe it, with nothing in git able to reproduce
+    any of them. `FORCE=1` is one switch for both guards, so it also skips the
+    first (`docs/devcontainer.md`, What `FORCE=1` skips).
 
 For a rebuild, this skill pre-flights the second guard in `## Inventory` step 4
 by invoking `make build PROFILE=<name>` against the already-existing container
@@ -300,6 +307,21 @@ can also surface a missing prerequisite unrelated to the guards
 no jq); this skill reports that condition the way Section 4.1.4's own table
 already does for "Missing prerequisite," never mistaking it for one of the
 guards above.
+
+For a profile that pins a `tool_ref`, that same call is not only a read.
+`rdc_build_prereqs` asks the resolver for the ref once
+(`rdc_resolve_tool_ref`), which is a call to origin that fetches into
+`TOOL_CACHE_DIR`, writes the export of the ref there and waits for up to
+`TOOL_RESOLVE_TIMEOUT` seconds (`docs/environment-files.md`, The tool cache).
+It changes no container, volume or image, so the confirmation is still not
+asked for it, and it can refuse with the resolver's own text: the ref is not on
+origin, is a branch or a commit without `DEV=1`, is a tag that is not a release
+tag without `DEV=1`, or is older than the first release that reads profiles. It
+can also refuse because origin is not an https URL, because this machine holds
+no credential for it, or because neither `timeout` nor `gtimeout` is installed.
+This skill states such a refusal unchanged, as a missing prerequisite and not as
+one of the guards, waits for the operator to fix it, and never sets `DEV=1` or
+`FORCE=1` on the operator's behalf.
 
 ## Scope
 

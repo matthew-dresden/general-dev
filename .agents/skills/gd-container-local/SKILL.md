@@ -26,9 +26,10 @@ A container belongs to a profile. `PROFILE=<name>` names the profile whose
 container this skill acts on, and the skill passes it on every target it runs;
 the container, its volumes and its engine all follow from the profile, so this
 skill takes no container name and no engine of its own. A build clones
-general-dev into the profile's own volume and then pushes what the profile
-declares; `docs/devcontainer.md` describes the build, and this skill does not
-restate it.
+general-dev into the profile's own volume (this checkout on the local engine,
+origin at the ref when the profile sets `tool_ref`) and then pushes what the
+profile declares; `docs/devcontainer.md` describes the build, and this skill
+does not restate it.
 
 Diagnosis happens in two stages, in this order, because the order is what keeps
 a failure's message pointed at its real cause: building against an engine that
@@ -160,8 +161,14 @@ combination of container present or absent and running or stopped:
   - Reason: Nothing to reuse or resume; this is the one state in which
     `rdc_build`'s own already-exists guard cannot fire. The build clones
     general-dev into the profile's own volume, so on the local engine the commits
-    of this checkout travel into the container, and the target ends by pushing
-    what the profile declares.
+    of this checkout travel into the container, unless the profile sets
+    `tool_ref`, which clones origin at that ref on every engine. That build
+    needs, on the local engine too, an `origin` remote, this machine's
+    credential for it and the coreutils `timeout` (`gtimeout` on macOS), and it
+    resolves the ref once before it makes anything (`docs/devcontainer.md`, A
+    pinned `tool_ref`). A refusal there is the target's own: this skill states
+    its text and the command it names, waits, and never sets `DEV=1`. The target
+    ends by pushing what the profile declares.
 - A container exists and is not running
   - Target: `make start PROFILE=<name>`
   - Reason: Resumes the same container against the same image with no re-clone
@@ -241,8 +248,10 @@ the two disagree, and it never reruns the target on its own to try again.
   every candidate and the exact `PROFILE=<name>` invocation to retry with,
   printed unchanged, and this skill waits for the operator to supply it and
   re-invoke rather than guessing. Third, a build or a profile folder the selection
-  refuses (uncommitted `.devcontainer`, or a profile with changes that are not
-  pushed) is stated with its remedy and waited on; this skill never sets `FORCE`.
+  refuses (uncommitted `.devcontainer`, a profile with changes that are not
+  pushed, or, for a profile that sets `tool_ref`, a ref origin does not have, an
+  origin that is not https, a missing credential or a missing `timeout`) is
+  stated with its remedy and waited on; this skill never sets `FORCE` or `DEV=1`.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and

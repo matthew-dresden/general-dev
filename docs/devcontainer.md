@@ -24,9 +24,10 @@ a container on this machine's engine or on a remote instance's.
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and
   `make profile-list` adds the profiles that have none.
-- The workspace volume holds a clone of this checkout and is the only copy of
-  whatever in it is not pushed, so the targets that destroy it run [the
-  guard](#guarding-unpushed-work) first, on every engine.
+- The workspace volume holds a clone of this checkout, or of origin at the ref
+  of a profile that pins a `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)),
+  and is the only copy of whatever in it is not pushed, so the targets that
+  destroy it run [the guard](#guarding-unpushed-work) first, on every engine.
 - The Claude state volume holds Claude Code's login and history and outlives
   the container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
   ([Claude Code](#claude-code)). The label `devcontainer.persist=claude` marks
@@ -567,8 +568,8 @@ then.
   `--separate-git-dir`, and that `FORCE=1` skips the guard.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
-- It looks at the clone in the container and at nothing on this Mac. The local
-  seed carries the checked-out branch only
+- It looks at the clone in the container and at nothing on this Mac. Unless the
+  profile pins a `tool_ref`, the local seed carries the checked-out branch only
   ([Creating the container](#creating-the-container), step 6), so a branch that
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
@@ -790,8 +791,9 @@ page](gd-kit.md#commands) says what a make target does with that code.
 - Running that command (or any of the other patterns the Bypass denial section
   below lists) through Claude Code's `Bash` tool is itself a denied bypass.
 
-The workspace is cloned into a volume on every engine, so the container has its
-own `.git` directory, one `make hooks-install` on the host never touches.
+The workspace is cloned into a volume on every engine, from this checkout or
+from origin at a pinned ref, so the container has its own `.git` directory, one
+`make hooks-install` on the host never touches.
 
 - Without a second install, a commit made from a container terminal, where most
   work in this repository happens, would run no secret scan at all, the

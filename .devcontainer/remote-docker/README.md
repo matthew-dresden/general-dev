@@ -184,7 +184,8 @@ A profile runs on a remote instance when its `engine` field is
 created, checked and saved as steps 6 to 10 of
 [environment-setup.md](../../docs/environment-setup.md) say.
 
-1. Push this repository's branch to GitHub: a remote engine clones origin.
+1. Push this repository's branch to GitHub: a remote engine clones origin. (A
+   profile that pins a `tool_ref` needs that ref on origin instead.)
 2. `make push-secrets INSTANCE=<name>`, once per instance (re-run after token
    rotation or template changes). The project is `general-dev`, pinned: its name
    is not taken from the folder of the checkout or from `PROJECT_NAME`.
@@ -439,11 +440,12 @@ The workspace volume holds a working tree independent of your Mac.
 
 - What you change there is on neither the Mac nor GitHub until you push it *from
   inside the container*, and a rebuild clones again (from `origin` on a remote
-  engine, from the Mac checkout on the local one), so anything unpushed there
-  does not come back.
+  engine, from the Mac checkout on the local one, and from `origin` at the ref
+  on every engine for a profile that pins a `tool_ref`), so anything unpushed
+  there does not come back.
 - The local clone carries the commits reachable from the checked-out branch of
-  the Mac checkout. A branch that is only on the Mac is not in the container,
-  so the guard does not flag it.
+  the Mac checkout, unless the profile pins a `tool_ref`. A branch that is only
+  on the Mac is not in the container, so the guard does not flag it.
 
 ```bash
 make check PROFILE=<name>   # exits non-zero if the workspace holds
@@ -561,7 +563,10 @@ What `build` does:
    using the cached base image, then hands the tree to the container's uid. A
    remote engine clones **origin**; the local engine clones this checkout, and
    the commits reachable from its checked-out branch are in the container,
-   pushed or not. A build that ends before a container exists removes the
+   pushed or not. A profile that pins a `tool_ref` clones origin at that ref on
+   every engine ([A pinned
+   `tool_ref`](../../docs/devcontainer.md#a-pinned-tool_ref)). A build that ends
+   before a container exists removes the
    volume it made; [Creating the
    container](../../docs/devcontainer.md#creating-the-container) says what else
    it does.
@@ -576,10 +581,12 @@ What `build` does:
 
 It refuses to start, before anything is made or removed, when:
 
-- Branch missing from `origin`, or has unpushed commits (a remote engine only)
+- Branch missing from `origin`, or has unpushed commits (a remote engine only,
+  and not for a profile that pins a `tool_ref`)
   - Why: the checkout is cloned from origin
   - Override: `FORCE=1`
-- `.devcontainer` has uncommitted changes (every engine)
+- `.devcontainer` has uncommitted changes (every engine, and not for a profile
+  that pins a `tool_ref`, which reads the folder of the ref)
   - Why: config is read from your machine while the checkout comes from
     commits, so the container would not contain the config that built it
   - Override: `FORCE=1`, or commit the change; a path marked `??` that no
@@ -588,7 +595,7 @@ It refuses to start, before anything is made or removed, when:
   - Why: the build seeds it into the workspace volume
   - Fix: `make init`
 - This checkout has no `origin` remote, or this machine holds no git credential
-  for it (a remote engine only)
+  for it (a remote engine, and a profile that pins a `tool_ref` on any engine)
   - Why: the engine clones origin and cannot prompt
 - The profile's folder has uncommitted changes or unpushed commits
   - Why: the container records the ref of its profile

@@ -282,9 +282,9 @@ Two files, one committed and one not:
   is gitignored, and the postcreate sources it in the same environment context
   after project-setup.sh and after the opencode config is resolved, when it
   exists in the container's workspace.
-- No container carries the local file. A container's workspace is a clone of
-  this checkout, a clone holds tracked files only, and `shell.env` is the one
-  gitignored file a build writes into it
+- No container carries the local file. A container's workspace is a clone, of
+  this checkout or of origin at a pinned ref, a clone holds tracked files only,
+  and `shell.env` is the one gitignored file a build writes into it
   ([Creating the container](devcontainer.md#creating-the-container)), so a copy
   of the local file in this checkout stays on this Mac and no build sources it.
   The example file is a catalog of per-user commands and not something a build
@@ -299,8 +299,11 @@ A per-user step reaches a container in one of two ways:
   again.
 - On every build: add the command to `.devcontainer/project-setup.sh`, committed
   on the branch the build clones. The local engine clones the commits of this
-  checkout whether or not they are pushed, and a remote engine clones origin. A
-  committed command holds no value and no secret, like everything else in this
+  checkout whether or not they are pushed, and a remote engine clones origin.
+  A profile that pins a `tool_ref` clones origin at that ref on every engine
+  ([A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref)), so its container
+  has the `project-setup.sh` of the ref and not this checkout's. A committed
+  command holds no value and no secret, like everything else in this
   repository.
 
 What the seam is for, with the examples both files carry:

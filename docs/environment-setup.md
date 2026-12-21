@@ -135,8 +135,10 @@ name and `make keybindings` all assume it.
 - coreutils, for `timeout`
   - Install: `brew install coreutils`, which on macOS installs it as `gtimeout`
   - Needed by: a build of a profile that sets `tool_ref`, which bounds the call
-    that resolves the ref, and `make test` and `make coverage`, which run the
-    tests of that build. Either name satisfies them.
+    that resolves the ref ([A pinned
+    `tool_ref`](devcontainer.md#a-pinned-tool_ref)), and `make test` and
+    `make coverage`, which run the tests of that build. Either name satisfies
+    them.
   - Verify: `timeout --version` or `gtimeout --version`
 
 Two of those need one more step beyond installation:
@@ -472,22 +474,17 @@ make build PROFILE=<name>
 - The profile's `engine` field picks the engine, so the same command builds on
   this machine's engine or on a remote instance's. A remote engine needs its
   forward open first (see "Remote engines").
-- The build clones this checkout into the volume `general-dev-<name>`, builds
-  the image, runs postCreate and pushes the profile into the container as its
-  last step. On this machine's engine the clone is made from this checkout, so
-  the commits reachable from the checked-out branch are in the container whether
-  or not they are pushed; a remote engine clones origin, so only what is pushed
-  is.
-- The image installs the core and the `bundles` the profile selects, which are
-  the four that release 1.0.0 installed when it lists none, and the container
-  records both.
-- A profile that sets `tool_ref` is built from that ref of origin on every
-  engine, so the clone is of origin at the ref, this machine's engine
-  included, and the build needs an `origin` remote and this machine's
-  credential for it. It also needs `timeout`, or `gtimeout` from
-  `brew install coreutils` on macOS. What else a pinned build changes is in
-  [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref), and `DEV=1`, which
-  lets the ref be a branch or a commit, is there too.
+- The build clones into the volume `general-dev-<name>`, builds the image, runs
+  postCreate and pushes the profile into the container as its last step. On this
+  machine's engine the clone is made from this checkout, so the commits
+  reachable from the checked-out branch are in the container whether or not they
+  are pushed; a remote engine clones origin, so only what is pushed is. A
+  profile that sets `tool_ref` is the exception: it clones origin at that ref on
+  every engine, and [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref)
+  says what that build needs and changes.
+- The image installs the core and the [`bundles`](profiles.md#bundles) the
+  profile selects, and the container records the bundles and the ref, which is
+  what lets a later `make profile-diff PROFILE=<name>` find a difference.
 - The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
   each value on this machine, writes one `<NAME>.env` fragment per secret into
   `~/.hostcreds/` inside the container, writes the git and `gh` accounts, the
@@ -562,10 +559,19 @@ line per check.
 - The checks: each file the push writes exists, is not empty and has its mode;
   a file that holds no secret is exactly what the profile renders; the git store
   answers for every account with no VS Code window attached; `gh` is signed in
-  as each account; and nothing is in the container that the profile does not
-  declare ([Verifying](profiles.md#verifying)).
+  as each account; the commands of each bundle the profile selects are found in
+  the container user's login shell, and none of a bundle it leaves out
+  (`PASS bundle <name>` and `PASS no bundle <name>`); and nothing is in the
+  container that the profile does not declare, nor any toggle, bundle or ref
+  that differs from what the container was built with
+  ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
-  non-zero.
+  non-zero. After the count of failures it prints the command that fixes each
+  group, `make push-creds PROFILE=<name>` for what a push writes and
+  `make rebuild PROFILE=<name>` for a toggle, a bundle or the ref. A container
+  built before bundles were recorded fails `bundles (not recorded)` until it is
+  rebuilt once ([the upgrade
+  note](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - There is no check whose failure is silent, and a `PASS` has limits: it proves
   files, modes, text and git's answers, not that a shell exports a secret or
   that an AWS session is unexpired ([what each check

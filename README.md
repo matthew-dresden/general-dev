@@ -57,10 +57,12 @@ What that buys you, and why you would use it:
   and point `GD_PROFILES_DIR` at the clone once per machine
   ([step 4 of the runbook](docs/environment-setup.md#4-get-the-profiles-repository)).
 - The container works in a clone of this checkout, in a volume made when it is
-  built. The commits reachable from the checked-out branch are in it whether or
-  not they are pushed; an edit that is not committed is not, and a branch that
-  is only on this Mac is not. What is done in the container reaches this
-  checkout through git.
+  built, unless the profile pins a `tool_ref`, which clones origin at that ref
+  on every engine ([A pinned
+  `tool_ref`](docs/devcontainer.md#a-pinned-tool_ref)). The commits reachable
+  from the checked-out branch are in that clone whether or not they are pushed;
+  an edit that is not committed is not, and a branch that is only on this Mac is
+  not. What is done in the container reaches this checkout through git.
 
 **The make route, in the order they are run:**
 
@@ -211,8 +213,11 @@ make exec PROFILE=<name>
 - Common build prerequisites, on the laptop: docker CLI and git; for `build` and
   `rebuild` additionally the devcontainer CLI, which `make devcontainer-cli`
   installs at the version the Makefile pins, and python3. `up` and `reopen`
-  also need `jq`; a build alone does not. Missing tools fail fast with the
-  install command.
+  also need `jq`; a build alone does not. A build of a profile that sets
+  `tool_ref` needs the coreutils `timeout` (`gtimeout` after
+  `brew install coreutils` on macOS), as do `make test` and `make coverage`
+  ([A pinned `tool_ref`](docs/devcontainer.md#a-pinned-tool_ref)). Missing tools
+  fail fast with the install command.
 - `make reopen PROFILE=<name>` opens the window attached to the container; the
   same step is the way back after any disconnect, the container never stopped
   (`shutdownAction: "none"`).
@@ -357,8 +362,8 @@ git clone https://github.com/<org>/<another-project>
 
 - Each clone shows up as its own repo in Source Control the moment you clone it,
   with nothing to add anywhere, even though `repos/` is gitignored.
-- Containers of different profiles are separate: each has its own clone of this
-  checkout and its own volume, so a project cloned into one is not in another.
+- Containers of different profiles are separate: each has its own clone and its
+  own volume, so a project cloned into one is not in another.
 
 How VS Code discovers nested repositories, and what postCreate writes to make
 clones under clones visible: the Definition section of

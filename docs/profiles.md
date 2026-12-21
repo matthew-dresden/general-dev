@@ -1056,7 +1056,18 @@ profile stays the complete example the unit tests read, in a root of its own at
 tracked, so it cannot sit among profiles that are, and it is not what a runner
 can build.
 
-- `ci-local` runs on the local engine, which on a runner is its own docker.
+- `ci-local` runs on the local engine, which on a runner is its own docker. It
+  writes neither `bundles` nor `tool_ref`, so it builds this checkout's own
+  `.devcontainer` with the default bundles.
+- `ci-bundles` is `ci-local` with `"bundles": ["terraform"]`. It builds this
+  checkout too, with one bundle of the four, so
+  [the bundle probe](#verifying) has the other bundles to expect absent.
+- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
+  `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
+  `.devcontainer` of that tag on origin and clones origin at it
+  ([`tool_ref`](#tool_ref)). The release holds no bundle files, and a layout
+  without them accepts only the four bundles it installed, so the profile lists
+  them instead of leaving the choice to the default.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
   SSH engine job stands in for.
 
@@ -1067,8 +1078,9 @@ runs `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1` on the empty engine,
 which finds no container and no volume and exits 0, so the run proves that the
 removal reaches the engine. `CONFIRM=destroy` is read only with `ALL=1`, so it
 does nothing here.
-`profile-build` builds `ci-local` into a real container, and a pull request has
-no other test of that path. It checks out the head branch of the pull request,
+`profile-build` builds `ci-local`, `ci-bundles` and `ci-pinned`, in that order,
+into real containers, and a pull request has no other test of that path. It
+checks out the head branch of the pull request,
 from the repository it is in, and not the detached merge commit that
 `actions/checkout` checks out by default: the [unpushed-work
 guard](devcontainer.md#guarding-unpushed-work) that `make check PROFILE=ci-local`
@@ -1089,15 +1101,28 @@ this order:
   job's `GITHUB_TOKEN`, given to that one step as an environment variable and
   read by the target on standard input, so it is on no command line and in no
   script. The job's token can read the repository and nothing else
-  (`permissions: contents: read`).
-- `make build PROFILE=ci-local FORCE=1` builds the container and pushes the
+  (`permissions: contents: read`). The job signs in once, for all three
+  profiles. The target never replaces a credential file, so a second sign-in
+  would fail, and none is needed: the three profiles name the same account, and
+  the credential a pinned build clones origin with is this machine's for the
+  host of origin, which the build asks git for by the URL of origin and not by a
+  profile. On a runner that is the file this step wrote.
+
+Then each profile in turn, `ci-local` first, has these four steps, one after
+another, before the next profile starts:
+
+- `make build PROFILE=<name> FORCE=1` builds the container and pushes the
   profile into it. `FORCE=1` skips the profile guard. The checkout is a pushed
   branch, so the guard may pass without it, which no run has shown yet.
-- `make verify-container PROFILE=ci-local` and `make check PROFILE=ci-local`
-  verify the container against the profile and check its repositories.
-- `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container
+- `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
+  the container against the profile and check its repositories. For
+  `ci-bundles` the verification is where a bundle that was left out is expected
+  to be absent, and for `ci-pinned` it checks a container built from the 1.0.0
+  content against the verification of this checkout.
+- `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
 
 Every step is a make target. The job has a timeout of its own, since the
 timeout of the SSH job is sized for a lifecycle probe and not for an image
-build.
+build. Three builds in one job have not been timed, and the number the job
+holds is the one a single build was given.

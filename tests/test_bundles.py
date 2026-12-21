@@ -1,18 +1,25 @@
 """The bundle files under `.devcontainer/bundles`, the core in the static file, and the reader.
 
 A container has the core, the features `.devcontainer/devcontainer.json` holds, and the bundles a
-profile lists on top of it. Each bundle is a file of its own, `.devcontainer/bundles/<name>.json`,
-shaped `{"features": {"<feature id>": {<options>}}}`, so a feature id is written in one file and
-nowhere else. The four bundles release 1.0.0 installed in every container carry the ids and the
-options that release's file carried, byte for byte, and the file
-`tests/data/devcontainer-v1.0.0-features.json` is the committed copy of that block (a clone of
-this repository in CI is shallow, so the release's own file cannot be read there). `node` is
-the one bundle after those, and its two features, TypeScript and ESLint, are pinned to exact
-releases.
+profile lists on top of it. A bundle is a named set of related tools together with the VS Code
+extensions and settings that exist only because of them, and each is a file of its own,
+`.devcontainer/bundles/<name>.json`, that holds up to three keys and nothing else:
 
-The first half of this file holds the repository's real files to those rules. The second half
-calls the reader, `devcontainer_config.bundles`, on files made for the case, and checks that every
-way a bundle file can be wrong is refused by naming the file.
+- `features`: the features that install its tools, as `{"<feature id>": {<options>}}`;
+- `pipx`: the pipx tools it adds, by name and never by version, which the override merges into the
+  tool list of the Python feature;
+- `customizations.vscode`: the `extensions` it owns, where an entry that starts with `-` excludes
+  an extension, and the `settings` that exist only because of its tools.
+
+A feature id is written in one file and nowhere else. The four bundles release 1.0.0 installed in
+every container carry the ids and the options that release's file carried for them, byte for byte,
+and the file `tests/data/devcontainer-v1.0.0-features.json` is the committed copy of that block (a
+clone of this repository in CI is shallow, so the release's own file cannot be read there).
+
+The first half of this file holds the repository's real files to those rules, and pins what each
+bundle holds. The second half calls the reader, `devcontainer_config.bundles`, on files made for the
+case, and checks that every way a bundle file can be wrong is refused by naming the file. The rules
+that merge bundles are in `tests/test_bundle_merge.py`.
 """
 
 from __future__ import annotations
@@ -21,9 +28,10 @@ import importlib
 import json
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol, runtime_checkable
 
 import pytest
 from build_support import (
@@ -34,20 +42,29 @@ from build_support import (
     read_features,
     static_features,
 )
-from gd_kit.profile.bundles import BUNDLES, LEGACY_BUNDLES
+from gd_kit.profile.bundles import (
+    BUNDLES,
+    CORE,
+    DOCKERFILE_STEPS,
+    LEGACY_BUNDLES,
+    LEGACY_FEATURE_IDS,
+)
 
 _MODULE = "devcontainer_config.bundles"
+_EXPORTS = ("BundleError", "folder_of", "read_bundles")
 _BUNDLE_FOLDER = REPO_CONFIG_DIR / "bundles"
 
-# The one bundle that came after release 1.0.0, and the registry its two features come from.
-_OPT_IN = "node"
-_OPT_IN_REGISTRY = "ghcr.io/devcontainers-extra/features/"
-_OPT_IN_FEATURES = {"typescript", "npm-package"}
+# The three keys a bundle file may hold, and no others.
+_KEYS = ("features", "pipx", "customizations")
 
-# What `node` pins, as reviewed: TypeScript and ESLint, each feature by the tag of its
-# registry entry and each tool by version. A change to a pin is a change to this table, made on
-# purpose.
-_OPT_IN_PINS: dict[str, object] = {
+# The registry the features of the bundles after release 1.0.0 come from.
+_EXTRA_REGISTRY = "ghcr.io/devcontainers-extra/features/"
+
+_EXACT_RELEASE = re.compile(r"\d+\.\d+\.\d+")
+
+# What `node` pins, as reviewed: TypeScript and ESLint, each feature by the tag of its registry
+# entry and each tool by version. A change to a pin is a change to this table, made on purpose.
+_NODE_PINS: dict[str, object] = {
     "ghcr.io/devcontainers-extra/features/npm-package:1.0.5": {
         "package": "eslint",
         "version": "10.17.0",
@@ -55,28 +72,149 @@ _OPT_IN_PINS: dict[str, object] = {
     "ghcr.io/devcontainers-extra/features/typescript:2.0.16": {"version": "7.1.2"},
 }
 
-_EXACT_RELEASE = re.compile(r"\d+\.\d+\.\d+")
+# The gws CLI has no feature of its own, so it is installed from the GitHub release of its
+# repository by the generic `gh-release` feature. Verified by a real arm64 build.
+_GWS_OPTIONS: dict[str, object] = {
+    "repo": "googleworkspace/cli",
+    "binaryNames": "gws",
+    "version": "latest",
+    "assetRegex": "unknown-linux-gnu\\.tar\\.gz$",
+}
+
+_RUFF = "charliermarsh.ruff"
+_ESLINT_ON_SAVE: dict[str, object] = {
+    "editor.codeActionsOnSave": {"source.fixAll.eslint": "explicit"}
+}
+
+# What each bundle holds, as the grouping of the container fixes it: the features that install its
+# tools, its pipx tools, the extensions it owns and the settings that exist only because of them.
+# The `-` entry of `aws` excludes the AWS Toolkit, which the `aws-cli` feature adds and nothing here
+# uses.
+_FEATURES: dict[str, set[str]] = {
+    "aws": {"aws-cli"},
+    "azure": {"azure-cli"},
+    "gcp": set(),
+    "google-workspace": {"gh-release"},
+    "k8s": {"kubectl-helm-minikube"},
+    "node": {"typescript", "npm-package"},
+    "python": set(),
+    "terraform": {"terraform"},
+}
+_PIPX: dict[str, list[str]] = {
+    "aws": ["aws-sso-util"],
+    "azure": [],
+    "gcp": [],
+    "google-workspace": [],
+    "k8s": [],
+    "node": [],
+    "python": ["bandit", "mypy", "pipenv", "pytest", "ruff", "virtualenv"],
+    "terraform": [],
+}
+_EXTENSIONS: dict[str, set[str]] = {
+    "aws": {"aws-scripting-guy.cform", "-AmazonWebServices.aws-toolkit-vscode"},
+    "azure": {"ms-vscode.azurecli"},
+    "gcp": set(),
+    "google-workspace": set(),
+    "k8s": set(),
+    "node": {"dbaeumer.vscode-eslint"},
+    "python": {_RUFF},
+    "terraform": {"HashiCorp.terraform"},
+}
+_SETTINGS: dict[str, dict[str, object]] = {
+    "aws": {},
+    "azure": {},
+    "gcp": {},
+    "google-workspace": {},
+    "k8s": {},
+    "node": {
+        "[typescript]": _ESLINT_ON_SAVE,
+        "[javascript]": _ESLINT_ON_SAVE,
+        "eslint.validate": ["javascript", "typescript"],
+    },
+    "python": {
+        "python.defaultFormatter": _RUFF,
+        "[python]": {
+            "editor.defaultFormatter": _RUFF,
+            "editor.codeActionsOnSave": {
+                "source.fixAll.ruff": "explicit",
+                "source.organizeImports.ruff": "explicit",
+            },
+        },
+    },
+    "terraform": {},
+}
+
+
+@runtime_checkable
+class _Bundle(Protocol):
+    """What the reader returns for a bundle file."""
+
+    name: str
+    path: Path
+    features: Mapping[str, object]
+    pipx: tuple[str, ...]
+    extensions: tuple[str, ...]
+    settings: Mapping[str, object]
 
 
 def _reader() -> ModuleType:
-    """`devcontainer_config.bundles`, imported now; the case fails naming it until it exists."""
+    """`devcontainer_config.bundles`, imported now; the case fails naming what is not there yet."""
     try:
-        return importlib.import_module(_MODULE)
+        module = importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
         if error.name != _MODULE:
             raise
         pytest.fail(f"{_MODULE} does not exist yet", pytrace=False)
+    missing = [name for name in _EXPORTS if not hasattr(module, name)]
+    if missing:
+        pytest.fail(f"{_MODULE} has no {', '.join(missing)} yet", pytrace=False)
+    return module
+
+
+def _as_bundle(item: object) -> _Bundle:
+    assert isinstance(item, _Bundle), f"{item!r} is not a bundle"
+    return item
+
+
+def _read(folder: Path, names: Sequence[str]) -> list[_Bundle]:
+    return [_as_bundle(item) for item in _reader().read_bundles(folder, names)]
+
+
+def _refused(folder: Path, names: Sequence[str]) -> str:
+    module = _reader()
+    with pytest.raises(module.BundleError) as raised:
+        module.read_bundles(folder, names)
+    return str(raised.value)
 
 
 def _bundle_file(name: str) -> Path:
     return _BUNDLE_FOLDER / f"{name}.json"
 
 
-def _keys_of(path: Path) -> list[str]:
+def _document_of(name: str) -> dict[str, object]:
+    path = _bundle_file(name)
     assert path.is_file(), f"{path} does not exist"
     document = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(document, dict), f"{path} is not a JSON object"
-    return [str(key) for key in document]
+    return {str(key): value for key, value in document.items()}
+
+
+def _vscode_of(name: str) -> dict[str, object]:
+    customizations = _document_of(name).get("customizations", {})
+    assert isinstance(customizations, dict)
+    vscode = customizations.get("vscode", {})
+    assert isinstance(vscode, dict)
+    return {str(key): value for key, value in vscode.items()}
+
+
+def _list_of(document: Mapping[str, object], key: str) -> list[object]:
+    value = document.get(key, [])
+    assert isinstance(value, list), f"{key} is not a list"
+    return value
+
+
+def _untagged(feature_id: str) -> str:
+    return re.sub(r"[:@][^/]*$", "", feature_id)
 
 
 # ---------------------------------------------------------------------------
@@ -104,21 +242,62 @@ def test_a_feature_id_is_written_in_one_file() -> None:
 
 
 @pytest.mark.parametrize("name", BUNDLES)
-def test_a_bundle_file_holds_one_object_of_features_and_nothing_else(name: str) -> None:
-    keys = _keys_of(_bundle_file(name))
+def test_a_bundle_file_holds_only_the_three_keys_in_order(name: str) -> None:
+    document = _document_of(name)
+    keys = list(document)
 
-    assert keys == ["features"], f"{name}.json holds more than `features`: {keys}"
-    features = bundle_features(name)
-    assert features, f"{name}.json installs nothing"
-    for feature_id, options in features.items():
-        assert isinstance(options, dict), f"the options of {feature_id} are not an object"
+    assert [key for key in keys if key not in _KEYS] == [], f"{name}.json holds a key of no kind"
+    assert keys == [key for key in _KEYS if key in keys], f"{name}.json writes its keys in order"
+    customizations = document.get("customizations")
+    if customizations is not None:
+        assert isinstance(customizations, dict)
+        assert list(customizations) == ["vscode"], f"{name}.json holds the customization of a tool"
 
 
 @pytest.mark.parametrize("name", BUNDLES)
 def test_a_bundle_file_is_read_by_the_reader_as_it_stands(name: str) -> None:
-    result = _reader().features_with({}, _BUNDLE_FOLDER, [name])
+    (bundle,) = _read(_BUNDLE_FOLDER, [name])
 
-    assert result == bundle_features(name)
+    assert bundle.name == name
+    assert bundle.path == _bundle_file(name)
+    assert dict(bundle.features) == read_features(_bundle_file(name))
+
+
+@pytest.mark.parametrize("name", BUNDLES)
+def test_each_bundle_holds_what_the_grouping_of_the_container_gives_it(name: str) -> None:
+    document = _document_of(name)
+    vscode = _vscode_of(name)
+
+    assert {feature_basename(feature_id) for feature_id in read_features(_bundle_file(name))} == (
+        _FEATURES[name]
+    )
+    assert sorted(str(tool) for tool in _list_of(document, "pipx")) == _PIPX[name]
+    assert {str(entry) for entry in _list_of(vscode, "extensions")} == _EXTENSIONS[name]
+    assert vscode.get("settings", {}) == _SETTINGS[name]
+
+
+def test_a_bundle_that_holds_nothing_in_its_file_is_one_a_dockerfile_step_installs() -> None:
+    """The `gcp` bundle is the Google Cloud CLI, which the Dockerfile installs and no feature does,
+    so its file is empty, and an empty file is right for a bundle that has such a step and for no
+    other."""
+    empty = [name for name in BUNDLES if not _document_of(name)]
+
+    assert empty == ["gcp"]
+    assert set(empty) <= set(DOCKERFILE_STEPS)
+
+
+def test_the_gws_cli_is_installed_from_its_github_release_by_the_gh_release_feature() -> None:
+    ((feature_id, options),) = read_features(_bundle_file("google-workspace")).items()
+
+    assert _untagged(feature_id) == f"{_EXTRA_REGISTRY}gh-release"
+    assert options == _GWS_OPTIONS
+
+
+def test_the_python_bundle_installs_each_tool_by_name_and_never_by_version() -> None:
+    tools = _list_of(_document_of("python"), "pipx")
+
+    assert tools
+    assert all(re.fullmatch(r"[a-z][a-z0-9-]*", str(tool)) for tool in tools), tools
 
 
 # ---------------------------------------------------------------------------
@@ -139,18 +318,40 @@ def test_a_legacy_bundle_holds_the_entries_release_1_0_0_held_byte_for_byte(name
         )
 
 
-def test_the_core_and_the_four_legacy_bundles_are_release_1_0_0s_features_block_as_a_mapping() -> (
+def test_the_core_and_the_four_legacy_bundles_hold_the_ids_of_release_1_0_0s_features_block() -> (
     None
 ):
-    """Equal as mappings, so a case that wants the order of the keys says so on its own."""
+    """By id and not by option: the tools the Python feature installed moved into the bundles, so
+    its options are not release 1.0.0's, and every other core option is the business of
+    `tests/test_devcontainer_static.py`."""
     legacy: dict[str, object] = {}
     for name in LEGACY_BUNDLES:
         legacy.update(bundle_features(name))
 
-    assert {**static_features(), **legacy} == golden_features()
-    assert sorted(static_features()) == sorted(
-        feature_id for feature_id in golden_features() if feature_id not in legacy
-    ), "the core is what the four bundles leave of release 1.0.0's block, nothing more"
+    assert sorted({*static_features(), *legacy}) == sorted(golden_features())
+    assert not set(static_features()) & set(legacy), "no feature is in the core and a bundle"
+
+
+def test_the_legacy_feature_ids_are_the_ids_of_the_golden_that_the_core_does_not_name() -> None:
+    """The constant that says what a `devcontainer.json` from before bundles must hold is the
+    golden's entries of the four bundles, without their tags: the golden entries that are not a
+    feature of the core."""
+    legacy = sorted(
+        _untagged(feature_id)
+        for feature_id in golden_features()
+        if feature_basename(feature_id) not in CORE
+    )
+
+    assert sorted(LEGACY_FEATURE_IDS) == legacy
+    assert len(LEGACY_FEATURE_IDS) == len(LEGACY_BUNDLES)
+
+
+def test_each_legacy_feature_id_is_installed_by_one_of_the_four_bundle_files() -> None:
+    installed = sorted(
+        _untagged(feature_id) for name in LEGACY_BUNDLES for feature_id in bundle_features(name)
+    )
+
+    assert installed == sorted(LEGACY_FEATURE_IDS)
 
 
 def test_the_golden_is_the_block_of_release_1_0_0_and_not_of_this_checkout() -> None:
@@ -181,11 +382,13 @@ def _pin_problems(features: Mapping[str, object]) -> list[str]:
 
 
 def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> None:
-    features = bundle_features(_OPT_IN)
+    features = bundle_features("node")
 
-    assert {feature_basename(feature_id) for feature_id in features} == _OPT_IN_FEATURES
-    assert len(features) == len(_OPT_IN_FEATURES), "a feature of node is listed twice"
-    assert all(feature_id.startswith(_OPT_IN_REGISTRY) for feature_id in features)
+    assert {feature_basename(feature_id) for feature_id in features} == {
+        "typescript",
+        "npm-package",
+    }
+    assert all(feature_id.startswith(_EXTRA_REGISTRY) for feature_id in features)
     (npm_package,) = [
         options
         for feature_id, options in features.items()
@@ -197,11 +400,11 @@ def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> 
 
 
 def test_every_node_pin_is_an_exact_release() -> None:
-    assert _pin_problems(bundle_features(_OPT_IN)) == []
+    assert _pin_problems(bundle_features("node")) == []
 
 
 def test_node_holds_the_pins_that_were_reviewed_and_nothing_else() -> None:
-    assert bundle_features(_OPT_IN) == _OPT_IN_PINS
+    assert bundle_features("node") == _NODE_PINS
 
 
 @pytest.mark.parametrize(
@@ -249,11 +452,6 @@ def test_an_exact_pin_is_accepted_by_the_check_that_finds_the_others() -> None:
 # the reader
 # ---------------------------------------------------------------------------
 
-CORE_FEATURES: dict[str, object] = {
-    "ghcr.io/example/features/core-one:1": {"version": "latest"},
-    "ghcr.io/example/features/core-two:2": {},
-}
-
 
 def _folder(tmp_path: Path, **files: object) -> Path:
     """A `bundles` folder holding a file for each keyword; text is written as it is, and anything
@@ -266,37 +464,55 @@ def _folder(tmp_path: Path, **files: object) -> Path:
     return folder
 
 
-def _refused(core: Mapping[str, object], folder: Path, names: list[str]) -> str:
-    module = _reader()
-    with pytest.raises(module.BundleError) as raised:
-        module.features_with(core, folder, names)
-    return str(raised.value)
+_EVERY_KEY: dict[str, object] = {
+    "features": {"ghcr.io/example/features/a:1": {"option": "x"}},
+    "pipx": ["tool-one", "tool.two", "tool_three"],
+    "customizations": {
+        "vscode": {
+            "extensions": ["publisher.one", "-publisher.two"],
+            "settings": {"editor.tabSize": 2, "[python]": {"editor.rulers": [100]}},
+        }
+    },
+}
 
 
-def test_the_features_are_the_core_and_then_each_bundle_in_the_order_given(tmp_path: Path) -> None:
-    first: dict[str, object] = {"ghcr.io/example/features/first:1": {"option": "a"}}
-    second: dict[str, object] = {"ghcr.io/example/features/second:1": {}}
-    folder = _folder(tmp_path, first={"features": first}, second={"features": second})
+def test_a_bundle_file_with_every_key_is_read_into_its_parts(tmp_path: Path) -> None:
+    folder = _folder(tmp_path, whole=_EVERY_KEY)
 
-    result = _reader().features_with(CORE_FEATURES, folder, ["second", "first"])
+    (bundle,) = _read(folder, ["whole"])
 
-    assert list(result) == [*CORE_FEATURES, *second, *first]
-    assert result == {**CORE_FEATURES, **first, **second}
+    assert bundle.name == "whole"
+    assert bundle.path == folder / "whole.json"
+    assert dict(bundle.features) == {"ghcr.io/example/features/a:1": {"option": "x"}}
+    assert bundle.pipx == ("tool-one", "tool.two", "tool_three")
+    assert bundle.extensions == ("publisher.one", "-publisher.two")
+    assert dict(bundle.settings) == {"editor.tabSize": 2, "[python]": {"editor.rulers": [100]}}
 
 
-def test_no_bundle_adds_nothing_to_the_core_and_does_not_change_it(tmp_path: Path) -> None:
-    folder = _folder(tmp_path)
+def test_an_empty_bundle_file_is_a_bundle_that_holds_nothing_in_it(tmp_path: Path) -> None:
+    """The bundle whose only tool a Dockerfile step installs has nothing to say in its file."""
+    folder = _folder(tmp_path, empty={})
 
-    result = _reader().features_with(CORE_FEATURES, folder, [])
+    (bundle,) = _read(folder, ["empty"])
 
-    assert result == CORE_FEATURES
-    assert result is not CORE_FEATURES, "the core the caller holds is not the object returned"
+    assert dict(bundle.features) == {}
+    assert bundle.pipx == ()
+    assert bundle.extensions == ()
+    assert dict(bundle.settings) == {}
+
+
+def test_the_bundles_come_back_in_the_order_asked_for(tmp_path: Path) -> None:
+    folder = _folder(tmp_path, one={}, two={}, three={})
+
+    names = [bundle.name for bundle in _read(folder, ["three", "one", "two"])]
+
+    assert names == ["three", "one", "two"]
 
 
 def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
 
-    message = _refused(CORE_FEATURES, folder, ["gone"])
+    message = _refused(folder, ["gone"])
 
     assert str(folder / "gone.json") in message
 
@@ -304,7 +520,7 @@ def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path)
 def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Path) -> None:
     folder = _folder(tmp_path, broken="{not json")
 
-    message = _refused(CORE_FEATURES, folder, ["broken"])
+    message = _refused(folder, ["broken"])
 
     assert str(folder / "broken.json") in message
     assert "JSON" in message
@@ -314,7 +530,7 @@ def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(tmp_path
     folder = _folder(tmp_path)
     (folder / "binary.json").write_bytes(b"\xff\xfe\x00")
 
-    message = _refused(CORE_FEATURES, folder, ["binary"])
+    message = _refused(folder, ["binary"])
 
     assert str(folder / "binary.json") in message
     assert "UTF-8" in message
@@ -324,100 +540,122 @@ def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(tmp_path: 
     folder = _folder(tmp_path)
     (folder / "folder.json").mkdir()
 
-    message = _refused(CORE_FEATURES, folder, ["folder"])
+    message = _refused(folder, ["folder"])
 
     assert str(folder / "folder.json") in message
 
 
+_FEATURE = "ghcr.io/example/features/a:1"
+
+
+def _vscode(**keys: object) -> dict[str, object]:
+    return {"customizations": {"vscode": keys}}
+
+
+_WRONG: list[tuple[str, object, str]] = [
+    ("a list", [1, 2], "a JSON object"),
+    ("a string", "text", "a JSON object"),
+    ("another key", {"extra": 1}, "extra"),
+    ("the key of a feature", {_FEATURE: {}}, _FEATURE),
+    ("features a list", {"features": []}, "features"),
+    ("features a string", {"features": "x"}, "features"),
+    ("features empty", {"features": {}}, "features"),
+    ("options a string", {"features": {_FEATURE: "latest"}}, _FEATURE),
+    ("options true", {"features": {_FEATURE: True}}, _FEATURE),
+    ("options null", {"features": {_FEATURE: None}}, _FEATURE),
+    ("pipx a string", {"pipx": "ruff"}, "pipx"),
+    ("pipx an object", {"pipx": {"ruff": 1}}, "pipx"),
+    ("pipx empty", {"pipx": []}, "pipx"),
+    ("pipx a number", {"pipx": [1]}, "pipx"),
+    ("pipx an empty name", {"pipx": [""]}, "pipx"),
+    ("pipx a blank name", {"pipx": [" "]}, "pipx"),
+    ("pipx twice", {"pipx": ["ruff", "mypy", "ruff"]}, "'ruff'"),
+    ("pipx an exact version", {"pipx": ["ruff==0.1.0"]}, "ruff==0.1.0"),
+    ("pipx a range", {"pipx": ["ruff>=0.1"]}, "ruff>=0.1"),
+    ("pipx an at version", {"pipx": ["ruff@latest"]}, "ruff@latest"),
+    ("pipx extras", {"pipx": ["ruff[extra]"]}, "ruff[extra]"),
+    ("pipx two in one", {"pipx": ["ruff,mypy"]}, "ruff,mypy"),
+    ("pipx a space", {"pipx": ["ruff mypy"]}, "ruff mypy"),
+    ("customizations a string", {"customizations": "x"}, "customizations"),
+    ("customizations empty", {"customizations": {}}, "customizations"),
+    ("customizations of another tool", {"customizations": {"other": {}}}, "other"),
+    ("vscode a string", {"customizations": {"vscode": "x"}}, "vscode"),
+    ("vscode empty", _vscode(), "vscode"),
+    ("vscode another key", _vscode(tasks=["x"]), "tasks"),
+    ("extensions a string", _vscode(extensions="a.b"), "extensions"),
+    ("extensions empty", _vscode(extensions=[]), "extensions"),
+    ("an extension that is a number", _vscode(extensions=[1]), "extensions"),
+    ("an extension that is empty", _vscode(extensions=[""]), "extensions"),
+    ("an exclusion of nothing", _vscode(extensions=["-"]), "extensions"),
+    ("an extension twice", _vscode(extensions=["a.b", "c.d", "a.b"]), "'a.b'"),
+    ("an exclusion twice", _vscode(extensions=["-a.b", "-a.b"]), "'-a.b'"),
+    ("settings a list", _vscode(settings=[]), "settings"),
+    ("settings empty", _vscode(settings={}), "settings"),
+    ("a setting with no name", _vscode(settings={"": 1}), "settings"),
+]
+
+
 @pytest.mark.parametrize(
     ("document", "what"),
-    [
-        ([1, 2], "a JSON object"),
-        ("text", "a JSON object"),
-        ({}, "features"),
-        ({"features": {}}, "features"),
-        ({"features": []}, "features"),
-        ({"features": "x"}, "features"),
-        ({"features": {"ghcr.io/example/features/a:1": {}}, "extra": 1}, "extra"),
-        ({"features": {"ghcr.io/example/features/a:1": "latest"}}, "ghcr.io/example/features/a:1"),
-        ({"features": {"ghcr.io/example/features/a:1": True}}, "ghcr.io/example/features/a:1"),
-        ({"features": {"ghcr.io/example/features/a:1": None}}, "ghcr.io/example/features/a:1"),
-    ],
-    ids=[
-        "list",
-        "string",
-        "no features",
-        "empty features",
-        "features a list",
-        "features a string",
-        "another key",
-        "options a string",
-        "options true",
-        "options null",
-    ],
+    [(document, what) for _, document, what in _WRONG],
+    ids=[label for label, _, _ in _WRONG],
 )
 def test_a_bundle_file_of_the_wrong_shape_is_refused_naming_the_file_and_the_fault(
     tmp_path: Path, document: object, what: str
 ) -> None:
     folder = _folder(tmp_path, wrong=json.dumps(document))
 
-    message = _refused(CORE_FEATURES, folder, ["wrong"])
+    message = _refused(folder, ["wrong"])
 
     assert str(folder / "wrong.json") in message
     assert what in message
 
 
-def test_a_feature_the_core_installs_is_refused_in_a_bundle_naming_the_file_and_the_id(
+def test_a_package_name_is_accepted_with_a_dot_a_hyphen_an_underscore_and_a_digit(
     tmp_path: Path,
 ) -> None:
-    repeated = next(iter(CORE_FEATURES))
-    folder = _folder(tmp_path, greedy={"features": {repeated: {}}})
+    folder = _folder(tmp_path, names={"pipx": ["aws-sso-util", "a.b", "c_d", "e2"]})
 
-    message = _refused(CORE_FEATURES, folder, ["greedy"])
+    (bundle,) = _read(folder, ["names"])
 
-    assert str(folder / "greedy.json") in message
-    assert repeated in message
-    assert "core" in message
+    assert bundle.pipx == ("aws-sso-util", "a.b", "c_d", "e2")
 
 
-def test_a_feature_another_bundle_installs_is_refused_naming_both_files_and_the_id(
-    tmp_path: Path,
-) -> None:
-    shared = "ghcr.io/example/features/shared:1"
-    folder = _folder(
-        tmp_path, one={"features": {shared: {}}}, two={"features": {shared: {"option": "b"}}}
-    )
+def test_a_setting_may_hold_any_json_value(tmp_path: Path) -> None:
+    values: dict[str, object] = {
+        "a.string": "x",
+        "a.number": 1.5,
+        "a.false": False,
+        "a.null": None,
+        "a.list": [1, "two", {"three": 3}],
+        "a.object": {"nested": {"deep": True}},
+    }
+    folder = _folder(tmp_path, values=_vscode(settings=values))
 
-    message = _refused(CORE_FEATURES, folder, ["one", "two"])
+    (bundle,) = _read(folder, ["values"])
 
-    assert str(folder / "one.json") in message and str(folder / "two.json") in message
-    assert shared in message
+    assert dict(bundle.settings) == values
 
 
 def test_a_bundle_the_profile_does_not_list_is_not_read(tmp_path: Path) -> None:
-    folder = _folder(
-        tmp_path,
-        listed={"features": {"ghcr.io/example/features/listed:1": {}}},
-        broken="{not json",
-    )
+    folder = _folder(tmp_path, listed={"pipx": ["tool"]}, broken="{not json")
 
-    result = _reader().features_with(CORE_FEATURES, folder, ["listed"])
+    (bundle,) = _read(folder, ["listed"])
 
-    assert "ghcr.io/example/features/listed:1" in result
+    assert bundle.pipx == ("tool",)
 
 
 def test_the_layout_has_bundles_when_the_folder_is_there_and_not_when_it_is_not(
     tmp_path: Path,
 ) -> None:
-    module = _reader()
     config = tmp_path / "config"
     config.mkdir()
-    assert module.folder_of(config) is None, (
+    assert _reader().folder_of(config) is None, (
         "a config folder with no `bundles` folder predates them"
     )
 
     (config / "bundles").mkdir()
-    assert module.folder_of(config) == config / "bundles"
+    assert _reader().folder_of(config) == config / "bundles"
 
 
 def test_a_file_named_bundles_is_not_a_bundles_folder(tmp_path: Path) -> None:

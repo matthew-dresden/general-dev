@@ -32,8 +32,13 @@ from build_support import (
     SERVER_VOLUMES,
     WORKSPACES_ROOT,
     base_configuration,
+    bundle_extensions,
     bundle_features,
+    bundle_pipx,
+    bundle_settings,
+    core_customizations,
     core_features,
+    feature_basename,
     golden_features,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
@@ -42,6 +47,7 @@ from gd_kit.profile.bundles import (
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     LEGACY_BUNDLES,
+    LEGACY_FEATURE_IDS,
     TOOL_REF_ENV,
 )
 from markdown_blocks import collapse
@@ -631,9 +637,24 @@ def canonical(names: list[str]) -> list[str]:
     return [name for name in BUNDLES if name in names]
 
 
+def expected_pipx(*bundles: str) -> list[str]:
+    """The pipx tools of `bundles`, once each and sorted, from this repository's own files."""
+    return sorted({tool for name in bundles for tool in bundle_pipx(name)})
+
+
 def expected_features(*bundles: str) -> dict[str, object]:
-    """The core and then the features of each of `bundles`, from this repository's own files."""
+    """The core, whose Python feature installs the pipx tools of `bundles`, and then the features
+    of each of `bundles`, from this repository's own files."""
     features = core_features()
+    tools = expected_pipx(*bundles)
+    for feature_id, options in features.items():
+        if feature_basename(feature_id) == "python":
+            assert isinstance(options, dict)
+            installing = {key: value for key, value in options.items() if key != "toolsToInstall"}
+            installing["installTools"] = "true" if tools else "false"
+            if tools:
+                installing["toolsToInstall"] = ",".join(tools)
+            features[feature_id] = installing
     for name in bundles:
         features.update(bundle_features(name))
     return features
@@ -716,23 +737,23 @@ def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path
     assert list(features_of(override)) == [*local, *core_features(), *bundle_features("aws")]
 
 
-def test_a_profile_without_bundles_gets_release_1_0_0s_features_as_a_mapping_in_any_order(
+def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_default_bundles(
     tmp_path: Path,
 ) -> None:
-    """Equal as mappings: the ids and the options of every feature, and not the order of the keys,
-    which differs from the block of release 1.0.0 and which `devcontainer` reads as a set."""
+    """The default is the four bundles of release 1.0.0, so its features are the ones in their
+    files, with the tools of the `aws` bundle installed by the Python feature of the core. The
+    ids and the options of those four files are release 1.0.0's, which `tests/test_bundles.py`
+    pins against the golden, so this is the image the profile always had."""
     override = override_of(tmp_path, values=REAL_CONFIG)
 
     features = features_of(override)
 
-    assert features == golden_features(), (
-        "the features of the default are release 1.0.0's whole block, every id and every option"
-    )
-    assert features == expected_features(*DEFAULT_BUNDLES)
     assert set(DEFAULT_BUNDLES) == set(LEGACY_BUNDLES)
-    assert not set(features) & set(bundle_features("node")), (
-        "node is installed only when a profile lists it"
-    )
+    assert features == expected_features(*DEFAULT_BUNDLES)
+    for later in sorted(set(BUNDLES) - set(DEFAULT_BUNDLES)):
+        assert not set(features) & set(bundle_features(later)), (
+            f"{later} is installed only when a profile lists it"
+        )
 
 
 def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_canonical_order(
@@ -958,24 +979,19 @@ def test_a_pinned_tool_ref_is_named_when_its_config_folder_is_before_bundles(
     assert ", ".join(LEGACY_BUNDLES) in stderr, stderr
 
 
-def _ids_of_the_four() -> dict[str, list[str]]:
-    """The feature ids of each of the four bundles of release 1.0.0, from this checkout's files."""
-    return {name: list(bundle_features(name)) for name in LEGACY_BUNDLES}
-
-
 def test_a_config_folder_with_no_bundles_folder_and_only_the_core_is_refused_naming_the_four(
     tmp_path: Path,
 ) -> None:
     """The layout from before bundles is told by the absent folder alone, so a folder that lost
-    its `bundles` and holds the core is not one: building it would install none of the four."""
+    its `bundles` and holds the core is not one: building it would install none of the four. The
+    features it must hold are `LEGACY_FEATURE_IDS`, without their tags."""
     config = a_config_folder_before_bundles(tmp_path)
 
     stderr = refused(tmp_path, base=base_configuration(), CONFIG_DIR=str(config))
 
     assert f"the container definition in {config} has no bundles folder" in stderr, stderr
-    for name, ids in _ids_of_the_four().items():
-        for feature_id in ids:
-            assert feature_id in stderr, f"the message does not name {feature_id} of {name}"
+    for feature_id in LEGACY_FEATURE_IDS:
+        assert feature_id in stderr, f"the message does not name {feature_id}"
     assert "Restore the bundles folder" in stderr, f"and what to do: {stderr!r}"
 
 
@@ -983,14 +999,17 @@ def test_a_config_folder_before_bundles_that_lacks_one_bundles_features_names_on
     tmp_path: Path,
 ) -> None:
     config = a_config_folder_before_bundles(tmp_path)
-    missing = set(bundle_features("terraform"))
-    features = {key: value for key, value in golden_features().items() if key not in missing}
+    (missing,) = [
+        feature_id for feature_id in LEGACY_FEATURE_IDS if feature_id.endswith("terraform")
+    ]
+    features = {
+        key: value for key, value in golden_features().items() if not key.startswith(f"{missing}:")
+    }
 
     stderr = refused(tmp_path, base=base_configuration(features=features), CONFIG_DIR=str(config))
 
-    for feature_id in missing:
-        assert feature_id in stderr, stderr
-    for feature_id in set(golden_features()) - missing:
+    assert f"lacks: {missing}\n" in stderr, stderr
+    for feature_id in set(LEGACY_FEATURE_IDS) - {missing}:
         assert feature_id not in stderr, f"{feature_id} is there and is named as missing"
 
 
@@ -1026,3 +1045,275 @@ def test_the_help_says_the_override_sets_the_features_and_records_the_selection(
         "the bundles folder of CONFIG_DIR" in help_text
     ), help_text
     assert "records the bundles and the tool_ref in the container's environment" in help_text
+    assert "installs the pipx tools of the bundles through the Python feature" in help_text
+    assert "merges the extensions and the settings of the bundles into the base's" in help_text
+
+
+# ---------------------------------------------------------------------------
+# 12: the pipx tools, the extensions and the settings of the bundles
+# ---------------------------------------------------------------------------
+
+
+def python_options_of(override: Mapping[str, object]) -> dict[str, object]:
+    (options,) = [
+        options
+        for feature_id, options in features_of(override).items()
+        if feature_basename(feature_id) == "python"
+    ]
+    assert isinstance(options, dict)
+    return {str(key): value for key, value in options.items()}
+
+
+def vscode_of(override: Mapping[str, object]) -> dict[str, object]:
+    return mapping(mapping(override["customizations"])["vscode"])
+
+
+def extensions_of(override: Mapping[str, object]) -> list[str]:
+    return [str(entry) for entry in sequence(vscode_of(override)["extensions"])]
+
+
+def settings_of(override: Mapping[str, object]) -> dict[str, object]:
+    return mapping(vscode_of(override)["settings"])
+
+
+def core_extensions() -> list[str]:
+    return [
+        str(entry) for entry in sequence(mapping(core_customizations()["vscode"])["extensions"])
+    ]
+
+
+def core_settings() -> dict[str, object]:
+    return mapping(mapping(core_customizations()["vscode"])["settings"])
+
+
+@pytest.mark.parametrize(
+    ("listed", "tools"),
+    [
+        (None, "aws-sso-util"),
+        (["python"], "bandit,mypy,pipenv,pytest,ruff,virtualenv"),
+        (["python", "aws"], "aws-sso-util,bandit,mypy,pipenv,pytest,ruff,virtualenv"),
+        (["terraform"], None),
+        ([], None),
+    ],
+    ids=["the default", "python", "python and aws", "a bundle with no tool", "the core only"],
+)
+def test_the_python_feature_installs_the_sorted_union_of_the_pipx_tools_of_the_bundles(
+    tmp_path: Path, listed: list[str] | None, tools: str | None
+) -> None:
+    override = override_of(tmp_path, bundles=listed, values=REAL_CONFIG)
+
+    options = python_options_of(override)
+
+    if tools is None:
+        assert options["installTools"] == "false"
+        assert "toolsToInstall" not in options
+    else:
+        assert options["installTools"] == "true"
+        assert options["toolsToInstall"] == tools
+    assert options["version"] == python_options_of({"features": core_features()})["version"], (
+        "the rest of the core's Python feature is what it was"
+    )
+
+
+def test_the_extensions_are_the_cores_and_then_each_listed_bundles_in_the_canonical_order(
+    tmp_path: Path,
+) -> None:
+    override = override_of(tmp_path, bundles=["terraform", "aws"], values=REAL_CONFIG)
+
+    assert extensions_of(override) == [
+        *core_extensions(),
+        *bundle_extensions("aws"),
+        *bundle_extensions("terraform"),
+    ]
+
+
+def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: Path) -> None:
+    claimed = "dbaeumer.vscode-eslint"
+    assert f"-{claimed}" in core_extensions(), "the core excludes what the node feature adds"
+
+    with_node = extensions_of(override_of(tmp_path / "with", bundles=["node"], values=REAL_CONFIG))
+    without = extensions_of(override_of(tmp_path / "without", bundles=["aws"], values=REAL_CONFIG))
+
+    assert with_node.count(claimed) == 1 and f"-{claimed}" not in with_node
+    assert f"-{claimed}" in without and claimed not in without
+
+
+def test_an_exclusion_a_bundle_makes_reaches_the_override_unless_something_lists_the_extension(
+    tmp_path: Path,
+) -> None:
+    toolkit = "-AmazonWebServices.aws-toolkit-vscode"
+
+    assert toolkit in extensions_of(override_of(tmp_path, bundles=["aws"], values=REAL_CONFIG))
+
+
+def test_a_container_of_the_core_only_has_the_cores_extensions_and_settings_and_no_other(
+    tmp_path: Path,
+) -> None:
+    override = override_of(tmp_path, bundles=[], values=REAL_CONFIG)
+
+    assert extensions_of(override) == core_extensions()
+    assert settings_of(override) == core_settings()
+
+
+@pytest.mark.parametrize("name", ["node", "python"])
+def test_a_bundles_settings_are_in_the_override_when_the_bundle_is_listed_and_not_otherwise(
+    tmp_path: Path, name: str
+) -> None:
+    listed = settings_of(override_of(tmp_path / "on", bundles=[name], values=REAL_CONFIG))
+    left_out = settings_of(override_of(tmp_path / "off", bundles=[], values=REAL_CONFIG))
+
+    assert listed == {**core_settings(), **bundle_settings(name)}
+    assert not set(bundle_settings(name)) & set(left_out)
+
+
+def test_every_bundle_listed_adds_its_extensions_and_settings_to_the_core(
+    tmp_path: Path,
+) -> None:
+    override = override_of(tmp_path, bundles=list(BUNDLES), values=REAL_CONFIG)
+
+    claimed = "dbaeumer.vscode-eslint"
+    expected = [
+        entry
+        for entry in [*core_extensions(), *(e for n in BUNDLES for e in bundle_extensions(n))]
+        if entry != f"-{claimed}"
+    ]
+    assert extensions_of(override) == expected
+    assert settings_of(override) == {
+        **core_settings(),
+        **{key: value for name in BUNDLES for key, value in bundle_settings(name).items()},
+    }
+
+
+def test_what_else_the_base_holds_in_its_customizations_is_kept(tmp_path: Path) -> None:
+    base = base_configuration(
+        customizations={
+            "vscode": {"extensions": ["core.one"], "settings": {"a.b": 1}, "mcp": {"servers": {}}},
+            "another-tool": {"setting": True},
+        }
+    )
+
+    override = override_of(tmp_path, base=base, bundles=["node"], values=REAL_CONFIG)
+
+    customizations = mapping(override["customizations"])
+    assert customizations["another-tool"] == {"setting": True}
+    assert mapping(customizations["vscode"])["mcp"] == {"servers": {}}
+    assert extensions_of(override) == ["core.one", *bundle_extensions("node")]
+    assert settings_of(override) == {"a.b": 1, **bundle_settings("node")}
+
+
+def test_a_base_with_no_customizations_gets_those_of_the_bundles(tmp_path: Path) -> None:
+    base = base_configuration()
+    configuration = mapping(base["configuration"])
+    configuration.pop("customizations")
+
+    override = override_of(
+        tmp_path,
+        base={**base, "configuration": configuration},
+        bundles=["node"],
+        values=REAL_CONFIG,
+    )
+
+    assert extensions_of(override) == bundle_extensions("node")
+    assert settings_of(override) == bundle_settings("node")
+
+
+def test_a_setting_the_core_and_a_bundle_give_different_values_is_refused_naming_both(
+    tmp_path: Path,
+) -> None:
+    (key, value) = next(iter(core_settings().items()))
+    clashing = {"customizations": {"vscode": {"settings": {key: [value, "different"]}}}}
+    config = a_config_folder(tmp_path, replaced={"azure": json.dumps(clashing)})
+
+    stderr = refused(tmp_path, bundles=["azure"], CONFIG_DIR=str(config))
+
+    assert key in stderr and "the core" in stderr, stderr
+    assert str(config / "bundles" / "azure.json") in stderr, stderr
+
+
+def test_a_setting_two_bundles_give_different_values_is_refused_naming_both_files(
+    tmp_path: Path,
+) -> None:
+    def document(value: str) -> str:
+        return json.dumps({"customizations": {"vscode": {"settings": {"x.y": value}}}})
+
+    config = a_config_folder(tmp_path, replaced={"azure": document("one"), "k8s": document("two")})
+
+    stderr = refused(tmp_path, bundles=["azure", "k8s"], CONFIG_DIR=str(config))
+
+    assert "x.y" in stderr, stderr
+    for name in ("azure", "k8s"):
+        assert str(config / "bundles" / f"{name}.json") in stderr, stderr
+
+
+def test_a_setting_the_core_and_a_bundle_give_the_same_value_is_set_once(tmp_path: Path) -> None:
+    (key, value) = next(iter(core_settings().items()))
+    same = {"customizations": {"vscode": {"settings": {key: value}}}}
+    config = a_config_folder(tmp_path, replaced={"azure": json.dumps(same)})
+
+    override = override_of(tmp_path, bundles=["azure"], values={"CONFIG_DIR": str(config)})
+
+    assert settings_of(override) == core_settings()
+
+
+@pytest.mark.parametrize(
+    ("customizations", "field"),
+    [
+        ("text", "customizations"),
+        ({"vscode": "text"}, "customizations.vscode"),
+        ({"vscode": {"extensions": "a.b"}}, "customizations.vscode.extensions"),
+        ({"vscode": {"extensions": ["a.b", 1]}}, "customizations.vscode.extensions"),
+        ({"vscode": {"settings": ["a"]}}, "customizations.vscode.settings"),
+    ],
+    ids=[
+        "customizations a string",
+        "vscode a string",
+        "extensions a string",
+        "an extension a number",
+        "settings a list",
+    ],
+)
+def test_a_base_whose_customizations_are_of_the_wrong_shape_is_refused_at_the_field(
+    tmp_path: Path, customizations: object, field: str
+) -> None:
+    stderr = refused(
+        tmp_path,
+        base=base_configuration(customizations=customizations),
+        bundles=["node"],
+        CONFIG_DIR=str(REPO_CONFIG_DIR),
+    )
+
+    assert f"`{field}`" in stderr, stderr
+
+
+def test_pipx_tools_with_no_python_feature_in_the_core_are_refused_naming_the_feature(
+    tmp_path: Path,
+) -> None:
+    without_python = {
+        feature_id: options
+        for feature_id, options in core_features().items()
+        if feature_basename(feature_id) != "python"
+    }
+
+    stderr = refused(
+        tmp_path,
+        base=base_configuration(features=without_python),
+        bundles=["python"],
+        CONFIG_DIR=str(REPO_CONFIG_DIR),
+    )
+
+    assert "python" in stderr and "ruff" in stderr, stderr
+
+
+def test_a_config_folder_before_bundles_carries_its_features_and_customizations_unchanged(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+    customizations = {"vscode": {"extensions": ["old.one"], "settings": {"old.key": True}}}
+    base = before_bundles(customizations=customizations)
+
+    override = override_of(tmp_path, base=base, values={"CONFIG_DIR": str(config)})
+
+    assert override["customizations"] == customizations
+    assert python_options_of(override) == python_options_of({"features": golden_features()}), (
+        "release 1.0.0 lists its own tools, and the override does not install any for it"
+    )

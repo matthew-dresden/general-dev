@@ -113,3 +113,93 @@ def test_an_opencode_toggle_has_no_default_here(toggle: str) -> None:
         f"{toggle} comes from the profile, through the override; a default here would let a "
         "container built without a profile provision as if it had one"
     )
+
+
+# ---------------------------------------------------------------------------
+# what the core holds of the tools, the extensions and the settings
+# ---------------------------------------------------------------------------
+
+# The extensions the core lists itself: the Python extension and what it needs (the Docker feature
+# brings the Containers one and the Python extension the environments one, and both are wanted, so
+# they are listed and not left to what a feature adds), the languages and notes every container
+# works in, Claude Code and the resource monitor. The two `-` entries exclude what a feature adds
+# and nothing needs: the autopep8 extension, which Ruff replaces, and the ESLint extension, which
+# the `node` feature adds and the `node` bundle claims back.
+_CORE_EXTENSIONS = {
+    "-ms-python.autopep8",
+    "-dbaeumer.vscode-eslint",
+    "ms-python.debugpy",
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.vscode-python-envs",
+    "ms-azuretools.vscode-containers",
+    "redhat.vscode-yaml",
+    "streetsidesoftware.code-spell-checker",
+    "wayou.vscode-todo-highlight",
+    "anthropic.claude-code",
+    "mutantdino.resourcemonitor",
+    "wholroyd.jinja",
+    "bierner.markdown-mermaid",
+}
+
+# What moved out of the core into a bundle, so the core holds none of it.
+_MOVED_EXTENSIONS = {
+    "aws-scripting-guy.cform",
+    "-AmazonWebServices.aws-toolkit-vscode",
+    "dbaeumer.vscode-eslint",
+    "charliermarsh.ruff",
+}
+_MOVED_SETTINGS = ("aws.", "eslint.", "[python]", "[typescript]", "[javascript]")
+_MOVED_SETTING_KEYS = {"python.defaultFormatter"}
+
+
+def _vscode() -> dict[str, object]:
+    customizations = _config()["customizations"]
+    assert isinstance(customizations, dict)
+    vscode = customizations["vscode"]
+    assert isinstance(vscode, dict)
+    return {str(key): value for key, value in vscode.items()}
+
+
+def _extensions() -> list[str]:
+    extensions = _vscode()["extensions"]
+    assert isinstance(extensions, list)
+    return [str(entry) for entry in extensions]
+
+
+def _settings() -> dict[str, object]:
+    settings = _vscode()["settings"]
+    assert isinstance(settings, dict)
+    return {str(key): value for key, value in settings.items()}
+
+
+def test_the_python_feature_has_no_tool_list_because_the_bundles_hold_the_tools() -> None:
+    (python,) = [
+        options
+        for feature_id, options in static_features().items()
+        if feature_basename(feature_id) == "python"
+    ]
+
+    assert isinstance(python, dict)
+    assert python["installTools"] == "false", "the override turns it on when a bundle adds a tool"
+    assert "toolsToInstall" not in python, "the tools are the `pipx` lists of the bundles"
+
+
+def test_the_core_lists_the_extensions_every_container_needs_and_no_other() -> None:
+    extensions = _extensions()
+
+    assert set(extensions) == _CORE_EXTENSIONS
+    assert len(extensions) == len(set(extensions)), "an extension is listed once"
+
+
+def test_no_extension_that_belongs_to_a_bundle_is_listed_in_the_core() -> None:
+    assert sorted(set(_extensions()) & _MOVED_EXTENSIONS) == []
+
+
+def test_no_setting_that_belongs_to_a_bundle_is_in_the_core() -> None:
+    settings = _settings()
+
+    moved = sorted(
+        key for key in settings if key.startswith(_MOVED_SETTINGS) or key in _MOVED_SETTING_KEYS
+    )
+    assert moved == [], f"these settings belong to a bundle: {moved}"

@@ -118,11 +118,13 @@ SHELL_ENV = (
 
 
 def read_features(path: Path) -> dict[str, object]:
-    """The object under `features` in the JSON file `path`; the case fails naming the file if it
-    is not there or holds no such object."""
+    """The object under `features` in the JSON file `path`, which is empty when the file holds no
+    `features` key (a bundle whose tools are not a feature's has none); the case fails naming the
+    file if it is not there or `features` is not an object."""
     assert path.is_file(), f"{path} does not exist"
     document = json.loads(path.read_text(encoding="utf-8"))
-    features = document.get("features") if isinstance(document, dict) else None
+    assert isinstance(document, dict), f"{path} is not a JSON object"
+    features = document.get("features", {})
     assert isinstance(features, dict), f"{path} holds no object under 'features'"
     return {str(feature): options for feature, options in features.items()}
 
@@ -138,6 +140,44 @@ def bundle_features(name: str) -> dict[str, object]:
     return read_features(REPO_CONFIG_DIR / "bundles" / f"{name}.json")
 
 
+def bundle_document(name: str) -> dict[str, object]:
+    """The JSON object in the repository's file for the bundle `name`."""
+    path = REPO_CONFIG_DIR / "bundles" / f"{name}.json"
+    assert path.is_file(), f"{path} does not exist"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{path} is not a JSON object"
+    return {str(key): value for key, value in document.items()}
+
+
+def _vscode_of(document: Mapping[str, object]) -> dict[str, object]:
+    customizations = document.get("customizations", {})
+    assert isinstance(customizations, dict), "`customizations` is not an object"
+    vscode = customizations.get("vscode", {})
+    assert isinstance(vscode, dict), "`customizations.vscode` is not an object"
+    return {str(key): value for key, value in vscode.items()}
+
+
+def bundle_pipx(name: str) -> list[str]:
+    """The pipx tools the repository's file for the bundle `name` adds, as the file lists them."""
+    tools = bundle_document(name).get("pipx", [])
+    assert isinstance(tools, list), f"the `pipx` of {name} is not a list"
+    return [str(tool) for tool in tools]
+
+
+def bundle_extensions(name: str) -> list[str]:
+    """The extensions the repository's file for the bundle `name` lists, `-` entries included."""
+    extensions = _vscode_of(bundle_document(name)).get("extensions", [])
+    assert isinstance(extensions, list), f"the extensions of {name} are not a list"
+    return [str(extension) for extension in extensions]
+
+
+def bundle_settings(name: str) -> dict[str, object]:
+    """The settings the repository's file for the bundle `name` holds."""
+    settings = _vscode_of(bundle_document(name)).get("settings", {})
+    assert isinstance(settings, dict), f"the settings of {name} are not an object"
+    return {str(key): value for key, value in settings.items()}
+
+
 def feature_basename(feature_id: str) -> str:
     """The name that ends a feature's id: `ghcr.io/x/features/python:1` is `python`."""
     return feature_id.rsplit("/", 1)[1].split(":")[0]
@@ -151,6 +191,17 @@ def core_features() -> dict[str, object]:
         for feature_id, options in static_features().items()
         if feature_basename(feature_id) in CORE
     }
+
+
+def core_customizations() -> dict[str, object]:
+    """The `customizations` the repository's static `devcontainer.json` holds, which
+    `read-configuration` prints under `configuration`: the extensions and the settings of the core,
+    since every bundle holds its own in its file."""
+    document = json.loads((REPO_CONFIG_DIR / "devcontainer.json").read_text(encoding="utf-8"))
+    assert isinstance(document, dict), "devcontainer.json is not a JSON object"
+    customizations = document.get("customizations")
+    assert isinstance(customizations, dict), "devcontainer.json holds no `customizations`"
+    return {str(key): value for key, value in customizations.items()}
 
 
 def golden_features() -> dict[str, object]:
@@ -173,6 +224,7 @@ def base_configuration(**configuration: object) -> dict[str, object]:
         "remoteUser": "vscode",
         "build": {"dockerfile": "Dockerfile"},
         "features": core_features(),
+        "customizations": core_customizations(),
         "workspaceFolder": f"/workspaces/{CHECKOUT}",
         "shutdownAction": "none",
         "containerEnv": {"KEPT": "from the base"},

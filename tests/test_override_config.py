@@ -767,13 +767,13 @@ def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path
     )
 
 
-def test_a_profile_that_lists_node_extra_gets_its_three_features_after_the_others(
+def test_a_profile_that_lists_node_extra_gets_its_two_features_after_the_others(
     tmp_path: Path,
 ) -> None:
     override = override_of(tmp_path, bundles=["node-extra", "aws"], values=REAL_CONFIG)
 
     assert list(features_of(override)) == list(expected_features("aws", "node-extra"))
-    assert len(bundle_features("node-extra")) == 3
+    assert len(bundle_features("node-extra")) == 2
 
 
 @pytest.mark.parametrize(

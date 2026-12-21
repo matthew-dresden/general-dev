@@ -307,15 +307,15 @@ def test_the_profile_reference_says_which_refs_need_dev_and_how_a_commit_is_give
     assert "(devcontainer.md#a-pinned-tool_ref)" in flat, "how DEV=1 is given is in one place"
 
 
-def test_the_container_page_says_node_extra_is_the_one_bundle_of_three_features() -> None:
+def test_the_container_page_says_node_extra_is_the_one_bundle_of_two_features() -> None:
     sizes = {
         path.stem: len(json.loads(path.read_text(encoding="utf-8"))["features"])
         for path in sorted((_ROOT / ".devcontainer/bundles").glob("*.json"))
     }
 
     assert [name for name, size in sizes.items() if size != 1] == ["node-extra"]
-    assert sizes["node-extra"] == 3
-    assert "one feature for each bundle but `node-extra`, which is three" in _flat(_CONTAINER_PAGE)
+    assert sizes["node-extra"] == 2
+    assert "one feature for each bundle but `node-extra`, which is two" in _flat(_CONTAINER_PAGE)
 
 
 def test_the_cache_page_says_a_commit_is_fetched_on_every_resolve() -> None:
@@ -462,7 +462,10 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
             ("records what the profile says", "four defaults explicitly", "not an oversight"),
         ),
         ("what is not done", ("moved tag", "not the commit")),
-        ("node-extra is pinned by tag", ("pinned by tag and not by digest", "`nanolayer`")),
+        (
+            "node-extra is pinned by tag",
+            ("pinned by tag and not by digest", "each of its two features", "`nanolayer`"),
+        ),
         (
             "ci-pinned is frozen",
             (
@@ -516,13 +519,16 @@ def test_the_container_page_does_not_call_a_node_extra_pin_exact() -> None:
     assert "(adr/0004-bundles-and-tool-ref.md#consequences)" in flat, "what is not pinned is linked"
 
 
-def test_the_profile_reference_says_the_angular_cli_warns_on_the_node_the_core_installs() -> None:
-    section = collapse(_section(_PROFILES, "### `bundles`"))
+def test_the_profile_reference_names_the_two_tools_of_node_extra_and_no_third() -> None:
+    (item,) = [
+        block
+        for block in blocks(_section(_PROFILES, "### `bundles`"))
+        if block.startswith("- `node-extra`:")
+    ]
+    flat = collapse(item)
 
-    assert "supports only even-numbered Node releases" in section
-    assert "the core installs Node 25" in section, "the page does not say which Node the core has"
-    assert "`ng` prints a warning" in section
-    assert "The bundle probe still passes" in section
+    assert "TypeScript and ESLint, as `tsc` and `eslint`" in flat
+    assert kit.BUNDLE_COMMANDS["node-extra"] == ("tsc", "eslint"), "the probe looks for these two"
 
 
 def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_check() -> None:

@@ -54,7 +54,7 @@ _COMMANDS = {
     "azure": ("az",),
     "k8s": ("kubectl", "helm"),
     "terraform": ("terraform", "terragrunt", "tflint"),
-    "node-extra": ("tsc", "eslint", "ng"),
+    "node-extra": ("tsc", "eslint"),
 }
 
 _FLOOR = "devcontainer--v1.0.0"

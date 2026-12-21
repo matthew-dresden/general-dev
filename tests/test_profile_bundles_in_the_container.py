@@ -511,7 +511,7 @@ def test_the_probe_runs_in_the_login_shell_and_a_plain_exec_does_not_count(
     assert _findings(profile, plain) == [
         (
             "bundle node-extra",
-            "'tsc', 'eslint', 'ng' are not in the container and the profile selects the bundle",
+            "'tsc', 'eslint' are not in the container and the profile selects the bundle",
         )
     ]
     assert _findings(profile, login) == []

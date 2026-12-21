@@ -137,8 +137,11 @@ def _commands_of(profile: str) -> list[MakeCommand]:
     return [c for c in _build_commands() if c.variables.get("PROFILE") == profile]
 
 
-def _step_of(profile: str, target: str) -> dict[str, Any]:
-    """The one step of the build job that runs `target` for `profile`."""
+def _step_of(profile: str, target: str) -> Mapping[str, str]:
+    """The one step of the build job that runs `target` for `profile`, as its text keys.
+
+    A make step has `name`, `if`, `shell` and `run`, all text, which are the only keys read.
+    """
     return _only(
         [
             step

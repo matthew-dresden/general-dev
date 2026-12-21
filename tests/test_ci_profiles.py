@@ -13,17 +13,25 @@ profile (`docs/profiles.md`):
   its job uses: the local engine for a job that names no instance, the instance a job names;
 - each asks for nothing a runner lacks: one GitHub account to commit as, no secret, no AWS profile,
   no `gh` sign-in, no opencode provider and a Claude provider that signs in on its own;
-- no profile the workflow does not use is tracked beside them, so a CI profile is never dead.
+- no profile the workflow does not use is tracked beside them, so a CI profile is never dead;
+- the profiles the workflow builds on the local engine each prove one kind of image: `ci-local`
+  leaves the image to its defaults, so it builds this checkout's own `.devcontainer` with every
+  default bundle; `ci-bundles` selects some of the bundles, so what the others install is shown to
+  be absent; `ci-pinned` pins the first release that reads profiles, with the four bundles that
+  release holds, since a layout from before bundles accepts no other selection. Each is `ci-local`
+  and the keys that make it that kind, so a profile never differs in anything else.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from devcontainer_config import repo
 from gd_kit.profile import Profile, load_profile
-from gd_kit.profile.model import PROVIDER_BEDROCK, PROVIDER_SECRETS
+from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES, LEGACY_BUNDLES
+from gd_kit.profile.model import PROVIDER_BEDROCK, PROVIDER_SECRETS, SCHEMA_FIRST_RELEASE
 from workflow_steps import make_commands
 
 WORKFLOW = "integration.yml"
@@ -31,6 +39,14 @@ PROFILES_RELATIVE = Path("tests") / "data" / "profiles"
 
 # What every CI profile is named for: the `ci-` folders under the profiles folder are the CI ones.
 CI_PREFIX = "ci-"
+
+# The profile that leaves the image to its defaults, and the two that each change it one way.
+DEFAULT_PROFILE = "ci-local"
+BUNDLES_PROFILE = "ci-bundles"
+PINNED_PROFILE = "ci-pinned"
+
+# The two keys that choose what the image holds, and so the only ones a CI profile adds.
+IMAGE_KEYS = ("bundles", "tool_ref")
 
 # The make variables that aim a command at an engine instance.
 ENGINE_VARIABLES = ("INSTANCE", "ENGINE")
@@ -69,7 +85,23 @@ def _used() -> dict[str, str | None]:
 
 
 def _load(name: str) -> Profile:
-    return load_profile(_profiles_folder() / name / "profile.json")
+    return load_profile(_document_path(name))
+
+
+def _document_path(name: str) -> Path:
+    path = _profiles_folder() / name / "profile.json"
+    assert path.is_file(), f"{PROFILES_RELATIVE / name / 'profile.json'} is not tracked"
+    return path
+
+
+def _document(name: str) -> dict[str, object]:
+    """The JSON of the profile as it is tracked, which says which keys it writes and which not."""
+    document: dict[str, object] = json.loads(_document_path(name).read_text(encoding="utf-8"))
+    return document
+
+
+def _without_the_image_keys(document: dict[str, object]) -> dict[str, object]:
+    return {key: value for key, value in document.items() if key not in IMAGE_KEYS}
 
 
 def test_ci_profiles_load_validate_and_declare_the_engine_the_workflow_uses() -> None:
@@ -106,6 +138,42 @@ def test_each_ci_profile_asks_for_nothing_a_runner_does_not_have() -> None:
         assert profile.claude.provider not in PROVIDER_SECRETS
         assert profile.claude.provider != PROVIDER_BEDROCK
         assert profile.opencode.providers == ()
+
+
+def test_the_default_profile_writes_neither_image_key_so_it_builds_every_default_bundle() -> None:
+    profile = _load(DEFAULT_PROFILE)
+
+    assert [key for key in IMAGE_KEYS if key in _document(DEFAULT_PROFILE)] == []
+    assert profile.bundles == DEFAULT_BUNDLES
+    assert profile.tool_ref is None, "a profile that pins a ref no longer builds this checkout"
+
+
+def test_the_workflow_builds_a_profile_that_selects_some_of_the_bundles_and_pins_nothing() -> None:
+    document = _document(BUNDLES_PROFILE)
+    profile = _load(BUNDLES_PROFILE)
+
+    assert _without_the_image_keys(document) == _document(DEFAULT_PROFILE)
+    assert "tool_ref" not in document, "it builds this checkout's own bundles, not a release's"
+    assert profile.tool_ref is None
+    assert profile.bundles != (), "a core-only profile proves nothing of what a bundle installs"
+    assert set(profile.bundles) < set(DEFAULT_BUNDLES), (
+        f"{BUNDLES_PROFILE} must leave a bundle of the default out, or the verification has no "
+        "bundle to find absent"
+    )
+    assert set(profile.bundles) <= set(BUNDLES)
+
+
+def test_the_workflow_builds_a_profile_pinned_to_the_first_release_with_its_four_bundles() -> None:
+    document = _document(PINNED_PROFILE)
+    profile = _load(PINNED_PROFILE)
+
+    assert _without_the_image_keys(document) == _document(DEFAULT_PROFILE)
+    assert profile.tool_ref == SCHEMA_FIRST_RELEASE[profile.schema]
+    assert profile.bundles == LEGACY_BUNDLES
+    assert document.get("bundles") == list(LEGACY_BUNDLES), (
+        "the profile lists the four bundles of the release it pins, because that layout accepts "
+        "no other selection and a later release may move the default"
+    )
 
 
 def test_every_ci_profile_tracked_is_one_the_workflow_builds() -> None:

@@ -1,0 +1,371 @@
+"""What the bundles and the pinned tool ref superseded is gone from every tracked file, and none of
+it comes back.
+
+Before bundles, `.devcontainer/devcontainer.json` held every feature of the image, and a document
+could say so. Now it holds the core, each bundle is a file of its own under `.devcontainer/bundles`,
+and the override of a build sets the features of the container. Before the rebuild-only entries of
+a container were one family, one function listed the opencode toggles that a push cannot change.
+Now `rebuild_entries` lists the toggles, the bundles and the ref. And `PROFILE_REF`, which names the
+commit of a profile's own folder, has a neighbour, `TOOL_REF`, which names the release of this
+repository a container is built from, and the two are never the same thing.
+
+Four scans over what `git ls-files` lists keep that true:
+
+- no document or skill says that `devcontainer.json` holds every feature, or lists its features
+  without saying they are the core. A sentence about the layout of release 1.0.0, which did hold
+  every feature in that file, says so by naming the release, and a sentence that says where the
+  rest is says bundle or override;
+- no tracked file outside the tests says that `terraform` is in `devcontainer.json`: the terraform
+  feature is the file `.devcontainer/bundles/terraform.json`, and a sentence that names both says
+  bundle;
+- no tracked file holds the name of the helper, the marker or the heading that the one family of
+  rebuild-only entries replaced. The names are written in two parts here, so this file is not a
+  hit of itself;
+- `PROFILE_REF` is read as the commit of the profile's own folder wherever it is used: no line of
+  code sets it from a tool ref, every document that names it says commit, and the label a build
+  records is made from it alone.
+
+The scans are tested on text planted in them first, so a pass is not a scan that read nothing.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import cache
+from pathlib import Path
+
+import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
+from markdown_blocks import blocks, collapse
+
+_ROOT = find_root(Path(__file__).resolve().parent)
+_TIMEOUT_ENV_VAR = "ORPHAN_REFERENCES_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
+
+# A scan that read next to nothing passes on nothing, so each is held to a floor well under what
+# the repository has.
+_FLOOR_OF_FILES = 100
+_FLOOR_OF_DOCUMENTS = 20
+
+_OVERRIDE = "override_config.py"
+_SELECTION = "profile_select.py"
+
+
+@cache
+def _tracked() -> tuple[str, ...]:
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    return tuple(tracked_files(_ROOT, timeout=timeout))
+
+
+@cache
+def _texts() -> tuple[tuple[str, str], ...]:
+    """The `(path, text)` of every tracked file that is UTF-8 text.
+
+    An image has no sentence to find, and a symlink or a submodule is not a file of this
+    repository, so each is passed over.
+    """
+    texts: list[tuple[str, str]] = []
+    for name in _tracked():
+        path = _ROOT / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            texts.append((name, path.read_text(encoding="utf-8")))
+        except UnicodeDecodeError:
+            continue
+    return tuple(texts)
+
+
+def _documents() -> list[tuple[str, str]]:
+    """Every tracked Markdown file: the documents and the skills."""
+    return [(name, text) for name, text in _texts() if name.endswith(".md")]
+
+
+def _outside_the_tests() -> list[tuple[str, str]]:
+    return [(name, text) for name, text in _texts() if not name.startswith("tests/")]
+
+
+# ---------------------------------------------------------------------------
+# sentences: what the scans read
+# ---------------------------------------------------------------------------
+
+# The mark that opens a line of a comment, a quotation or a list item. It is taken off so a comment
+# wrapped over several lines reads as the sentence it is.
+_LINE_MARK = re.compile(r"^[ \t]*(?:#|//|\*|>|-|\d+\.)[ \t]?", re.MULTILINE)
+_SENTENCE_END = re.compile(r"(?<=[.!?:;]) ")
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of `text`, wrapped lines and line marks undone."""
+    return _SENTENCE_END.split(collapse(_LINE_MARK.sub("", text)))
+
+
+# A statement of what a file lists, and the words that mean it is no longer the whole list.
+_WHOLE_LIST = re.compile(
+    r"\b(?:every|all)(?: of)?(?: the)? features?\b|\bfeature (?:list|set)\b", re.IGNORECASE
+)
+_WHERE_THE_REST_IS = re.compile(r"\b(?:core|bundles?|override|1\.0\.0)\b", re.IGNORECASE)
+_BUNDLE = re.compile(r"\bbundles?\b", re.IGNORECASE)
+_STATIC_FILE = "devcontainer.json"
+
+
+def says_the_file_holds_every_feature(text: str) -> list[str]:
+    """Each sentence that names devcontainer.json and its whole list of features, and does not say
+    that list is the core, where the rest is, or that it is the list of release 1.0.0."""
+    return [
+        sentence
+        for sentence in sentences(text)
+        if _STATIC_FILE in sentence
+        and _WHOLE_LIST.search(sentence)
+        and not _WHERE_THE_REST_IS.search(sentence)
+    ]
+
+
+def names_terraform_in_the_static_file(text: str) -> list[str]:
+    """Each sentence that names terraform and devcontainer.json and does not say bundle."""
+    return [
+        sentence
+        for sentence in sentences(text)
+        if _STATIC_FILE in sentence
+        and re.search(r"terraform", sentence, re.IGNORECASE)
+        and not _BUNDLE.search(sentence)
+    ]
+
+
+# ---------------------------------------------------------------------------
+# the scans, on planted text
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("`.devcontainer/devcontainer.json` holds every feature.", id="holds-every"),
+        pytest.param("devcontainer.json lists all the features of the image.", id="lists-all"),
+        pytest.param(
+            "The Dockerfile or feature list `.devcontainer/devcontainer.json` names changed.",
+            id="the-feature-list",
+        ),
+        pytest.param(
+            "- `devcontainer.json` is the one\n  place that holds every feature.", id="wrapped"
+        ),
+        pytest.param("# devcontainer.json holds all features\n", id="comment"),
+    ],
+)
+def test_the_scan_finds_a_sentence_that_says_the_file_holds_every_feature(text: str) -> None:
+    assert says_the_file_holds_every_feature(text) != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("`devcontainer.json` holds the core features.", id="core"),
+        pytest.param("devcontainer.json lists every feature of the core.", id="every-of-core"),
+        pytest.param(
+            "A folder with no bundles folder, release 1.0.0's, holds every feature in"
+            " `devcontainer.json`.",
+            id="legacy-layout",
+        ),
+        pytest.param(
+            "The override sets every feature, and devcontainer.json holds none of them.",
+            id="override",
+        ),
+        pytest.param("Every feature of the image is installed at build time.", id="no-file"),
+        pytest.param("A feature put a key in devcontainer.json settings.", id="no-claim"),
+    ],
+)
+def test_the_scan_leaves_a_sentence_that_says_where_the_rest_is_or_names_no_file(text: str) -> None:
+    assert says_the_file_holds_every_feature(text) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("terraform is installed by .devcontainer/devcontainer.json.", id="installed"),
+        pytest.param("The terraform feature in devcontainer.json pins the version.", id="feature"),
+        pytest.param("# the terraform feature in\n# .devcontainer/devcontainer.json", id="wrapped"),
+    ],
+)
+def test_the_scan_finds_a_sentence_that_puts_terraform_in_the_static_file(text: str) -> None:
+    assert names_terraform_in_the_static_file(text) != []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("The terraform bundle is a file, and devcontainer.json is the core."),
+        pytest.param("terraform is in .devcontainer/bundles/terraform.json, not devcontainer.json"),
+        pytest.param("terraform installs the CLI."),
+        pytest.param("devcontainer.json holds the core."),
+    ],
+)
+def test_the_scan_leaves_a_sentence_that_says_bundle_or_names_one_name_only(text: str) -> None:
+    assert names_terraform_in_the_static_file(text) == []
+
+
+def test_the_scans_read_the_repository_and_not_nothing() -> None:
+    names = {name for name, _ in _texts()}
+    documents = {name for name, _ in _documents()}
+
+    assert len(names) >= _FLOOR_OF_FILES, f"only {len(names)} files were read"
+    assert len(documents) >= _FLOOR_OF_DOCUMENTS, f"only {len(documents)} documents were read"
+    assert {"README.md", "docs/devcontainer.md", ".devcontainer/devcontainer.json"} <= names
+    assert ".agents/skills/gd-container-local/SKILL.md" in documents
+    assert "remote-instances/root.hcl" in names
+
+
+# ---------------------------------------------------------------------------
+# no document says devcontainer.json holds every feature
+# ---------------------------------------------------------------------------
+
+
+def test_no_document_or_skill_says_devcontainer_json_holds_every_feature() -> None:
+    hits = [
+        f"{name}: {sentence}"
+        for name, text in _documents()
+        for sentence in says_the_file_holds_every_feature(text)
+    ]
+
+    assert hits == [], (
+        "a document says the static devcontainer.json holds every feature. It holds the core, and "
+        "each bundle is a file under .devcontainer/bundles that a profile's bundles add:\n"
+        + "\n".join(hits)
+    )
+
+
+def test_no_file_outside_the_tests_puts_terraform_in_devcontainer_json() -> None:
+    hits = [
+        f"{name}: {sentence}"
+        for name, text in _outside_the_tests()
+        for sentence in names_terraform_in_the_static_file(text)
+    ]
+
+    assert hits == [], (
+        "a file says terraform is in devcontainer.json. The terraform feature is the file "
+        ".devcontainer/bundles/terraform.json:\n" + "\n".join(hits)
+    )
+
+
+# ---------------------------------------------------------------------------
+# the names the one family of rebuild-only entries replaced
+# ---------------------------------------------------------------------------
+
+# Each is written in two parts, so that this file does not hold what it looks for.
+_REPLACED = (
+    "_".join(("rebuild", "toggles")),
+    "_".join(("TOGGLE", "DIFFERS")),
+    " ".join(("Toggles", "that", "need")),
+)
+
+
+@pytest.mark.parametrize("name", _REPLACED)
+def test_no_tracked_file_holds_a_name_the_rebuild_entries_replaced(name: str) -> None:
+    hits = [
+        f"{path}:{number}: {line.strip()[:120]}"
+        for path, text in _texts()
+        for number, line in enumerate(text.splitlines(), start=1)
+        if name in line
+    ]
+
+    assert hits == [], f"{len(hits)} line(s) hold {name!r}:\n" + "\n".join(hits)
+
+
+def test_no_tracked_path_is_named_for_a_name_the_rebuild_entries_replaced() -> None:
+    offenders = [(path, name) for path in _tracked() for name in _REPLACED if name in path]
+
+    assert offenders == []
+
+
+# ---------------------------------------------------------------------------
+# PROFILE_REF names the commit of the profile's own folder, and only that
+# ---------------------------------------------------------------------------
+
+_PROFILE_REF = re.compile(r"(?<![A-Za-z0-9_])PROFILE_REF(?![A-Za-z0-9_])")
+# An assignment, a dictionary entry or a pair whose name is PROFILE_REF and whose value is made from
+# a tool ref. A sentence that names both, as a comment does, is not one.
+_FROM_A_TOOL_REF = re.compile(
+    r"(?:[\"']PROFILE_REF[\"']\s*[:,]|(?<![A-Za-z0-9_])PROFILE_REF\s*=)"
+    r"\s*[^#\n]*(?:tool_ref|TOOL_REF|TOOL_COMMIT|TOOL_KIND|RDC_TOOL)",
+    re.IGNORECASE,
+)
+
+
+def test_no_line_of_code_sets_profile_ref_from_a_tool_ref() -> None:
+    hits = [
+        f"{name}:{number}: {line.strip()[:120]}"
+        for name, text in _outside_the_tests()
+        if not name.endswith(".md")
+        for number, line in enumerate(text.splitlines(), start=1)
+        if _FROM_A_TOOL_REF.search(line)
+    ]
+
+    assert hits == [], "PROFILE_REF is the profile's own commit, and a tool ref is not:\n" + (
+        "\n".join(hits)
+    )
+
+
+def test_the_scan_of_code_finds_profile_ref_set_from_a_tool_ref_and_leaves_the_pair() -> None:
+    assert _FROM_A_TOOL_REF.search('PROFILE_REF="${TOOL_REF}"')
+    assert _FROM_A_TOOL_REF.search("PROFILE_REF = tool_ref")
+    assert _FROM_A_TOOL_REF.search('PROFILE_REF=$(printf %s "$RDC_TOOL_COMMIT")')
+    assert _FROM_A_TOOL_REF.search('("PROFILE_REF", self.tool_ref)')
+    assert _FROM_A_TOOL_REF.search('{"PROFILE_REF": tool_ref}')
+    assert not _FROM_A_TOOL_REF.search('("PROFILE_REF", self.profile_ref)')
+    assert not _FROM_A_TOOL_REF.search('("TOOL_REF", self.tool_ref)')
+    assert not _FROM_A_TOOL_REF.search("selection holds TOOL_REF beside PROFILE_REF: the profile's")
+
+
+def test_every_document_block_that_names_profile_ref_says_it_is_a_commit() -> None:
+    named = [
+        (name, block)
+        for name, text in _documents()
+        for block in blocks(text)
+        if _PROFILE_REF.search(block)
+    ]
+
+    assert named, "no document names PROFILE_REF, so this reads nothing"
+    hits = [f"{name}: {block}" for name, block in named if "commit" not in block.lower()]
+    assert hits == [], "a document names PROFILE_REF and does not say it is a commit:\n" + (
+        "\n".join(hits)
+    )
+
+
+def _source_of(filename: str) -> str:
+    matches = [text for name, text in _texts() if name.endswith(f"/{filename}")]
+    assert len(matches) == 1, f"{len(matches)} tracked files are named {filename}"
+    return matches[0]
+
+
+def test_the_selection_hands_profile_ref_the_profiles_commit_and_tool_ref_the_profiles_ref() -> (
+    None
+):
+    selection = _source_of(_SELECTION)
+
+    assert '("PROFILE_REF", self.profile_ref)' in selection
+    assert '("TOOL_REF", self.tool_ref)' in selection
+
+
+def test_the_label_a_build_records_is_made_from_the_profiles_commit_alone() -> None:
+    override = _source_of(_OVERRIDE)
+
+    assert "(containers.PROFILE_REF_LABEL, profile_ref)" in override
+    assert "profile_ref=given[PROFILE_REF]" in override
+    assert "PROFILE_REF_LABEL, tool_ref" not in override
+
+
+# ---------------------------------------------------------------------------
+# the README says the tools of a bundle are there by bundle
+# ---------------------------------------------------------------------------
+
+
+def test_the_readme_says_the_image_holds_kubectl_and_helm_by_bundle() -> None:
+    readme = dict(_texts())["README.md"]
+    statements = [block for block in blocks(readme) if "kubectl" in block]
+
+    assert statements, "the README no longer says what the image holds of kubernetes"
+    for block in statements:
+        assert re.search(r"\bbundles?\b", block), (
+            f"the README names kubectl with no bundle: {block}"
+        )

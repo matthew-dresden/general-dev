@@ -586,10 +586,16 @@ def test_a_failed_pinned_clone_names_origin_with_no_user_info(tmp_path: Path, fo
     assert secret not in done.stdout + done.stderr
 
 
-# What a pinned build says of an origin that is not an http or https URL: the form of the address,
-# described by its kind and never by its text, which can hold a secret. Each case is the address
-# (the secret is put in the ones that can hold one) and what the message calls it after "origin is".
+# What a pinned build says of an origin that is not an https URL: the form of the address, described
+# by its kind and never by its text, which can hold a secret. The seed stores the credential of the
+# clone as an https one, so an http origin is refused with the rest. Each case is the address (the
+# secret is put in the ones that can hold one) and what the message calls it after "origin is".
 NOT_HTTPS = {
+    "http": ("http://git.example.invalid/team/general-dev.git", "an http URL"),
+    "http with a password": (
+        "http://builder:{secret}@git.example.invalid/team/general-dev.git",
+        "an http URL",
+    ),
     "ssh": ("ssh://git@git.example.invalid/team/general-dev.git", "an ssh URL"),
     "ssh with a password": (
         "ssh://git:{secret}@git.example.invalid/team/general-dev.git",
@@ -607,7 +613,7 @@ NOT_HTTPS = {
 
 
 @pytest.mark.parametrize("form", NOT_HTTPS)
-def test_a_pinned_build_refuses_an_origin_that_is_not_http_or_https_before_anything_is_made(
+def test_a_pinned_build_refuses_an_origin_that_is_not_https_before_anything_is_made(
     tmp_path: Path, form: str
 ) -> None:
     template, described = NOT_HTTPS[form]
@@ -623,6 +629,7 @@ def test_a_pinned_build_refuses_an_origin_that_is_not_http_or_https_before_anyth
         f"A pinned tool_ref needs an https origin, and this checkout's origin is {described}"
         in done.stderr
     ), done.stderr
+    assert "the credential the clone uses is an https one" in done.stderr, "it says why"
     assert "git remote set-url origin https://<host>/<owner>/<repo>.git" in done.stderr
     assert url not in done.stdout + done.stderr, "the message names the kind of address, not it"
     assert secret not in done.stdout + done.stderr
@@ -630,12 +637,9 @@ def test_a_pinned_build_refuses_an_origin_that_is_not_http_or_https_before_anyth
     _no_engine_change_was_made(build)
 
 
-@pytest.mark.parametrize("scheme", ["http", "https"])
-def test_a_pinned_build_does_not_refuse_an_origin_that_is_http_or_https(
-    tmp_path: Path, scheme: str
-) -> None:
+def test_a_pinned_build_does_not_refuse_an_https_origin(tmp_path: Path) -> None:
     build = Build(tmp_path, tool_ref=REF)
-    git(build.root, "remote", "set-url", "origin", f"{scheme}://{ORIGIN_HOST_AND_PATH}")
+    git(build.root, "remote", "set-url", "origin", f"https://{ORIGIN_HOST_AND_PATH}")
 
     done = build.make("build")
 

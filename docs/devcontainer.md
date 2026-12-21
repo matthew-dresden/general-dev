@@ -1062,14 +1062,24 @@ changes in these ways and no others:
 - `TOOL_RESOLVE_TIMEOUT`, in seconds, is set in
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
   not finished by then ends the build and the message names the setting. The
-  bound is `timeout`, or `gtimeout` where coreutils installs that name, and a
-  machine with neither is refused with the install command. Git is told not to
-  prompt, so a credential that origin asks for and this machine does not give
-  is a refusal and not a wait. A password in the URL of origin is read from a
-  private file and is in no argument or message. A user name with no password is
-  kept in the URL git is given, so that git asks this machine's credential
-  helpers for that user's password, and every message shows the URL with no
-  user-info.
+  value is a whole number of seconds of 1 or more, written as digits with no
+  unit, and any other value (`0`, `10s`, `1.5`) is refused before the resolver
+  runs. The bound is `timeout`, or `gtimeout` where coreutils installs that
+  name, and a machine with neither is refused with the install command. A
+  resolver that ends with a status above 124, which is the `timeout` command
+  failing or a signal ending it, is refused with that status named and not
+  passed on bare. Git is told not to prompt, so a credential that origin asks
+  for and this machine does not give is a refusal and not a wait. A password in
+  the URL of origin is read from a private file and is in no argument or
+  message. A user name with no password is kept in the URL git is given, so
+  that git asks this machine's credential helpers for that user's password.
+  Every message, and the clone the seed runs, shows the URL with no user-info,
+  and that holds for a remote build that pins nothing too.
+- The origin of this checkout must be an `http` or `https` URL, because the
+  credential the seed writes is an https one. An ssh URL, an scp-like address, a
+  `git` or `file` URL and a local path are refused before anything is made. The
+  message names the kind of address and not the address, and gives the
+  `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. Without it only
   a release tag, `devcontainer--v<major>.<minor>.<patch>`, is accepted. With it a
@@ -1085,9 +1095,13 @@ changes in these ways and no others:
   unpushed, on a remote engine. A profile that pins nothing keeps both.
 - The seed clones origin at the ref on every engine, the local one included.
   A tag or a branch is cloned with `git clone --branch <ref>`, and a commit is
-  cloned and then detached at the commit the resolver found. The credential is
-  this machine's, on the seed container's standard input, so a pinned build
-  needs an `origin` remote and a credential for it on the local engine too.
+  cloned by no name. Each is then detached at the commit the resolver found, so
+  a tag that was moved, or a branch that was pushed to or was made with the
+  name of the tag, between the resolver's answer and the clone fails the seed
+  and never leaves a volume that holds other tooling than the build read. The
+  credential is this machine's, on the seed container's standard input, so a
+  pinned build needs an `origin` remote and a credential for it on the local
+  engine too.
 
 ## Certificate lifecycle
 

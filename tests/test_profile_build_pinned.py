@@ -586,24 +586,33 @@ def test_a_failed_pinned_clone_names_origin_with_no_user_info(tmp_path: Path, fo
     assert secret not in done.stdout + done.stderr
 
 
-# What a pinned build says of an origin that is not an https URL: how the address is described
-# after "origin is", for the form that holds a secret and for the forms that do not.
+# What a pinned build says of an origin that is not an http or https URL: the form of the address,
+# described by its kind and never by its text, which can hold a secret. Each case is the address
+# (the secret is put in the ones that can hold one) and what the message calls it after "origin is".
 NOT_HTTPS = {
-    "an ssh URL": "ssh://git@git.example.invalid/team/general-dev.git",
-    "an ssh URL with user-info": "ssh://git:{secret}@git.example.invalid/team/general-dev.git",
-    "an scp-like ssh address": "git@git.example.invalid:team/general-dev.git",
-    "a git URL": "git://git.example.invalid/team/general-dev.git",
-    "a file URL": "file:///srv/git/general-dev.git",
-    "a local path": "/srv/git/general-dev.git",
+    "ssh": ("ssh://git@git.example.invalid/team/general-dev.git", "an ssh URL"),
+    "ssh with a password": (
+        "ssh://git:{secret}@git.example.invalid/team/general-dev.git",
+        "an ssh URL",
+    ),
+    "scp-like": ("git@git.example.invalid:team/general-dev.git", "an scp-like ssh address"),
+    "git": ("git://git.example.invalid/team/general-dev.git", "a git URL"),
+    "file": ("file:///srv/git/general-dev.git", "a file URL"),
+    "other scheme": (
+        "ftp://builder:{secret}@git.example.invalid/general-dev.git",
+        "a URL that is neither http nor https",
+    ),
+    "local path": ("/srv/git/general-dev.git", "a local path"),
 }
 
 
-@pytest.mark.parametrize("described", NOT_HTTPS)
+@pytest.mark.parametrize("form", NOT_HTTPS)
 def test_a_pinned_build_refuses_an_origin_that_is_not_http_or_https_before_anything_is_made(
-    tmp_path: Path, described: str
+    tmp_path: Path, form: str
 ) -> None:
+    template, described = NOT_HTTPS[form]
     secret = f"url-secret-{uuid.uuid4().hex}"
-    url = NOT_HTTPS[described].format(secret=secret)
+    url = template.format(secret=secret)
     build = Build(tmp_path, tool_ref=REF)
     git(build.root, "remote", "set-url", "origin", url)
 
@@ -681,6 +690,7 @@ def test_the_stand_ins_answer_is_the_text_the_resolver_prints(tmp_path: Path) ->
 def test_an_export_that_sets_no_workspace_folder_is_refused_naming_the_exported_file(
     tmp_path: Path,
 ) -> None:
+    """`up` builds and then opens the window, which is where the folder of the export is read."""
     build = Build(tmp_path, tool_ref=REF)
     assert build.resolution is not None
     configuration = base_configuration()
@@ -689,7 +699,7 @@ def test_an_export_that_sets_no_workspace_folder_is_refused_naming_the_exported_
     del inner["workspaceFolder"]
     build.kit.devcontainer.answer("read-configuration", stdout=json.dumps(configuration) + "\n")
 
-    done = build.make("build")
+    done = build.make("up", SKIP_VSCODE_SERVER_SEED="1")
 
     exported = build.resolution.config_root / ".devcontainer" / "devcontainer.json"
     assert done.returncode != 0

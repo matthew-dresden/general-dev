@@ -571,6 +571,14 @@ rdc_timeout_command() {
 rdc_resolve_tool_ref() {
   local origin="$1" timer dev=() answer status=0 key value
   [ -z "$RDC_TOOL_CONFIG_ROOT" ] || return 0
+  # The timeout command takes a number with a unit, or zero for no limit, so a value that is not a
+  # whole number of seconds of 1 or more is refused here and not handed to it.
+  [[ "${TOOL_RESOLVE_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] \
+    || rd_fail "TOOL_RESOLVE_TIMEOUT is '${TOOL_RESOLVE_TIMEOUT:-}', which is not a whole number of seconds of 1 or more" \
+      "It bounds the call that resolves tool_ref '${TOOL_REF}' on origin. Write it as digits with" \
+      "no unit and no leading zero, such as 120: not 0, which would end the limit, nor 10s, nor 1.5." \
+      "" \
+      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make build)${RD_RESET}"
   timer="$(rdc_timeout_command)" || exit $?
   [ "${DEV:-}" != "1" ] || dev=(--dev)
   rd_log "resolving tool_ref '${TOOL_REF}' of profile '${PROFILE}' on origin"
@@ -582,6 +590,17 @@ rdc_resolve_tool_ref() {
       "Nothing was made. The origin did not answer in time, or the cache is on a slow disk." \
       "" \
       "Allow it longer: ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make build)${RD_RESET}"
+  fi
+  # Above 124 is not the resolver speaking: its own refusals are 1 and 2. 125 to 127 are the timeout
+  # command's (it failed, or could not run the resolver), and above 128 is 128 plus the number of the
+  # signal that ended it. Passed on as a bare status it would end the build with no reason.
+  if [ "$status" -gt 124 ]; then
+    rd_fail "Resolving tool_ref '${TOOL_REF}' ended with status ${status}" \
+      "The resolver did not answer: the timeout command failed or could not run it (125 to 127), or" \
+      "a signal ended it. A status above 128 is 128 plus the number of the signal that ended it," \
+      "such as 137 for a kill and 143 for a termination." \
+      "" \
+      "Nothing was made. Run it again:  ${RD_BOLD}$(rdc_make build)${RD_RESET}"
   fi
   [ "$status" -eq 0 ] || exit "$status"
   while IFS='=' read -r key value; do
@@ -623,6 +642,36 @@ rdc_require_branch_on_origin() {
   fi
 }
 
+# How an address reads, by its kind and never by its text, since an address can hold a password.
+rdc_describe_address() {
+  case "$1" in
+    ssh://*) printf 'an ssh URL' ;;
+    git://*) printf 'a git URL' ;;
+    file://*) printf 'a file URL' ;;
+    *://*) printf 'a URL that is neither http nor https' ;;
+    /* | ./* | ../*) printf 'a local path' ;;
+    *:*) printf 'an scp-like ssh address' ;;
+    *) printf 'a local path' ;;
+  esac
+}
+
+# A build of a profile that pins a tool_ref clones origin with this machine's credential for it, which
+# is written as an https credential, so only an http or https origin can be cloned. Any other address
+# is refused before anything is made, and is named by its kind: it can hold a password.
+rdc_require_http_origin() {
+  local origin="$1"
+  case "$origin" in
+    http://* | https://*) return 0 ;;
+  esac
+  rd_fail "A pinned tool_ref needs an https origin, and this checkout's origin is $(rdc_describe_address "$origin")" \
+    "A build of a profile that pins a tool_ref clones origin on the engine with this machine's" \
+    "credential for it, and only an http or https URL has one, so an address of any other kind" \
+    "cannot be cloned." \
+    "" \
+    "Point origin at the https URL of the repository:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # What every build checks first, on every engine: the selection is there, the tools are, and the
 # configuration the build reads is the configuration the container will hold (a clone carries
 # commits, not the working tree). A remote engine adds the checks of an origin clone. A profile that
@@ -643,6 +692,9 @@ rdc_build_prereqs() {
     clones_origin=1
     origin="$(rdc_origin_url)"
     [ -n "$origin" ] || rdc_refuse_no_origin
+  fi
+  if [ -n "$TOOL_REF" ]; then
+    rdc_require_http_origin "$origin"
   fi
   if [ "$(rdc_backend)" = "remote" ] && [ -z "$TOOL_REF" ]; then
     rdc_require_branch_on_origin
@@ -785,8 +837,17 @@ PY
     || rd_die "failed to publish secrets to Parameter Store"
 }
 
+# A URL without the user-info of its authority: what the build says of an address and what it clones,
+# since a password or a token in the address is the credential and is passed on its own. The
+# user-info ends at the last '@' before the first '/', so a password that holds an '@' goes whole and
+# an '@' in the path stays. An address with no '://' has no authority and is printed as it is.
+rdc_url_without_userinfo() {
+  printf '%s' "$1" | sed -E 's|^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@|\1|'
+}
+
+# The host of an address: of the URL without its user-info, or of an scp-like address (user@host:path).
 rdc_remote_host() {
-  printf '%s' "$1" | sed -e 's|^[a-z]*://||' -e 's|^[^@]*@||' -e 's|[:/].*$||'
+  rdc_url_without_userinfo "$1" | sed -e 's|^[a-z]*://||' -e 's|^[^@/]*@||' -e 's|[:/].*$||'
 }
 
 # This machine's stored credential for a git URL, as two lines (username,
@@ -1007,16 +1068,21 @@ rdc_origin_credentials() {
 }
 
 # What a clone of origin checks out, as the line that clones it and the line that detaches after it
-# (empty unless the ref is a commit). A profile that pins a tool_ref clones it: a tag or a branch by
-# name, and a commit by cloning and detaching at the commit the resolver found, since git cannot be
-# told a commit to clone. A profile that pins nothing clones the branch of this checkout.
+# (no second line when no commit is given). A profile that pins a tool_ref clones it: a tag or a
+# branch by name, and a commit by cloning and detaching, since git cannot be told a commit to clone.
+# The detach is at the commit the resolver found for every kind, because a name can move between the
+# resolver's answer and the clone (a tag is moved, a branch is pushed to, a branch is made with the
+# name of the tag), and a clone that cannot be detached there fails the seed. A profile that pins
+# nothing clones the branch of this checkout and has no commit to detach at.
 rdc_origin_checkout_steps() {
   local esc_ref="$1" esc_url="$2" esc_workspace="$3" kind="$4" esc_commit="$5"
   if [ "$kind" = "commit" ]; then
     printf '%s\n' "git -c credential.helper=store clone '${esc_url}' '${esc_workspace}'"
-    printf '%s\n' "git -C '${esc_workspace}' checkout --detach '${esc_commit}'"
   else
     printf '%s\n' "git -c credential.helper=store clone --branch '${esc_ref}' '${esc_url}' '${esc_workspace}'"
+  fi
+  if [ -n "$esc_commit" ]; then
+    printf '%s\n' "git -C '${esc_workspace}' checkout --detach '${esc_commit}'"
   fi
 }
 
@@ -1036,6 +1102,9 @@ rdc_seed_clone_from_origin() {
   creds="$(rdc_origin_credentials "$url")"
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
+  # The address as it is said and cloned has no user-info: this machine's credential for the whole
+  # address is what the clone uses, and it is written to the store file and nowhere else.
+  url="$(rdc_url_without_userinfo "$url")"
 
   rdc_create_volume "$volume"
   rd_log "cloning ${url} (${ref}) into ${volume}"

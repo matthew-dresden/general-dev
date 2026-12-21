@@ -307,8 +307,8 @@ the detached `HEAD`, `make check PROFILE=<name>` fails, and
 `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` refuse until
 `FORCE=1` is given. A commit pinned with `DEV=1` is read the same way.
 `tests/test_workspace_guard_pinned_clone.py` runs the guard over a clone at a
-tag a branch holds and over one at a tag none holds, each made with the git
-commands the seed runs.
+tag a branch holds and over one at a tag none holds, each made with the
+steps the seed prints.
 
 ## Cross-field rules
 

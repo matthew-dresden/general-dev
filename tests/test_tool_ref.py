@@ -1226,10 +1226,10 @@ def test_the_floor_is_the_release_the_validator_names() -> None:
 _CONFIG_ENV = Path(__file__).resolve().parents[1] / ".devcontainer" / "remote-docker" / "config.env"
 
 
-def sourced_cache_dir(home: Path, environment: Mapping[str, str]) -> str:
-    """What `TOOL_CACHE_DIR` is once `config.env` has been sourced, as a script of the repo does."""
+def sourced_setting(name: str, home: Path, environment: Mapping[str, str]) -> str:
+    """What `name` is once `config.env` has been sourced, as a script of the repo does."""
     done = subprocess.run(
-        ["bash", "-c", '. "$1" && printf %s "$TOOL_CACHE_DIR"', "bash", str(_CONFIG_ENV)],
+        ["bash", "-c", '. "$1" && printf %s "${!2}"', "bash", str(_CONFIG_ENV), name],
         capture_output=True,
         text=True,
         check=False,
@@ -1238,6 +1238,25 @@ def sourced_cache_dir(home: Path, environment: Mapping[str, str]) -> str:
     )
     assert done.returncode == 0, done.stderr
     return done.stdout
+
+
+def sourced_cache_dir(home: Path, environment: Mapping[str, str]) -> str:
+    return sourced_setting("TOOL_CACHE_DIR", home, environment)
+
+
+def test_config_env_gives_a_resolve_timeout_the_build_accepts_and_the_docs_state(
+    tmp_path: Path,
+) -> None:
+    home = generated_root(tmp_path)
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
+
+    default = sourced_setting("TOOL_RESOLVE_TIMEOUT", home, {})
+    chosen = sourced_setting("TOOL_RESOLVE_TIMEOUT", home, {"TOOL_RESOLVE_TIMEOUT": "7"})
+
+    assert default.isdecimal() and default == str(int(default)) and int(default) >= 1, default
+    assert chosen == "7"
+    assert f"`TOOL_RESOLVE_TIMEOUT`: `{default}` seconds" in text
 
 
 def test_config_env_puts_the_cache_under_home_unless_the_variable_is_set(tmp_path: Path) -> None:

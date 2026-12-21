@@ -33,6 +33,7 @@ from build_support import (
     PERSIST_LABEL_FORMAT,
     PROFILE,
     PROJECT,
+    TOOL_RESOLVE,
     WORKSPACE_VOLUME,
     Build,
     base_configuration,
@@ -472,6 +473,47 @@ def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(tmp_path
 
 
 # ---------------------------------------------------------------------------
+# 11b. a rebuild of a profile that pins its tooling resolves the ref before it destroys anything
+# ---------------------------------------------------------------------------
+
+# The release tag the profile pins, and what the resolver says when origin does not hold it.
+TOOL_REF = "devcontainer--v1.1.0"
+REFUSAL = f"ERROR: tool_ref '{TOOL_REF}' is not on origin\nCheck the spelling, or push it.\n"
+
+
+def test_a_pinned_rebuild_asks_the_resolver_once_and_before_it_removes_anything(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=TOOL_REF)
+    a_container(build)
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    resolutions = build.python.calls(TOOL_RESOLVE)
+    assert len(resolutions) == 1, "the whole rebuild asks the resolver once"
+    call = resolutions[0]
+    assert engine_changes(build.kit, call.before) == [], (
+        "the container, its volumes and its image were all still there when the ref was resolved"
+    )
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], "and the teardown that followed ran"
+    assert any(line.startswith("rm -f ") for line in stages(build)[call.before :])
+
+
+def test_a_pinned_rebuild_whose_ref_cannot_be_resolved_removes_nothing(tmp_path: Path) -> None:
+    build = Build(tmp_path, tool_ref=TOOL_REF)
+    a_container(build)
+    build.python.answer(TOOL_RESOLVE, returncode=1, stderr=REFUSAL)
+
+    done = build.make("rebuild")
+
+    assert_nothing_was_touched(build, done)
+    assert REFUSAL in done.stderr, "the resolver's message is what is printed"
+    assert guard_calls(build) == [], "it stopped before the unpushed-work guard was asked"
+    assert removals(build, "volume") == []
+
+
+# ---------------------------------------------------------------------------
 # 12. clean removes both, and says so
 # ---------------------------------------------------------------------------
 
@@ -489,6 +531,66 @@ def test_clean_removes_both_and_lists_the_persist_volume_in_its_inventory(tmp_pa
         "the volume that holds state outliving the container is named for what it holds"
     )
     assert SERVER_VOLUME not in removals(build, "volume"), "the shared server volumes stay"
+
+
+# ---------------------------------------------------------------------------
+# 12b. the image of a torn-down container goes only when no other container uses it
+# ---------------------------------------------------------------------------
+
+ANCESTOR_FILTER = f"ancestor={IMAGE}"
+
+
+def removed_images(build: Build) -> list[str]:
+    """The names given to `docker rmi`, in order."""
+    return [call.argv[-1] for call in build.kit.docker.calls() if "rmi" in call.argv]
+
+
+def test_the_image_of_a_torn_down_container_is_removed_when_no_other_container_uses_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removed_images(build) == [IMAGE]
+    lines = stages(build)
+    removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    asked = next(at for at, line in enumerate(lines) if ANCESTOR_FILTER in line)
+    dropped = next(at for at, line in enumerate(lines) if line == f"rmi {IMAGE}")
+    assert removed < asked < dropped, (
+        "the probe comes after this container is gone, so it cannot count the container it is "
+        "for, and before the removal it decides"
+    )
+    assert "the image was kept" not in done.stdout
+
+
+def test_the_image_of_a_torn_down_container_is_kept_while_another_container_uses_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer("ps", "-aq", ANCESTOR_FILTER, stdout="sibling-id\n")
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removed_images(build) == [], "docker is never asked to remove an image a sibling runs"
+    assert "the image was kept (another container still uses it)" in done.stdout
+    assert any(line.startswith("rm -f ") for line in stages(build)), "the container still went"
+
+
+def test_a_rebuild_keeps_the_image_a_sibling_uses_as_a_clean_does(tmp_path: Path) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer("ps", "-aq", ANCESTOR_FILTER, stdout="sibling-id\n")
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removed_images(build) == []
+    assert "the image was kept (another container still uses it)" in done.stdout
 
 
 def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(

@@ -44,6 +44,9 @@ from profile_support import changed, fixture_document
 
 CONTAINER_PREFIX = f"{PINNED_PROJECT_NAME}-"
 
+# A release tag a profile may pin: any ref name the schema accepts will do.
+TOOL_REF = "devcontainer--v1.1.0"
+
 
 # ---------------------------------------------------------------------------
 # the keys
@@ -68,6 +71,29 @@ def test_resolve_prints_every_key_for_a_local_profile(tmp_path: Path) -> None:
     assert keys["CONTAINER_NAME"] == f"{CONTAINER_PREFIX}{PROFILE}"
     assert keys["WORKSPACE_VOLUME"] == f"{CONTAINER_PREFIX}{PROFILE}"
     assert keys["CLAUDE_VOLUME"] == f"{CONTAINER_PREFIX}{PROFILE}-claude"
+
+
+def test_the_tool_ref_key_is_empty_without_a_tool_ref_and_the_profiles_text_with_one(
+    tmp_path: Path,
+) -> None:
+    pinned = changed(fixture_document(), (("tool_ref",), TOOL_REF))
+    root = profiles_repo(tmp_path, {"plain": fixture_document(), "pinned": pinned})
+
+    selected = {}
+    for name in ("plain", "pinned"):
+        done = resolve(GD_PROFILES_DIR=str(root), PROFILE=name, FORCE="1")
+        assert done.returncode == 0, done.stderr
+        selected[name] = keys_of(done.stdout)
+
+    assert selected["plain"]["TOOL_REF"] == "", (
+        "a profile with no tool_ref says so with an empty value"
+    )
+    assert selected["pinned"]["TOOL_REF"] == TOOL_REF
+    assert selected["pinned"]["PROFILE_REF"] == rev_parse(root, "HEAD"), (
+        "the key for the tooling is not the key for the profile's own commit"
+    )
+    keys = list(selected["pinned"])
+    assert keys.index("TOOL_REF") == keys.index("PROFILE_REF") + 1, "it follows PROFILE_REF"
 
 
 def test_the_opencode_toggles_come_from_the_profile(tmp_path: Path) -> None:

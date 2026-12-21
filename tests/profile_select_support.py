@@ -52,6 +52,7 @@ RESOLVE_KEYS = (
     "PROFILE",
     "PROFILE_FILE",
     "PROFILE_REF",
+    "TOOL_REF",
     "ENGINE",
     "INSTANCE",
     "CONTAINER_NAME",

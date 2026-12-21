@@ -408,6 +408,33 @@ def test_make_help_output_matches_its_snapshot(normalized_help_output: str) -> N
     _compare_snapshot(expected, normalized_help_output, "tests/data/make-help.txt")
 
 
+def test_make_help_has_one_row_for_dev_1_that_says_what_it_widens_and_that_an_inherited_one_does(
+    raw_help_output: str,
+) -> None:
+    """`DEV=1` is how a profile's `tool_ref` may name a branch or a commit, and the row says so.
+
+    The row's description may wrap, so the text between the row and the next one is read as one
+    line. A `DEV=1` that the environment holds widens the gate as one typed on the command line
+    does, which is the property of a name this common that the row has to warn of.
+    """
+    lines = _strip_ansi(raw_help_output).splitlines()
+    starts = [
+        at
+        for at, line in enumerate(lines)
+        if line.startswith("  DEV=1") and not line.startswith("   ")
+    ]
+    assert len(starts) == 1, "the OPTIONS block has one row for DEV=1"
+    block = [lines[starts[0]]]
+    for line in lines[starts[0] + 1 :]:
+        if not line.startswith(" " * 8):
+            break
+        block.append(line)
+    text = " ".join(" ".join(block).split())
+
+    for phrase in ("tool_ref", "release tag", "branch", "commit", "inherited", "widens"):
+        assert phrase in text, f"the DEV=1 row does not say {phrase!r}: {text}"
+
+
 def test_no_help_line_exceeds_the_description_cap(raw_help_output: str) -> None:
     """No rendered `make help` line runs past the description column's cap.
 

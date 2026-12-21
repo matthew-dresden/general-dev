@@ -1,0 +1,457 @@
+"""A build of a profile that sets `tool_ref` is built from what the ref names and nothing else.
+
+A profile may pin the tooling its container is made from to a git ref (`docs/profiles.md`).
+`devcontainer_config.cli tool-resolve` turns the ref into a folder that holds that commit's
+`.devcontainer/` (`tests/test_tool_ref.py` is its suite), and these cases are about the wiring: what
+`make build` hands the resolver, when it asks, where the configuration is read from afterwards, how
+the volume is seeded and which guards no longer apply. The real `make` runs over a disposable
+checkout (`tests/build_support.py`) with stand-ins for `docker`, `devcontainer` and `code`
+(`tests/docker_stub.py`) and a stand-in for the resolver (`tests/python_stand_in.py`), so what is
+observed is what the build asked of an engine and in which order. No engine, no image and no
+network are reached, and a case that needs the resolver itself runs it against a bare repository.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+
+import pytest
+from build_support import (
+    ORIGIN_URL,
+    TOOL_RESOLVE,
+    WORKSPACE_VOLUME,
+    Build,
+    engine_changes,
+)
+from conftest import _function_body
+from docker_stub import Call, command_timeout
+from profile_select_support import git
+from python_stand_in import StandInCall
+
+_ROOT = Path(__file__).resolve().parents[1]
+_CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
+_LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
+
+# A release tag and a branch: any ref name the schema accepts will do.
+REF = "devcontainer--v1.1.0"
+BRANCH_REF = "feature/pin"
+
+# The values of DEV that do not mean it: the shell tests for exactly `1`, as it does for FORCE.
+DEV_VALUES_THAT_ARE_NOT_ONE = ("0", "", "true", "yes")
+
+# What the timeout of the resolver is set to when a case shows that it ends a call that never
+# answers, and the setting that carries it.
+TIMEOUT_SETTING = "TOOL_RESOLVE_TIMEOUT"
+SHORT_TIMEOUT = "1"
+
+
+def _after(argv: Sequence[str], flag: str) -> str:
+    """The word that follows `flag` in `argv`, which must hold it."""
+    return argv[argv.index(flag) + 1]
+
+
+def _reads(build: Build) -> list[Call]:
+    """Every `devcontainer read-configuration` the build made."""
+    return [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("read-configuration",)
+    ]
+
+
+def _the_one_resolution(build: Build) -> StandInCall:
+    """The one call of the resolver that a pinned run makes, and an unpinned run does not."""
+    calls = build.python.calls(TOOL_RESOLVE)
+    assert len(calls) == 1, f"the run asked the resolver {len(calls)} times, not once"
+    return calls[0]
+
+
+def _clone(build: Build) -> Call:
+    """The one `docker run` that clones into the workspace volume, whose script is its input."""
+    clones = [
+        call
+        for call in build.kit.docker.calls()
+        if "run" in call.argv[:3] and call.stdin is not None and "clone" in call.stdin
+    ]
+    assert len(clones) == 1, [call.line for call in build.kit.docker.calls()]
+    return clones[0]
+
+
+def _no_engine_change_was_made(build: Build) -> None:
+    assert engine_changes(build.kit) == [], "nothing was made, started, run in or removed"
+    assert [line for _, line in build.timeline() if "volume" in line] == [], (
+        "the engine was not asked about a volume"
+    )
+    assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
+
+
+# ---------------------------------------------------------------------------
+# what the resolver is asked, and when
+# ---------------------------------------------------------------------------
+
+
+def test_a_pinned_build_asks_the_resolver_once_with_origin_on_standard_input(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    cache = tmp_path / "tool-cache-folder"
+
+    done = build.make("build", TOOL_CACHE_DIR=str(cache))
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert call.value_of("--ref") == REF
+    assert call.value_of("--cache-dir") == str(cache), (
+        "the cache is the folder TOOL_CACHE_DIR names"
+    )
+    assert "--dev" not in call.argv
+    assert call.stdin is not None and call.stdin.strip() == ORIGIN_URL, (
+        "origin, which may carry a credential, is the standard input of the call"
+    )
+    assert not any(ORIGIN_URL in word for word in call.argv), "and is in no argument of it"
+    assert call.environment["GIT_TERMINAL_PROMPT"] == "0", (
+        "git is told it may not prompt, since nobody can answer it here"
+    )
+
+
+def test_the_cache_is_the_folder_config_env_names_unless_the_environment_says_another(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    home = tmp_path / "home"
+    home.mkdir()
+
+    done = build.make("build", HOME=str(home))
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert call.value_of("--cache-dir") == str(home / ".devcontainer-tool")
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_pinned_run_asks_the_resolver_before_any_volume_exists_or_goes(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert call.seen == (), "the devcontainer CLI had not been asked for anything yet"
+    assert engine_changes(build.kit, call.before) == [], (
+        "no volume was made or removed, and nothing was run, before the ref was resolved"
+    )
+    assert engine_changes(build.kit) != [], "and the build that followed made its volumes"
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_an_unpinned_run_never_asks_the_resolver_and_builds_from_this_checkout(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert build.python.calls(TOOL_RESOLVE) == []
+    (read,) = _reads(build)
+    assert _after(read.argv, "--workspace-folder") == str(build.root)
+    assert _after(build.up().argv, "--workspace-folder") == str(build.root)
+    dockerfile = build.override()["build"]
+    assert isinstance(dockerfile, dict)
+    assert dockerfile["dockerfile"] == f"{build.root}/.devcontainer/Dockerfile"
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_pinned_build_reads_and_builds_from_the_export_and_not_from_this_checkout(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    export = str(build.resolution.config_root)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    (read,) = _reads(build)
+    assert _after(read.argv, "--workspace-folder") == export
+    assert _after(build.up().argv, "--workspace-folder") == export
+    override = build.override()
+    section = override["build"]
+    assert isinstance(section, dict)
+    assert section["dockerfile"] == f"{export}/.devcontainer/Dockerfile", (
+        "the Dockerfile is the export's, so the image is what the ref says"
+    )
+    assert section["context"] == f"{export}/.devcontainer"
+    assert not any(
+        word == str(build.root) for call in build.kit.devcontainer.calls() for word in call.argv
+    ), "the devcontainer CLI is never pointed at this checkout"
+    environment = override["containerEnv"]
+    assert isinstance(environment, dict)
+    assert environment["DEVCONTAINER_TOOL_REF"] == REF
+
+
+# ---------------------------------------------------------------------------
+# DEV=1 is the only switch that widens the refs
+# ---------------------------------------------------------------------------
+
+
+def test_dev_1_reaches_the_resolver_as_dev(tmp_path: Path) -> None:
+    build = Build(tmp_path, tool_ref=BRANCH_REF, kind="branch")
+
+    done = build.make("build", DEV="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert call.argv.count("--dev") == 1
+    assert call.value_of("--ref") == BRANCH_REF
+
+
+@pytest.mark.parametrize("value", DEV_VALUES_THAT_ARE_NOT_ONE, ids=["0", "empty", "true", "yes"])
+def test_no_value_of_dev_but_1_reaches_the_resolver(tmp_path: Path, value: str) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("build", DEV=value)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert "--dev" not in call.argv, f"DEV={value} is not DEV=1"
+
+
+def test_a_dev_that_is_not_set_does_not_reach_the_resolver(tmp_path: Path) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert "--dev" not in call.argv
+
+
+# ---------------------------------------------------------------------------
+# a resolver that refuses, or that does not answer, stops the build before anything exists
+# ---------------------------------------------------------------------------
+
+REFUSAL = (
+    f"ERROR: tool_ref '{REF}' is not on origin (https://git.example.invalid/team/general-dev.git)\n"
+    "It is neither a tag nor a branch there. Check the spelling, or push it.\n"
+)
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_resolver_that_refuses_stops_the_run_with_its_message_and_makes_nothing(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    build.python.answer(TOOL_RESOLVE, returncode=1, stderr=REFUSAL)
+
+    done = build.make(target)
+
+    assert done.returncode != 0
+    assert REFUSAL in done.stderr, "the resolver's own message reaches the person, unchanged"
+    assert len(build.python.calls(TOOL_RESOLVE)) == 1
+    _no_engine_change_was_made(build)
+
+
+def test_a_resolver_that_does_not_answer_is_ended_by_the_timeout_the_environment_sets(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    build.python.answer(TOOL_RESOLVE, hang=True)
+
+    done = build.make("build", **{TIMEOUT_SETTING: SHORT_TIMEOUT})
+
+    assert done.returncode != 0
+    assert TIMEOUT_SETTING in done.stderr, "the message names the setting that bounds the call"
+    assert f"within {SHORT_TIMEOUT}s" in done.stderr, done.stderr
+    assert REF in done.stderr, "and the ref that was being resolved"
+    _no_engine_change_was_made(build)
+
+
+def _stand_in_path(tmp_path: Path, *tools: str) -> Path:
+    """A folder holding links to `tools` and nothing else, to be the whole of a PATH."""
+    folder = tmp_path / "only-these"
+    folder.mkdir()
+    for tool in tools:
+        found = shutil.which(tool)
+        assert found is not None, f"{tool} must be installed to run this suite"
+        (folder / tool).symlink_to(found)
+    return folder
+
+
+def _timer_named(tmp_path: Path, path: Path) -> subprocess.CompletedProcess[str]:
+    """`rdc_timeout_command` run with `path` as its PATH, over the library container.sh sources."""
+    body = _function_body("rdc_timeout_command", _CONTAINER_SH.read_text(encoding="utf-8"))
+    script = (
+        "set -euo pipefail\n"
+        f'source "{_LIB_SH}"\n'
+        f"rdc_timeout_command() {{\n{body}\n}}\n"
+        "rdc_timeout_command\n"
+    )
+    return subprocess.run(
+        [shutil.which("bash") or "bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": str(path), "HOME": str(tmp_path)},
+        check=False,
+        timeout=command_timeout(),
+    )
+
+
+@pytest.mark.parametrize("name", ["timeout", "gtimeout"])
+def test_the_command_that_ends_a_call_is_found_by_either_name(tmp_path: Path, name: str) -> None:
+    path = _stand_in_path(tmp_path, "sed", "tr", "true")
+    (path / name).symlink_to(path / "true")
+
+    done = _timer_named(tmp_path, path)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == name
+
+
+def test_a_machine_with_neither_timeout_nor_gtimeout_is_told_what_to_install(
+    tmp_path: Path,
+) -> None:
+    path = _stand_in_path(tmp_path, "sed", "tr")
+
+    done = _timer_named(tmp_path, path)
+
+    assert done.returncode != 0
+    assert "timeout" in done.stderr and "coreutils" in done.stderr, done.stderr
+    assert done.stdout.strip() == "", "and no name is printed for a caller to run"
+
+
+# ---------------------------------------------------------------------------
+# what a pinned build no longer checks, and what an unpinned one still does
+# ---------------------------------------------------------------------------
+
+
+def _dirty_config(build: Build) -> None:
+    dockerfile = build.root / ".devcontainer" / "Dockerfile"
+    dockerfile.write_text(dockerfile.read_text(encoding="utf-8") + "\n# edited\n", encoding="utf-8")
+
+
+def test_a_pinned_build_does_not_refuse_a_configuration_that_is_not_committed(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    _dirty_config(build)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert ".devcontainer has uncommitted changes" not in done.stderr
+    assert build.up().argv[0] == "up", "the container was built: this checkout's file is not read"
+
+
+def test_an_unpinned_build_still_refuses_a_configuration_that_is_not_committed(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _dirty_config(build)
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert ".devcontainer has uncommitted changes" in done.stderr, done.stderr
+    assert build.python.calls(TOOL_RESOLVE) == []
+    assert build.kit.devcontainer.calls() == []
+
+
+# ---------------------------------------------------------------------------
+# the volume is seeded from origin at the ref, on the local engine too
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["tag", "branch"])
+def test_a_pinned_build_clones_origin_at_the_ref_of_a_tag_or_a_branch(
+    tmp_path: Path, kind: str
+) -> None:
+    ref = REF if kind == "tag" else BRANCH_REF
+    build = Build(tmp_path, tool_ref=ref, kind=kind)
+
+    done = build.make("build", DEV="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    clone = _clone(build)
+    assert clone.stdin is not None
+    lines = clone.stdin.splitlines()
+    assert f"clone --branch '{ref}' '{ORIGIN_URL}' " in clone.stdin, clone.stdin
+    assert not any("checkout" in line for line in lines), (
+        "nothing is detached after a tag or branch"
+    )
+    assert f"{WORKSPACE_VOLUME}:" in " ".join(clone.argv)
+    assert not any(word.startswith(f"{build.root}:") for word in clone.argv), (
+        "this checkout is not mounted: the seed clones origin, as a remote engine's does"
+    )
+
+
+def test_a_pinned_build_of_a_commit_clones_origin_and_detaches_at_the_commit(
+    tmp_path: Path,
+) -> None:
+    commit = "a" * 40
+    build = Build(tmp_path, tool_ref=commit, kind="commit")
+    assert build.resolution is not None
+
+    done = build.make("build", DEV="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    clone = _clone(build)
+    assert clone.stdin is not None
+    lines = clone.stdin.splitlines()
+    cloning = next(n for n, line in enumerate(lines) if " clone " in f" {line} ")
+    assert "--branch" not in lines[cloning], "a commit is not a branch name for git to check out"
+    assert f"'{ORIGIN_URL}'" in lines[cloning]
+    detaching = [n for n, line in enumerate(lines) if "checkout --detach" in line]
+    assert len(detaching) == 1 and detaching[0] > cloning
+    assert lines[detaching[0]].count(f"'{build.resolution.commit}'") == 1, (
+        "it detaches at the commit the resolver found, in full"
+    )
+
+
+def test_the_credential_of_a_pinned_clone_travels_on_standard_input_and_in_no_argument(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("build")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    clone = _clone(build)
+    assert clone.stdin is not None and build.secret in clone.stdin
+    for stub in (build.kit.docker, build.kit.devcontainer, build.kit.code):
+        for call in stub.calls():
+            assert build.secret not in call.line, f"the credential is in an argument: {call.line}"
+    for resolution in build.python.calls():
+        assert build.secret not in resolution.line
+    assert build.secret not in done.stdout + done.stderr
+
+
+def test_a_pinned_build_needs_the_credential_for_origin_even_on_the_local_engine(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    git(build.root, "config", "--unset", "credential.helper")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert "no git credentials" in done.stderr, done.stderr
+    _no_engine_change_was_made(build)
+
+
+def test_a_pinned_build_of_a_checkout_with_no_origin_is_refused_before_anything_is_made(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    git(build.root, "remote", "remove", "origin")
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert "This checkout has no origin remote" in done.stderr, done.stderr
+    assert "git remote add origin" in done.stderr
+    assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"
+    _no_engine_change_was_made(build)

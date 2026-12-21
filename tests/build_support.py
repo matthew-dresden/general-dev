@@ -25,13 +25,15 @@ import shutil
 import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, command_timeout, run
 from gd_kit.profile.bundles import CORE
 from gitfixtures import generated_root, init_repo, rev_parse
-from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
+from profile_select_support import git, profile_file, profiles_repo, pushed, valid_documents
+from profile_support import changed, fixture_document
 from python_stand_in import StandInCall, StandInPython
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +88,15 @@ SSM_PREFIX = "/devcontainer/instance-prefix"
 
 # The container a build leaves, as the engine's stand-in names it once the build has made it.
 BUILT_CONTAINER = "built-container-id"
+
+# The origin a pinned build clones, which this machine's credential helper holds a credential for,
+# and the subcommand of `devcontainer_config.cli` that resolves a profile's `tool_ref` against it.
+ORIGIN_URL = "https://git.example.invalid/team/general-dev.git"
+TOOL_RESOLVE = "tool-resolve"
+
+# What the resolver stand-in records of each call it answers: its standard input, and whether git
+# was told that it may not prompt.
+TOOL_RESOLVE_ENVIRONMENT = ("GIT_TERMINAL_PROMPT",)
 
 # The profile most cases are about, and the names a build gives its volumes.
 PROFILE = "demo"
@@ -218,6 +229,63 @@ def head_of(root: Path) -> str:
     return rev_parse(root, "HEAD")
 
 
+@dataclass(frozen=True)
+class Resolution:
+    """What the resolver tells a build about a profile's `tool_ref`, and the folder it exported.
+
+    `config_root` is the folder that holds `.devcontainer/` at `commit`, as the resolver exports it
+    under its cache; `lines` is what `tool-resolve` prints for it.
+    """
+
+    ref: str
+    kind: str
+    commit: str
+    config_root: Path
+
+    @property
+    def lines(self) -> str:
+        return (
+            f"TOOL_REF={self.ref}\nTOOL_KIND={self.kind}\n"
+            f"TOOL_COMMIT={self.commit}\nTOOL_CONFIG_ROOT={self.config_root}\n"
+        )
+
+
+def resolution_of(
+    tmp_path: Path, ref: str, kind: str = "tag", *, bundles: bool = True
+) -> Resolution:
+    """The resolution of `ref`, with a copy of this repository's `.devcontainer` exported for it.
+
+    `bundles` False leaves out the `bundles` folder, which is how release 1.0.0's export looks.
+    """
+    commit = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+    config_root = tmp_path / "tool-cache" / "export" / commit
+    shutil.copytree(
+        REPO_CONFIG_DIR,
+        config_root / ".devcontainer",
+        ignore=shutil.ignore_patterns("__pycache__", *(() if bundles else ("bundles",))),
+    )
+    return Resolution(ref, kind, commit, config_root)
+
+
+def pinned_documents(tool_ref: str, *names: str) -> dict[str, object]:
+    """A valid profile document for each of `names`, on the local engine, pinned to `tool_ref`."""
+    return {
+        name: changed(fixture_document(), (("engine",), "local"), (("tool_ref",), tool_ref))
+        for name in names
+    }
+
+
+def allow_origin(root: Path, secret: str) -> None:
+    """Give the checkout `root` an origin, and a credential helper that holds `secret` for it."""
+    git(root, "remote", "add", "origin", ORIGIN_URL)
+    git(
+        root,
+        "config",
+        "credential.helper",
+        f"!f() {{ echo username=builder; echo password={secret}; }}; f",
+    )
+
+
 def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = None) -> None:
     """What a first build is told: no volume exists, and the devcontainer CLI reads `configuration`.
 
@@ -266,7 +334,13 @@ def make_in(
 
 
 class Build:
-    """A checkout, a profiles repository holding `names`, and the answers of a first build."""
+    """A checkout, a profiles repository holding `names`, and the answers of a first build.
+
+    With `tool_ref` the profiles are pinned to it, the checkout has an origin that this machine
+    holds a credential for (`secret`), and the resolver stand-in answers with `resolution`: the
+    ref as a tag, a branch or a commit (`kind`), and an export of this repository's
+    `.devcontainer` that has a `bundles` folder, or has not (`bundles`).
+    """
 
     def __init__(
         self,
@@ -274,13 +348,32 @@ class Build:
         *names: str,
         shell_env: str = SHELL_ENV,
         answered: Sequence[str] = PROFILE_COMMANDS,
+        tool_ref: str | None = None,
+        kind: str = "tag",
+        bundles: bool = True,
     ) -> None:
         self.tmp_path = tmp_path
         self.kit = StubKit(tmp_path)
-        self.python = StandInPython(tmp_path, answered, watching=self.kit.devcontainer.log)
+        self.python = StandInPython(
+            tmp_path,
+            (*answered, TOOL_RESOLVE),
+            watching=self.kit.devcontainer.log,
+            timeline=self.kit.timeline_file,
+            reading=(TOOL_RESOLVE,),
+            environment=TOOL_RESOLVE_ENVIRONMENT,
+        )
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, shell_env)
-        self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
+        self.secret = f"secret-{uuid.uuid4().hex}"
+        self.resolution: Resolution | None = None
+        if tool_ref is None:
+            documents = valid_documents(*(names or (PROFILE,)))
+        else:
+            documents = pinned_documents(tool_ref, *(names or (PROFILE,)))
+            self.resolution = resolution_of(tmp_path, tool_ref, kind, bundles=bundles)
+            self.python.answer(TOOL_RESOLVE, stdout=self.resolution.lines)
+            allow_origin(self.root, self.secret)
+        self.profiles = pushed(profiles_repo(tmp_path, documents))
 
     def invocation(
         self,
@@ -338,14 +431,15 @@ class Build:
         return {str(key): value for key, value in document.items()}
 
 
-def engine_changes(kit: StubKit) -> list[str]:
+def engine_changes(kit: StubKit, before: int | None = None) -> list[str]:
     """What the run asked of the engine that creates, starts, runs in or removes anything.
 
     Each call is one line, in order, without the context of the engine. A run that stopped before
-    it touched the engine has none, which is what a case about a refusal asserts.
+    it touched the engine has none, which is what a case about a refusal asserts. `before` limits
+    it to the first calls of the run, as many as a stand-in counted when it was called.
     """
     changes = []
-    for _, call in kit.timeline():
+    for _, call in kit.timeline()[:before]:
         words = call.line.removeprefix(f"--context {LOCAL_CONTEXT} ").split()
         if not words:
             continue
@@ -411,7 +505,8 @@ def remote_environment(
     A disposable checkout has no instance to resolve, so a stand-in resolver says the engine is an
     EC2 or an SSH one, and the selection `make` would have exported is given directly. `docker
     context show` answers the remote context. With `python`, its directory is first on PATH, so a
-    push of the profile is answered by the stand-in.
+    push of the profile is answered by the stand-in. The profile has no `tool_ref` unless `env`
+    gives `TOOL_REF`, which is the selection key that says so.
     """
     kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
     environment = kit.environment(
@@ -425,7 +520,7 @@ def remote_environment(
         WORKSPACE_VOLUME=WORKSPACE_VOLUME,
         CLAUDE_VOLUME=CLAUDE_VOLUME,
         SKIP_SECRETS_CHECK="1",
-        **env,
+        **{"TOOL_REF": "", **env},
     )
     resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))
     directories = [str(kit.bin_dir), str(resolver), os.environ["PATH"]]

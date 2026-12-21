@@ -23,13 +23,18 @@ from build_support import (
     PROFILE_COMMANDS,
     PROJECT,
     SSM_PREFIX,
+    TOOL_RESOLVE,
+    TOOL_RESOLVE_ENVIRONMENT,
     WORKSPACE_VOLUME,
+    Resolution,
     answer_a_build,
     checkout,
     container_sh,
     engine_changes,
     head_of,
+    pinned_documents,
     remote_environment,
+    resolution_of,
 )
 from conftest import _function_body
 from docker_stub import Call, StubKit, command_timeout
@@ -50,6 +55,10 @@ FORCE_VALUES_THAT_ARE_NOT_ONE = ("0", "true", "yes", "")
 
 # What a seed is asked to hand the container user, so the case shows the variable is used.
 SEED_UID_GID = "4242:4343"
+
+# A release tag a profile pins, and what the resolver says when origin does not hold it.
+REF = "devcontainer--v1.1.0"
+REFUSAL = f"ERROR: tool_ref '{REF}' is not on origin ({ORIGIN})\nCheck the spelling, or push it.\n"
 
 # A shell.env as a developer keeps it, and what the remote transform makes of it: HOST_PROXY off,
 # the proxy and the host PATH dropped, comments and blank lines removed.
@@ -82,10 +91,28 @@ class RemoteBuild:
         unpushed_commit: bool = False,
         shell_env: bool = True,
         seed_fails: bool = False,
+        tool_ref: str | None = None,
+        tool_kind: str = "tag",
+        refusal: str | None = None,
         **env: str,
     ) -> None:
         self.kit = StubKit(tmp_path)
-        self.python = StandInPython(tmp_path, PROFILE_COMMANDS, watching=self.kit.devcontainer.log)
+        self.python = StandInPython(
+            tmp_path,
+            (*PROFILE_COMMANDS, TOOL_RESOLVE),
+            watching=self.kit.devcontainer.log,
+            timeline=self.kit.timeline_file,
+            reading=(TOOL_RESOLVE,),
+            environment=TOOL_RESOLVE_ENVIRONMENT,
+        )
+        self.resolution: Resolution | None = None
+        if tool_ref is not None:
+            env["TOOL_REF"] = tool_ref
+            self.resolution = resolution_of(tmp_path, tool_ref, tool_kind)
+            if refusal is None:
+                self.python.answer(TOOL_RESOLVE, stdout=self.resolution.lines)
+            else:
+                self.python.answer(TOOL_RESOLVE, returncode=1, stderr=refusal)
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, SHELL_ENV)
         if not shell_env:
@@ -108,7 +135,10 @@ class RemoteBuild:
             "credential.helper",
             f"!f() {{ echo username=builder; echo password={self.secret}; }}; f",
         )
-        profiles = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+        documents = (
+            valid_documents(PROFILE) if tool_ref is None else pinned_documents(tool_ref, PROFILE)
+        )
+        profiles = pushed(profiles_repo(tmp_path, documents))
         environment = remote_environment(tmp_path, self.kit, profiles, kind, self.python, **env)
         self.done = container_sh(self.root, "build", environment)
 
@@ -344,6 +374,85 @@ def test_a_remote_build_of_a_checkout_with_no_origin_is_refused_before_a_volume_
     )
     assert "git remote add origin" in build.done.stderr, "the way to add one is named"
     assert engine_changes(build.kit) == [], "it stopped before it made or removed anything"
+
+
+# ---------------------------------------------------------------------------
+# a profile that pins its tooling is seeded from origin at the ref, on every engine
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_pinned_remote_build_clones_origin_at_the_ref_and_not_at_the_current_branch(
+    tmp_path: Path, kind: str
+) -> None:
+    build = RemoteBuild(tmp_path, kind, tool_ref=REF)
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    (clone,) = [call for call in build.runs() if call.stdin and "clone" in call.stdin]
+    assert clone.stdin is not None
+    assert f"clone --branch '{REF}' '{ORIGIN}'" in clone.stdin
+    assert f"'{build.branch}'" not in clone.stdin, "the branch of this checkout is not cloned"
+    assert build.secret in clone.stdin, "the credential reaches the clone on its standard input"
+    resolutions = build.python.calls(TOOL_RESOLVE)
+    assert len(resolutions) == 1, "the ref was resolved once"
+    resolved = resolutions[0]
+    assert resolved.value_of("--ref") == REF
+    assert resolved.stdin is not None and resolved.stdin.strip() == ORIGIN
+
+
+@pytest.mark.parametrize(
+    ("branch_on_origin", "unpushed_commit"),
+    [
+        pytest.param(False, False, id="no-branch-on-origin"),
+        pytest.param(True, True, id="commits-origin-lacks"),
+    ],
+)
+def test_a_pinned_remote_build_does_not_ask_that_this_checkouts_branch_is_on_origin(
+    tmp_path: Path, branch_on_origin: bool, unpushed_commit: bool
+) -> None:
+    build = RemoteBuild(
+        tmp_path,
+        "ssh",
+        tool_ref=REF,
+        branch_on_origin=branch_on_origin,
+        unpushed_commit=unpushed_commit,
+    )
+
+    assert build.done.returncode == 0, build.done.stderr[-800:]
+    assert "does not exist on origin" not in build.done.stderr
+    assert "are not on origin" not in build.done.stderr
+
+
+@pytest.mark.parametrize("kind", ["ssh", "ec2"])
+def test_a_pinned_remote_build_whose_ref_origin_lacks_exits_1_with_the_resolvers_message(
+    tmp_path: Path, kind: str
+) -> None:
+    build = RemoteBuild(tmp_path, kind, tool_ref=REF, refusal=REFUSAL)
+
+    assert build.done.returncode == 1
+    assert REFUSAL in build.done.stderr, "the resolver's message is what is printed"
+    assert engine_changes(build.kit) == [], "nothing was made or removed"
+    assert [line for line in build.kit.docker.lines() if "volume" in line] == []
+    assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
+
+
+def test_a_selection_without_the_tool_ref_key_is_refused_before_anything_is_made(
+    tmp_path: Path,
+) -> None:
+    kit = StubKit(tmp_path)
+    answer_a_build(kit)
+    root = checkout(tmp_path, SHELL_ENV)
+    profiles = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
+    environment = remote_environment(tmp_path, kit, profiles, "ssh")
+    del environment["TOOL_REF"]
+
+    done = container_sh(root, "build", environment)
+
+    assert done.returncode != 0
+    assert "TOOL_REF is not set" in done.stderr, done.stderr
+    assert "make build PROFILE=<name>" in done.stderr, "it says where the selection comes from"
+    assert engine_changes(kit) == []
+    assert kit.devcontainer.calls() == []
 
 
 def _git_credentials_under_errexit(

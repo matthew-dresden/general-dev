@@ -269,6 +269,12 @@ class StubKit:
     def code(self) -> CommandStub:
         return self._stubs["code"]
 
+    @property
+    def timeline_file(self) -> Path:
+        """The file the three stand-ins each add a line to, so another stand-in can say how many
+        calls had been made when it was called."""
+        return self._timeline
+
     def timeline(self) -> list[tuple[str, Call]]:
         """Every call of the three commands in the order they were made, with the command's name."""
         if not self._timeline.exists():

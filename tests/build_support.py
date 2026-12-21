@@ -46,6 +46,12 @@ REPO_CONFIG_DIR = _ROOT / ".devcontainer"
 # in CI is shallow and holds no tag, so the release's own file cannot be read there.
 GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-v1.0.0-features.json"
 
+# The committed copy of the `features` block of this checkout's own devcontainer.json, which is the
+# core: ids and options. Release 1.0.0's block above documents the legacy ids and is not a pin of
+# the content, and this one is, so a change to the core's features shows in a diff of this file. It
+# is rewritten by the command `docs/devcontainer.md` names and never by a test.
+CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-core-features.json"
+
 # What a build runs, relative to the repository root.
 _COPIED = (
     "Makefile",
@@ -208,6 +214,13 @@ def golden_features() -> dict[str, object]:
     """The whole `features` block of release 1.0.0's `devcontainer.json`, as committed."""
     document = json.loads(GOLDEN_FEATURES.read_text(encoding="utf-8"))
     assert isinstance(document, dict), f"{GOLDEN_FEATURES} is not a JSON object"
+    return {str(feature): options for feature, options in document.items()}
+
+
+def core_golden_features() -> dict[str, object]:
+    """The whole `features` block of this checkout's core, as committed."""
+    document = json.loads(CORE_GOLDEN_FEATURES.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{CORE_GOLDEN_FEATURES} is not a JSON object"
     return {str(feature): options for feature, options in document.items()}
 
 

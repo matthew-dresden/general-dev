@@ -8,7 +8,7 @@
     "ghcr.io/devcontainers/features/docker-in-docker": ["docker"],
     "ghcr.io/devcontainers/features/github-cli": ["gh"],
     "ghcr.io/devcontainers/features/kubectl-helm-minikube": ["kubectl", "helm"],
-    "ghcr.io/devcontainers/features/node": ["node"],
+    "ghcr.io/devcontainers/features/node": ["node", "pnpm", "yarn"],
     "ghcr.io/devcontainers/features/python": ["python"],
     "ghcr.io/devcontainers/features/terraform": ["terraform", "terragrunt", "tflint"],
     "ghcr.io/va-h/devcontainers-features/uv": ["uv"]

@@ -60,16 +60,15 @@ _KEYS = ("features", "pipx", "customizations")
 # The registry the features of the bundles after release 1.0.0 come from.
 _EXTRA_REGISTRY = "ghcr.io/devcontainers-extra/features/"
 
-_EXACT_RELEASE = re.compile(r"\d+\.\d+\.\d+")
-
-# What `node` pins, as reviewed: TypeScript and ESLint, each feature by the tag of its registry
-# entry and each tool by version. A change to a pin is a change to this table, made on purpose.
-_NODE_PINS: dict[str, object] = {
-    "ghcr.io/devcontainers-extra/features/npm-package:1.0.5": {
+# What `node` installs, as reviewed: TypeScript and ESLint, each feature at its `latest` tag and
+# each tool at its latest release (`tests/test_latest_versions.py` holds every feature to that).
+# A change to this table is made on purpose.
+_NODE_FEATURES: dict[str, object] = {
+    "ghcr.io/devcontainers-extra/features/npm-package:latest": {
         "package": "eslint",
-        "version": "10.17.0",
+        "version": "latest",
     },
-    "ghcr.io/devcontainers-extra/features/typescript:2.0.16": {"version": "7.1.2"},
+    "ghcr.io/devcontainers-extra/features/typescript:latest": {"version": "latest"},
 }
 
 # The gws CLI has no feature of its own, so it is installed from the GitHub release of its
@@ -305,31 +304,41 @@ def test_the_python_bundle_installs_each_tool_by_name_and_never_by_version() -> 
 # ---------------------------------------------------------------------------
 
 
+def _golden_by_untagged_id() -> dict[str, object]:
+    """Release 1.0.0's `features` block keyed by id without its tag: every feature is at its
+    `latest` tag now, where that release pinned a major or an exact release."""
+    return {_untagged(feature_id): options for feature_id, options in golden_features().items()}
+
+
 @pytest.mark.parametrize("name", LEGACY_BUNDLES)
-def test_a_legacy_bundle_holds_the_entries_release_1_0_0_held_byte_for_byte(name: str) -> None:
-    golden = golden_features()
+def test_a_legacy_bundle_holds_the_options_release_1_0_0_held_byte_for_byte(name: str) -> None:
+    golden = _golden_by_untagged_id()
     features = bundle_features(name)
 
     assert features, f"{name}.json installs nothing"
     for feature_id, options in features.items():
-        assert feature_id in golden, f"{feature_id} is not in the 1.0.0 features block"
-        assert json.dumps(options) == json.dumps(golden[feature_id]), (
-            f"the options of {feature_id} differ from release 1.0.0's, in value or in key order"
+        bare = _untagged(feature_id)
+        assert bare in golden, f"{bare} is not in the 1.0.0 features block"
+        assert json.dumps(options) == json.dumps(golden[bare]), (
+            f"the options of {bare} differ from release 1.0.0's, in value or in key order"
         )
 
 
 def test_the_core_and_the_four_legacy_bundles_hold_the_ids_of_release_1_0_0s_features_block() -> (
     None
 ):
-    """By id and not by option: the tools the Python feature installed moved into the bundles, so
-    its options are not release 1.0.0's, and every other core option is the business of
-    `tests/test_devcontainer_static.py`."""
+    """By id without its tag and not by option: the tools the Python feature installed moved into
+    the bundles, so its options are not release 1.0.0's, and every other core option is the
+    business of `tests/test_devcontainer_static.py` and `tests/test_latest_versions.py`."""
     legacy: dict[str, object] = {}
     for name in LEGACY_BUNDLES:
         legacy.update(bundle_features(name))
+    held = [_untagged(feature_id) for feature_id in {*static_features(), *legacy}]
 
-    assert sorted({*static_features(), *legacy}) == sorted(golden_features())
-    assert not set(static_features()) & set(legacy), "no feature is in the core and a bundle"
+    assert sorted(held) == sorted(_golden_by_untagged_id())
+    assert not {_untagged(feature_id) for feature_id in static_features()} & {
+        _untagged(feature_id) for feature_id in legacy
+    }, "no feature is in the core and a bundle"
 
 
 def test_the_legacy_feature_ids_are_the_ids_of_the_golden_that_the_core_does_not_name() -> None:
@@ -356,29 +365,15 @@ def test_each_legacy_feature_id_is_installed_by_one_of_the_four_bundle_files() -
 
 def test_the_golden_is_the_block_of_release_1_0_0_and_not_of_this_checkout() -> None:
     """It holds the four legacy bundles' ids, which this checkout's static file no longer holds."""
-    held_here = set(static_features())
+    held_here = {_untagged(feature_id) for feature_id in static_features()}
 
-    assert any(feature_id not in held_here for feature_id in golden_features())
+    assert any(_untagged(feature_id) not in held_here for feature_id in golden_features())
     assert any(feature_basename(feature_id) == "terraform" for feature_id in golden_features())
 
 
 # ---------------------------------------------------------------------------
-# node: two features, each pinned to an exact release
+# node: TypeScript and ESLint, each at its latest release
 # ---------------------------------------------------------------------------
-
-
-def _pin_problems(features: Mapping[str, object]) -> list[str]:
-    """What is not an exact `x.y.z` pin in the features of `node`: the tag of each id and
-    its `version` option. `latest`, a range and a prefix such as `^1.0.0` or `1.2` each fail."""
-    problems = []
-    for feature_id, options in features.items():
-        tag = feature_id.rpartition(":")[2]
-        if not _EXACT_RELEASE.fullmatch(tag):
-            problems.append(f"{feature_id}: the tag {tag!r} is not an exact x.y.z release")
-        version = options.get("version") if isinstance(options, dict) else None
-        if not isinstance(version, str) or not _EXACT_RELEASE.fullmatch(version):
-            problems.append(f"{feature_id}: the version {version!r} is not an exact x.y.z release")
-    return problems
 
 
 def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> None:
@@ -399,53 +394,8 @@ def test_node_is_the_typescript_and_eslint_features_of_devcontainers_extra() -> 
     )
 
 
-def test_every_node_pin_is_an_exact_release() -> None:
-    assert _pin_problems(bundle_features("node")) == []
-
-
-def test_node_holds_the_pins_that_were_reviewed_and_nothing_else() -> None:
-    assert bundle_features("node") == _NODE_PINS
-
-
-@pytest.mark.parametrize(
-    ("feature_id", "options"),
-    [
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "latest"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "^5.0.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "~5.0.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": ">=5.0.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "5.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "5"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": "5.0.0-beta.1"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2.0.16", {"version": 5}),
-        ("ghcr.io/devcontainers-extra/features/typescript:latest", {"version": "5.0.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript:2", {"version": "5.0.0"}),
-        ("ghcr.io/devcontainers-extra/features/typescript", {"version": "5.0.0"}),
-    ],
-    ids=[
-        "latest",
-        "caret",
-        "tilde",
-        "range",
-        "two parts",
-        "one part",
-        "prerelease",
-        "no version",
-        "number",
-        "tag latest",
-        "tag major",
-        "no tag",
-    ],
-)
-def test_a_pin_that_is_not_an_exact_release_is_found(feature_id: str, options: object) -> None:
-    assert _pin_problems({feature_id: options}), f"{feature_id} {options!r} passed as a pin"
-
-
-def test_an_exact_pin_is_accepted_by_the_check_that_finds_the_others() -> None:
-    exact = {"ghcr.io/devcontainers-extra/features/typescript:2.0.16": {"version": "5.0.0"}}
-
-    assert _pin_problems(exact) == []
+def test_node_holds_what_was_reviewed_and_nothing_else() -> None:
+    assert bundle_features("node") == _NODE_FEATURES
 
 
 # ---------------------------------------------------------------------------

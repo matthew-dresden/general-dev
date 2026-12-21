@@ -13,16 +13,22 @@ exist, so a case written before the module fails on its assertion and never on c
 
 from __future__ import annotations
 
+import base64
+import functools
+import http.server
 import importlib
 import io
 import os
 import socket
+import socketserver
 import subprocess
 import sys
 import tarfile
+import threading
+import uuid
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import Protocol
 
 import pytest
@@ -90,6 +96,11 @@ def tool_ref_module() -> ModuleType:
         if error.name != MODULE:
             raise
         pytest.fail(f"{MODULE} does not exist yet", pytrace=False)
+
+
+def secret_text() -> str:
+    """A value that no output may hold; made for each run, so no literal credential is written."""
+    return f"s3cr3t{uuid.uuid4().hex}"
 
 
 def unused_port() -> int:
@@ -266,6 +277,95 @@ def seeded_origin(
         origin.tag(FLOOR, annotated=annotated_floor)
     origin.branch("main")
     return origin
+
+
+# ---------------------------------------------------------------------------
+# an origin served over http that asks for a password
+# ---------------------------------------------------------------------------
+
+
+class HttpOrigin:
+    """The bare repository of an `Origin`, served over http to the accounts it is told of.
+
+    It is git's dumb protocol, which is a static folder of files, so what is asked of it is real
+    git's own request for `info/refs` and for objects. A request with no `Authorization` header, or
+    with a user and a password that `accounts` does not allow, is answered 401 the way a private
+    host answers, and git then asks its credential helpers. `accounts` maps a user name to its
+    password, or to None for a user whom any password, an empty one included, lets in (the way a
+    host takes a token as the user name). `seen` lists, in order, the `(user, password)` of each
+    request that carried credentials, so a case can say what git sent.
+    """
+
+    def __init__(self, origin: Origin, accounts: Mapping[str, str | None]) -> None:
+        self.seen: list[tuple[str, str]] = []
+        self._origin = origin
+        self._accounts = dict(accounts)
+        self._server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            functools.partial(_Handler, directory=str(origin.bare.parent), served=self),
+        )
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+
+    @property
+    def port(self) -> int:
+        port: int = self._server.server_address[1]
+        return port
+
+    def url(self, userinfo: str = "") -> str:
+        """The URL of the repository, with `userinfo` (`user` or `user:password`) when given."""
+        prefix = f"{userinfo}@" if userinfo else ""
+        return f"http://{prefix}127.0.0.1:{self.port}/{self._origin.bare.name}"
+
+    def allows(self, user: str, password: str) -> bool:
+        wanted = self._accounts.get(user, "")
+        return user in self._accounts and (wanted is None or password == wanted)
+
+    def __enter__(self) -> HttpOrigin:
+        git(self._origin.bare, "update-server-info")
+        self._thread.start()
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=command_timeout())
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    """A static folder that answers 401 until the request carries credentials its host allows."""
+
+    def __init__(
+        self,
+        request: socket.socket,
+        client_address: tuple[str, int],
+        server: socketserver.BaseServer,
+        *,
+        directory: str,
+        served: HttpOrigin,
+    ) -> None:
+        self._served = served
+        super().__init__(request, client_address, server, directory=directory)
+
+    def do_GET(self) -> None:
+        header = self.headers.get("Authorization")
+        if header is not None:
+            user, _, password = base64.b64decode(header.split()[1]).decode().partition(":")
+            self._served.seen.append((user, password))
+            if self._served.allows(user, password):
+                super().do_GET()
+                return
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="origin"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Keep the server quiet: what it saw is in `seen`."""
 
 
 # ---------------------------------------------------------------------------

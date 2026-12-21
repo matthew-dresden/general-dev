@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
+import stat
 import subprocess
 import uuid
 from collections.abc import Callable, Mapping, Sequence
@@ -35,6 +36,7 @@ from tool_ref_support import (
     command_timeout,
     exported,
     git,
+    secret_text,
     seeded_origin,
     subcommand,
     tool_ref_module,
@@ -269,6 +271,83 @@ def test_a_hexadecimal_name_shorter_than_a_commit_id_is_a_name_like_any_other(
     resolution = resolve(origin.url, name, cache)
 
     assert (resolution.ref, resolution.kind, resolution.commit) == (name, "tag", commit)
+
+
+def not_a_full_commit_id(ref: str, url: str) -> str:
+    return (
+        f"ERROR: tool_ref '{ref}' is not on origin ({url})\n"
+        "It is neither a tag nor a branch there, and it is not a full commit id: a commit is "
+        "given as 40 or 64 lower-case hexadecimal digits, and is built only with DEV=1.\n"
+        "List what origin has:  git ls-remote origin"
+    )
+
+
+@pytest.mark.parametrize("dev", [False, True])
+@pytest.mark.parametrize("spelling", ["short", "upper case", "one digit too many"])
+def test_a_hexadecimal_ref_that_is_not_a_full_lower_case_id_says_how_a_commit_is_given(
+    origin: Origin, cache: Path, spelling: str, dev: bool
+) -> None:
+    commit = origin.rev("HEAD")
+    ref = {"short": commit[:12], "upper case": commit.upper(), "one digit too many": commit + "0"}[
+        spelling
+    ]
+
+    message = refusal(lambda: resolve(origin.url, ref, cache, dev=dev))
+
+    assert message == not_a_full_commit_id(ref, origin.url)
+
+
+# ---------------------------------------------------------------------------
+# a tag that is not a release, a branch and a commit
+# ---------------------------------------------------------------------------
+
+RELEASE_PREFIX = FLOOR.rstrip("0123456789.")
+
+
+def not_a_release_tag(ref: str) -> str:
+    return (
+        f"ERROR: tool_ref '{ref}' is a tag on origin, but not a release tag\n"
+        f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such as {FLOOR}. "
+        "To build from any other tag while developing the tooling:  "
+        "make build PROFILE=<name> DEV=1"
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "modes-v1",
+        f"{RELEASE_PREFIX}1.2",
+        f"{RELEASE_PREFIX}1.2.3-rc1",
+        f"{RELEASE_PREFIX}01.2.3",
+        f"{RELEASE_PREFIX}1.2.3.4",
+        f"other-{RELEASE_PREFIX}1.2.3",
+        "v1.2.3",
+    ],
+)
+def test_a_tag_that_is_not_a_release_tag_is_refused_without_dev_and_resolves_with_it(
+    origin: Origin, cache: Path, name: str
+) -> None:
+    commit = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "after"}\n'})
+    origin.tag(name)
+
+    message = refusal(lambda: resolve(origin.url, name, cache))
+    resolution = resolve(origin.url, name, cache, dev=True)
+
+    assert message == not_a_release_tag(name)
+    assert (resolution.kind, resolution.commit) == ("tag", commit)
+
+
+@pytest.mark.parametrize("version", ["1.0.1", "1.2.3", "10.20.30"])
+def test_a_release_tag_of_the_series_is_pinned_without_dev(
+    origin: Origin, cache: Path, version: str
+) -> None:
+    commit = origin.commit({f"{CONFIG}/devcontainer.json": b'{"name": "after"}\n'})
+    origin.tag(f"{RELEASE_PREFIX}{version}")
+
+    resolution = resolve(origin.url, f"{RELEASE_PREFIX}{version}", cache)
+
+    assert (resolution.kind, resolution.commit) == ("tag", commit)
 
 
 # ---------------------------------------------------------------------------
@@ -677,11 +756,6 @@ def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Pa
 # ---------------------------------------------------------------------------
 
 
-def secret_text() -> str:
-    """A value that no output may hold; made for each run, so no literal credential is written."""
-    return f"s3cr3t{uuid.uuid4().hex}"
-
-
 @pytest.mark.parametrize(
     "template",
     ["user:{secret}", "{secret}"],
@@ -809,6 +883,38 @@ def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_sec
 
 
 @pytest.mark.parametrize(
+    ("text", "git_url"),
+    [
+        (
+            "http://{secret}@github.com:8080/owner/repo.git",
+            "http://{secret}@github.com:8080/owner/repo.git",
+        ),
+        (
+            "https://azuser@dev.azure.com/org/project/_git/repo",
+            "https://azuser@dev.azure.com/org/project/_git/repo",
+        ),
+        (
+            "https://azuser:@dev.azure.com/org/project/_git/repo",
+            "https://azuser@dev.azure.com/org/project/_git/repo",
+        ),
+    ],
+    ids=["a token as the user name", "a user name", "a user name and an empty password"],
+)
+def test_a_user_name_with_no_password_stays_in_the_url_git_is_given_and_is_never_shown(
+    text: str, git_url: str
+) -> None:
+    secret = secret_text()
+    fill = {"secret": secret}
+
+    origin = tool_ref_module().parse_origin(text.format(**fill))
+
+    assert origin.url == git_url.format(**fill), "git needs the user name to ask for a password"
+    assert origin.credentials is None, "there is no password to put in a store"
+    assert "@" not in origin.display, "a message shows the URL with no user-info at all"
+    assert secret not in origin.display
+
+
+@pytest.mark.parametrize(
     ("text", "problem"),
     [
         ("", EMPTY_ORIGIN),
@@ -894,6 +1000,88 @@ def test_a_cache_folder_that_cannot_be_used_is_refused_naming_it(
 
     assert message.startswith(f"ERROR: cannot use the tool cache ({blocked}): ")
     assert message.endswith("\nSet TOOL_CACHE_DIR to a folder this user can read and write.")
+
+
+# ---------------------------------------------------------------------------
+# who may write the cache
+# ---------------------------------------------------------------------------
+
+
+def writable_by_others(folder: Path, mode: int) -> str:
+    return (
+        f"ERROR: the tool cache folder {folder} can be written by its group or by others "
+        f"(mode {mode:04o})\n"
+        "A build runs what the cache holds as root, so only the user who runs the build may "
+        "write it.\n"
+        f"Remove that access:  chmod go-w {shlex.quote(str(folder))}"
+    )
+
+
+def test_a_cache_folder_a_build_makes_is_private_whatever_the_umask(
+    origin: Origin, cache: Path
+) -> None:
+    fresh = cache / "parent" / "tool-cache"
+    previous = os.umask(0o002)
+    try:
+        resolve(origin.url, FLOOR, fresh)
+    finally:
+        os.umask(previous)
+
+    assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
+    assert stat.S_IMODE((fresh / "export").stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize("mode", [0o770, 0o775, 0o757, 0o777], ids=oct)
+def test_a_cache_folder_that_group_or_others_can_write_is_refused_naming_it(
+    origin: Origin, cache: Path, mode: int
+) -> None:
+    cache.chmod(mode)
+    runner = RecordingRunner()
+
+    message = refusal(lambda: resolve(origin.url, FLOOR, cache, runner=runner))
+
+    assert message == writable_by_others(cache, mode)
+    assert "fetch" not in runner.subcommands(), "nothing is fetched into a folder not to be trusted"
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755], ids=oct)
+def test_a_cache_folder_that_only_its_owner_can_write_is_used(
+    origin: Origin, cache: Path, mode: int
+) -> None:
+    cache.chmod(mode)
+
+    resolution = resolve(origin.url, FLOOR, cache)
+
+    assert resolution.kind == "tag"
+
+
+@pytest.mark.parametrize("inside", ["export", "origin.git"])
+def test_a_folder_inside_the_cache_that_others_can_write_is_refused_naming_it(
+    origin: Origin, cache: Path, inside: str
+) -> None:
+    resolve(origin.url, FLOOR, cache)
+    (cache / inside).chmod(0o775)
+
+    message = refusal(lambda: resolve(origin.url, FLOOR, cache))
+
+    assert message == writable_by_others(cache / inside, 0o775)
+
+
+def test_a_cache_folder_owned_by_another_user_is_refused_naming_it(
+    origin: Origin, cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This process cannot make a file that another user owns, so it is told it is another user."""
+    owner = cache.stat().st_uid
+    monkeypatch.setattr(os, "geteuid", lambda: owner + 1)
+
+    message = refusal(lambda: resolve(origin.url, FLOOR, cache))
+
+    assert message == (
+        f"ERROR: the tool cache folder {cache} is owned by another user\n"
+        "A build runs what the cache holds as root, so only the user who runs the build may "
+        "own it.\n"
+        "Set TOOL_CACHE_DIR to a folder this user owns."
+    )
 
 
 def test_a_git_that_cannot_be_started_is_a_named_failure(origin: Origin, cache: Path) -> None:

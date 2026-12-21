@@ -366,6 +366,6 @@ def test_the_readme_says_the_image_holds_kubectl_and_helm_by_bundle() -> None:
 
     assert statements, "the README no longer says what the image holds of kubernetes"
     for block in statements:
-        assert re.search(r"\bbundles?\b", block), (
-            f"the README names kubectl with no bundle: {block}"
+        assert re.search(r"\bby\s+bundles?\b", block), (
+            f"the README names kubectl without saying it is there by bundle: {block}"
         )

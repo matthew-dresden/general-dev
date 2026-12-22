@@ -227,6 +227,101 @@ def test_a_step_runs_when_its_bundle_is_in_the_list_and_never_otherwise(
         assert f"skipped: the {bundle} bundle is not selected" in done.stdout
 
 
+def _step_gated_by(text: str, bundle: str) -> str | None:
+    """The text of the `RUN` instruction of `text` that holds the gate of `bundle`, or None."""
+    for step in _steps()._instructions(text):
+        if step.keyword == "RUN" and a_gate(bundle) in step.text.splitlines():
+            return str(step.text)
+    return None
+
+
+def _steps_that_install_the_wrong_tool(text: str) -> list[str]:
+    """Each bundle of `DOCKERFILE_STEPS` whose gated step in `text` is missing, does not install
+    the command of that bundle, or installs the command of another, with the reason."""
+    faults: list[str] = []
+    for bundle, command in DOCKERFILE_STEPS.items():
+        body = _step_gated_by(text, bundle)
+        if body is None:
+            faults.append(f"{bundle}: no step is gated by it")
+            continue
+        if command not in body:
+            faults.append(f"{bundle}: its step does not install {command}")
+        faults += [
+            f"{bundle}: its step installs {other}"
+            for name, other in DOCKERFILE_STEPS.items()
+            if name != bundle and other in body
+        ]
+    return faults
+
+
+def test_the_step_gated_by_each_bundle_installs_the_command_of_that_bundle_and_no_other() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+
+    assert _steps_that_install_the_wrong_tool(text) == []
+
+
+def test_gates_that_name_the_other_bundle_are_found_out_by_the_tool_each_step_installs() -> None:
+    """The gates are well formed either way, so only the tool a step installs says it is the step
+    of the bundle that gates it."""
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    swapped = (
+        text.replace(a_gate("aws"), "@@AWS@@")
+        .replace(a_gate("gcp"), a_gate("aws"))
+        .replace("@@AWS@@", a_gate("gcp"))
+    )
+
+    faults = _steps_that_install_the_wrong_tool(swapped)
+
+    assert sorted(faults) == sorted(
+        [
+            f"aws: its step does not install {DOCKERFILE_STEPS['aws']}",
+            f"aws: its step installs {DOCKERFILE_STEPS['gcp']}",
+            f"gcp: its step does not install {DOCKERFILE_STEPS['gcp']}",
+            f"gcp: its step installs {DOCKERFILE_STEPS['aws']}",
+        ]
+    )
+
+
+# The one `RUN` of the Dockerfile that no bundle gates: it makes the folders the VS Code server is
+# seeded into and gives them to the user the container runs as.
+_UNGATED_RUN = re.compile(r"mkdir -p [\w/. -]+ \\\n\s+&& chown -R [\w:]+ [\w/.-]+")
+
+
+def _runs_that_nothing_gates(text: str) -> list[str]:
+    """The `RUN` instructions of `text` that use no gate and are not the one ungated `RUN` there
+    is, so each installs something whatever bundles are selected."""
+    return [
+        str(step.text)
+        for step in _steps()._instructions(text)
+        if step.keyword == "RUN"
+        and _steps().BUILD_ARG not in step.text
+        and not _UNGATED_RUN.fullmatch(step.text.strip())
+    ]
+
+
+def test_every_run_of_the_dockerfile_is_the_one_that_prepares_the_folders_or_a_gated_step() -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    runs = [step for step in _steps()._instructions(text) if step.keyword == "RUN"]
+
+    assert _runs_that_nothing_gates(text) == []
+    assert len(runs) == len(DOCKERFILE_STEPS) + 1, "the gated steps and the one that prepares"
+
+
+@pytest.mark.parametrize(
+    "ungated",
+    [
+        "RUN apt-get install -y curl",
+        "RUN <<'EXTRA'\n#!/usr/bin/env bash\nset -euo pipefail\napt-get install -y curl\nEXTRA",
+        "RUN mkdir -p /opt \\\n  && chown -R vscode:vscode /opt && apt-get install curl",
+    ],
+    ids=["a command", "a script", "the preparing line with a command after it"],
+)
+def test_a_run_that_installs_whatever_the_bundles_is_found_out(ungated: str) -> None:
+    text = DOCKERFILE.read_text(encoding="utf-8") + ungated + "\n"
+
+    assert len(_runs_that_nothing_gates(text)) == 1
+
+
 # ---------------------------------------------------------------------------
 # reading a Dockerfile
 # ---------------------------------------------------------------------------
@@ -256,6 +351,31 @@ def test_a_heredoc_with_no_quotes_or_a_dash_is_a_step_too(tmp_path: Path) -> Non
     dashed = a_step("gcp", marker="B").replace("<<'B'", "<<-B")
 
     assert _gated(written(tmp_path, a_dockerfile(unquoted, dashed))) == ["aws", "gcp"]
+
+
+def test_a_comment_that_holds_a_heredoc_marker_does_not_swallow_the_step_below_it(
+    tmp_path: Path,
+) -> None:
+    """A comment is not an instruction, so the `<<EOF` in it opens nothing: were it read as one,
+    the step below would be its body and the bundle would have no step."""
+    text = a_dockerfile("# a step is written RUN <<EOF and ends at EOF", a_step("aws"))
+
+    assert _gated(written(tmp_path, text)) == ["aws"]
+
+
+def test_the_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_be_indented(
+    tmp_path: Path,
+) -> None:
+    plain = "RUN <<EOF\necho one\n  EOF\necho still inside\nEOF"
+    dashed = "RUN <<-EOF\n\techo one\n\tEOF"
+
+    kept = _steps()._instructions(a_dockerfile(plain, "RUN echo after", arg=None))
+    ended = _steps()._instructions(a_dockerfile(dashed, "RUN echo after", arg=None))
+
+    assert [step.keyword for step in kept] == ["FROM", "RUN", "RUN"]
+    assert "still inside" in kept[1].text, "an indented line does not end a plain heredoc"
+    assert [step.keyword for step in ended] == ["FROM", "RUN", "RUN"]
+    assert ended[2].text == "echo after", "an indented terminator ends a dashed heredoc"
 
 
 def test_a_comment_that_names_the_argument_is_not_a_step_and_not_a_declaration(

@@ -582,6 +582,17 @@ def test_each_page_that_lists_what_a_build_refuses_names_a_password_in_origin_an
     )
 
 
+def test_the_container_page_lists_the_docker_context_commands_among_those_that_refuse() -> None:
+    """The page says that every command that reads origin refuses a password, and the name of the
+    repository that a docker context carries is read from origin, so those commands are named in
+    that list, with what makes the name (tests/test_origin_password_slug.py holds the behavior)."""
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "every command that names the docker context of an instance" in flat
+    assert "the last segment of the path of the URL" in flat
+    assert "an origin with no path is refused too" in flat
+
+
 def test_the_container_page_says_how_every_kind_of_ref_is_cloned_and_detached() -> None:
     """How the seed clones a pinned ref is said once, where a pinned build is, and the profile
     reference links it."""

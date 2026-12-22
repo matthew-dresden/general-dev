@@ -1497,8 +1497,12 @@ machine. The decision record says why those keys are not refused.
   message names the kind of address and not the address, and gives the
   `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
 - A password in the URL of origin is refused by every command that reads origin:
-  a build and a rebuild, pinned or not, on every engine, and a reopen of a
-  pinned profile (and so the end of `up`). The refusal ends the run with exit
+  a build and a rebuild, pinned or not, on every engine, a reopen of a pinned
+  profile (and so the end of `up`), and every command that names the docker
+  context of an instance, which takes the name of the repository from origin
+  with the same rule. That name is the last segment of the path of the URL, so
+  an origin with no path is refused too, and its host is never the name. The
+  refusal ends the run with exit
   code 1 before the resolver is asked and before any volume is made, and it
   gives the `git remote set-url origin` above and no part of the URL. It also
   says that a `url.<base>.insteadOf` rule of a git config file can add a

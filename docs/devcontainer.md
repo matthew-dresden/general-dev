@@ -1126,8 +1126,10 @@ duplicated between the two `.git/hooks/*` files. The command behind it is in
   the tests, actionlint over the workflows, markdown, US English spelling, no
   em or en dash in any tracked file, and a secrets scan of whatever is
   currently staged.
-- **pre-push** execs `make hooks-run-push`, which runs `lint` first and then
-  scans every commit in the pushed range, not just the tip.
+- **pre-push** execs `make hooks-run-push`, which runs `lint`, then scans every
+  commit in the pushed range, not just the tip, then runs `make test` and
+  `make coverage`, the steps CI runs. A step that fails stops the push before
+  the slower ones run.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>`
     line per ref being pushed on stdin.
   - `gd_kit.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range

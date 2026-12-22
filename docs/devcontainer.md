@@ -482,6 +482,11 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 - The tools that a feature installs, `gws`, `eslint` and `typescript` among
   them, are not checked against a signature by this repository's code, unlike
   the two Dockerfile steps above, which check one against the key they pin.
+- The engine VM that hosts Docker on a remote engine runs its own Ubuntu
+  release, which its requirements page names ([EC2](ec2-requirements.md),
+  [azure](azure-requirements.md), [gcp](gcp-requirements.md)), and that release
+  is independent of the container base image, so a container of a newer Ubuntu
+  runs on an older host.
 
 ### npm is the one that ships with Node
 

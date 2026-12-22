@@ -210,14 +210,23 @@ _WALK_PRUNES_DEFAULT = re.compile(
 )
 
 
-def _workspace_scan_folders() -> list[object]:
-    """The scan list of `.vscode/settings.json`, which holds whole-line `//` comments."""
+def _workspace_settings() -> dict[str, object]:
+    """`.vscode/settings.json`, which holds whole-line `//` comments."""
     text = re.sub(r"^\s*//.*$", "", _WORKSPACE_SETTINGS.read_text(encoding="utf-8"), flags=re.M)
     document = json.loads(text)
     assert isinstance(document, dict)
-    folders = document[_SCAN_FOLDERS]
+    return {str(key): value for key, value in document.items()}
+
+
+def _workspace_scan_folders() -> list[object]:
+    folders = _workspace_settings()[_SCAN_FOLDERS]
     assert isinstance(folders, list)
     return folders
+
+
+def _typed(value: object) -> str:
+    """The JSON of a value, which tells `true` from `1` and `50` from `"50"`, unlike `==`."""
+    return json.dumps(value, sort_keys=True)
 
 
 @pytest.mark.parametrize(("key", "value"), list(_GIT_SCAN.items()))
@@ -254,11 +263,21 @@ def test_the_workspace_settings_enter_a_folder_named_like_a_build_output_too(fol
     assert folder not in _workspace_scan_folders()
 
 
-def test_the_workspace_and_the_container_skip_the_same_folders() -> None:
-    skipped = _settings()[_SCAN_FOLDERS]
+def test_every_setting_of_the_workspace_has_the_value_the_container_gives_it() -> None:
+    """The workspace overrides the container, so a key that differs is the one a window reads, and
+    a key only the workspace holds is one no container sets. Each file carries the same values."""
+    workspace = _workspace_settings()
+    container = _settings()
 
-    assert isinstance(skipped, list)
-    assert sorted(map(str, skipped)) == sorted(map(str, _workspace_scan_folders()))
+    assert workspace, f"{_WORKSPACE_SETTINGS.name} sets nothing, so nothing is compared"
+    only_workspace = sorted(key for key in workspace if key not in container)
+    differ = sorted(
+        key
+        for key in workspace
+        if key in container and _typed(workspace[key]) != _typed(container[key])
+    )
+    assert only_workspace == [], f"the workspace sets what the container does not: {only_workspace}"
+    assert differ == [], f"the workspace and the container give another value to: {differ}"
 
 
 def test_the_walk_that_declares_nested_clones_prunes_the_folders_the_git_scan_skips() -> None:

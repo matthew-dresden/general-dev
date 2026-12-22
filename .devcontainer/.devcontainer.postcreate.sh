@@ -22,7 +22,7 @@ source "${WORK_DIR}/.devcontainer/devcontainer-functions.sh"
 : "${DEVCONTAINER_VSCODE_SERVER_DIRNAME:=.vscode-server}"
 : "${DEVCONTAINER_VSCODE_SERVER_VOLUMES:=bin extensionsCache}"
 : "${DEVCONTAINER_REPOS_DIR:=repos}"
-: "${DEVCONTAINER_REPO_SCAN_IGNORE:=node_modules .venv venv __pycache__ .mypy_cache .pytest_cache .ruff_cache dist build target .next}"
+: "${DEVCONTAINER_REPO_SCAN_IGNORE:=node_modules .venv venv __pycache__ .mypy_cache .pytest_cache .ruff_cache .next}"
 
 USER_HOME="$(getent passwd "${CONTAINER_USER}" | cut -d: -f6)"
 [ -n "${USER_HOME}" ] || exit_with_error "user '${CONTAINER_USER}' has no home directory in /etc/passwd"

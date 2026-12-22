@@ -439,7 +439,9 @@ a container on this machine's engine or on a remote instance's.
   - No gitlink is written, so every `git submodule` command stays a no-op, and
     the files are generated rather than committed so a rebuild recreates them.
   - `DEVCONTAINER_REPOS_DIR` and `DEVCONTAINER_REPO_SCAN_IGNORE` control the
-    directory and the folders the walk prunes.
+    directory and the folders the walk prunes. The default of the second is the
+    list `git.repositoryScanIgnoredFolders` holds, so the walk and the scan skip
+    the same folders, and a test fails when the two lists differ.
   - That walk is a snapshot of what exists when the container is built: `repos/`
     is declared as a whole directory, so anything cloned there later is still
     picked up immediately, while a repository cloned later *inside another

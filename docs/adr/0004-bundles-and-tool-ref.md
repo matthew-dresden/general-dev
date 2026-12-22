@@ -73,8 +73,9 @@ name and carry no value.
 - A setting stays only if something reads it. A key of
   `customizations.vscode.settings` has to be registered with a scope the machine
   settings honor, since that is the file the settings reach, and has to hold a
-  value of the registered type. A key the sources cannot settle is classed
-  `UNSURE`, kept, and reported with what is open. [The
+  value of the registered type, which the audit read for each key and a test
+  holds for the four whose value it changed. A key the sources cannot settle is
+  classed `UNSURE`, kept, and reported with what is open. [The
   audit](../devcontainer.md#audit-of-the-settings) gives every key a class and
   the evidence for it, and a test fails a key the audit calls dead or
   ineffective that a file still holds, a kept key that no file holds, and a key

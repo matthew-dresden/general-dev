@@ -152,7 +152,13 @@
         },
         "chat.checkpoints.enabled": true,
         "chat.math.enabled": true,
-        "chat.mcp.discovery.enabled": false,
+        "chat.mcp.discovery.enabled": {
+          "claude-desktop": false,
+          "copilot": false,
+          "windsurf": false,
+          "cursor-global": false,
+          "cursor-workspace": false
+        },
         "chat.mcp.autostart": "newAndOutdated",
         "chat.mcp.gallery.enabled": true,
         "chat.mcp.assisted.nuget.enabled": false,

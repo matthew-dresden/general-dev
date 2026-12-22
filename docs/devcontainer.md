@@ -784,8 +784,10 @@ What the removal of a key changes:
   are one of `off`, `windowNotFocused` and `always`: VS Code migrates a `true`
   to `windowNotFocused`, which is also the default, and the files say that.
   `chat.mcp.discovery.enabled` is registered as an object with a flag per
-  source, VS Code migrates a boolean to every source, and `false` turns all of
-  them off, so it stays as it is.
+  source (`claude-desktop`, `copilot`, `windsurf`, `cursor-global` and
+  `cursor-workspace`) and no other property, and VS Code migrates a boolean to
+  the object with that value for every source. The files hold the object with
+  every flag `false`, which is what the migration makes of `false`.
 
 `git.repositoryScanIgnoredFolders` is matched by folder name, and the scan does
 not enter a folder that matches. The list names the folders of dependencies and

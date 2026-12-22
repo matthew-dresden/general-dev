@@ -8,8 +8,8 @@ read from the export of the ref, so `reopen` resolves the ref first, and needs w
 These cases run the real `make` over a disposable checkout (`tests/build_support.py`) with a `jq`
 ahead of every other command that records each call and answers with a folder, so what is observed
 is which targets call it, and then read the table of requirements for what it says. The commands a
-pinned `reopen` asks for are read from `container.sh`, each one is shown to be refused when it is
-missing, and the table is held to name them.
+pinned `reopen` needs are named here, `container.sh` is shown to ask for each of them, each one is
+shown to be refused when it is missing, and the table is held to name them.
 """
 
 from __future__ import annotations
@@ -101,6 +101,13 @@ def _container_function(name: str) -> str:
     return _function_body(name, text=_CONTAINER_SH.read_text(encoding="utf-8"))
 
 
+# What a reopen of a pinned profile needs of this machine before it asks the resolver, written here
+# and not read from the code: the resolver is a python3 process that runs git. A check that is
+# deleted from the code takes its own case with it when the cases are made from the code, so the
+# cases and the documents are held to this list instead.
+PINNED_REOPEN_NEEDS = ("git", "python3")
+
+
 def _commands_a_pinned_reopen_asks_for() -> list[str]:
     """What `reopen` asks this machine for once its profile pins a `tool_ref`, read from the code.
 
@@ -110,14 +117,12 @@ def _commands_a_pinned_reopen_asks_for() -> list[str]:
     """
     assert "rdc_require_tool_config" in _container_function("rdc_reopen")
     asked = re.findall(r"rd_require_cmd (\w+) ", _container_function("rdc_require_tool_config"))
-    assert asked, "rdc_require_tool_config asks for no command, so there is nothing to compare"
+    assert set(PINNED_REOPEN_NEEDS) <= set(asked), (
+        f"rdc_require_tool_config asks for {asked}, and a pinned reopen needs "
+        f"{list(PINNED_REOPEN_NEEDS)}"
+    )
     assert "rdc_timeout_command" in _container_function("rdc_resolve_tool_ref")
     return [*asked, "timeout"]
-
-
-_ASKED_BEFORE_THE_RESOLVER = [
-    command for command in _commands_a_pinned_reopen_asks_for() if command != "timeout"
-]
 
 
 def _pinned_reopen_checks(
@@ -142,11 +147,15 @@ def _pinned_reopen_checks(
     )
 
 
-@pytest.mark.parametrize("missing", _ASKED_BEFORE_THE_RESOLVER)
+def test_a_pinned_reopen_asks_for_every_command_it_needs_before_the_resolver() -> None:
+    assert set(PINNED_REOPEN_NEEDS) <= set(_commands_a_pinned_reopen_asks_for())
+
+
+@pytest.mark.parametrize("missing", PINNED_REOPEN_NEEDS)
 def test_reopen_of_a_pinned_profile_is_refused_on_a_machine_without_the_command(
     tmp_path: Path, missing: str
 ) -> None:
-    present = [command for command in _ASKED_BEFORE_THE_RESOLVER if command != missing]
+    present = [command for command in PINNED_REOPEN_NEEDS if command != missing]
 
     done = _pinned_reopen_checks(tmp_path, present)
 
@@ -159,7 +168,7 @@ def test_the_table_of_requirements_says_what_a_reopen_of_a_pinned_profile_needs(
     window_row = _prerequisites_row(makefile, "up and reopen")
     pinned_row = _prerequisites_row(makefile, "a pinned tool_ref")
 
-    for command in _ASKED_BEFORE_THE_RESOLVER:
+    for command in PINNED_REOPEN_NEEDS:
         assert re.search(rf"\b{command}\b", window_row), (
             f"a reopen of a pinned profile asks for {command}, which the row does not say: "
             f"{window_row}"

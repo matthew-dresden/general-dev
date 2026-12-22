@@ -324,12 +324,15 @@ def test_a_resolver_that_a_signal_or_the_timeout_command_ended_is_refused_naming
 
 
 def test_a_resolver_that_refuses_keeps_the_status_it_gave(tmp_path: Path) -> None:
+    """`make` exits 2 for any recipe that fails, so the status of the script is the `Error N` that
+    it prints, and the resolver here answers with one that `make` itself never gives."""
+    chosen = 3
     build = Build(tmp_path, tool_ref=REF)
-    build.python.answer(TOOL_RESOLVE, returncode=2, stderr=REFUSAL)
+    build.python.answer(TOOL_RESOLVE, returncode=chosen, stderr=REFUSAL)
 
     done = build.make("build")
 
-    assert done.returncode == 2, "a status the resolver chose is passed on as it came"
+    assert f"Error {chosen}\n" in done.stderr, done.stderr[-800:]
     assert REFUSAL in done.stderr
     assert "ended with status" not in done.stderr
 
@@ -584,6 +587,13 @@ def test_a_failed_pinned_clone_names_origin_with_no_user_info(tmp_path: Path, fo
 
     assert done.returncode != 0
     assert f"Cloning {ORIGIN_URL} into the volume failed" in done.stderr, done.stderr
+    assert (
+        f"tool_ref '{REF}' is not on origin after all, or its commit is not reachable from a "
+        "branch or tag"
+    ) in done.stderr, "the second cause is the ref, which the resolver had found a moment ago"
+    assert f"branch '{REF}' is not on origin after all" not in done.stderr, (
+        "a pinned ref is not called a branch, which would send the person to push one"
+    )
     assert secret not in done.stdout + done.stderr
 
 
@@ -784,6 +794,21 @@ def test_reopen_of_a_pinned_profile_of_a_checkout_with_no_origin_is_refused(
         "the refusal says that a reopen reads origin too, and not only a build"
     )
     assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"
+    assert _reads(build) == [] and build.kit.code.calls() == []
+
+
+def test_reopen_of_a_pinned_profile_with_no_container_never_asks_the_resolver(
+    tmp_path: Path,
+) -> None:
+    """A person with no container is told so first. The resolver waits on origin, so asking it
+    before the container is looked for makes that person wait and then hears of origin."""
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode != 0
+    assert "No container for profile" in done.stderr, done.stderr[-800:]
+    assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not asked"
     assert _reads(build) == [] and build.kit.code.calls() == []
 
 

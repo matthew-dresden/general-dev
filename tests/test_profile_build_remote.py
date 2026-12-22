@@ -222,6 +222,10 @@ def test_a_failed_remote_clone_names_origin_with_no_user_info(
 
     assert build.done.returncode != 0
     assert f"Cloning {ORIGIN} into the volume failed" in build.done.stderr, build.done.stderr
+    assert f"branch '{build.branch}' is not on origin after all" in build.done.stderr, (
+        "a build that pins nothing clones the branch of this checkout, so that is the cause named"
+    )
+    assert "tool_ref" not in build.done.stderr
     assert secret not in build.done.stdout + build.done.stderr
 
 

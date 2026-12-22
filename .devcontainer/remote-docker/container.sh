@@ -1080,9 +1080,9 @@ SEED
 
 rdc_refuse_no_origin() {
   rd_fail "This checkout has no origin remote" \
-    "A build clones origin when the engine is remote, since the machine it runs on cannot read this" \
-    "checkout, and when the profile pins a tool_ref, which is read from origin, so there is nothing" \
-    "to clone." \
+    "A remote engine clones origin, since the machine it runs on cannot read this checkout. A profile" \
+    "that pins a tool_ref is read from origin on every engine, by a build and a reopen alike, so" \
+    "there is nothing to clone or to read." \
     "" \
     "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
 }

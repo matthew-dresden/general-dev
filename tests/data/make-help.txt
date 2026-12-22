@@ -128,7 +128,9 @@ TARGETS                   REQUIREMENTS
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
   a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
+                          and an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+                          a profile that pins a tool_ref also needs git and python3 here, as a build does
   lint                    uv                                      brew install uv
   test                    uv, zsh, jq, timeout   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
                           jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)   timeout (or gtimeout): brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)

@@ -61,14 +61,17 @@ import re
 from pathlib import Path
 
 import pytest
+from conftest import _makefile_text
 from devcontainer_config.repo import find_root
 from test_help_snapshot import (
     UNADVERTISED_FILE,
     _advertised_targets,
+    _defined_targets,
     _load_unadvertised_declarations,
     _normalize_make_help_output,
     _run_make_help,
 )
+from test_makefile_contract import _phony_targets
 from test_skill_lint import _parse_markdown_table, _strip_frontmatter
 
 SKILLS_RELATIVE = ".agents/skills"
@@ -95,7 +98,6 @@ EXPECTED_FLOWS: tuple[str, ...] = (
     "INSTANCE_ID link recovery",
     "credential expiry troubleshooting",
     "scanner-blocked-commit remedy",
-    "claude agent setup pointers",
 )
 
 # How a skill body references a flow by name. Backticks make the
@@ -413,6 +415,26 @@ def test_every_make_target_is_referenced_by_at_least_one_skill(
     """The mechanical guarantee: no real make target lacks a covering skill."""
     findings = check_target_coverage(skill_bodies, surface_targets)
     assert not findings, "\n".join(findings)
+
+
+# What release 2.0.0 removed (docs/adr/0006-remove-the-skills-targets.md): Claude Code gets the
+# roster from the released plugin, so no target wires, removes or lists anything, and the three
+# skills that drove those targets went with them.
+_REMOVED_MAKE_TARGETS = ("skills-install", "skills-remove", "skills-list")
+_REMOVED_SKILL_PREFIX = "gd-skills-"
+
+
+def test_the_removed_skills_targets_and_the_skills_that_drove_them_do_not_come_back(
+    roster_names: set[str],
+) -> None:
+    makefile_text = _makefile_text()
+    declared = _defined_targets(makefile_text) | _phony_targets(makefile_text)
+    targets_back = sorted(declared & set(_REMOVED_MAKE_TARGETS))
+    skills_back = sorted(name for name in roster_names if name.startswith(_REMOVED_SKILL_PREFIX))
+    assert (targets_back, skills_back) == ([], []), (
+        f"the Makefile defines {targets_back} and {SKILLS_RELATIVE} holds {skills_back}; "
+        "Claude Code gets the roster from the released plugin, so neither belongs here"
+    )
 
 
 def test_every_skill_declares_exactly_one_invocation_map_heading(

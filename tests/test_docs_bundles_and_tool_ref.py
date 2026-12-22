@@ -48,6 +48,7 @@ _ADR_DIRECTORY = "docs/adr"
 _ADR = f"{_ADR_DIRECTORY}/0004-bundles-and-tool-ref.md"
 _PROFILE_ADR = f"{_ADR_DIRECTORY}/0003-profiles.md"
 _REMOVAL_ADR = f"{_ADR_DIRECTORY}/0005-remove-opencode.md"
+_SKILLS_REMOVAL_ADR = f"{_ADR_DIRECTORY}/0006-remove-the-skills-targets.md"
 _SKILLS = ".agents/skills"
 _LOCAL = f"{_SKILLS}/gd-container-local/SKILL.md"
 _LIFECYCLE = f"{_SKILLS}/gd-container-lifecycle/SKILL.md"
@@ -236,20 +237,25 @@ def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> N
 
 
 def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_each_home() -> None:
-    """Three things break an upgrade that nobody was told of, and each is said where it is held."""
+    """Four things break an upgrade that nobody was told of, and each is said where it is held."""
     note = _section(_RUNBOOK, _UPGRADE)
     asks = [b for b in blocks(note.split("\n### ", 1)[0]) if b.startswith("- ")]
     record = f"adr/{Path(_REMOVAL_ADR).name}"
+    skills_record = f"adr/{Path(_SKILLS_REMOVAL_ADR).name}"
 
-    assert len(asks) == 3, f"the note opens with {len(asks)} things it asks, not three"
-    removed_section, old_link, fewer_tools = asks
+    assert len(asks) == 4, f"the note opens with {len(asks)} things it asks, not four"
+    removed_section, old_link, claude_link, fewer_tools = asks
     assert f"({record}#consequences)" in removed_section
     assert "pin of gd-kit" in removed_section, "the pin moves in the same change as the edit"
     assert f"({record}#decision)" in old_link
     assert "by hand" in old_link
+    assert "`~/.claude/skills/general-dev-skills`" in claude_link
+    assert "by hand" in claude_link
+    assert f"({skills_record}#consequences)" in claude_link
     assert "(profiles.md#bundles)" in fewer_tools
     anchors = _anchors(_REMOVAL_ADR)
     assert {"consequences", "decision"} <= anchors, "the record has no heading to link to"
+    assert "consequences" in _anchors(_SKILLS_REMOVAL_ADR), "the record has no heading to link to"
     restated = [
         command
         for commands in kit.BUNDLE_COMMANDS.values()
@@ -277,6 +283,7 @@ _SENTENCES_THAT_NAME_THE_RELEASE = [
     (_ADR, "(1.0.0 and 1.0.1), records no bundles"),
     (_REMOVAL_ADR, "every container held two coding agents"),
     (_REMOVAL_ADR, "This is a breaking change, released as"),
+    (_SKILLS_REMOVAL_ADR, "This is a breaking change, released as"),
     (_LIFECYCLE, "records no bundles and prints"),
     (f"{_SKILLS}/gd-profile-apply/SKILL.md", "which is one built before bundles were recorded"),
     (f"{_SKILLS}/gd-profile-create/SKILL.md", "which is one of any release"),
@@ -578,6 +585,10 @@ _ONE_HOME = {
         "the credential the seed writes for the clone is an https one",
         {_CONTAINER_PAGE},
     ),
+    "that the engine VM's Ubuntu is not the container's": (
+        "is independent of the container base image",
+        {_CONTAINER_PAGE},
+    ),
 }
 
 
@@ -591,6 +602,25 @@ def test_each_fact_the_bundle_and_pinned_build_documents_share_is_stated_in_one_
 
     assert holders == homes, (
         f"{fact!r} is stated in {sorted(holders)}, and its home is {sorted(homes)}"
+    )
+
+
+_ENGINE_REQUIREMENTS = ("ec2-requirements.md", "azure-requirements.md", "gcp-requirements.md")
+
+
+def test_the_versions_section_ends_by_saying_the_engine_vms_ubuntu_is_not_the_containers() -> None:
+    """The one sentence names no release, because the requirements pages hold the number."""
+    own_text = _section(_CONTAINER_PAGE, "## Versions").split("\n### ", 1)[0]
+    sentence = _sentence_that_holds(_CONTAINER_PAGE, "is independent of the container base image")
+    visible = re.sub(r"\]\([^)]*\)", "]", sentence)
+
+    assert sentence in blocks(own_text)[-1], "it is not the last item of the section"
+    for page in _ENGINE_REQUIREMENTS:
+        assert f"({page})" in sentence, f"the sentence does not link {page}"
+        assert (_ROOT / "docs" / page).is_file(), f"docs/{page} does not exist"
+    assert "newer Ubuntu runs on an older host" in sentence
+    assert re.search(r"\b\d+(?:\.\d+)*\b", visible) is None, (
+        f"the sentence names a number: {visible}"
     )
 
 

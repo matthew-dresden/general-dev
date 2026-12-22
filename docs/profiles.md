@@ -274,7 +274,7 @@ the four bundles that release `devcontainer--v1.0.0` installed in every
 container. That release and 1.0.1 installed more in every container: `gcloud`,
 and the Python tools `flake8`, `black`, `yapf`, `mypy`, `pydocstyle`,
 `pycodestyle`, `bandit`, `pipenv`, `virtualenv`, `pytest` and `pylint`, besides
-`aws-sso-util`. `gcloud` is the `gcp` bundle's now. The `python` bundle holds
+`aws-sso-util`. `gcloud` is in the `gcp` bundle. The `python` bundle holds
 `mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv` and adds `ruff`, which
 replaces `black`, `flake8`, `yapf`, `pydocstyle`, `pycodestyle` and `pylint`, so
 no bundle holds those six. A profile that leaves `bundles` out installs no
@@ -284,8 +284,6 @@ bundle. `gcp`, `google-workspace`, `node` and `python` are
 installed only when the profile lists them, so a profile that leaves `bundles`
 out has no `gcloud`, none of the tools of the `python` bundle, no TypeScript and
 no ESLint until it lists `gcp`, `python` and `node`. The versions are the latest
-as well: releases 1.0.0 and 1.0.1 built on Ubuntu 24.04 with Python 3.14 and
-Node 25, and a build now takes the latest Ubuntu LTS, Python and Node LTS
 ([Versions](devcontainer.md#versions)). `"bundles": []` is the core only. A list
 gets exactly the bundles it names on top of the core, kept in alphabetical order
 whatever order the file gives, so listing `terraform` before `aws` is the same
@@ -379,8 +377,8 @@ field it depends on does not hide a problem in this one.
     release 1.0.0 installed, so a profile on it lists exactly those four or
     leaves `bundles` out, and any other selection is refused with a message that
     names the four. That layout installs more than the four, whatever is
-    selected: releases 1.0.0 and 1.0.1 put gcloud, `mypy`, `pytest`, `bandit`,
-    `pipenv` and `virtualenv` in every container. A build records the layout as
+    selected: `gcloud` and the Python tools that [the default leaves
+    out](#bundles) are in every container of it. A build records the layout as
     `DEVCONTAINER_LAYOUT=legacy`, so that [the verification](#verifying) does
     not fail the container for them. The absent folder is the only sign of that
     layout, so a build also refuses such a config whose `devcontainer.json`
@@ -521,13 +519,13 @@ container refused to provision unless both variables were set. [ADR
 
 ## Desired state and difference
 
-`desired_state(profile)` reduces a profile to a `State` of names: the secret
-names, the exported AWS profile names, the accounts `gh` and git are signed in
-as, the account each scope commits as, the Claude provider, the bundles, the
-ref the container is built with and the paths of the
-files a push manages. A `State` holds no secret, no email address and no URL,
-and a report built from one prints names only: the ref is compared, and a line
-says `tool ref` and never the ref.
+`desired_state(profile)` reduces a profile to a `State` of names, with one flag
+that only a container sets: the secret names, the exported AWS profile names,
+the accounts `gh` and git are signed in as, the account each scope commits as,
+the Claude provider, the bundles, the ref the container is built with and the
+paths of the files a push manages. A `State` holds no secret, no email address
+and no URL, and a report built from one prints names only: the ref is compared,
+and a line says `tool ref` and never the ref.
 
 - `gh_accounts` is every account when `github.gh` is true and none otherwise.
 - `git_accounts` is the default account and every account an organization routes
@@ -547,6 +545,11 @@ says `tool ref` and never the ref.
   one `.config/git/identity-<account>` for each routed account,
   `.config/gh/hosts.yml` when `github.gh` is true and `.aws/config` when
   `aws.profiles` is not empty.
+- `legacy_layout` is a boolean and no name: true for a container whose
+  environment records `DEVCONTAINER_LAYOUT=legacy`, an image built from a config
+  from before bundles ([the rule](#cross-field-rules)). A profile cannot be of
+  that layout, so the desired state holds false and `diff` does not compare it.
+  The probe under [Verifying](#verifying) reads it.
 
 `diff(desired, actual)` compares two states, the second collected from a
 container by the caller, and returns the `Entry` values a push would add, change
@@ -743,8 +746,8 @@ For the last, `profile-diff` prints one line and says a rebuild records the
 bundles: `~ bundles (not recorded) (needs a rebuild: make rebuild
 PROFILE=<name>, which records it)`. `verify-container` fails it the same way
 until the container is rebuilt once. What such a container holds is found by the
-probe under Verifying, which does not read the record. [What the rebuild
-removes, and what to run first](environment-setup.md#a-container-built-before-bundles-were-recorded)
+probe under Verifying, which reads neither the bundles nor the ref record. [What
+the rebuild removes, and what to run first](environment-setup.md#a-container-built-before-bundles-were-recorded)
 is in the runbook.
 
 ### Verifying
@@ -773,9 +776,11 @@ what it holds: `FAIL bundles (not recorded): the container was built before
 bundles were recorded, and only a rebuild records them`. It fails until the
 container is rebuilt once.
 
-The probe is separate from the record, so it answers for a container whatever
-the record says. There is one check for each bundle, in the canonical order. It
-runs the commands of the bundle (`BUNDLE_COMMANDS` in `gd_kit.profile.bundles`)
+The probe is separate from the records of the bundles and the ref, so it
+answers for a container whatever they say. It reads one other variable, the
+layout record below. There is one check for each bundle, in the canonical
+order. It runs the commands of the bundle (`BUNDLE_COMMANDS` in
+`gd_kit.profile.bundles`)
 through the container user's login shell, the shell of the user's `passwd`
 entry started as a login, because the node feature sets the path of the global
 npm tools for a login and a plain `docker exec` does not have it. It asks for
@@ -818,7 +823,8 @@ check says where its proof ends:
   each account and that the default is the active one. It does not prove that
   a token is valid or that `gh auth status` succeeds.
 - The bundle probe proves that the container user's login shell finds each
-  command of a selected bundle and none of a bundle the profile leaves out. It
+  command of a selected bundle and none of a bundle the profile leaves out,
+  except the commands that the layout from before bundles always holds. It
   does not prove that a command runs, that it is the version the bundle pins, or
   that a shell opened another way, such as a plain `docker exec`, has the same
   path.

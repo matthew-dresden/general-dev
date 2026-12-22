@@ -786,7 +786,7 @@ What the removal of a key changes:
   was settled against VS Code. `chat.tools.terminal.terminalProfile.linux` is
   an object with a string `path`, or null: VS Code refuses a string, so the
   agent terminal used the default profile, which is `tmux` here, and not the
-  `zsh` the value named, and the value is `{"path": "zsh"}` now.
+  `zsh` the value named, and the value is `{"path": "zsh"}`.
   `chat.notifyWindowOnConfirmation` and `chat.notifyWindowOnResponseReceived`
   are one of `off`, `windowNotFocused` and `always`: VS Code migrates a `true`
   to `windowNotFocused`, which is also the default, and the files say that.

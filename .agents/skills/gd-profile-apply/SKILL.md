@@ -61,14 +61,15 @@ the push step.
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Read-only. Checks each item inside the container and names each
     failure, never a value. It also probes the commands of every bundle in the
-    container user's login shell, and a bundle or the ref that only a rebuild
-    applies is a failure that says so. After the count of failures it names, for
-    each group of items, the command that fixes them, with the profile: `make
-    push-creds PROFILE=<name>` for what a push writes and `make rebuild
-    PROFILE=<name>` for a bundle, the ref and a bundle's commands, followed by
-    this check again. A `PASS` proves files, modes, text
-    and git's answers, not that a shell exports a secret or that an AWS session
-    is unexpired (`docs/profiles.md`, Verifying).
+    container user's login shell, except the commands that a container built
+    from a config from before bundles always holds, and a bundle or the ref that
+    only a rebuild applies is a failure that says so. After the count of
+    failures it names, for each group of items, the command that fixes them,
+    with the profile: `make push-creds PROFILE=<name>` for what a push writes and
+    `make rebuild PROFILE=<name>` for a bundle, the ref and a bundle's commands,
+    followed by this check again. A `PASS` proves files, modes, text and git's
+    answers, not that a shell exports a secret or that an AWS session is
+    unexpired (`docs/profiles.md`, Verifying).
 - Rebuild
   - What this skill runs: `make rebuild PROFILE=<name>`
   - Notes: Only when a runtime change needs it, such as a bundle or the ref. It

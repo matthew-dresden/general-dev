@@ -440,14 +440,18 @@ def test_the_profile_reference_says_what_the_default_does_not_carry_over() -> No
 
     assert kit.BUNDLE_COMMANDS["gcp"] == ("gcloud",), "the carried tool is the one the bundle holds"
     assert "That release and 1.0.1 installed more in every container: `gcloud`" in flat
-    assert "`gcloud` is the `gcp` bundle's now" in flat
+    assert "`gcloud` is in the `gcp` bundle." in flat
     for tool in installed:
         assert f"`{tool}`" in flat, f"the reference does not name {tool}, which release 1.0.0 held"
     assert "ruff" in bundled and "adds `ruff`, which replaces" in flat
     after = flat.split("which replaces", 1)[1].split(". ", 1)[0]
     assert all(f"`{tool}`" in after for tool in replaced), f"{replaced} are in no bundle now"
     assert not any(f"`{tool}`" in after for tool in carried), f"{carried} are in a bundle"
-    assert f"Python {python['version']}" in flat and f"Node {node['version']}" in flat
+    assert f"Python {python['version']}" not in flat, (
+        "the reference page leaves history to the note"
+    )
+    upgrade = collapse(_section(_RUNBOOK, _UPGRADE))
+    assert f"Python {python['version']}" in upgrade and f"Node {node['version']}" in upgrade
 
 
 # ---------------------------------------------------------------------------
@@ -718,7 +722,7 @@ _ONE_HOME = {
     ),
     "what release 1.0.x built on": (
         "built on Ubuntu 24.04 with Python 3.14 and Node 25",
-        {_PROFILES},
+        {_RUNBOOK},
     ),
     "what a plain devcontainer up installs": (
         "`devcontainer up` with no override installs neither",

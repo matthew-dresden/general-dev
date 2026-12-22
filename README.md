@@ -100,6 +100,8 @@ make reopen PROFILE=<name>
   ([The first profile](docs/profiles.md#the-first-profile)).
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
+- Coming from a release before 2.0.0: [Upgrading from a release before
+  2.0.0](docs/environment-setup.md#upgrading-from-a-release-before-200).
 - Containers built before bundles were recorded, by any release before 2.0.0,
   need one rebuild: [A container built before bundles were
   recorded](docs/environment-setup.md#a-container-built-before-bundles-were-recorded).

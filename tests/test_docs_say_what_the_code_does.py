@@ -108,6 +108,14 @@ OWNERSHIP_WHY = "docs/devcontainer.md lists what the ownership tests fail, and s
 FORMATTER_WHY = (
     "a profile with no `python` bundle has no Ruff, so Ruff formats only where that bundle is"
 )
+CLAUDE_LINK_WHY = (
+    "only release 0.1.0 made the link in the skill folder of Claude Code, and the releases from "
+    "0.2.0 on print that Claude Code installs the roster from the plugin"
+)
+PROBE_WHY = (
+    "the probe reads DEVCONTAINER_LAYOUT, so it is separate from the records of bundles and ref"
+)
+HISTORY_WHY = "a reference page says what is, and a release's past or a `now` is history"
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -386,6 +394,23 @@ STALE: list[tuple[str, str, str]] = [
     ),
     ("docs/devcontainer.md", "Ruff formats instead", FORMATTER_WHY),
     ("docs/devcontainer.md", "in the same way, because Ruff formats.", FORMATTER_WHY),
+    (
+        "docs/adr/0006-remove-the-skills-targets.md",
+        "Releases 1.0.0 and 1.0.1 made a link",
+        CLAUDE_LINK_WHY,
+    ),
+    (
+        "docs/environment-setup.md",
+        "which the releases before 2.0.0 made for Claude Code",
+        CLAUDE_LINK_WHY,
+    ),
+    ("docs/profiles.md", "The probe is separate from the record, so it answers", PROBE_WHY),
+    ("docs/profiles.md", "which does not read the record", PROBE_WHY),
+    ("docs/profiles.md", "gcp` bundle's now", HISTORY_WHY),
+    ("docs/profiles.md", "a build now takes", HISTORY_WHY),
+    ("docs/profiles.md", "releases 1.0.0 and 1.0.1 built on", HISTORY_WHY),
+    ("docs/profiles.md", "releases 1.0.0 and 1.0.1 put gcloud", HISTORY_WHY),
+    ("docs/devcontainer.md", '`{"path": "zsh"}` now', HISTORY_WHY),
 ]
 
 
@@ -430,6 +455,11 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
         "What `FORCE=1` skips",
         (".devcontainer/remote-docker/README.md",),
     ),
+    (
+        "docs/environment-setup.md",
+        "Upgrading from a release before 2.0.0",
+        ("README.md",),
+    ),
 ]
 
 
@@ -468,6 +498,7 @@ NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.
 LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
 FORCE_GUARD = r"`FORCE=1` skips the guard"
+LAYOUT_EXCEPTION = r"except the commands that a container built from a config from before bundles"
 
 # (file, a regex that finds the sentence in the file read with its line breaks collapsed)
 SAYS: list[tuple[str, str]] = [
@@ -538,6 +569,20 @@ SAYS: list[tuple[str, str]] = [
         "docs/devcontainer.md",
         r"`chat\.allowAnonymousAccess` is registered with the window scope and `included: false`",
     ),
+    (
+        "docs/adr/0006-remove-the-skills-targets.md",
+        r"Release 0\.1\.0 made a link in the skill folder of Claude Code when its `skills-install` "
+        r"ran",
+    ),
+    ("docs/environment-setup.md", r"Release 0\.1\.0 made it for Claude Code"),
+    ("docs/profiles.md", r"The probe is separate from the records of the bundles and the ref"),
+    (
+        "docs/profiles.md",
+        r"The bundle probe proves[^.]*leaves out, except[^.]*layout from before bundles",
+    ),
+    ("docs/profiles.md", r"`legacy_layout` is a boolean and no name"),
+    (".agents/skills/gd-profile-apply/SKILL.md", LAYOUT_EXCEPTION),
+    (".agents/skills/gd-profile-doctor/SKILL.md", LAYOUT_EXCEPTION),
 ]
 
 

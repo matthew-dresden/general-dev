@@ -692,13 +692,15 @@ change. An upgrade asks four things of you before anything is rebuilt.
 - Delete by hand the link that an earlier release made for the second agent. No
   target removes it now, and [ADR 0005](adr/0005-remove-opencode.md#decision)
   names it.
-- Delete by hand the link `~/.claude/skills/general-dev-skills`, which the
-  releases before 2.0.0 made for Claude Code when their `skills-install` target
-  ran at its default scope. No target removes it now, and
+- Delete by hand the link `~/.claude/skills/general-dev-skills`, if it is there.
+  Release 0.1.0 made it for Claude Code when its `skills-install` target ran at
+  its default scope, and no later release made it. No target removes it now, and
   [ADR 0006](adr/0006-remove-the-skills-targets.md#consequences) says why.
 - A profile that leaves `bundles` out gets less than a container of those
   releases held, and [`bundles`](profiles.md#bundles) says what is gone and which
-  bundle brings each part back.
+  bundle brings each part back. Those releases built on Ubuntu 24.04 with
+  Python 3.14 and Node 25, and a build takes the latest Ubuntu LTS, Python and
+  Node LTS ([Versions](devcontainer.md#versions)).
 
 A container built by either release records no bundles, which the first item
 below says how to end, and a push of release 1.0.0 revoked a token, which the

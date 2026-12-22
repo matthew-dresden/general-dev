@@ -36,6 +36,7 @@ from gd_kit.profile import bundles as kit
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
 from markdown_blocks import blocks, collapse
 from profile_support import changed, fixture_document, problems_of
+from test_build_tools import _commands_a_pinned_reopen_asks_for
 
 _ROOT = find_root(Path(__file__).resolve().parent)
 
@@ -214,12 +215,33 @@ def test_the_verification_step_names_the_probe_and_where_a_failure_is_sent() -> 
 
 
 @pytest.mark.parametrize("relative", [_README, _RUNBOOK, "docs/environment-files.md"])
-def test_each_list_of_prerequisites_names_the_timeout_a_pinned_build_needs(relative: str) -> None:
+def test_each_list_of_prerequisites_names_the_timeout_a_pinned_build_or_reopen_needs(
+    relative: str,
+) -> None:
     flat = _flat(relative)
 
     assert "`timeout`" in flat and "`gtimeout`" in flat
     assert "`brew install coreutils`" in flat
     assert "devcontainer.md#a-pinned-tool_ref)" in flat, "it does not link what a pinned build is"
+    assert "a build or a reopen of a profile that sets `tool_ref`" in flat.lower(), (
+        "a reopen of a pinned profile resolves the ref as a build does, so it needs `timeout` too"
+    )
+    assert "a build of a profile that sets `tool_ref`" not in flat.lower(), (
+        "the list still says that only a build needs it"
+    )
+
+
+def test_the_container_page_says_what_a_pinned_reopen_needs_as_the_code_asks_for_it() -> None:
+    """The commands come from `rdc_require_tool_config`, which `rdc_reopen` calls, so the sentence
+    cannot part from the code: git and python3 are asked for by name, and the resolver it runs is
+    bounded by `timeout` or `gtimeout`."""
+    entry = _item_starting(_CONTAINER_PAGE, "- The `reopen` target", "### A pinned `tool_ref`")
+    flat = collapse(entry)
+
+    for command in _commands_a_pinned_reopen_asks_for():
+        assert command in flat, f"a pinned reopen asks for {command}, which the page does not say"
+    assert "`gtimeout`" in flat
+    assert "needs origin to answer" in flat
 
 
 def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> None:
@@ -583,6 +605,10 @@ _ONE_HOME = {
     ),
     "what a pinned build asks of this machine": (
         "the credential the seed writes for the clone is an https one",
+        {_CONTAINER_PAGE},
+    ),
+    "what a reopen of a pinned profile needs": (
+        "The call needs origin to answer, and git, python3 and",
         {_CONTAINER_PAGE},
     ),
     "that the engine VM's Ubuntu is not the container's": (

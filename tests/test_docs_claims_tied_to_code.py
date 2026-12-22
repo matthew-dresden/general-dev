@@ -38,7 +38,7 @@ from devcontainer_config.repo import find_root
 from gd_kit.profile import fields
 from gd_kit.profile.render_git import GITHUB_HOST
 from gd_kit.profile.secret_entry import GITHUB_TOKEN_NAMES, RESERVED_SECRET_NAMES
-from markdown_blocks import collapse
+from markdown_blocks import blocks, collapse
 from test_allow_unsaved_targets import ACCEPT_AN_UNSAVED_PROFILE
 
 _ROOT = find_root(Path(__file__).resolve().parent)
@@ -177,6 +177,26 @@ def test_the_documents_say_which_targets_need_jq_as_make_help_does(
     relative: str, pattern: str
 ) -> None:
     assert re.search(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
+
+
+def test_the_container_page_says_what_pre_push_runs_as_the_help_row_of_the_target_does() -> None:
+    """The help row of `hooks-run-push` is the source: lint, the pushed-range secrets scan, then
+    the test and coverage steps CI runs. The page names the same steps in the same order."""
+    row = next(line for line in _text(_HELP_SNAPSHOT).splitlines() if "make hooks-run-push" in line)
+    for step in ("lint", "pushed-range secrets scan", "test and coverage"):
+        assert step in row, f"the help row of hooks-run-push no longer names {step!r}: {row}"
+    (bullet,) = [
+        block
+        for block in blocks(_text(_DEVCONTAINER))
+        if block.startswith("- **pre-push** execs `make hooks-run-push`")
+    ]
+    anchors = ("`lint`", "every commit in the pushed range", "`make test`", "`make coverage`")
+
+    positions = [bullet.find(anchor) for anchor in anchors]
+
+    assert -1 not in positions, f"the bullet does not name every step of the target: {bullet}"
+    assert positions == sorted(positions), f"the bullet names the steps out of order: {bullet}"
+    assert "CI runs" in bullet, "it does not say whose set of steps the last two are"
 
 
 def test_the_build_prerequisites_the_documents_list_are_the_ones_make_help_lists() -> None:

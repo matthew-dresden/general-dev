@@ -232,10 +232,9 @@ workspace folder with it:
   - macOS: `brew install jq`
   - Linux / WSL: `sudo apt-get install jq`
 
-A build or a reopen of a profile that sets `tool_ref` also needs the coreutils
-`timeout`, which bounds the call that resolves the ref ([A pinned
-`tool_ref`](devcontainer.md#a-pinned-tool_ref)), and so do `make test` and
-`make coverage`:
+A profile that sets `tool_ref` also needs the coreutils `timeout` ([A pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says which runs and why), and so
+do `make test` and `make coverage`:
 
 - coreutils, for `timeout`
   - macOS: `brew install coreutils`, which installs it as `gtimeout`; either

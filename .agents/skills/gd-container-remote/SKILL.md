@@ -83,8 +83,10 @@ engine the profile names, and refused otherwise.
     origin and ends by pushing what the profile declares. A profile that sets
     `tool_ref` is built from that ref of origin on every engine, not from this
     checkout, and `DEV=1` lets the ref be a branch, a commit or a tag that is not
-    a release instead of a release tag. What such a build asks of this machine
-    is in `docs/devcontainer.md`, A pinned `tool_ref`.
+    a release instead of a release tag. A profile built with `DEV=1` needs
+    `DEV=1` on every later `up` and `reopen`. What such a build, and a reopen of
+    the profile, ask of this machine is in `docs/devcontainer.md`, A pinned
+    `tool_ref`.
 
 ## Checks
 
@@ -113,8 +115,8 @@ engine the profile names, and refused otherwise.
     process
   - Failure message: `The URL of origin holds a password, so nothing is made`
   - Remedy: State the refusal's own text and the `git remote set-url origin` it
-    names, wait for the operator, then re-run `make build PROFILE=<name>`; the
-    rule is in `docs/devcontainer.md`, A pinned `tool_ref`.
+    names, wait for the operator, then re-run the command that ran, which the
+    refusal names; the rule is in `docs/devcontainer.md`, A pinned `tool_ref`.
 - the profile's tool_ref resolves on origin, for a profile that sets one
   - Prevents: a build from a ref that origin does not have, or from one that
     moves
@@ -127,7 +129,7 @@ engine the profile names, and refused otherwise.
     `the tool cache folder <path> is owned by another user`, or `Neither timeout
     nor gtimeout is installed`
   - Remedy: State the refusal's own text and the command it names, wait for the
-    operator, then re-run `make build PROFILE=<name>`; never set `DEV=1` on the
+    operator, then re-run the command that ran; never set `DEV=1` on the
     operator's behalf, because it lets a branch or a commit be built, and for a
     missing timer name the install it prints, `brew install coreutils` on macOS.
     An origin that is not an https URL, an http one included, is pointed at the

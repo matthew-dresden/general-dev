@@ -575,11 +575,12 @@ rdc_timeout_command() {
 }
 
 # Asks the resolver for the profile's tool_ref ($1 is origin), once per run: the commit the ref names,
-# its kind, and the folder that holds the `.devcontainer` to build from. Only a build of a profile
-# that pins a tool_ref calls it. The resolver reads origin on its standard input (never as an
-# argument), and it neither times out nor stops git from prompting, so both are set here: the timeout
-# is TOOL_RESOLVE_TIMEOUT and git may not prompt. A refusal is the resolver's own message on stderr
-# and exit 1, passed on as it is.
+# its kind, and the folder that holds the `.devcontainer` to build from. A build, a rebuild, an up and
+# a reopen of a profile that pins a tool_ref call it, and each refusal names the command that ran
+# (RDC_COMMAND). The resolver reads origin on its standard input (never as an argument), and it
+# neither times out nor stops git from prompting, so both are set here: the timeout is
+# TOOL_RESOLVE_TIMEOUT and git may not prompt. A refusal is the resolver's own message on stderr and
+# exit 1, passed on as it is.
 rdc_resolve_tool_ref() {
   local origin="$1" timer dev=() answer status=0 key value
   [ -z "$RDC_TOOL_CONFIG_ROOT" ] || return 0
@@ -591,7 +592,7 @@ rdc_resolve_tool_ref() {
       "no unit and no leading zero, such as 120. A 0 is no limit at all to the timeout command, so it" \
       "is refused too, as are 10s and 1.5." \
       "" \
-      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make build)${RD_RESET}"
+      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
   timer="$(rdc_timeout_command)" || exit $?
   [ "${DEV:-}" != "1" ] || dev=(--dev)
   rd_log "resolving tool_ref '${TOOL_REF}' of profile '${PROFILE}' on origin"
@@ -602,7 +603,7 @@ rdc_resolve_tool_ref() {
     rd_fail "Resolving tool_ref '${TOOL_REF}' did not finish within ${TOOL_RESOLVE_TIMEOUT}s" \
       "Nothing was made. The origin did not answer in time, or the cache is on a slow disk." \
       "" \
-      "Allow it longer: ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make build)${RD_RESET}"
+      "Allow it longer: ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
   fi
   # Above 124 is not the resolver speaking: its own refusals are 1 and 2. 125 to 127 are the timeout
   # command's (it failed, or could not run the resolver), and above 128 is 128 plus the number of the
@@ -613,7 +614,7 @@ rdc_resolve_tool_ref() {
       "a signal ended it. A status above 128 is 128 plus the number of the signal that ended it," \
       "such as 137 for a kill and 143 for a termination." \
       "" \
-      "Nothing was made. Run it again:  ${RD_BOLD}$(rdc_make build)${RD_RESET}"
+      "Nothing was made. Run it again:  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
   fi
   [ "$status" -eq 0 ] || exit "$status"
   while IFS='=' read -r key value; do

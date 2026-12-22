@@ -281,17 +281,13 @@ def test_the_readme_says_up_and_reopen_need_git_and_python3_for_a_pinned_profile
 def test_the_local_skill_does_not_call_a_pinned_reopen_usable_and_says_what_it_needs() -> None:
     flat = _flat(_LOCAL)
     entry = collapse(
-        _item_starting(
-            _LOCAL,
-            "- A container exists, is running, and answers the stage 2 probe",
-            "- A container exists, is running, but does not answer",
-        )
+        _item_starting(_LOCAL, "- A container exists, is running, and answers the stage 2 probe")
     )
 
     assert "already usable" not in flat
     assert "git, python3, `timeout` and an origin that answers" in entry
     assert "It refuses a password in the URL of origin" in entry
-    assert "names `make reopen`" in entry
+    assert "names `make reopen PROFILE=<name>`" in entry
     assert _PINNED_BUILD_HOME in entry, "it does not say where what a pinned run asks is"
     assert "the remedy names the command that ran" in flat
 

@@ -134,11 +134,10 @@ name and `make keybindings` all assume it.
   - Verify: `jq --version`
 - coreutils, for `timeout`
   - Install: `brew install coreutils`, which on macOS installs it as `gtimeout`
-  - Needed by: a build or a reopen of a profile that sets `tool_ref`, which
-    bounds the call that resolves the ref ([A pinned
-    `tool_ref`](devcontainer.md#a-pinned-tool_ref)), and `make test` and
-    `make coverage`, which run the tests of that build. Either name satisfies
-    them.
+  - Needed by: a profile that sets `tool_ref` ([A pinned
+    `tool_ref`](devcontainer.md#a-pinned-tool_ref) says which runs and why), and
+    `make test` and `make coverage`, which run the tests of that build. Either
+    name satisfies them.
   - Verify: `timeout --version` or `gtimeout --version`
 
 Two of those need one more step beyond installation:

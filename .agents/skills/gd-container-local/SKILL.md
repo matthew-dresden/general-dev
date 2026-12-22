@@ -166,8 +166,9 @@ combination of container present or absent and running or stopped:
     asks more of this machine, the local engine included, and resolves the ref
     once before it makes anything (`docs/devcontainer.md`, A pinned `tool_ref`).
     A refusal there is the target's own: this skill states its text and the
-    command it names, waits, and never sets `DEV=1`. The target ends by pushing
-    what the profile declares.
+    command it names, waits, and never sets `DEV=1`. A profile built with
+    `DEV=1` needs `DEV=1` on every later `up` and `reopen`, so the operator adds
+    it to those too. The target ends by pushing what the profile declares.
 - A container exists and is not running
   - Target: `make start PROFILE=<name>`
   - Reason: Resumes the same container against the same image with no re-clone
@@ -175,8 +176,14 @@ combination of container present or absent and running or stopped:
     "Start or stop the container. The checkout survives either way."
 - A container exists, is running, and answers the stage 2 probe
   - Target: `make reopen PROFILE=<name>`
-  - Reason: The container is already usable; only the editor needs to attach to
-    it, which `reopen` does by the container's name and engine on every engine.
+  - Reason: Nothing is left to build or start; the editor attaches to the
+    container, which `reopen` does by the container's name and engine on every
+    engine. For a profile that sets `tool_ref` it first resolves the ref against
+    origin, so it asks of this machine what a pinned build asks
+    (`docs/devcontainer.md`, A pinned `tool_ref`): git, python3, `timeout` and
+    an origin that answers. It refuses a password in the URL of origin, and
+    every refusal comes before a window opens and names
+    `make reopen PROFILE=<name>`.
 - A container exists, is running, but does not answer the stage 2 probe
   - Target: `make restart PROFILE=<name>`
   - Reason: The docker-reported state and the container's own responsiveness
@@ -246,12 +253,13 @@ the two disagree, and it never reruns the target on its own to try again.
   matches nothing (`## Diagnosis`, stage 2 step 2): its own failure already states
   every candidate and the exact `PROFILE=<name>` invocation to retry with,
   printed unchanged, and this skill waits for the operator to supply it and
-  re-invoke rather than guessing. Third, a build or a profile folder the selection
-  refuses (uncommitted `.devcontainer`, a profile with changes that are not
-  pushed, an origin whose URL holds a password, or, for a profile that sets
-  `tool_ref`, a ref origin does not have, an origin that is not https, a missing
-  credential or a missing `timeout`) is stated with its remedy and waited on;
-  this skill never sets `FORCE` or `DEV=1`.
+  re-invoke rather than guessing. Third, a build, an `up` or a reopen, or a
+  profile folder, that the selection refuses (uncommitted `.devcontainer`, a
+  profile with changes that are not pushed, an origin whose URL holds a
+  password, or, for a profile that sets `tool_ref`, a ref origin does not have,
+  an origin that is not https, a missing credential or a missing `timeout`) is
+  stated with its remedy and waited on, and the remedy names the command that
+  ran, which the operator runs again; this skill never sets `FORCE` or `DEV=1`.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and

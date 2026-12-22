@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -408,7 +409,10 @@ def test_a_resolver_that_a_signal_ended_names_the_command_that_ran(
 
     assert done.returncode != 0
     assert "ended with status 143" in done.stderr, done.stderr
-    assert f"Run it again:  make {command} PROFILE={PROFILE}" in done.stderr
+    # The command is in bold, so the escape that starts the bold is between the colon and `make`.
+    assert re.search(rf"Run it again:\s+\S*make {command} PROFILE={PROFILE}\b", done.stderr), (
+        done.stderr
+    )
     _the_remedy_names_only(command, done)
 
 

@@ -1481,14 +1481,18 @@ machine. The decision record says why those keys are not refused.
   intact.
 - `TOOL_RESOLVE_TIMEOUT`, in seconds, is set in
   `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
-  not finished by then ends the build and the message names the setting. The
+  not finished by then ends the run and the message names the setting. The
   value is a whole number of seconds of 1 or more, written as digits with no
   unit and no leading zero, and any other value (`0`, `010`, `10s`, `1.5`) is
   refused before the resolver runs. The bound is `timeout`, or `gtimeout` where
-  coreutils installs that name, and a machine with neither is refused with the
-  install command. A resolver that ends with a status above 124, which is the
-  `timeout` command failing or a signal ending it, is refused with that status
-  named and not passed on bare. Git is told not to prompt, so a credential that
+  coreutils installs that name (`brew install coreutils` on macOS), and a
+  machine with neither is refused with the install command. A build, a
+  rebuild, an `up` and a reopen of a profile that sets `tool_ref` all make the
+  call, so all four need it. A resolver that ends with a status above 124,
+  which is the `timeout` command failing or a signal ending it, is refused with
+  that status named and not passed on bare. Each of those refusals names the
+  command that ran, so a run of `up` is told `make up PROFILE=<name>` and never
+  `make build PROFILE=<name>`. Git is told not to prompt, so a credential that
   origin asks for and this machine does not give is a refusal and not a wait.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind
@@ -1539,7 +1543,10 @@ machine. The decision record says why those keys are not refused.
   profile, is refused either way, and so is an origin that holds no tag of that
   name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged
   without it. An inherited `DEV=1` widens the gate for every build of that
-  shell, so unset it unless you mean it.
+  shell, so unset it unless you mean it. The refusal of a branch, a commit or a
+  tag that is not a release says to run the same command with `DEV=1`, and a
+  profile that was built with `DEV=1` needs `DEV=1` on every later `up` and
+  `reopen`, since each resolves the ref again.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
   image is built from the files of the ref.

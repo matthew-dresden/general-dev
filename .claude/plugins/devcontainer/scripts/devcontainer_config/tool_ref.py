@@ -137,9 +137,10 @@ _EXPORT_RULE = (
     "folder that is built."
 )
 
-# What a message tells a person to run to build from a ref that is not a release tag.
+# What a message tells a person to run to use a ref that is not a release tag. The resolver does
+# not know which command asked it (a build, a rebuild, an up or a reopen), so it names the flag.
 _DEV_FLAG = "DEV=1"
-_DEV_BUILD = f"make build PROFILE=<name> {_DEV_FLAG}"
+_DEV_COMMAND = f"the same command with {_DEV_FLAG}"
 
 
 class ToolRefError(RuntimeError):
@@ -615,7 +616,7 @@ def _needs_dev(ref: str, kind: str) -> ToolRefError:
         _message(
             first,
             f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit "
-            f"while developing the tooling:  {_DEV_BUILD}",
+            f"while developing the tooling:  {_DEV_COMMAND}",
         )
     )
 
@@ -625,7 +626,7 @@ def _not_a_release_tag(ref: str) -> ToolRefError:
         _message(
             f"tool_ref '{ref}' is a tag on origin, but not a release tag",
             f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such as "
-            f"{FLOOR}. To build from any other tag while developing the tooling:  {_DEV_BUILD}",
+            f"{FLOOR}. To build from any other tag while developing the tooling:  {_DEV_COMMAND}",
         )
     )
 

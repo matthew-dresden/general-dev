@@ -131,7 +131,11 @@ make devcontainer-cli
 [Prerequisites](../../docs/environment-setup.md#prerequisites) describes, with
 the Node.js version it needs. `make up PROFILE=<name>` and
 `make reopen PROFILE=<name>` also need `jq`, which a build does not
-(`brew install jq`).
+(`brew install jq`). A profile that sets `tool_ref` also needs `timeout`
+(`brew install coreutils`, which installs it as `gtimeout`) and an origin that
+answers ([A pinned
+`tool_ref`](../../docs/devcontainer.md#a-pinned-tool_ref) says which runs and
+why).
 
 - Every target checks its own prerequisites and fails with the install command
   for whatever is missing.

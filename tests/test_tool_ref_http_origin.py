@@ -11,7 +11,7 @@ server saw for each way a clone URL can name its account:
   the user name to ask the machine's helper for the password;
 - a token as the user name and no password, which is in no argument of git or of any process git
   starts and which git does not send as a login with an empty password;
-- a user name and a password, which are the credentials and the machine's helper is not asked.
+- a user name and a password, which is refused before git runs, so the host is never asked.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from urllib.parse import quote
 import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
+from origin_password_cases import PASSWORD_REFUSAL
 from tool_ref_support import (
     FLOOR,
     HttpOrigin,
@@ -147,18 +148,22 @@ def test_a_user_name_that_is_percent_encoded_in_origin_reaches_the_host_as_it_is
     assert (user, password) in server.seen
 
 
-def test_a_user_name_and_a_password_in_origin_are_the_credentials_and_the_helper_is_not_asked(
+def test_a_user_name_and_a_password_in_origin_are_refused_and_the_host_is_never_asked(
     origin: Origin, cache: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user, password, held = f"user-{uuid.uuid4().hex}", secret_text(), secret_text()
     a_helper_that_holds(monkeypatch, tmp_path, held)
+    runner = RecordingRunner()
 
     with HttpOrigin(origin, {user: password}) as server:
-        resolution = resolved(server.url(f"{user}:{password}"), cache)
+        with pytest.raises(tool_ref_module().ToolRefError) as raised:
+            resolved(server.url(f"{user}:{password}"), cache, runner)
 
-    assert resolution.kind == "tag"
-    assert (user, password) in server.seen
-    assert held not in [sent for _, sent in server.seen], "the machine's own helper was not used"
+    message = str(raised.value)
+    assert message == PASSWORD_REFUSAL
+    assert user not in message and password not in message
+    assert runner.calls == [], "no git ran"
+    assert server.seen == [], "the host saw no request, with the password or with the helper's"
 
 
 def test_an_origin_with_no_user_info_is_asked_of_the_machines_helper_alone(

@@ -12,6 +12,8 @@ on purpose, and the case says so.
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 import os
 import shlex
 import shutil
@@ -25,6 +27,7 @@ from pathlib import Path
 import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
+from origin_password_cases import PASSWORD_REFUSAL
 from tool_ref_support import (
     CONFIG,
     CONFIG_FILES,
@@ -757,43 +760,52 @@ def test_a_cached_entry_that_was_deleted_is_made_again(origin: Origin, cache: Pa
 # ---------------------------------------------------------------------------
 
 
-def test_the_password_in_an_https_origin_is_in_no_message_and_no_argument(cache: Path) -> None:
-    secret = secret_text()
-    userinfo = f"user:{secret}"
-    port = unused_port()
-    seen: list[tuple[str, int, str]] = []
-    helpers: list[list[str]] = []
-
-    def snapshot(argv: Sequence[str]) -> None:
-        """What the credential store file held, and how it was protected, while git ran."""
-        for word in argv:
-            if word.startswith("credential.helper=store "):
-                helper = shlex.split(word.removeprefix("credential.helper="))
-                store = Path(helper[1].removeprefix("--file="))
-                mode = store.stat().st_mode & 0o777
-                seen.append((store.read_text(encoding="utf-8"), mode, str(store)))
-                helpers.append([argv[i + 1] for i, item in enumerate(argv) if item == "-c"])
-
-    runner = RecordingRunner(before=snapshot)
-    url = f"https://{userinfo}@127.0.0.1:{port}/repo.git"
-    shown = f"https://127.0.0.1:{port}/repo.git"
+def test_a_password_in_an_https_origin_is_refused_before_git_runs_and_is_in_no_output(
+    cache: Path,
+) -> None:
+    user, secret = secret_text(), secret_text()
+    runner = RecordingRunner()
+    url = f"https://{user}:{secret}@127.0.0.1:{unused_port()}/repo.git"
 
     message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
 
-    lines = message.splitlines()
-    assert lines[0].startswith(f"ERROR: cannot read origin ({shown}): ")
-    assert lines[1:] == [ORIGIN_REMEDY]
-    assert secret not in message
-    assert all(secret not in word for word in runner.words())
-    assert seen
-    for content, mode, store in seen:
-        assert content == f"https://{userinfo}@127.0.0.1:{port}\n"
-        assert mode == 0o600
-        assert not Path(store).exists()
-    # The empty value first drops every helper this machine configures, so the store is alone.
-    for options in helpers:
-        assert options[0] == "credential.helper="
-        assert len(options) == 2
+    assert message == PASSWORD_REFUSAL
+    assert runner.calls == [], "no process is started for an origin that holds a password"
+    assert list(cache.iterdir()) == [], "and the cache is not touched"
+    assert user not in message and secret not in message
+
+
+def test_a_user_name_is_given_to_git_in_a_private_file_that_is_gone_when_the_call_ends(
+    cache: Path,
+) -> None:
+    """The user name of an https origin is no argument. It is in a file only this user can read,
+    which git is told the path of, and the file is removed when the call ends."""
+    name = secret_text()
+    port = unused_port()
+    seen: list[tuple[str, int, str]] = []
+
+    def snapshot(argv: Sequence[str]) -> None:
+        """What the file held, and how it was protected, while git ran."""
+        for word in argv:
+            if word.startswith("include.path="):
+                config = Path(word.removeprefix("include.path="))
+                seen.append(
+                    (config.read_text(encoding="utf-8"), config.stat().st_mode, str(config))
+                )
+
+    runner = RecordingRunner(before=snapshot)
+    url = f"https://{name}@127.0.0.1:{port}/repo.git"
+
+    message = refusal(lambda: resolve(url, RELEASE, cache, runner=runner))
+
+    assert message.startswith(f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): ")
+    assert name not in message
+    assert all(name not in word for word in runner.words()), "the name is in no argument"
+    assert seen, "git was told the name by a file"
+    for content, mode, config in seen:
+        assert name in content
+        assert mode & 0o777 == 0o600, "only this user can read it"
+        assert not Path(config).exists(), "it is removed when the call ends"
 
 
 def test_a_token_as_the_user_name_is_in_no_argument_and_no_message_even_when_git_quotes_it(
@@ -831,85 +843,77 @@ def test_a_token_as_the_user_name_is_in_no_argument_and_no_message_even_when_git
     )
 
 
-def test_the_credentials_in_a_file_url_reach_no_argument_and_the_ref_still_resolves(
+def test_a_password_in_a_file_url_is_refused_and_origin_is_not_asked(
     origin: Origin, cache: Path
 ) -> None:
     secret = secret_text()
     new_release(origin)
     runner = RecordingRunner()
 
-    resolution = resolve(
-        f"file://user:{secret}@localhost{origin.bare}", RELEASE, cache, runner=runner
+    message = refusal(
+        lambda: resolve(
+            f"file://user:{secret}@localhost{origin.bare}", RELEASE, cache, runner=runner
+        )
     )
 
-    assert resolution.kind == "tag"
-    assert runner.calls
-    assert all(secret not in word for word in runner.words())
+    assert message == PASSWORD_REFUSAL
+    assert runner.calls == [], "a scheme with no password to hand git is refused as well"
+    assert secret not in message
+
+
+def test_the_resolver_holds_nothing_of_the_password_branch_a_refusal_made_dead() -> None:
+    """A password is refused before anything is made, so no store file is written for one: the
+    `credentials` field of `Remote` and the options that point git at a store are gone."""
+    module = tool_ref_module()
+
+    assert "credentials" not in {field.name for field in dataclasses.fields(module.Remote)}
+    assert "credential.helper" not in inspect.getsource(module), (
+        "the options of a store file, and the empty value that dropped the machine's helpers"
+    )
 
 
 @pytest.mark.parametrize(
-    ("text", "git_url", "shown", "store"),
+    ("text", "git_url", "shown"),
     [
-        ("{path}", "{path}", "{path}", None),
+        ("{path}", "{path}", "{path}"),
         (
             "git@github.com:owner/repo.git",
             "git@github.com:owner/repo.git",
             "git@github.com:owner/repo.git",
-            None,
         ),
         (
             "https://github.com/owner/repo.git",
             "https://github.com/owner/repo.git",
             "https://github.com/owner/repo.git",
-            None,
-        ),
-        (
-            "https://user:{secret}@github.com/owner/repo.git",
-            "https://github.com/owner/repo.git",
-            "https://github.com/owner/repo.git",
-            "https://user:{secret}@github.com\n",
-        ),
-        (
-            "http://:{secret}@github.com:8080/owner/repo.git",
-            "http://github.com:8080/owner/repo.git",
-            "http://github.com:8080/owner/repo.git",
-            "http://:{secret}@github.com:8080\n",
         ),
         (
             "ssh://git@github.com/owner/repo.git",
             "ssh://git@github.com/owner/repo.git",
             "ssh://github.com/owner/repo.git",
-            None,
         ),
         (
-            "ssh://git:{secret}@github.com/owner/repo.git",
+            "ssh://git:@github.com/owner/repo.git",
             "ssh://git@github.com/owner/repo.git",
             "ssh://github.com/owner/repo.git",
-            None,
         ),
         (
-            "ssh://:{secret}@github.com/owner/repo.git",
+            "ssh://:@github.com/owner/repo.git",
             "ssh://github.com/owner/repo.git",
             "ssh://github.com/owner/repo.git",
-            None,
         ),
-        ("  /some/path.git\n", "/some/path.git", "/some/path.git", None),
+        ("  /some/path.git\n", "/some/path.git", "/some/path.git"),
     ],
 )
-def test_an_origin_is_split_into_what_git_is_given_what_is_shown_and_what_is_secret(
-    text: str, git_url: str, shown: str, store: str | None
+def test_an_origin_is_split_into_what_git_is_given_and_what_is_shown(
+    text: str, git_url: str, shown: str
 ) -> None:
-    secret = secret_text()
-    fill = {"secret": secret, "path": "/some/path.git"}
+    fill = {"path": "/some/path.git"}
 
     origin = tool_ref_module().parse_origin(text.format(**fill))
 
     assert origin.url == git_url.format(**fill)
     assert origin.display == shown.format(**fill)
-    assert origin.credentials == (None if store is None else store.format(**fill))
-    assert origin.username_config is None, "no user name here is without a password to ask for"
-    assert secret not in origin.url
-    assert secret not in origin.display
+    assert origin.username_config is None, "no user name here is for git to ask a helper about"
 
 
 @pytest.mark.parametrize(
@@ -940,7 +944,6 @@ def test_a_user_name_with_no_password_is_in_no_url_and_is_given_to_git_by_a_conf
     assert origin.url == origin.display, "git is given the address with no user-info at all"
     assert "@" not in origin.url
     assert secret not in origin.url
-    assert origin.credentials is None, "there is no password to put in a store"
     assert origin.username_config == (
         f'[credential "{context}"]\n\tusername = "{written.format(**fill)}"\n'
     ), "the user name is what git reads for the host, decoded and quoted"

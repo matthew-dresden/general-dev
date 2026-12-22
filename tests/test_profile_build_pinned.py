@@ -534,13 +534,10 @@ def test_the_credential_of_a_pinned_clone_travels_on_standard_input_and_in_no_ar
     assert build.secret not in done.stdout + done.stderr
 
 
-# What can stand before the host in the URL of origin, which a token can be: a user and a password,
-# a token as the user name, and a password that holds an at sign.
-USER_INFO = {
-    "user and password": "builder:{secret}",
-    "token as the user": "{secret}",
-    "an at sign in the password": "builder:p@ss{secret}",
-}
+# What can stand before the host in the URL of origin and is not a password: a token as the user
+# name, which fails at authentication, and which the documents say never belongs in the URL. A
+# password is refused (`tests/test_origin_password_paths.py`).
+USER_INFO = {"token as the user": "{secret}"}
 ORIGIN_HOST_AND_PATH = ORIGIN_URL.removeprefix("https://")
 
 
@@ -596,20 +593,20 @@ def test_a_failed_pinned_clone_names_origin_with_no_user_info(tmp_path: Path, fo
 # secret is put in the ones that can hold one) and what the message calls it after "origin is".
 NOT_HTTPS = {
     "http": ("http://git.example.invalid/team/general-dev.git", "an http URL"),
-    "http with a password": (
-        "http://builder:{secret}@git.example.invalid/team/general-dev.git",
+    "http with a user name": (
+        "http://{secret}@git.example.invalid/team/general-dev.git",
         "an http URL",
     ),
     "ssh": ("ssh://git@git.example.invalid/team/general-dev.git", "an ssh URL"),
-    "ssh with a password": (
-        "ssh://git:{secret}@git.example.invalid/team/general-dev.git",
+    "ssh with a token as the user": (
+        "ssh://{secret}@git.example.invalid/team/general-dev.git",
         "an ssh URL",
     ),
     "scp-like": ("git@git.example.invalid:team/general-dev.git", "an scp-like ssh address"),
     "git": ("git://git.example.invalid/team/general-dev.git", "a git URL"),
     "file": ("file:///srv/git/general-dev.git", "a file URL"),
     "other scheme": (
-        "ftp://builder:{secret}@git.example.invalid/general-dev.git",
+        "ftp://{secret}@git.example.invalid/general-dev.git",
         "a URL that is neither http nor https",
     ),
     "local path": ("/srv/git/general-dev.git", "a local path"),

@@ -9,12 +9,14 @@ repository, so what the command prints is what git answered.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from pathlib import Path
 
 import pytest
 from gitfixtures import generated_root
 from markdown_blocks import collapse
+from origin_password_cases import PASSWORD_REFUSAL
 from tool_ref_support import (
     CONFIG,
     FLOOR,
@@ -265,17 +267,18 @@ def test_a_missing_argument_is_a_usage_error(
     assert missing in run.stderr
 
 
-def test_the_credentials_of_an_origin_are_in_neither_stream(
+def test_an_origin_that_holds_a_password_exits_one_and_the_user_info_is_in_no_output(
     cache: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    secret = f"s3cr3t{uuid.uuid4().hex}"
-    port = unused_port()
-    url = f"https://user:{secret}@127.0.0.1:{port}/repo.git"
+    user, secret = f"user{uuid.uuid4().hex}", f"s3cr3t{uuid.uuid4().hex}"
+    url = f"https://{user}:{secret}@127.0.0.1:{unused_port()}/repo.git"
     arguments = ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)]
 
-    in_process = run_cli(capsys, monkeypatch, arguments, url + "\n")
+    with caplog.at_level(logging.DEBUG):
+        in_process = run_cli(capsys, monkeypatch, arguments, url + "\n")
     child = run_module(arguments, url + "\n")
 
     for code, out, err in (
@@ -284,8 +287,10 @@ def test_the_credentials_of_an_origin_are_in_neither_stream(
     ):
         assert code == 1
         assert out == ""
-        assert err.startswith(f"ERROR: cannot read origin (https://127.0.0.1:{port}/repo.git): ")
-        assert secret not in err
+        assert err == PASSWORD_REFUSAL + "\n"
+        assert user not in err and secret not in err
+    assert user not in caplog.text and secret not in caplog.text
+    assert list(cache.iterdir()) == [], "the cache was not touched"
 
 
 def test_the_help_says_where_the_origin_url_is_read_from() -> None:

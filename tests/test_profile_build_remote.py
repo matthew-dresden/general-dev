@@ -187,7 +187,13 @@ def test_a_remote_workspace_is_cloned_from_origin_with_the_credential_on_stdin(
     assert build.secret not in build.done.stdout + build.done.stderr
 
 
-@pytest.mark.parametrize("userinfo", ["builder:{secret}", "{secret}"], ids=["password", "token"])
+# What may stand before the host of origin and is not a password: a token as the user name, which
+# fails at authentication and which the documents say never belongs there. A password is refused
+# (`tests/test_origin_password_paths.py`).
+USER_INFO = {"token": "{secret}"}
+
+
+@pytest.mark.parametrize("userinfo", USER_INFO.values(), ids=USER_INFO)
 def test_a_secret_in_the_url_of_origin_is_not_printed_and_not_cloned_with(
     tmp_path: Path, userinfo: str
 ) -> None:
@@ -206,7 +212,7 @@ def test_a_secret_in_the_url_of_origin_is_not_printed_and_not_cloned_with(
     assert all(".git-credentials" in line for line in holding)
 
 
-@pytest.mark.parametrize("userinfo", ["builder:{secret}", "{secret}"], ids=["password", "token"])
+@pytest.mark.parametrize("userinfo", USER_INFO.values(), ids=USER_INFO)
 def test_a_failed_remote_clone_names_origin_with_no_user_info(
     tmp_path: Path, userinfo: str
 ) -> None:

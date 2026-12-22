@@ -141,26 +141,27 @@ def _origin_that_never_answers() -> Iterator[tuple[int, threading.Event]]:
         thread.join(timeout=command_timeout())
 
 
-def test_a_resolver_ended_by_sigterm_removes_the_credential_file_it_made(
+def test_a_resolver_ended_by_sigterm_removes_the_user_name_file_it_made(
     cache: Path, tmp_path: Path
 ) -> None:
-    password = secret_text()
+    """The user name of an https origin is given to git in a file, which a password never is."""
+    name = secret_text()
     scratch = generated_root(tmp_path)
     environment = {**child_environment({}), "TMPDIR": str(scratch)}
 
     with _origin_that_never_answers() as (port, connected):
         child = _start(cache, environment)
-        _release(child, f"http://builder:{password}@127.0.0.1:{port}/repo.git")
+        _release(child, f"http://{name}@127.0.0.1:{port}/repo.git")
         assert connected.wait(timeout=command_timeout()), "git never reached the origin"
-        assert list(scratch.glob("tool-ref-*")), "the credential store exists while git runs"
+        assert list(scratch.glob("tool-ref-*")), "the file with the name exists while git runs"
         child.send_signal(signal.SIGTERM)
         status, out, err = _finish(child)
 
     assert status != 0
     assert out == ""
-    assert password not in err
+    assert name not in err
     assert list(scratch.glob("tool-ref-*")) == [], (
-        "a resolver that timeout ended leaves no folder with the password in it"
+        "a resolver that timeout ended leaves no folder with the user name in it"
     )
 
 

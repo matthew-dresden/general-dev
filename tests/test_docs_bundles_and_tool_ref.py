@@ -536,6 +536,52 @@ def test_the_container_page_holds_the_refusals_the_cache_page_does_not() -> None
     assert "says what the resolver checks" not in flat, "the cache page says where, not what"
 
 
+def test_the_container_page_says_a_password_in_origin_is_refused_and_what_is_allowed() -> None:
+    """The rule is said once, where origin is explained, and says what it leaves alone."""
+    entry = _item_starting(
+        _CONTAINER_PAGE,
+        "- A password in the URL of origin is refused",
+        "### A pinned `tool_ref`",
+    )
+    flat = collapse(entry)
+
+    assert "a build and a rebuild, pinned or not, on every engine" in flat
+    assert "a reopen of a pinned profile" in flat
+    assert "exit code 1" in flat and "before the resolver is asked" in flat
+    assert "`git remote set-url origin`" in flat, "the fix is named, once, by its command"
+    assert "no part of the URL" in flat, "a message never shows the user-info"
+    assert "text after the first `:` of the user-info" in flat
+    assert "A user name alone" in flat
+    assert "credential helper" in flat and "supply" in flat, "what a user name alone needs"
+    assert "A token never belongs in the URL" in flat
+
+
+def test_the_container_page_no_longer_says_a_password_in_origin_goes_to_a_private_file() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    for gone in (
+        "password in the URL of origin is read from a private file",
+        "`user:token`",
+        "password position",
+        "a token goes in",
+    ):
+        assert gone not in flat, f"the page still says {gone!r}"
+
+
+@pytest.mark.parametrize("relative", [_ADR, _LOCAL, _REMOTE])
+def test_each_page_that_lists_what_a_build_refuses_names_a_password_in_origin_and_links_the_rule(
+    relative: str,
+) -> None:
+    flat = _flat(relative)
+
+    assert "holds a password" in flat or "holds no password" in flat, (
+        f"{relative} lists what a build refuses and says nothing of a password in origin"
+    )
+    assert "devcontainer.md#a-pinned-tool_ref" in flat or _PINNED_BUILD_HOME in flat, (
+        f"{relative} does not say where the rule is"
+    )
+
+
 def test_the_container_page_says_how_every_kind_of_ref_is_cloned_and_detached() -> None:
     """How the seed clones a pinned ref is said once, where a pinned build is, and the profile
     reference links it."""
@@ -609,6 +655,14 @@ _ONE_HOME = {
     ),
     "what a reopen of a pinned profile needs": (
         "The call needs origin to answer, and git, python3 and",
+        {_CONTAINER_PAGE},
+    ),
+    "that a password in the URL of origin is refused": (
+        "A password in the URL of origin is refused by every command that reads origin",
+        {_CONTAINER_PAGE},
+    ),
+    "that a token never belongs in the URL of origin": (
+        "A token never belongs in the URL",
         {_CONTAINER_PAGE},
     ),
     "that the engine VM's Ubuntu is not the container's": (

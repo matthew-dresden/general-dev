@@ -1,7 +1,8 @@
-"""Every command that reads the URL of origin refuses a password in it, before anything is made.
+"""Every command that reads the URL of origin refuses an unsafe one, before anything is made.
 
-A password in the URL of origin is refused (`docs/devcontainer.md`, A pinned `tool_ref`), by the
-rule that `tests/test_origin_password.py` holds to a table. These cases run the real `make` and
+A password in the URL of origin is refused (`docs/devcontainer.md`, A pinned `tool_ref`), and so are
+white space or a control character anywhere in it and a port that is not a number, by the rule that
+`tests/test_origin_password.py` holds to a table. These cases run the real `make` and
 `container.sh` over a disposable checkout with stand-ins for `docker`, `devcontainer` and `code`
 (`tests/build_support.py`), once for each path that reads origin: a build and a rebuild, pinned
 and not, on the local engine and on a remote one, and a reopen and an `up` of a pinned profile. Each
@@ -24,9 +25,19 @@ import pytest
 from build_support import TOOL_RESOLVE, Build, engine_changes
 from conftest import _function_body
 from docker_stub import command_timeout
-from origin_password_cases import FIX, PROBLEM, holds_no_part_of_the_user_info, made_for_the_run
+from origin_password_cases import (
+    CASES,
+    FIX,
+    PORT,
+    PROBLEM,
+    UNUSABLE,
+    Case,
+    holds_no_part_of_the_user_info,
+    made_for_the_run,
+)
 from profile_select_support import git
 from test_container_lifecycle import a_container
+from test_origin_password_hosts import credential_helper_that_logs, hosts_asked
 from test_profile_build_pinned import (
     ORIGIN_HOST_AND_PATH,
     REF,
@@ -39,7 +50,7 @@ from test_profile_build_remote import RemoteBuild
 _ROOT = Path(__file__).resolve().parents[1]
 _CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
 _READER = "rdc_origin_url"
-_RULE = "rdc_refuse_password_in_origin"
+_RULE = "rdc_refuse_origin"
 
 # What stands before the host of origin and is no password, which no path refuses as one.
 A_USER_NAME_ALONE = "{user}"
@@ -66,7 +77,12 @@ def _origin_of(build: Build, userinfo: str) -> tuple[str, str]:
 
 
 def _was_refused(
-    done: subprocess.CompletedProcess[str], user: str, secret: str, *, through_make: bool = True
+    done: subprocess.CompletedProcess[str],
+    user: str,
+    secret: str,
+    *,
+    through_make: bool = True,
+    problem: str = PROBLEM,
 ) -> None:
     """The run ended with exit status 1 and said what is wrong and what to run, and said nothing of
     the user-info. `make` reports a failed recipe as its own status 2 and names the recipe's: the
@@ -75,7 +91,7 @@ def _was_refused(
         assert done.returncode == 2 and "Error 1\n" in done.stderr, done.stderr[-800:]
     else:
         assert done.returncode == 1, done.stderr[-800:]
-    assert PROBLEM in done.stderr, done.stderr
+    assert problem in done.stderr, done.stderr
     assert FIX in done.stderr, done.stderr
     holds_no_part_of_the_user_info(done.stdout + done.stderr, user, secret)
 
@@ -93,9 +109,14 @@ def _nothing_was_told(build: Build, user: str, secret: str) -> None:
 
 
 def _refused_with_nothing_made(
-    build: Build, done: subprocess.CompletedProcess[str], user: str, secret: str
+    build: Build,
+    done: subprocess.CompletedProcess[str],
+    user: str,
+    secret: str,
+    *,
+    problem: str = PROBLEM,
 ) -> None:
-    _was_refused(done, user, secret)
+    _was_refused(done, user, secret, problem=problem)
     _no_engine_change_was_made(build)
     assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not asked"
     _nothing_was_told(build, user, secret)
@@ -187,6 +208,73 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
     for stand in (build.kit.docker, build.kit.devcontainer, build.kit.code):
         for call in stand.calls():
             holds_no_part_of_the_user_info(f"{call.line}\n{call.stdin or ''}", user, secret)
+
+
+# ---------------------------------------------------------------------------
+# white space, a control character, and a port that is not a number
+# ---------------------------------------------------------------------------
+
+# The rows of the table that are refused for those, as a build meets them. A line feed at the end
+# of the URL is not one of them: the shell reads origin through a command substitution, which
+# drops it, so what it reads has none.
+_UNSAFE_ROWS = [
+    case for case in CASES if case.refusal in (UNUSABLE, PORT) and not case.template.endswith("\n")
+]
+_UNSAFE_HTTPS_ROWS = [
+    case for case in _UNSAFE_ROWS if case.template.lstrip().startswith("https://")
+]
+
+
+def _ids(rows: list[Case]) -> list[str]:
+    return [case.name for case in rows]
+
+
+@pytest.mark.parametrize("tool_ref", [REF, None], ids=["a pinned build", "an unpinned build"])
+@pytest.mark.parametrize("case", _UNSAFE_ROWS, ids=_ids(_UNSAFE_ROWS))
+def test_a_local_build_refuses_an_unusable_origin_before_anything_is_made(
+    tmp_path: Path, case: Case, tool_ref: str | None
+) -> None:
+    """The shell reads what git keeps as it is kept, so a space that a rule of Python would
+    strip, or a line that git would take for a second key, is refused by the one reader."""
+    user, secret = made_for_the_run()
+    build = Build(tmp_path, tool_ref=tool_ref)
+    git(build.root, "config", "remote.origin.url", case.url(user, secret))
+
+    done = build.make("build")
+
+    _refused_with_nothing_made(build, done, user, secret, problem=case.refusal.value)
+
+
+@pytest.mark.parametrize("tool_ref", [REF, None], ids=["a pinned build", "an unpinned build"])
+@pytest.mark.parametrize("case", _UNSAFE_HTTPS_ROWS, ids=_ids(_UNSAFE_HTTPS_ROWS))
+def test_a_remote_build_refuses_an_unusable_origin_before_anything_is_made(
+    tmp_path: Path, case: Case, tool_ref: str | None
+) -> None:
+    user, secret = made_for_the_run()
+
+    build = RemoteBuild(tmp_path, "ssh", origin_url=case.url(user, secret), tool_ref=tool_ref)
+
+    _was_refused(build.done, user, secret, through_make=False, problem=case.refusal.value)
+    assert engine_changes(build.kit) == [], "nothing was made, started, run in or removed"
+    assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
+    assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not asked"
+
+
+def test_a_second_key_in_origin_never_reaches_the_credential_helper(tmp_path: Path) -> None:
+    """git reads a line of the question it is asked as a key, so a line feed in the URL that
+    `git credential fill` is given asks about another host than the one that is cloned."""
+    build = Build(tmp_path, tool_ref=REF)
+    log = tmp_path / "helper-log"
+    credential_helper_that_logs(build, log)
+    injected = f"https://{ORIGIN_HOST_AND_PATH}\nhost=evil.example.invalid"
+    git(build.root, "config", "remote.origin.url", injected)
+
+    done = build.make("build")
+
+    assert done.returncode != 0
+    assert "evil.example.invalid" not in done.stdout + done.stderr
+    assert hosts_asked(log) == [], "the helper was asked nothing"
+    _no_engine_change_was_made(build)
 
 
 # ---------------------------------------------------------------------------

@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 from gd_kit.runner import Runner, subprocess_runner
 from gitfixtures import generated_root
-from origin_password_cases import PASSWORD_REFUSAL
+from origin_password_cases import PASSWORD_REFUSAL, PORT_REFUSAL, UNUSABLE_REFUSAL
 from tool_ref_support import (
     CONFIG,
     CONFIG_FILES,
@@ -901,7 +901,7 @@ def test_the_resolver_holds_nothing_of_the_password_branch_a_refusal_made_dead()
             "ssh://github.com/owner/repo.git",
             "ssh://github.com/owner/repo.git",
         ),
-        ("  /some/path.git\n", "/some/path.git", "/some/path.git"),
+        ("/some/path.git", "/some/path.git", "/some/path.git"),
     ],
 )
 def test_an_origin_is_split_into_what_git_is_given_and_what_is_shown(
@@ -964,13 +964,18 @@ def test_a_user_name_is_taken_out_of_what_git_prints_however_the_url_encoded_it(
     ("text", "problem"),
     [
         ("", EMPTY_ORIGIN),
-        ("   \n", EMPTY_ORIGIN),
+        ("   \n", UNUSABLE_REFUSAL),
+        ("  /some/path.git\n", UNUSABLE_REFUSAL),
+        ("https://github.com/owner/repo.git\n", UNUSABLE_REFUSAL),
+        ("https://github.com/owner/my repo.git", UNUSABLE_REFUSAL),
         (
             "--upload-pack=touch /tmp/x",
             "ERROR: the URL of origin is not usable: "
             "it starts with '-', which git would read as an option",
         ),
-        ("/one\n/two", "ERROR: the URL of origin is not usable: it holds a control character"),
+        ("/one\n/two", UNUSABLE_REFUSAL),
+        ("https://someone:abc/def@github.com/owner/repo.git", PORT_REFUSAL),
+        ("https://github.com:80x/owner/repo.git", PORT_REFUSAL),
         (
             "https://one%0atwo@github.com/owner/repo.git",
             "ERROR: the URL of origin is not usable: its user name holds a control character",

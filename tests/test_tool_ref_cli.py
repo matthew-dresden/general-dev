@@ -9,19 +9,24 @@ repository, so what the command prints is what git answered.
 
 from __future__ import annotations
 
+import importlib
 import logging
+import subprocess
+import sys
 import uuid
 from pathlib import Path
 
 import pytest
 from gitfixtures import generated_root
 from markdown_blocks import collapse
-from origin_password_cases import PASSWORD_REFUSAL
+from origin_password_cases import FIX, PASSWORD_REFUSAL, UNUSABLE_REFUSAL
+from profile_select_support import child_environment
 from tool_ref_support import (
     CONFIG,
     FLOOR,
     RELEASE,
     Origin,
+    command_timeout,
     run_cli,
     run_module,
     seeded_origin,
@@ -29,6 +34,13 @@ from tool_ref_support import (
 )
 
 KEYS = ("TOOL_REF", "TOOL_KIND", "TOOL_COMMIT", "TOOL_CONFIG_ROOT")
+
+# What the command says of standard input that is not text, which has no row in the table of
+# `tests/origin_password_cases.py`: both languages are handed a string there.
+NOT_UTF8_REFUSAL = (
+    "ERROR: the URL of origin is not usable: it is not UTF-8 text\n"
+    f"Write it as ASCII, with percent-encoding for any other byte:  {FIX}"
+)
 
 
 @pytest.fixture
@@ -246,6 +258,87 @@ def test_an_empty_standard_input_exits_one_saying_origin_is_needed(
         "ERROR: the URL of origin is empty\n"
         "This checkout needs an origin remote:  git remote add origin <url>\n"
     )
+
+
+@pytest.mark.parametrize(
+    "stdin",
+    [
+        "https://github.com/owner/repo.git \n",
+        " https://github.com/owner/repo.git\n",
+        "https://github.com/owner/repo.git\n\n",
+        "https://github.com/owner/repo.git\r\n",
+        "https://github.com/owner/repo.git\nhost=evil.example.invalid\n",
+    ],
+    ids=[
+        "a trailing space",
+        "a leading space",
+        "two line ends",
+        "a carriage return",
+        "a second line",
+    ],
+)
+def test_only_the_line_end_that_ends_the_line_is_dropped_and_other_white_space_is_refused(
+    cache: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    stdin: str,
+) -> None:
+    run = run_cli(
+        capsys, monkeypatch, ["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)], stdin
+    )
+
+    assert (run.code, run.stdout) == (1, "")
+    assert run.stderr == UNUSABLE_REFUSAL + "\n"
+    assert list(cache.iterdir()) == [], "the cache was not touched"
+
+
+def test_a_byte_that_is_not_utf_8_on_standard_input_exits_one_with_a_message_and_no_traceback(
+    cache: Path, tmp_path: Path
+) -> None:
+    given = tmp_path / "origin-url"
+    given.write_bytes(b"https://github.com/owner/repo\xff.git\n")
+
+    with given.open("rb") as stdin:
+        done = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "devcontainer_config.cli",
+                "tool-resolve",
+                "--ref",
+                RELEASE,
+                "--cache-dir",
+                str(cache),
+            ],
+            stdin=stdin,
+            capture_output=True,
+            text=True,
+            env={**child_environment({}), "PYTHONIOENCODING": "utf-8:strict"},
+            check=False,
+            timeout=command_timeout(),
+        )
+
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == NOT_UTF8_REFUSAL + "\n"
+    assert list(cache.iterdir()) == [], "the cache was not touched"
+
+
+def test_a_standard_input_that_cannot_be_decoded_is_refused_in_process_as_well(
+    cache: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Undecodable:
+        def read(self) -> str:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    monkeypatch.setattr(sys, "stdin", Undecodable())
+    cli = importlib.import_module("devcontainer_config.cli")
+
+    with pytest.raises(SystemExit) as raised:
+        cli.main(["tool-resolve", "--ref", RELEASE, "--cache-dir", str(cache)])
+
+    captured = capsys.readouterr()
+    assert (raised.value.code, captured.out) == (1, "")
+    assert captured.err == NOT_UTF8_REFUSAL + "\n"
 
 
 @pytest.mark.parametrize("missing", ["--ref", "--cache-dir"])

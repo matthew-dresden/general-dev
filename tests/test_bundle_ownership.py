@@ -684,6 +684,8 @@ def test_a_note_in_another_section_does_not_explain_an_unsure_key() -> None:
 _AUDITED = [
     ("editor.a", "KEEP", "window"),
     ("chat.old", "DEAD", "unregistered"),
+    ("chat.deprecated", "DEAD", "deprecated"),
+    ("chat.mistyped", "DEAD", "inert"),
     ("chat.gone", "INEFFECTIVE", "app"),
     ("telemetry.x", "UNSURE", "see below"),
 ]
@@ -749,6 +751,9 @@ def test_a_class_the_audit_does_not_know_is_a_problem() -> None:
         ("INEFFECTIVE", "deprecated"),
         ("INEFFECTIVE", "window"),
         ("UNSURE", "window"),
+        ("KEEP", "inert"),
+        ("INEFFECTIVE", "inert"),
+        ("UNSURE", "inert"),
         ("KEEP", ""),
     ],
 )

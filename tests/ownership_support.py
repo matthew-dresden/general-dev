@@ -423,12 +423,13 @@ AuditRow = tuple[str, str, str]
 
 # The classes of the audit and, for each, the evidence a row of that class may give. A KEEP key is
 # registered with a scope that the machine settings honor, and the evidence is that scope. A DEAD
-# key is registered by nothing, or deprecated by its own message. An INEFFECTIVE key is registered
-# with the application scope, which the machine settings drop. An UNSURE key stays, and the page
-# says what could not be settled.
+# key is registered by nothing, deprecated by its own message, or held with a value of another type
+# than the one registered, which VS Code reads as absent. An INEFFECTIVE key is registered with the
+# application scope, which the machine settings drop. An UNSURE key stays, and the page says what
+# could not be settled.
 AUDIT_EVIDENCE: Mapping[str, tuple[str, ...]] = {
     "KEEP": ("window", "resource", "language", "overridable"),
-    "DEAD": ("unregistered", "deprecated"),
+    "DEAD": ("unregistered", "deprecated", "inert"),
     "INEFFECTIVE": ("app",),
     "UNSURE": ("see below",),
 }

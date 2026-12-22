@@ -127,7 +127,6 @@ _CORE_EXTENSIONS = {
     "anthropic.claude-code",
     "mutantdino.resourcemonitor",
     "wholroyd.jinja",
-    "bierner.markdown-mermaid",
 }
 
 # What moved out of the core into a bundle, so the core holds none of it.
@@ -216,3 +215,42 @@ def test_the_git_scan_skips_the_folders_that_hold_dependencies(folder: str) -> N
 
     assert isinstance(skipped, list)
     assert folder in skipped
+
+
+# What the audit of `docs/devcontainer.md` settled against VS Code 1.151.1, as values of the
+# registered type. The agent terminal profile is registered as an object with a string `path`, and
+# a string is rejected, so the agent terminal would use the default profile and not the zsh the
+# value names. The two notifications are registered with the choices `off`, `windowNotFocused` and
+# `always`, and `windowNotFocused` is what VS Code makes of `true` and is the default.
+_SETTLED_VALUES = {
+    "chat.tools.terminal.terminalProfile.linux": {"path": "zsh"},
+    "chat.notifyWindowOnConfirmation": "windowNotFocused",
+    "chat.notifyWindowOnResponseReceived": "windowNotFocused",
+    "chat.mcp.discovery.enabled": False,
+}
+
+# Keys the core held with a value of another type than the one registered, which VS Code reads as
+# absent, so they changed nothing and are not set.
+_INERT_SETTINGS = (
+    "chat.mcp.serverSampling",
+    "chat.promptFilesRecommendations",
+    "chat.tools.eligibleForAutoApproval",
+)
+
+
+@pytest.mark.parametrize(("key", "value"), list(_SETTLED_VALUES.items()))
+def test_a_setting_the_audit_settled_has_a_value_of_the_registered_type(
+    key: str, value: object
+) -> None:
+    settings = _settings()
+
+    assert key in settings, f"the core does not set {key}"
+    assert settings[key] == value
+    assert type(settings[key]) is type(value)
+
+
+@pytest.mark.parametrize("key", _INERT_SETTINGS)
+def test_a_setting_with_a_value_of_another_type_than_the_registered_one_is_not_set(
+    key: str,
+) -> None:
+    assert key not in _settings(), f"{key} holds a value that VS Code reads as absent"

@@ -132,6 +132,16 @@ def test_python_is_the_latest_release() -> None:
     assert _core_options("python")["version"] == LATEST
 
 
+def test_the_common_utils_feature_is_given_no_version_because_its_manifest_declares_none() -> None:
+    """The manifest of the feature (2.7.2) declares no option named `version`: it installs Zsh and
+    Oh My Zsh and has no release to pick. The devcontainer CLI does not refuse an option the
+    manifest lacks, and prints it after the declared ones, so the build did not show the mistake."""
+    options = _core_options("common-utils")
+
+    assert "version" not in options
+    assert {"installZsh", "installOhMyZsh", "installOhMyZshConfig"} <= set(options)
+
+
 def test_the_core_features_are_the_committed_golden_block_ids_and_options_in_order() -> None:
     assert json.dumps(static_features(), indent=2) == json.dumps(
         core_golden_features(), indent=2

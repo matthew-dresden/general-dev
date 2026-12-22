@@ -277,7 +277,10 @@ and the Python tools `flake8`, `black`, `yapf`, `mypy`, `pydocstyle`,
 `aws-sso-util`. `gcloud` is the `gcp` bundle's now. The `python` bundle holds
 `mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv` and adds `ruff`, which
 replaces `black`, `flake8`, `yapf`, `pydocstyle`, `pycodestyle` and `pylint`, so
-no bundle holds those six. `gcp`, `google-workspace`, `node` and `python` are
+no bundle holds those six. A profile that leaves `bundles` out installs no
+Python formatter: the Python feature sets autopep8 as the formatter of Python
+files, the core excludes that extension, and Ruff comes with the `python`
+bundle. `gcp`, `google-workspace`, `node` and `python` are
 installed only when the profile lists them, so a profile that leaves `bundles`
 out has no `gcloud`, none of the tools of the `python` bundle, no TypeScript and
 no ESLint until it lists `gcp`, `python` and `node`. The versions are the latest

@@ -105,6 +105,9 @@ VERSIONS_WHY = (
     "log shows Yarn Classic from npm for a Node that ships no Corepack"
 )
 OWNERSHIP_WHY = "docs/devcontainer.md lists what the ownership tests fail, and says it once"
+FORMATTER_WHY = (
+    "a profile with no `python` bundle has no Ruff, so Ruff formats only where that bundle is"
+)
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -381,6 +384,8 @@ STALE: list[tuple[str, str, str]] = [
         "They fail a setting that no namespace or extension explains",
         OWNERSHIP_WHY,
     ),
+    ("docs/devcontainer.md", "Ruff formats instead", FORMATTER_WHY),
+    ("docs/devcontainer.md", "in the same way, because Ruff formats.", FORMATTER_WHY),
 ]
 
 
@@ -519,6 +524,20 @@ SAYS: list[tuple[str, str]] = [
         r"Where the `terraform` bundle is selected, the installed Terraform and Terragrunt "
         r"versions",
     ),
+    ("docs/profiles.md", r"leaves `bundles` out installs no Python formatter"),
+    (
+        "docs/devcontainer.md",
+        r"`-ms-python\.autopep8` \| core \| Ruff formats \(`python` bundle\) \|",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`UNSURE`: kept[^.]*\. No key has this class now\. The class is kept for the next "
+        r"audit[^.]*count stays 0 until a person decides",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`chat\.allowAnonymousAccess` is registered with the window scope and `included: false`",
+    ),
 ]
 
 
@@ -572,6 +591,11 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "how the seed clones a pinned ref and detaches it at the commit the resolver found",
         r"(?i)(?:detaches the clone|is then detached) at the commit the resolver found",
         ("docs/devcontainer.md",),
+    ),
+    (
+        "that a profile with no `python` bundle has no Python formatter",
+        r"no Python formatter",
+        ("docs/profiles.md",),
     ),
 ]
 

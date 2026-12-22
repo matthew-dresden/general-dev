@@ -192,7 +192,10 @@ a container on this machine's engine or on a remote instance's.
   - The `node` feature adds the ESLint extension, which only the `node` bundle
     uses, so the core excludes it with a `-` entry and the `node` bundle lists
     it, which a container that selects the bundle reads as a claim. The core
-    excludes `ms-python.autopep8` in the same way, because Ruff formats.
+    excludes `ms-python.autopep8` in the same way, since Ruff formats and the
+    `python` bundle brings it. [The profile
+    reference](profiles.md#bundles) says what a profile without that bundle
+    has.
 - `devcontainer-lock.json` is not tracked.
   - The CLI writes it when it resolves a feature it has no entry for, so a
     tracked copy left `.devcontainer` dirty after the first build with a new
@@ -578,7 +581,7 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | tool | `terraform` | terraform | infrastructure as code |
 | tool | `terragrunt` | terraform | Terraform wrapper |
 | tool | `tflint` | terraform | Terraform linter |
-| extension | `-ms-python.autopep8` | core | Ruff formats instead |
+| extension | `-ms-python.autopep8` | core | Ruff formats (`python` bundle) |
 | extension | `-dbaeumer.vscode-eslint` | core | only node uses it |
 | extension | `ms-python.debugpy` | core | Python debugger |
 | extension | `ms-python.python` | core | Python support |
@@ -636,7 +639,9 @@ extensions the container installs.
   one and VS Code reads it as absent.
 - `INEFFECTIVE`: removed, because it is registered with the application scope.
 - `UNSURE`: kept, because the sources could not settle it; the notes under the
-  table say what is open.
+  table say what is open. No key has this class now. The class is kept for the
+  next audit, and its count stays 0 until a person decides that a key belongs
+  in it.
 - `window`: the window scope, which is also the scope of a key that gives none.
 - `resource`: the resource scope.
 - `language`: the language-overridable scope, which a `[language]` block holds
@@ -790,6 +795,12 @@ What the removal of a key changes:
   `cursor-workspace`) and no other property, and VS Code migrates a boolean to
   the object with that value for every source. The files hold the object with
   every flag `false`, which is what the migration makes of `false`.
+
+`chat.allowAnonymousAccess` is registered with the window scope and
+`included: false`, which leaves it out of the settings registry. It is a boolean
+that defaults to `false`, and its registration marks it experimental. It is kept
+because VS Code reads it and the file holds the default, so the key pins that
+default.
 
 `git.repositoryScanIgnoredFolders` is matched by folder name, and the scan does
 not enter a folder that matches. The list names the folders of dependencies and

@@ -882,8 +882,12 @@ _AWS = ("aws", "profiles", "example-dev")
         ("account_id", "12345678901"),
         ("account_id", "1234567890123"),
         ("account_id", "12345678901a"),
-        ("account_id", f" {ACCOUNT_ID_DEV}"),
-        ("account_id", int(ACCOUNT_ID_DEV)),
+        # An account number generated for this process: an explicit id keeps the test id the same
+        # in every pytest-xdist worker, which collects the same tests only when the ids agree.
+        pytest.param(
+            "account_id", f" {ACCOUNT_ID_DEV}", id="account_id-generated-with-a-leading-space"
+        ),
+        pytest.param("account_id", int(ACCOUNT_ID_DEV), id="account_id-generated-as-an-integer"),
         ("account_id", ""),
         ("account_name", ""),
         ("account_name", "   "),
@@ -940,7 +944,15 @@ def test_an_aws_profile_name_outside_its_grammar_is_refused(tmp_path: Path, name
     assert mentioning(problems_of(tmp_path, document), "aws.profiles", repr(name))
 
 
-@pytest.mark.parametrize("name", [f"AdministratorAccess-{ACCOUNT_ID_DEV}", "a.b_c", "X"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Generated for this process, so it carries an explicit id (see the account_id rows above).
+        pytest.param(f"AdministratorAccess-{ACCOUNT_ID_DEV}", id="AdministratorAccess-generated"),
+        "a.b_c",
+        "X",
+    ],
+)
 def test_an_aws_profile_name_inside_its_grammar_loads(tmp_path: Path, name: str) -> None:
     entry = fixture_document()["aws"]["profiles"]["example-dev"]
     document = changed(

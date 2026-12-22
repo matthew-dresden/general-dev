@@ -369,7 +369,10 @@ def test_every_caller_of_the_reader_stops_the_run_when_the_reader_refuses() -> N
 
 
 # What reads the URL of origin outside the tests and the documents, and why each is allowed. A new
-# reader fails this case until a person has decided what it does with a password.
+# reader fails this case until a person has decided what it does with a password. A file is a reader
+# when it asks git for the URL of origin in any of the ways that git has: `remote get-url`,
+# `remote -v`, `remote show`, the `remote.origin.url` key, and `get-url` as a word of an argument
+# list.
 _READERS = {
     ".devcontainer/remote-docker/container.sh": "rdc_origin_url, the one reader, applies the rule",
     ".claude/plugins/devcontainer/scripts/devcontainer_config/tool_ref.py": (
@@ -380,7 +383,10 @@ _READERS = {
         "prints the URL nowhere"
     ),
 }
-_READS_ORIGIN = re.compile(r"remote\s+get-url|remote\.origin\.url|config\s+--get\s+remote")
+_READS_ORIGIN = re.compile(
+    r"remote\s+get-url|remote\.origin\.url|config\s+--get\s+remote"
+    r"|remote\s+-v|remote\s+show|[\"']get-url[\"']"
+)
 
 
 def test_no_file_reads_the_url_of_origin_that_this_decision_has_not_looked_at() -> None:

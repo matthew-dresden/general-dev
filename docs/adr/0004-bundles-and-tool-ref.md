@@ -150,10 +150,11 @@ name and carry no value.
   checkout, and the build needs this machine's credential for origin, which the
   clone of a remote engine already needed. The seed stores that credential as an
   https one, so an origin that is not an https URL is refused before anything is
-  made, an ssh address and an http URL included. The two checks that are about
-  this checkout's `.devcontainer` are skipped, since the container no longer
-  holds it. [A pinned `tool_ref`](../devcontainer.md#a-pinned-tool_ref) lists
-  what changes.
+  made, an ssh address and an http URL included, and so is an origin whose URL
+  holds a password ([A pinned `tool_ref`](../devcontainer.md#a-pinned-tool_ref)
+  has the rule). The two checks that are about this checkout's `.devcontainer`
+  are skipped, since the container no longer holds it. [A pinned
+  `tool_ref`](../devcontainer.md#a-pinned-tool_ref) lists what changes.
 - The ref is resolved once per run, before any volume exists, so a refusal makes
   nothing and a rebuild destroys nothing. The resolver exports the folder into a
   cache keyed by the commit, since the image build runs what the cache holds as

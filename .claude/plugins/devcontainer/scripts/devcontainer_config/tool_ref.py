@@ -49,17 +49,18 @@ lacks, while a commit fetches every branch and tag on every resolve. Origin is a
 resolve, which is one `git ls-remote` for a tag or a branch, so a name is never served from a
 remembered answer.
 
-The URL of origin may carry credentials, and no part of them that is secret is put in an argument of
-any process or in a message: git is given the URL with no user-info, and for an http or https URL
-the credentials are written to a file that only this user can read, in a temporary folder that is
-removed when the call ends, and git is told the path of that file. A password goes to a git
-credential store file that git is told to read alone. A user name with no password goes to a git
-config file that names it for that host, because git asks the credential helpers of the machine
-for the password of a user it is told, and without the name no helper is asked. Git sends no
-login before it has a password for a user named that way, so a token is given as the password and
-not as the user name. The user name of any other scheme is a login the transport needs, so it
-stays in the URL. Every message shows the URL with no user-info. Every git call goes through an
-injected `Runner`, so a case drives the real git against a bare repository or stands in for one
+The URL of origin may carry a user name and may not carry a password. A URL with a scheme whose
+user-info holds a password is refused before anything is made, and the message names the fix and
+none of the URL. The user name is the one part of the user-info that is left, and it is put in no
+argument of any process and in no message: git is given the URL with no user-info, and for an http
+or https URL the user name is written to a git config file that names it for that host. The file
+is one that only this user can read, in a temporary folder that is removed when the call ends, and
+git is told the path of that file. Git asks the credential helpers of the machine for the password
+of a user it is told, and without the name no helper is asked. Git sends no login before it has a
+password for a user named that way, so a token as the user name fails at authentication, and a
+token never belongs in the URL. The user name of any other scheme is a login the transport needs,
+so it stays in the URL. Every message shows the URL with no user-info. Every git call goes through
+an injected `Runner`, so a case drives the real git against a bare repository or stands in for one
 command.
 """
 
@@ -116,8 +117,8 @@ _EXECUTABLE_MODE = "100755"
 _EXECUTABLE_PERMISSION = 0o755
 _PLAIN_PERMISSION = 0o644
 
-# The schemes whose user-info is a credential for git to hand to a server. For any other the part
-# before a colon is a login name that the transport needs, and a password is never passed on.
+# The schemes whose user name git asks the credential helpers of the machine about. For any other
+# the user name is a login that the transport needs, and it stays in the URL.
 _CREDENTIAL_SCHEMES = ("http", "https")
 _STORE_FILE_MODE = 0o600
 
@@ -160,22 +161,28 @@ def _first_line(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+# What a URL of origin that holds a password is told: the problem, and the command that fixes it.
+_PASSWORD_REFUSAL = _message(
+    "the URL of origin holds a password, so nothing is made",
+    "Take the password out of the URL and let this machine's credential helper supply it:  "
+    "git remote set-url origin https://<host>/<owner>/<repo>.git",
+)
+
+
 @dataclass(frozen=True)
 class Remote:
     """Origin's URL split by what may be done with each part of it.
 
-    `url` is what git is given, and holds no password; an http or https URL holds no user name
-    either. `display` is what a message says, and holds no user-info at all. `credentials` is the
-    one line of a git credential store that carries the user-info of an http or https URL that has
-    a password, or None. `username_config` is the text of a git config file that names the user
-    of an http or https URL that has a user name and no password, or None. `login` is the user
-    name as the URL spelled it, or empty: it stays in `url` only for a scheme other than http and
-    https. The three are kept out of the repr so no log shows them.
+    `url` is what git is given, and holds no password, since a URL that has one is refused; an
+    http or https URL holds no user name either. `display` is what a message says, and holds no
+    user-info at all. `username_config` is the text of a git config file that names the user of an
+    http or https URL that has a user name, or None. `login` is the user name as the URL spelled
+    it, or empty: it stays in `url` only for a scheme other than http and https. The two are kept
+    out of the repr so no log shows them.
     """
 
     url: str
     display: str
-    credentials: str | None = field(default=None, repr=False)
     username_config: str | None = field(default=None, repr=False)
     login: str = field(default="", repr=False)
 
@@ -201,10 +208,18 @@ def parse_origin(text: str) -> Remote:
     config file (`username_config`), decoded as git decodes it, so that git asks the credential
     helpers of the machine for the password of that user and the name is in no argument.
 
+    The rule that refuses a password is this function's, and the only one in Python: a URL with a
+    scheme (`scheme://`) is refused when the user-info of its authority holds a password. The
+    authority ends at the first `/`, `?` or `#`, the user-info is what comes before its last `@`,
+    and the password is the text after the first `:` of the user-info, so `user:@host` has none and
+    a percent-encoded `:` separates nothing. An address with no scheme has no password syntax.
+    `rdc_refuse_password_in_origin` of `container.sh` is the same rule for the shell, and
+    `tests/test_origin_password.py` holds both to one table of cases.
+
     Raises:
         ToolRefError: the text is empty, starts with `-` (which git would read as an option), holds
-            a control character, is not a URL that can be read, or names an http or https user
-            whose name decodes to a control character or to text that is not UTF-8.
+            a control character, is not a URL that can be read, holds a password, or names an http
+            or https user whose name decodes to a control character or to text that is not UTF-8.
     """
     url = text.strip()
     if not url:
@@ -235,13 +250,13 @@ def parse_origin(text: str) -> Remote:
     userinfo, at, host = parts.netloc.rpartition("@")
     if not at:
         return Remote(url, url)
-    display = urlunsplit(parts._replace(netloc=host))
     user, _, password = userinfo.partition(":")
+    if parts.scheme and password:
+        raise ToolRefError(_PASSWORD_REFUSAL)
+    display = urlunsplit(parts._replace(netloc=host))
     if parts.scheme not in _CREDENTIAL_SCHEMES:
         login = f"{user}@{host}" if user else host
         return Remote(urlunsplit(parts._replace(netloc=login)), display, login=user)
-    if password:
-        return Remote(display, display, f"{parts.scheme}://{userinfo}@{host}\n")
     return Remote(
         display,
         display,
@@ -297,26 +312,16 @@ def _private_file(name: str, text: str) -> Iterator[Path]:
 
 @contextmanager
 def _credentials_for(remote: Remote) -> Iterator[tuple[str, ...]]:
-    """The `-c` options that make git read the credentials of `remote`, or none when it has none.
+    """The `-c` options that name the user of `remote` to git, or none when it names none.
 
-    What is secret is in a private file and the options carry its path alone, so it is in no
-    argument of any process git starts.
+    The name is in a private file and the options carry its path alone, so it is in no argument of
+    any process git starts. The helpers of the machine stay, since the password is theirs to give.
     """
-    if remote.credentials is not None:
-        with _private_file("credentials", remote.credentials) as store:
-            # The empty value first drops the helpers this machine configures: the store is alone.
-            yield (
-                "-c",
-                "credential.helper=",
-                "-c",
-                f"credential.helper=store --file={shlex.quote(str(store))}",
-            )
-    elif remote.username_config is not None:
-        # The helpers of the machine stay, since the password is theirs to give.
-        with _private_file("username.config", remote.username_config) as config:
-            yield ("-c", f"include.path={config}")
-    else:
+    if remote.username_config is None:
         yield ()
+        return
+    with _private_file("username.config", remote.username_config) as config:
+        yield ("-c", f"include.path={config}")
 
 
 # ---------------------------------------------------------------------------

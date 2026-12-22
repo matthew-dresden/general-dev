@@ -1489,21 +1489,28 @@ machine. The decision record says why those keys are not refused.
   install command. A resolver that ends with a status above 124, which is the
   `timeout` command failing or a signal ending it, is refused with that status
   named and not passed on bare. Git is told not to prompt, so a credential that
-  origin asks for and this machine does not give is a refusal and not a wait. A
-  password in the URL of origin is read from a private file and is in no
-  argument or message. A user name with no password is given to git in a
-  private file too, and not in the URL, so that git asks this machine's
-  credential helpers for that user's password and the name is in no argument or
-  message. Git sends no login before it has a password for a user named that
-  way, so a token goes in the password position (`user:token`) and not as the
-  user name. Every message, and the clone the seed runs, shows the URL with no
-  user-info, and that holds for a remote build that pins nothing too.
+  origin asks for and this machine does not give is a refusal and not a wait.
 - The origin of this checkout must be an `https` URL, because the credential
   the seed writes for the clone is an https one and a clone of any other kind
   of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`
   or `file` URL and a local path are refused before anything is made. The
   message names the kind of address and not the address, and gives the
   `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
+- A password in the URL of origin is refused by every command that reads origin:
+  a build and a rebuild, pinned or not, on every engine, and a reopen of a
+  pinned profile (and so the end of `up`). The refusal ends the run with exit
+  code 1 before the resolver is asked and before any volume is made, and it
+  gives the `git remote set-url origin` above and no part of the URL. The
+  password is the text after the first `:` of the user-info, so
+  `https://<user>:@<host>/...` has none, and an scp-like address has no
+  password syntax. A user name alone (`https://<user>@<host>/...`) is allowed:
+  this machine's credential helper answers for that account, so it has to be
+  able to supply that account's password, and git is given the name in a private
+  file and not in the URL. A token never belongs in the URL, as the user name or
+  as a password: a token written as the user name cannot be told from an account
+  name, and it fails at authentication. Every message, and the clone the seed
+  runs, shows the URL with no user-info, and that holds for a remote build that
+  pins nothing too.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. [The profile
   reference](profiles.md#tool_ref) says which refs it lets through. A ref that

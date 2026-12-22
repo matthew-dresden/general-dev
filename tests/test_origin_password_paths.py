@@ -65,10 +65,16 @@ def _origin_of(build: Build, userinfo: str) -> tuple[str, str]:
     return user, secret
 
 
-def _was_refused(done: subprocess.CompletedProcess[str], user: str, secret: str) -> None:
+def _was_refused(
+    done: subprocess.CompletedProcess[str], user: str, secret: str, *, through_make: bool = True
+) -> None:
     """The run ended with exit status 1 and said what is wrong and what to run, and said nothing of
-    the user-info."""
-    assert done.returncode == 1, done.stderr[-800:]
+    the user-info. `make` reports a failed recipe as its own status 2 and names the recipe's: the
+    script's 1 is the `Error 1` it prints."""
+    if through_make:
+        assert done.returncode == 2 and "Error 1\n" in done.stderr, done.stderr[-800:]
+    else:
+        assert done.returncode == 1, done.stderr[-800:]
     assert PROBLEM in done.stderr, done.stderr
     assert FIX in done.stderr, done.stderr
     holds_no_part_of_the_user_info(done.stdout + done.stderr, user, secret)
@@ -174,7 +180,7 @@ def test_a_remote_build_refuses_a_password_in_origin_before_anything_is_made(
 
     build = RemoteBuild(tmp_path, kind, origin_url=url, tool_ref=tool_ref)
 
-    _was_refused(build.done, user, secret)
+    _was_refused(build.done, user, secret, through_make=False)
     assert engine_changes(build.kit) == [], "nothing was made, started, run in or removed"
     assert build.kit.devcontainer.calls() == [], "the devcontainer CLI was not reached"
     assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not asked"

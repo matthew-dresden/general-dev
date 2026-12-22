@@ -640,7 +640,7 @@ rdc_require_tool_config() {
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (it asks the resolver for tool_ref '${TOOL_REF}')."
   local origin
-  origin="$(rdc_origin_url)"
+  origin="$(rdc_origin_url)" || exit $?
   [ -n "$origin" ] || rdc_refuse_no_origin
   rdc_resolve_tool_ref "$origin"
 }
@@ -670,7 +670,8 @@ rdc_require_branch_on_origin() {
   fi
 }
 
-# How an address reads, by its kind and never by its text, since an address can hold a password.
+# How an address reads, by its kind and never by its text, since an address can hold a token as its
+# user name.
 rdc_describe_address() {
   case "$1" in
     http://*) printf 'an http URL' ;;
@@ -687,7 +688,7 @@ rdc_describe_address() {
 # A build of a profile that pins a tool_ref clones origin with this machine's credential for it, which
 # the seed stores as an https credential, so only an https origin can be cloned. Any other address,
 # an http one included, is refused before anything is made, and is named by its kind: it can hold a
-# password.
+# token as its user name.
 rdc_require_https_origin() {
   local origin="$1"
   case "$origin" in
@@ -715,13 +716,15 @@ rdc_build_prereqs() {
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
-  # A remote engine, and a build of a pinned tool ref, clone origin. A checkout with no origin remote
-  # is refused first: it has no branch on origin either, and the advice to push the branch there
-  # could not be followed.
+  # Every build reads origin: a remote engine and a build of a pinned tool ref clone it, and the
+  # local engine names it as the remote of the clone of this checkout. It is read before anything
+  # is made, so a password in it is refused before the first volume. A remote engine, and a build of
+  # a pinned tool ref, clone origin, and a checkout with no origin remote is refused first: it has no
+  # branch on origin either, and the advice to push the branch there could not be followed.
   local dirty_config origin clones_origin=0
+  origin="$(rdc_origin_url)" || exit $?
   if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
     clones_origin=1
-    origin="$(rdc_origin_url)"
     [ -n "$origin" ] || rdc_refuse_no_origin
   fi
   if [ -n "$TOOL_REF" ]; then
@@ -869,9 +872,10 @@ PY
 }
 
 # A URL without the user-info of its authority: what the build says of an address and what it clones,
-# since a password or a token in the address is the credential and is passed on its own. The
-# user-info ends at the last '@' before the first '/', so a password that holds an '@' goes whole and
-# an '@' in the path stays. An address with no '://' has no authority and is printed as it is.
+# since the user name in the address only picks the account, and the credential is this machine's,
+# passed on its own. A password is refused before this is reached (rdc_refuse_password_in_origin).
+# The user-info ends at the last '@' before the first '/', so an '@' in the path stays. An address
+# with no '://' has no authority and is printed as it is.
 rdc_url_without_userinfo() {
   printf '%s' "$1" | sed -E 's|^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@|\1|'
 }
@@ -898,9 +902,50 @@ rdc_git_credentials() {
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
-# The origin this checkout pushes to, or nothing when it has none.
+# The one rule for a password in the URL of origin: a URL with a scheme whose user-info holds a
+# password is refused, and nothing else is. The authority ends at the first '/', '?' or '#', the
+# user-info is what comes before its last '@' (so a password that holds an '@' is one whole, and an
+# '@' in the path or the query is no user-info), and the password is the text after the first ':' of
+# the user-info (so `user:@host` has none, a percent-encoded ':' separates nothing, and the ':' of a
+# port or of an IPv6 host is after the '@' and out of reach). An address with no scheme, an scp-like
+# one or a path, has no password syntax. The message names the problem and the fix and shows no part
+# of the URL, since its user name can be a token. The Python rule is `tool_ref.parse_origin`, and
+# tests/test_origin_password.py holds the two to one table of cases.
+rdc_refuse_password_in_origin() {
+  local url="$1" scheme authority userinfo
+  scheme="${url%%://*}"
+  [ "$scheme" != "$url" ] || return 0
+  case "$scheme" in
+    "" | [!A-Za-z]* | *[!A-Za-z0-9+.-]*) return 0 ;;
+  esac
+  authority="${url#*://}"
+  authority="${authority%%[/?#]*}"
+  case "$authority" in
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  userinfo="${authority%@*}"
+  case "$userinfo" in
+    *:*) ;;
+    *) return 0 ;;
+  esac
+  [ -n "${userinfo#*:}" ] || return 0
+  rd_fail "The URL of origin holds a password, so nothing is made" \
+    "A password in the URL of origin is refused by every command that reads it, and no part of" \
+    "the URL is printed here, since its user name can be a token." \
+    "" \
+    "Take the password out of the URL, and let this machine's credential helper supply it:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
+# The origin this checkout pushes to, or nothing when it has none. Every command that reads origin
+# reads it here, so a password in it is refused before the URL goes anywhere. The refusal ends the
+# subshell that a caller reads this in, so a caller ends its own run with the status it gave.
 rdc_origin_url() {
-  git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true
+  local url
+  url="$(git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true)"
+  rdc_refuse_password_in_origin "$url"
+  printf '%s\n' "$url"
 }
 
 # Makes the workspace volume of a seed. A volume that exists by now is not this build's: the check
@@ -1197,7 +1242,7 @@ rdc_require_no_workspace_volume() {
 # from origin at that ref on every engine, as it is built from that ref and not from this checkout.
 rdc_seed_volume() {
   local volume="$1" url
-  url="$(rdc_origin_url)"
+  url="$(rdc_origin_url)" || exit $?
   if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
     rdc_seed_clone_from_origin "$volume" "$url"
   else

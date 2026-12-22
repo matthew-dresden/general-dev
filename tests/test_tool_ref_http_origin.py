@@ -87,8 +87,8 @@ def test_a_token_as_the_user_name_with_no_password_is_not_sent_with_an_empty_one
 ) -> None:
     """The user name reaches git as a setting and not in the address, so git asks the machine's
     helpers for the password of that user and sends nothing before it has one. A host that would
-    take the token with an empty password is not asked with it; a token is given as the password
-    (`user:token`), which is read from a private file."""
+    take the token with an empty password is not asked with it, and a token given as the user name
+    fails at the host, since a token never belongs in the URL."""
     token = secret_text()
 
     with HttpOrigin(origin, {token: None}) as server:

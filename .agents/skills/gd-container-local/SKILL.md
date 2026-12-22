@@ -248,9 +248,10 @@ the two disagree, and it never reruns the target on its own to try again.
   printed unchanged, and this skill waits for the operator to supply it and
   re-invoke rather than guessing. Third, a build or a profile folder the selection
   refuses (uncommitted `.devcontainer`, a profile with changes that are not
-  pushed, or, for a profile that sets `tool_ref`, a ref origin does not have, an
-  origin that is not https, a missing credential or a missing `timeout`) is
-  stated with its remedy and waited on; this skill never sets `FORCE` or `DEV=1`.
+  pushed, an origin whose URL holds a password, or, for a profile that sets
+  `tool_ref`, a ref origin does not have, an origin that is not https, a missing
+  credential or a missing `timeout`) is stated with its remedy and waited on;
+  this skill never sets `FORCE` or `DEV=1`.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and

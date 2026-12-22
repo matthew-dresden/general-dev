@@ -35,6 +35,7 @@ from build_support import (
 )
 from conftest import _function_body
 from docker_stub import Call, command_timeout
+from markdown_blocks import collapse
 from profile_select_support import git
 from python_stand_in import StandInCall
 from test_container_lifecycle import WORKSPACE, a_container, authority_of
@@ -782,7 +783,7 @@ def test_reopen_of_a_pinned_profile_of_a_checkout_with_no_origin_is_refused(
 
     assert done.returncode != 0
     assert "This checkout has no origin remote" in done.stderr, done.stderr
-    assert "by a build and a reopen alike" in " ".join(done.stderr.split()), (
+    assert "by a build and a reopen alike" in collapse(done.stderr), (
         "the refusal says that a reopen reads origin too, and not only a build"
     )
     assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"

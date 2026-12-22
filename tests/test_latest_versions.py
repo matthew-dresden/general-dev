@@ -2,9 +2,9 @@
 
 The base image is the latest Ubuntu LTS, every feature of the core and of each bundle is at its
 `latest` tag, and every option that picks a release says `latest` (`lts` for Node, `none` where the
-option means what the runtime ships). The one exception is npm: the npm of Node LTS is used and not
-the latest, which `docs/devcontainer.md` records with its evidence, and the exception is pinned here
-as `npmVersion: "none"` so it cannot drift either way unseen.
+option installs nothing or means what the runtime ships). The one exception is npm: the npm of
+Node LTS is used and not the latest, which `docs/devcontainer.md` records with its evidence, and
+the exception is pinned here as `npmVersion: "none"` so it cannot drift either way unseen.
 
 - The base image is named in two places that must agree: the Dockerfile builds from it, and the
   remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both are read from the

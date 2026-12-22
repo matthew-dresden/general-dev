@@ -6,18 +6,18 @@
 #
 # D14 (spec Section 13) records the operator's chosen engine as Terraform.
 # Spec Section 6.1 adds the devcontainer feature
-# ghcr.io/devcontainers/features/terraform:1 to install it. The feature is
-# the terraform bundle, .devcontainer/bundles/terraform.json, which a build
-# installs when the profile lists `terraform` in its `bundles` or leaves
-# `bundles` out; .devcontainer/devcontainer.json holds the core features
-# only. Terragrunt's own default binary is "tofu" on PATH (verified against
-# the installed Terragrunt 1.1.4: `terragrunt run --help` documents "Default
-# is tofu (on PATH)", and with a stub tofu executable placed on PATH,
-# `terragrunt info print` reports terraform_binary=tofu). Because neither the
-# devcontainer image nor Terragrunt's own default guarantees Terraform is what
-# actually runs, terraform_binary below states D14's engine choice explicitly:
-# the pin is the guarantee, not a restatement of one the image already
-# provides.
+# ghcr.io/devcontainers/features/terraform to install it. The terraform
+# bundle, .devcontainer/bundles/terraform.json, holds that feature and names
+# its tag. A build installs the bundle when the profile lists `terraform` in
+# its `bundles` or leaves `bundles` out; .devcontainer/devcontainer.json holds
+# the core features only. Terragrunt's own default binary is "tofu" on PATH
+# (verified against the installed Terragrunt 1.1.4: `terragrunt run --help`
+# documents "Default is tofu (on PATH)", and with a stub tofu executable
+# placed on PATH, `terragrunt info print` reports terraform_binary=tofu).
+# Because neither the devcontainer image nor Terragrunt's own default
+# guarantees Terraform is what actually runs, terraform_binary below states
+# D14's engine choice explicitly: the pin is the guarantee, not a restatement
+# of one the image already provides.
 terraform_binary = "terraform"
 
 locals {

@@ -466,7 +466,8 @@ built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
   latest LTS release. `none` marks an option that adds nothing: for
   `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
   minikube. The same test fails on any other tag and on an option that names a
-  number.
+  number. A feature is given a `version` only where its manifest declares one:
+  `common-utils` declares none, so the core gives it none.
 - The Python feature installs the `latest` release and installs no tool of its
   own: the `python` bundle adds the tools.
 - pnpm is `latest`. The Node feature has no option that names a release of
@@ -583,7 +584,6 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | extension | `anthropic.claude-code` | core | Claude Code |
 | extension | `mutantdino.resourcemonitor` | core | resource monitor |
 | extension | `wholroyd.jinja` | core | Jinja templates |
-| extension | `bierner.markdown-mermaid` | core | Mermaid in Markdown |
 | extension | `-AmazonWebServices.aws-toolkit-vscode` | aws | not used here |
 | extension | `aws-scripting-guy.cform` | aws | CloudFormation |
 | extension | `ms-vscode.azurecli` | azure | Azure CLI commands |
@@ -600,7 +600,6 @@ a file holds and the table lacks fails, and so does an entry that no file backs.
 | setting | `inlineChat.*` | core | built-in |
 | setting | `workbench.*` | core | built-in |
 | setting | `github.copilot.*` | core | built-in |
-| setting | `telemetry.*` | core | built-in |
 | setting | `remote.*` | core | built-in |
 | setting | `[typescript]` | node | dbaeumer.vscode-eslint |
 | setting | `[javascript]` | node | dbaeumer.vscode-eslint |
@@ -617,15 +616,17 @@ so does a key the table calls dead or ineffective that a file still holds.
 
 The audit was made against VS Code 1.151.1. These settings reach the machine
 settings of the container ([the definition](#definition) says how), and VS Code
-reads that file without the settings registered with the application scope. A
-key that nothing registers is ignored. The registrations were read in the
+reads that file without the settings registered with the application scope
+([Telemetry](#telemetry) says where that leaves the telemetry level). A key that
+nothing registers is ignored. The registrations were read in the
 workbench of VS Code, in its built-in extensions and in the manifests of the
 extensions the container installs.
 
 - `KEEP`: registered with a scope the machine settings honor, which is the
   evidence.
-- `DEAD`: removed, because nothing registers the key or its own message
-  deprecates it.
+- `DEAD`: removed, because nothing registers the key, its own message
+  deprecates it, or the value it held is of another type than the registered
+  one and VS Code reads it as absent.
 - `INEFFECTIVE`: removed, because it is registered with the application scope.
 - `UNSURE`: kept, because the sources could not settle it; the notes under the
   table say what is open.
@@ -636,6 +637,9 @@ extensions the container installs.
 - `overridable`: the machine-overridable scope.
 - `unregistered`: no registration of the key in the sources above.
 - `deprecated`: the registration carries a message that deprecates the key.
+- `inert`: the key is registered, the value the file held is of another type
+  than the registration, and VS Code does not convert it, so the key reads as
+  absent and changes nothing.
 - `app`: the application scope.
 - `see below`: the notes under the table.
 
@@ -670,26 +674,26 @@ extensions the container installs.
 | `chat.math.enabled` | KEEP | window |
 | `chat.mcp.assisted.nuget.enabled` | KEEP | window |
 | `chat.mcp.autostart` | KEEP | window |
-| `chat.mcp.discovery.enabled` | UNSURE | see below |
+| `chat.mcp.discovery.enabled` | KEEP | window |
 | `chat.mcp.gallery.enabled` | KEEP | window |
-| `chat.mcp.serverSampling` | UNSURE | see below |
-| `chat.notifyWindowOnConfirmation` | UNSURE | see below |
-| `chat.notifyWindowOnResponseReceived` | UNSURE | see below |
+| `chat.mcp.serverSampling` | DEAD | inert |
+| `chat.notifyWindowOnConfirmation` | KEEP | window |
+| `chat.notifyWindowOnResponseReceived` | KEEP | window |
 | `chat.promptFilesLocations` | DEAD | deprecated |
-| `chat.promptFilesRecommendations` | UNSURE | see below |
+| `chat.promptFilesRecommendations` | DEAD | inert |
 | `chat.renderRelatedFiles` | DEAD | unregistered |
 | `chat.restoreLastPanelSession` | KEEP | window |
 | `chat.sendElementsToChat.attachCss` | DEAD | unregistered |
 | `chat.sendElementsToChat.attachImages` | DEAD | unregistered |
 | `chat.sendElementsToChat.enabled` | DEAD | unregistered |
-| `chat.tools.eligibleForAutoApproval` | UNSURE | see below |
+| `chat.tools.eligibleForAutoApproval` | DEAD | inert |
 | `chat.tools.terminal.autoApprove` | KEEP | window |
 | `chat.tools.terminal.autoReplyToPrompts` | DEAD | unregistered |
 | `chat.tools.terminal.blockDetectedFileWrites` | KEEP | window |
 | `chat.tools.terminal.enableAutoApprove` | KEEP | window |
 | `chat.tools.terminal.ignoreDefaultAutoApproveRules` | KEEP | window |
 | `chat.tools.terminal.preventShellHistory` | KEEP | window |
-| `chat.tools.terminal.terminalProfile.linux` | UNSURE | see below |
+| `chat.tools.terminal.terminalProfile.linux` | KEEP | window |
 | `chat.tools.todos.showWidget` | KEEP | window |
 | `chat.tools.urls.autoApprove` | KEEP | window |
 | `chat.undoRequests.restoreInput` | KEEP | window |
@@ -711,7 +715,7 @@ extensions the container installs.
 | `git.openRepositoryInParentFolders` | KEEP | resource |
 | `git.repositoryScanIgnoredFolders` | KEEP | resource |
 | `git.repositoryScanMaxDepth` | KEEP | resource |
-| `github.copilot.editor.enableAutoCompletions` | UNSURE | see below |
+| `github.copilot.editor.enableAutoCompletions` | DEAD | unregistered |
 | `github.copilot.enable` | KEEP | window |
 | `github.copilot.renameSuggestions.triggerAutomatically` | KEEP | window |
 | `inlineChat.enableV2` | DEAD | unregistered |
@@ -730,7 +734,7 @@ extensions the container installs.
 | `resmon.show.cputemp` | KEEP | window |
 | `resmon.show.disk` | KEEP | window |
 | `resmon.updatefrequencyms` | KEEP | window |
-| `telemetry.telemetryLevel` | UNSURE | see below |
+| `telemetry.telemetryLevel` | INEFFECTIVE | app |
 | `terminal.integrated.defaultProfile.linux` | KEEP | window |
 | `terminal.integrated.enablePersistentSessions` | KEEP | window |
 | `terminal.integrated.persistentSessionReviveProcess` | KEEP | window |
@@ -739,7 +743,7 @@ extensions the container installs.
 | `terminal.integrated.scrollback` | KEEP | window |
 | `workbench.secondarySideBar.defaultVisibility` | KEEP | window |
 
-What the removal of a key changes, and what stays open:
+What the removal of a key changes:
 
 - `chat.agent.thinkingStyle` and `chat.agent.thinking.collapsedTools` carry a
   message that points to `chat.persistentProgress` and
@@ -749,30 +753,47 @@ What the removal of a key changes, and what stays open:
 - `claude-code.telemetry.enabled` and `claude-code.shareCodeContext` name keys
   the Claude Code extension does not register, which registers only keys that
   start with `claudeCode.`.
-- `telemetry.telemetryLevel` has the application scope, so the workbench drops
-  it from the machine settings. The server of the container may read that file
-  on its own, which these sources do not show, so the key stays. Where
-  telemetry must be off for certain, it is set in the user settings of the
-  machine that runs VS Code.
 - `github.copilot.editor.enableAutoCompletions` is registered by neither VS Code
-  nor its built-in Copilot extension. The separate GitHub Copilot extension may
-  register it, and it was not available to read, so the key stays.
-- Six keys hold a value of another type than the one registered:
-  `chat.promptFilesRecommendations` (an array, registered as an object),
+  nor the manifest of its built-in Copilot extension. The code of that
+  extension names the key three times, in a table of key names, in a table of
+  defaults and in a dump for telemetry, and reads it nowhere else, so nothing
+  that was read gates completions on it. The separate GitHub Copilot extension
+  was not available to read, and no extension list of this repository names it,
+  so nothing the container installs is known to register the key.
+- Three keys held a value of another type than the registered one, and VS Code
+  reads each as absent, so they are removed and no behavior changes:
+  `chat.mcp.serverSampling` held a boolean where an object of settings per
+  server is registered, and VS Code looks a server up as a property of the
+  value; `chat.promptFilesRecommendations` held an array where an object is
+  registered, and VS Code reads an array as no recommendation;
+  `chat.tools.eligibleForAutoApproval` held an array where an object is
+  registered, and VS Code looks a tool up as a property of the value, so every
+  tool stays eligible, as it is by default. If a setting per tool was meant,
+  the registered form is an object that maps a tool name to a boolean.
+- Four kept keys held a value of another type than the registered one, and each
+  was settled against VS Code. `chat.tools.terminal.terminalProfile.linux` is
+  an object with a string `path`, or null: VS Code refuses a string, so the
+  agent terminal used the default profile, which is `tmux` here, and not the
+  `zsh` the value named, and the value is `{"path": "zsh"}` now.
   `chat.notifyWindowOnConfirmation` and `chat.notifyWindowOnResponseReceived`
-  (a boolean, a string), `chat.mcp.discovery.enabled` and
-  `chat.mcp.serverSampling` (a boolean, an object), and
-  `chat.tools.terminal.terminalProfile.linux` (a string, an object or null).
-  What VS Code does with the other type was not settled, so they stay.
-- `chat.tools.eligibleForAutoApproval` holds an array where an object is
-  registered. VS Code looks a tool up as a property of the value, which an
-  array has no property for, so the key reads as absent and every tool stays
-  eligible, as it is by default. It stays until the list it was meant to be is
-  decided.
+  are one of `off`, `windowNotFocused` and `always`: VS Code migrates a `true`
+  to `windowNotFocused`, which is also the default, and the files say that.
+  `chat.mcp.discovery.enabled` is registered as an object with a flag per
+  source, VS Code migrates a boolean to every source, and `false` turns all of
+  them off, so it stays as it is.
 
 `git.repositoryScanIgnoredFolders` is matched by folder name, and the scan does
-not enter a folder that matches. A clone named `build`, `dist` or `target`, or
-below a folder with one of those names, is therefore not found.
+not enter a folder that matches. The list names the folders of dependencies and
+caches, so a clone named like one of them, or below one, is not found. It does
+not name `build`, `dist` or `target`, so a nested repository in a folder with
+one of those names stays visible.
+
+### Telemetry
+
+The telemetry level of VS Code, `telemetry.telemetryLevel`, is a user setting
+with the application scope. The machine settings of the container cannot set it,
+so no file of this repository does. Set it in the user settings of the VS Code
+that runs on the Mac, or by organization policy.
 
 ## Provisioning flow (postCreate)
 
@@ -1487,7 +1508,7 @@ machine. The decision record says why those keys are not refused.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
   image is built from the files of the ref.
-- `make reopen`, and the end of `make up` that calls it, read the workspace
+- The `reopen` target, and the end of `up` that calls it, read the workspace
   folder of the window from that configuration too, so they ask the resolver
   once per run as a build does, and the window opens on the `workspaceFolder` of
   the export. A refusal stops the run before the VS Code server is seeded and

@@ -14,6 +14,7 @@ network are reached, and a case that needs the resolver itself runs it against a
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import uuid
@@ -35,6 +36,7 @@ from conftest import _function_body
 from docker_stub import Call, command_timeout
 from profile_select_support import git
 from python_stand_in import StandInCall
+from test_container_lifecycle import WORKSPACE, a_container, authority_of
 from tool_ref_support import tool_ref_module
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -711,3 +713,155 @@ def test_an_export_that_sets_no_workspace_folder_is_refused_naming_the_exported_
     assert str(build.root / ".devcontainer" / "devcontainer.json") not in done.stderr, (
         "this checkout's file is not the one that was read"
     )
+
+
+# ---------------------------------------------------------------------------
+# a run that reads the configuration of a pinned profile resolves the ref first
+# ---------------------------------------------------------------------------
+
+
+def _a_container_whose_workspace_the_export_names(build: Build) -> None:
+    """The engine holds the profile's container, and the configuration read names its folder."""
+    a_container(build)
+    build.kit.devcontainer.answer(
+        "read-configuration",
+        stdout=json.dumps(base_configuration(workspaceFolder=WORKSPACE)) + "\n",
+    )
+
+
+def test_reopen_of_a_pinned_profile_resolves_the_ref_and_reads_the_folder_from_the_export(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    export = str(build.resolution.config_root)
+    _a_container_whose_workspace_the_export_names(build)
+
+    done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    call = _the_one_resolution(build)
+    assert call.value_of("--ref") == REF
+    assert call.stdin is not None and call.stdin.strip() == ORIGIN_URL
+    (read,) = _reads(build)
+    assert _after(read.argv, "--workspace-folder") == export, (
+        "the folder of the window is the export's, never this checkout's"
+    )
+    assert not any(
+        word == str(build.root) for call in build.kit.devcontainer.calls() for word in call.argv
+    ), "the devcontainer CLI is never pointed at this checkout"
+    (opened,) = build.kit.code.calls()
+    assert authority_of(opened)[2] == WORKSPACE
+
+
+def test_reopen_of_a_pinned_profile_stops_with_the_message_of_a_resolver_that_refuses(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    _a_container_whose_workspace_the_export_names(build)
+    build.python.answer(TOOL_RESOLVE, returncode=1, stderr=REFUSAL)
+
+    done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode != 0
+    assert REFUSAL in done.stderr, "the resolver's own message reaches the person, unchanged"
+    assert len(build.python.calls(TOOL_RESOLVE)) == 1
+    assert _reads(build) == [], "no configuration was read, from this checkout or from anywhere"
+    assert build.kit.code.calls() == [], "no window was opened"
+
+
+def test_reopen_of_a_pinned_profile_of_a_checkout_with_no_origin_is_refused(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    _a_container_whose_workspace_the_export_names(build)
+    git(build.root, "remote", "remove", "origin")
+
+    done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode != 0
+    assert "This checkout has no origin remote" in done.stderr, done.stderr
+    assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"
+    assert _reads(build) == [] and build.kit.code.calls() == []
+
+
+def test_up_of_a_pinned_profile_that_has_its_container_asks_the_resolver_once(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    assert build.resolution is not None
+    _a_container_whose_workspace_the_export_names(build)
+
+    done = build.make("up", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    _the_one_resolution(build)
+    (read,) = _reads(build)
+    assert _after(read.argv, "--workspace-folder") == str(build.resolution.config_root)
+
+
+def test_an_unpinned_reopen_never_asks_the_resolver_and_reads_this_checkout(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    _a_container_whose_workspace_the_export_names(build)
+
+    done = build.make("reopen", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert build.python.calls(TOOL_RESOLVE) == []
+    (read,) = _reads(build)
+    assert _after(read.argv, "--workspace-folder") == str(build.root)
+
+
+def _this_checkout(tmp_path: Path) -> str:
+    """The folder that `REPO_ROOT` names in the runs of `rdc_config_root`."""
+    return str(tmp_path / "this-checkout")
+
+
+def _config_root_with(
+    tmp_path: Path, *, tool_ref: str, resolved: str
+) -> subprocess.CompletedProcess[str]:
+    """`rdc_config_root` run for a profile with `tool_ref`, once a resolver found `resolved`."""
+    body = _function_body("rdc_config_root", _CONTAINER_SH.read_text(encoding="utf-8"))
+    script = (
+        "set -euo pipefail\n"
+        f'source "{_LIB_SH}"\n'
+        f"REPO_ROOT={_this_checkout(tmp_path)!r}\n"
+        f"TOOL_REF={tool_ref!r}\n"
+        f"RDC_TOOL_CONFIG_ROOT={resolved!r}\n"
+        f"rdc_config_root() {{\n{body}\n}}\n"
+        "rdc_config_root\n"
+    )
+    return subprocess.run(
+        [shutil.which("bash") or "bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+        check=False,
+        timeout=command_timeout(),
+    )
+
+
+def test_a_pinned_profile_that_was_never_resolved_has_no_configuration_root(
+    tmp_path: Path,
+) -> None:
+    done = _config_root_with(tmp_path, tool_ref=REF, resolved="")
+
+    assert done.returncode != 0
+    assert done.stdout.strip() == "", "no folder is printed for a caller to read from"
+    assert _this_checkout(tmp_path) not in done.stderr
+    assert REF in done.stderr and "resolve" in done.stderr, done.stderr
+
+
+def test_the_configuration_root_is_the_export_once_resolved_and_the_checkout_for_no_pin(
+    tmp_path: Path,
+) -> None:
+    export = str(tmp_path / "export")
+
+    pinned = _config_root_with(tmp_path, tool_ref=REF, resolved=export)
+    unpinned = _config_root_with(tmp_path, tool_ref="", resolved="")
+
+    assert pinned.returncode == 0 and pinned.stdout.strip() == export, pinned.stderr
+    assert unpinned.returncode == 0, unpinned.stderr
+    assert unpinned.stdout.strip() == _this_checkout(tmp_path)

@@ -278,6 +278,14 @@ SECURITY_LINT ?= uv run --group dev bandit
 # the same uvx environment supplies one rather than relying on the host's.
 WORKFLOW_LINT ?= $(UVX) --from actionlint-py --with shellcheck-py actionlint
 PYTEST ?= uv run --group dev pytest
+# How many processes `test` and `coverage` run the suite in: the `-n` of pytest-xdist, which the
+# dev group installs. `auto` is one process per CPU that xdist detects, a number is exactly that
+# many, and `0` runs the suite in this one process, in file order, which is how to reproduce a
+# failure that depends on order or to read one test's output without a worker's prefix. It is a
+# variable so that a machine with few cores, a runner with many, or a person chasing a failure sets
+# its own count, on the command line (`make test PYTEST_WORKERS=4`) or in the environment. PYTEST
+# stays the bare command, so `uv run --group dev pytest tests` run by hand is serial.
+PYTEST_WORKERS ?= auto
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
@@ -456,6 +464,7 @@ help:
 	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
 	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
+	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
@@ -1708,7 +1717,7 @@ test:
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) tests
+	@$(PYTEST) -n $(PYTEST_WORKERS) tests
 
 # The CI test job's coverage step, local: the same command CI runs, guarded
 # by the same prerequisite tools `test` guards. The step's own
@@ -1729,7 +1738,7 @@ coverage:
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
+	@$(PYTEST) -n $(PYTEST_WORKERS) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
 
 lint-nested:
 	@printf '\033[0;36m[LINT]\033[0m no nested repos tracked\n'

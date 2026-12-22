@@ -665,10 +665,13 @@ def test_coverage_target_is_phony() -> None:
 
 
 def test_coverage_recipe_expands_pytest_with_the_cov_gate() -> None:
-    """The coverage recipe is the exact CI coverage command, through $(PYTEST)."""
+    """The coverage recipe is the exact CI coverage command, through $(PYTEST).
+
+    It also names the workers, which the parallel suite takes from `PYTEST_WORKERS`.
+    """
     recipe = _coverage_recipe_body(_makefile_text())
     sources = " ".join(f"--cov={path}" for path in _PACKAGE_COVERAGE_PATHS)
-    expected = f"$(PYTEST) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
+    expected = f"$(PYTEST) -n $(PYTEST_WORKERS) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
     assert expected in recipe, (
         f"the coverage recipe must expand to {expected!r}; recipe was: {recipe!r}"
     )

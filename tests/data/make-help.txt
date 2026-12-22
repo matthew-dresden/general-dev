@@ -120,6 +120,7 @@ OPTIONS
   FORCE=1                         Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes.
   DEV=1                           Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too.
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
+  PYTEST_WORKERS=<n>              How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order.
   NO_CACHE=1                      What the no-cache targets set. Works with build and rebuild directly.
 
 PREREQUISITES

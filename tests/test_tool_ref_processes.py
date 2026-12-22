@@ -73,17 +73,25 @@ def _start(cache: Path, environment: dict[str, str]) -> subprocess.Popen[str]:
 
 
 def _release(child: subprocess.Popen[str], url: str) -> None:
-    """Hand `child` the origin URL, which is what it has been waiting for."""
+    """Hand `child` the origin URL, which is what it has been waiting for.
+
+    The input is closed and given up, so that `communicate` has no input left to flush and does
+    not touch a closed file.
+    """
     assert child.stdin is not None
     child.stdin.write(f"{url}\n")
     child.stdin.close()
+    child.stdin = None
 
 
 def _finish(child: subprocess.Popen[str]) -> tuple[int, str, str]:
-    """The status, standard output and standard error of a child whose input was given."""
-    assert child.stdout is not None and child.stderr is not None
-    out, err = child.stdout.read(), child.stderr.read()
-    return child.wait(timeout=command_timeout()), out, err
+    """The status, standard output and standard error of a child whose input was given.
+
+    Both pipes are read together under a deadline, so a child that does not end fails the case with
+    `TimeoutExpired` and does not hold the run.
+    """
+    out, err = child.communicate(timeout=command_timeout())
+    return child.returncode, out, err
 
 
 def test_resolves_started_together_on_an_empty_cache_all_succeed_and_leave_one_verified_entry(

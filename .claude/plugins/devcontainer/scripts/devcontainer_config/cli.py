@@ -144,20 +144,6 @@ against origin, checks that it contains the first release that reads profiles an
 on any refusal. SIGTERM, which `timeout` sends, unwinds it like a refusal, so what it made in a
 temporary folder is removed, and it exits 143, the status a shell shows for that signal.
 
-`skills-install`, `skills-remove` and `skills-list` are the skills surface
-(U3): thin handlers over `devcontainer_config.skills_install`, the engine
-the `make skills-install`, `make skills-remove` and `make skills-list`
-targets also drive. Each takes `--agent` and `--scope` (defaults `claude`
-and `global`, the same values the Makefile declares; `argparse`'s
-`choices=` is the validation, so an invalid value is a usage error listing
-the accepted ones, and Claude Code is the one agent). `skills-install` at the
-`runtime` scope prints Claude Code's one-shot incantation, `--plugin-dir`,
-and never executes it; Claude Code has no other route, because it installs
-the released plugin. The engine
-owns every refusal and every filesystem rule (delete only our own
-repository-pointing symlink), this layer only prints its messages and
-maps `SkillsInstallError` to exit 1.
-
 This module exposes no console script and installs none: its CLI entry is
 `python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
 `make lint-secrets` and the postCreate startup-block render all invoke),
@@ -203,7 +189,6 @@ from devcontainer_config import (
     profile_state,
     profile_verify,
     repo,
-    skills_install,
     tool_ref,
     transport,
     transport_azure,
@@ -431,52 +416,6 @@ _SHELL_BLOCK_DESCRIPTION = (
     "postCreate appends to ~/.bashrc and ~/.zshenv, which sources every "
     "fragment under ~/.hostcreds/ at shell startup. Takes no arguments; "
     "the first line of the output is the idempotence marker."
-)
-
-# The skills surface (U3): three thin handlers over
-# devcontainer_config.skills_install, the engine the make skills-* targets
-# also drive. AGENT and SCOPE carry the make variables' values and carry
-# the same defaults the Makefile declares (AGENT ?= claude, SCOPE ?= global),
-# so a direct cli call behaves like the target with no variables set.
-# argparse's choices= is the validation: an invalid value is a usage error
-# (exit 2) whose message lists the valid ones, and nothing reaches the
-# engine unvalidated.
-_SKILLS_AGENT_HELP = (
-    f"Which agent surface to act on: {', '.join(skills_install.AGENTS)} "
-    "(the default, and the only one)."
-)
-
-_SKILLS_SCOPE_HELP = (
-    f"Which scope to act on: {skills_install.SCOPE_GLOBAL} (the user-level "
-    f"skill directories), {skills_install.SCOPE_PROJECT} (the checkout "
-    f"itself), or {skills_install.SCOPE_RUNTIME} (print the one-shot "
-    "incantation, changing nothing)."
-)
-
-_SKILLS_INSTALL_DESCRIPTION = (
-    "Report an agent's route to this checkout's canonical .agents/skills "
-    "home. Claude Code is not wired: it installs the released plugin, and "
-    "SCOPE=global and SCOPE=project say so and change nothing. "
-    "SCOPE=runtime prints Claude Code's one-shot incantation (--plugin-dir) "
-    "and never executes it. Never copies a skill body: a copy would be a "
-    "second source of truth."
-)
-
-_SKILLS_REMOVE_DESCRIPTION = (
-    "Unwire an agent's skill surface. Only SCOPE=global deletes anything, "
-    "and only a general-dev-skills symlink whose resolved target is inside "
-    "this repository: a non-symlink is refused, a symlink resolving "
-    "elsewhere is refused (your own skills are never touched), and sibling "
-    "entries are never examined. SCOPE=project and SCOPE=runtime report why "
-    "they leave the filesystem as found."
-)
-
-_SKILLS_LIST_DESCRIPTION = (
-    "Report the selected agent's state at SCOPE: for the global scope the "
-    "link an earlier release made (with the resolved target) if it is still "
-    "there; otherwise Claude Code reports that it installs the released "
-    "plugin. The runtime scope holds no persistent state and names where "
-    "its one-shot incantation is printed."
 )
 
 
@@ -814,63 +753,6 @@ def _build_parser() -> argparse.ArgumentParser:
         description=_SHELL_BLOCK_DESCRIPTION,
     )
     shell_block_parser.set_defaults(handler=_run_shell_block)
-
-    skills_install_parser = subparsers.add_parser(
-        "skills-install",
-        help="Wire an agent's skill surface to this checkout's .agents/skills home.",
-        description=_SKILLS_INSTALL_DESCRIPTION,
-    )
-    skills_install_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_CLAUDE,
-        choices=skills_install.AGENTS,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_install_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_install_parser.set_defaults(handler=_run_skills_install)
-
-    skills_remove_parser = subparsers.add_parser(
-        "skills-remove",
-        help="Unwire an agent's skill surface, deleting only links that point inside this repo.",
-        description=_SKILLS_REMOVE_DESCRIPTION,
-    )
-    skills_remove_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_CLAUDE,
-        choices=skills_install.AGENTS,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_remove_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_remove_parser.set_defaults(handler=_run_skills_remove)
-
-    skills_list_parser = subparsers.add_parser(
-        "skills-list",
-        help="Report each agent scope's state: installed, native, or not installed.",
-        description=_SKILLS_LIST_DESCRIPTION,
-    )
-    skills_list_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_CLAUDE,
-        choices=skills_install.AGENTS,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_list_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_list_parser.set_defaults(handler=_run_skills_list)
 
     secrets_vault_parser = subparsers.add_parser(
         "secrets-vault",
@@ -2166,37 +2048,6 @@ def _run_shell_block(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_skills_install(args: argparse.Namespace) -> int:
-    """Print `skills_install.install`'s messages verbatim; runtime scope included.
-
-    The engine validates AGENT/SCOPE semantics (the parser has already
-    constrained the values), resolves the repository root and the real
-    home itself being the only machine-specific read, and prints every
-    returned line -- the runtime scope's incantations included -- without
-    ever executing one.
-    """
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.install(root, Path.home(), args.agent, args.scope):
-        print(message)
-    return 0
-
-
-def _run_skills_remove(args: argparse.Namespace) -> int:
-    """Print `skills_install.remove`'s messages verbatim; refusals exit 1 via main."""
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.remove(root, Path.home(), args.agent, args.scope):
-        print(message)
-    return 0
-
-
-def _run_skills_list(args: argparse.Namespace) -> int:
-    """Print `skills_install.report`'s state lines verbatim; read-only."""
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.report(root, Path.home(), args.agent, args.scope):
-        print(message)
-    return 0
-
-
 _SECRETS_VAULT_DESCRIPTION = """Print the azure Key Vault name one instance's address record has.
 
 The one reader of the record's vault name that the shell entry points
@@ -2350,7 +2201,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     the only `sys.exit` site on the `devcontainer_config` command path: every
     command handler raises `SecretScanError`, `repo.RepoError`,
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
-    `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
+    `hostcreds.HostCredsError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
     `tool_ref.ToolRefError`, `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
     `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
@@ -2370,7 +2221,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         instances.InstancesError,
         instance_ops.InstanceOpsError,
         hostcreds.HostCredsError,
-        skills_install.SkillsInstallError,
         profile_select.ProfileSelectError,
         profile_init.ProfileInitError,
         profile_ready.ReadinessError,

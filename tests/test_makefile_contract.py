@@ -225,7 +225,7 @@ _NOT_ABOUT_THE_SUITE = {
     "tested": f"here needs patching to be tested {_WORD}ally",
     "the-module": f"The module is {_WORD} in the same sense the sibling suites are",
     "module-suite": f"The unit suite drives this module {_WORD}ally through its explicit root",
-    "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.skills_install` (U3).",
+    "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.helpline`.",
 }
 
 

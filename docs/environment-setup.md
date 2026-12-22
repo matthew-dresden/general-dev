@@ -684,7 +684,7 @@ none of them needs more than these steps.
 ## Upgrading from a release before 2.0.0
 
 The releases before this one are 1.0.0 and 1.0.1. Release 2.0.0 is a breaking
-change. An upgrade asks three things of you before anything is rebuilt.
+change. An upgrade asks four things of you before anything is rebuilt.
 
 - Delete the `opencode` section ([ADR 0005](adr/0005-remove-opencode.md#consequences))
   from every profile, and move the profiles repository's pin of gd-kit to release
@@ -693,6 +693,10 @@ change. An upgrade asks three things of you before anything is rebuilt.
 - Delete by hand the link that an earlier release made for the second agent. No
   target removes it now, and [ADR 0005](adr/0005-remove-opencode.md#decision)
   names it.
+- Delete by hand the link `~/.claude/skills/general-dev-skills`, which the
+  releases before 2.0.0 made for Claude Code when their `skills-install` target
+  ran at its default scope. No target removes it now, and
+  [ADR 0006](adr/0006-remove-the-skills-targets.md#consequences) says why.
 - A profile that leaves `bundles` out gets less than a container of those
   releases held, and [`bundles`](profiles.md#bundles) says what is gone and which
   bundle brings each part back.
@@ -1249,22 +1253,8 @@ ENGINE=acme make status
 Claude Code gets the roster from the released plugin, described in
 [skills.md](skills.md)'s "Releasing the plugin" section, and can load this
 checkout for one session with `claude --plugin-dir`. Nothing is wired on this
-Mac, and the targets say so:
-
-```sh
-# the released plugin is how Claude Code gets the roster
-make skills-install
-# print the Claude Code one-session load
-make skills-install AGENT=claude SCOPE=runtime
-```
-
-- `SCOPE=global` (the default) writes nothing and names the released plugin.
-- `make skills-remove` deletes only a link resolving inside this repository, the
-  one an earlier release made, so your personal skills are never touched.
-- `make skills-list` reports that link if it is still there, or the released
-  plugin.
-- The project and runtime scopes are described with the full AGENT x SCOPE
-  matrix in [skills.md](skills.md)'s "Installing for agents" section.
+Mac, and [skills.md](skills.md)'s "Installing for agents" section says what
+that means.
 
 ## Troubleshooting
 

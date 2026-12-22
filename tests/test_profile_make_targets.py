@@ -389,7 +389,7 @@ def test_help_snapshot_matches_the_regenerated_golden() -> None:
     assert (
         golden.index("PROFILES")
         < min(golden.index(f"make {target}") for target in NEW_TARGETS)
-        < golden.index("SKILLS")
+        < golden.index("OPTIONS")
     ), "the three targets sit in the PROFILES section"
     environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}
     for target in NEW_TARGETS:

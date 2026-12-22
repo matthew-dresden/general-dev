@@ -12,8 +12,8 @@ with a configuration file of its own, `.devcontainer/opencode.json`, a folder of
 wrapper scripts and libraries for the MCP servers it started, a download of the
 GitHub MCP server, shell aliases, notices about the credentials those servers
 read, and two provider variables, `ZAI_ENABLED` and `OPENROUTER_ENABLED`, that
-the postCreate checked before it provisioned a container. On the Mac, `make skills-install`
-could also wire the roster of skills into the skill folder of opencode.
+the postCreate checked before it provisioned a container. On the Mac, an earlier
+release could also wire the roster of skills into the skill folder of opencode.
 
 The maintainer decided on 2026-12-21 to remove it, and everything that served
 only it, for now. Nothing here is a switch, a stub or a reader of the old form:
@@ -33,11 +33,10 @@ of its own.
   listed with the other problems of the file, as `profile: the key 'opencode'
   was removed, because the container no longer installs opencode; delete the
   'opencode' section from the profile`.
-- Removed from the Mac: the opencode side of `make skills-install`,
-  `skills-remove` and `skills-list`. `AGENT` takes `claude` only, so
-  `AGENT=opencode` and `AGENT=both` are refused. An earlier release made a link
-  at `~/.config/opencode/skills/general-dev-skills`, and no target removes it
-  now, so delete that link by hand.
+- Removed from the Mac: the wiring of the roster into the skill folder of
+  opencode. An earlier release made a link at
+  `~/.config/opencode/skills/general-dev-skills`, and no target removes it now,
+  so delete that link by hand.
 - Kept, because Claude Code uses it: `.devcontainer/claude-providers/`, whose
   `zai` and `openrouter` providers read `ZAI_API_KEY` and `OPENROUTER_API_KEY`
   through `apiKeyHelper`, the host credentials and `~/.hostcreds` that deliver
@@ -68,6 +67,5 @@ of its own.
   stopped a container built straight from `devcontainer.json`, with no profile,
   from provisioning. With the check gone such a container provisions. A build
   through `make` always has a profile, so it is not affected.
-- The skills targets and the three `gd-skills-*` skills stay, with one value of
-  `AGENT`, because Claude Code has its own link of the same roster. Whether they
-  are still worth keeping is a decision for later.
+- The targets that wired the roster, and the skills that drove them, are removed
+  as well, which [ADR 0006](0006-remove-the-skills-targets.md) records.

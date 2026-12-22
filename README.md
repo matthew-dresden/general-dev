@@ -372,15 +372,6 @@ clones under clones visible: the Definition section of
 
 - `ccd`, `claude --dangerously-skip-permissions`
 - `ccdr`, `claude --dangerously-skip-permissions --resume`
-- The skills suite: `make skills-install`, `make skills-remove` and
-  `make skills-list` report how this repo's `.agents/skills` roster reaches
-  Claude Code on this Mac, selected by `AGENT=claude` and
-  `SCOPE=global|project|runtime`.
-  - Claude Code installs the released plugin, so nothing is wired; see
-    [docs/skills.md](docs/skills.md).
-  - For example, `make skills-install AGENT=claude SCOPE=runtime` prints the
-    one-session load of this checkout.
-  - Pointers, never copies.
 - `make verify-container PROFILE=<name>` re-checks inside the container each
   item the profile declares, naming each failure and never a value.
 - One remote engine per project under `remote-instances/`, matching the
@@ -452,8 +443,7 @@ clones under clones visible: the Definition section of
 - `repos/`: Where project repositories are cloned. Only its `.gitkeep` is
   tracked
 - `.agents/skills/`: Canonical agent-agnostic skills home (roster prefixed
-  `gd-`); Claude Code reaches it through the released plugin, and the
-  `skills-*` make targets only report that
+  `gd-`); Claude Code reaches it through the released plugin
 - `.claude-plugin/`: The released Claude Code plugin's manifest, whose `skills`
   field names `.agents/skills`; see [Releasing the
   plugin](docs/skills.md#releasing-the-plugin)
@@ -489,7 +479,8 @@ clones under clones visible: the Definition section of
   ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge
   ([0002](docs/adr/0002-autonomous-merge.md)), profiles
   ([0003](docs/adr/0003-profiles.md)), bundles and the pinned tool ref
-  ([0004](docs/adr/0004-bundles-and-tool-ref.md)) and the removal of the second
-  agent ([0005](docs/adr/0005-remove-opencode.md))
+  ([0004](docs/adr/0004-bundles-and-tool-ref.md)), the removal of the second
+  agent ([0005](docs/adr/0005-remove-opencode.md)) and the removal of the skills
+  targets ([0006](docs/adr/0006-remove-the-skills-targets.md))
 - `CLAUDE.md`: Engineering standards for AI-assisted work in this repo
   (`AGENTS.md` is a symlink to it, for the agents that read that name)

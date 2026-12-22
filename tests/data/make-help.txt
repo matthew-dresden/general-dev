@@ -113,11 +113,6 @@ PROFILES
   make profile-validate   host    Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>
   make profile-list       host    Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>
 
-SKILLS                            how this repo's .agents/skills roster reaches Claude Code on this Mac: the released plugin; no devcontainer involved
-  make skills-install     host    Say how Claude Code gets the roster: the released plugin, nothing wired at global or project; runtime prints the one-session load. AGENT=claude SCOPE=global|project|runtime
-  make skills-remove      host    Delete only a general-dev-skills symlink resolving inside this repo, the Claude Code link an earlier release made; refuses all else. AGENT=claude SCOPE=global|project|runtime
-  make skills-list        host    Show that earlier Claude Code link (its target) if it is still there, or the released plugin. AGENT=claude SCOPE=global|project|runtime
-
 OPTIONS
   ENGINE=local|<name>             Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails.
   PROFILE=<name>                  The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none.

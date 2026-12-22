@@ -107,13 +107,15 @@ def test_wrapped_row_scoped_columns_and_alignment() -> None:
 def test_wrapped_row_with_scope_keeps_both_columns_on_line_one() -> None:
     """A scoped wrapped row's line 1 carries the padded target and the scope."""
     description = (
-        "Say how an agent gets the canonical skills home: the released plugin "
-        "(nothing wired at global or project), or the runtime one-shot "
-        "incantation (printed, never run). AGENT=claude SCOPE=global|project|runtime"
+        "Print what a sample target would change in one place, one line for each "
+        "difference, reading only what is already on this machine and touching no "
+        "engine, so the description passes the inline cap. SAMPLE=<name>"
     )
-    rendered = render_row("make skills-install", "host", description)
+    target = "make sample-target"
+    rendered = render_row(target, "host", description)
     lines = rendered.splitlines()
-    assert lines[0] == f"  {_ANSI_PREFIX}make skills-install    {_ANSI_SUFFIX} host"
+    assert len(description) > helpline.DESCRIPTION_MAX
+    assert lines[0] == f"  {_ANSI_PREFIX}{target:<23}{_ANSI_SUFFIX} host"
     assert " ".join(line.strip() for line in lines[1:]) == description
     assert all(
         len(line) <= helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX for line in lines

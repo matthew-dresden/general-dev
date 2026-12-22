@@ -336,11 +336,6 @@ STALE: list[tuple[str, str, str]] = [
         "the profile reference holds the rule, and the record keeps the reason",
     ),
     (
-        "README.md",
-        "wired into an agent on this Mac by the `skills-*` make targets",
-        "nothing is wired: Claude Code installs the released plugin, and the targets report that",
-    ),
-    (
         "docs/devcontainer.md",
         "`none` marks an option that means what the runtime ships",
         "the minikube option of the k8s bundle is none and means do not install",

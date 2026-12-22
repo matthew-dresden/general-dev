@@ -17,6 +17,7 @@ function applies the rule, so a command added later cannot read it unchecked.
 
 from __future__ import annotations
 
+import ast
 import re
 import shlex
 import subprocess
@@ -420,14 +421,33 @@ _READERS = {
         "parse_origin, the resolver's rule, takes the URL it is given"
     ),
     ".claude/plugins/devcontainer/scripts/devcontainer_config/repo.py": (
-        "repo_slug reads the last path segment of the URL to name an instance, and passes or "
-        "prints the URL nowhere"
+        "repo_slug applies parse_origin to the URL, then names an instance after the last "
+        "segment of its path (tests/test_origin_password_slug.py)"
     ),
 }
 _READS_ORIGIN = re.compile(
     r"remote\s+get-url|remote\.origin\.url|config\s+--get\s+remote"
     r"|remote\s+-v|remote\s+show|[\"']get-url[\"']"
 )
+
+
+def test_the_reader_in_python_applies_the_one_rule_of_python_before_it_takes_anything() -> None:
+    """The documents say that every command that reads origin refuses a password, so `repo_slug`,
+    which reads it to name an instance, calls the rule of the resolver before it reads a name."""
+    path = _ROOT / ".claude/plugins/devcontainer/scripts/devcontainer_config/repo.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    (slug,) = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "repo_slug"
+    ]
+    calls = [
+        node.func.attr
+        for node in ast.walk(slug)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    ]
+
+    assert "parse_origin" in calls, f"repo_slug does not apply the rule; it calls {calls}"
 
 
 def test_no_file_reads_the_url_of_origin_that_this_decision_has_not_looked_at() -> None:

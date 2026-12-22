@@ -47,6 +47,7 @@ from test_profile_build_pinned import (
     ORIGIN_HOST_AND_PATH,
     REF,
     _a_container_whose_workspace_the_export_names,
+    _a_stopped_container_whose_workspace_the_export_names,
     _no_engine_change_was_made,
     _reads,
 )
@@ -176,11 +177,13 @@ def test_reopen_of_a_pinned_profile_refuses_a_password_in_origin_before_it_resol
     _nothing_was_told(build, user, secret)
 
 
-def test_up_of_a_pinned_profile_that_has_its_container_refuses_where_the_reopen_reads_origin(
+def test_up_of_a_pinned_profile_that_has_its_container_refuses_before_it_starts_or_pushes(
     tmp_path: Path,
 ) -> None:
+    """The refusal says that nothing is made, so a container that is stopped is not started and the
+    profile is not pushed into it before the origin that is read for the window is refused."""
     build = Build(tmp_path, tool_ref=REF)
-    _a_container_whose_workspace_the_export_names(build)
+    _a_stopped_container_whose_workspace_the_export_names(build)
     user, secret = _origin_of(build, "{user}:{secret}")
 
     done = build.make("up", SKIP_VSCODE_SERVER_SEED="1")
@@ -188,7 +191,8 @@ def test_up_of_a_pinned_profile_that_has_its_container_refuses_where_the_reopen_
     _was_refused(done, user, secret)
     assert build.python.calls(TOOL_RESOLVE) == [], "the resolver was not asked"
     assert _reads(build) == [] and build.kit.code.calls() == []
-    assert engine_changes(build.kit) == []
+    assert engine_changes(build.kit) == [], "the container was not started"
+    assert build.pushes() == [], "no profile was pushed into it"
     _nothing_was_told(build, user, secret)
 
 

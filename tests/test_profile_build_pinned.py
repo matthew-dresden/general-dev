@@ -39,7 +39,13 @@ from markdown_blocks import collapse
 from origin_password_cases import NO_CREDENTIALS_LINE
 from profile_select_support import git
 from python_stand_in import StandInCall
-from test_container_lifecycle import WORKSPACE, a_container, authority_of
+from test_container_lifecycle import (
+    CONTAINER,
+    STATE_FORMAT,
+    WORKSPACE,
+    a_container,
+    authority_of,
+)
 from tool_ref_support import tool_ref_module
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -827,6 +833,49 @@ def test_up_of_a_pinned_profile_that_has_its_container_asks_the_resolver_once(
     _the_one_resolution(build)
     (read,) = _reads(build)
     assert _after(read.argv, "--workspace-folder") == str(build.resolution.config_root)
+
+
+def _a_stopped_container_whose_workspace_the_export_names(build: Build) -> None:
+    """The engine holds the profile's container, stopped, so `up` has to start it."""
+    _a_container_whose_workspace_the_export_names(build)
+    build.kit.docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="exited\n")
+
+
+def test_up_of_a_pinned_profile_with_a_ref_that_is_refused_starts_and_pushes_nothing(
+    tmp_path: Path,
+) -> None:
+    """`up` of a container that exists used to start it and push the profile into it before it read
+    the configuration at the end, so a refusal that says nothing was made came after both."""
+    build = Build(tmp_path, tool_ref=REF)
+    _a_stopped_container_whose_workspace_the_export_names(build)
+    build.python.answer(TOOL_RESOLVE, returncode=1, stderr=REFUSAL)
+
+    done = build.make("up", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode != 0
+    assert REFUSAL in done.stderr, "the resolver's own message reaches the person, unchanged"
+    assert len(build.python.calls(TOOL_RESOLVE)) == 1
+    assert engine_changes(build.kit) == [], "the container was not started"
+    assert build.pushes() == [], "no profile was pushed into it"
+    assert _reads(build) == [] and build.kit.code.calls() == []
+
+
+def test_up_of_a_pinned_profile_resolves_the_ref_before_it_starts_the_container_or_pushes(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path, tool_ref=REF)
+    _a_stopped_container_whose_workspace_the_export_names(build)
+
+    done = build.make("up", SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode == 0, done.stderr[-800:]
+    resolution = _the_one_resolution(build)
+    assert engine_changes(build.kit, resolution.before) == [], (
+        "the container was started before the ref was resolved"
+    )
+    assert engine_changes(build.kit) == [f"start {CONTAINER}"], "it was started after that"
+    subcommands = [call.subcommand for call in build.python.calls()]
+    assert subcommands.index(TOOL_RESOLVE) < subcommands.index("profile-push"), subcommands
 
 
 def test_an_unpinned_reopen_never_asks_the_resolver_and_reads_this_checkout(

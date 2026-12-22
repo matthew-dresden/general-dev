@@ -255,16 +255,29 @@ def test_the_workspace_and_the_container_skip_the_same_folders() -> None:
     assert sorted(map(str, skipped)) == sorted(map(str, _workspace_scan_folders()))
 
 
+# VS Code 1.151.1 registers `chat.mcp.discovery.enabled` as an object with one boolean for each
+# place it finds an MCP server in, and no other property, and it migrates a boolean to that object.
+# The names are the ones of the registration, so the test does not take them from the file.
+_MCP_DISCOVERY = "chat.mcp.discovery.enabled"
+_MCP_DISCOVERY_SOURCES = (
+    "claude-desktop",
+    "copilot",
+    "windsurf",
+    "cursor-global",
+    "cursor-workspace",
+)
+
 # What the audit of `docs/devcontainer.md` settled against VS Code 1.151.1, as values of the
 # registered type. The agent terminal profile is registered as an object with a string `path`, and
 # a string is rejected, so the agent terminal would use the default profile and not the zsh the
 # value names. The two notifications are registered with the choices `off`, `windowNotFocused` and
-# `always`, and `windowNotFocused` is what VS Code makes of `true` and is the default.
+# `always`, and `windowNotFocused` is what VS Code makes of `true` and is the default. Discovery is
+# off for every source.
 _SETTLED_VALUES = {
     "chat.tools.terminal.terminalProfile.linux": {"path": "zsh"},
     "chat.notifyWindowOnConfirmation": "windowNotFocused",
     "chat.notifyWindowOnResponseReceived": "windowNotFocused",
-    "chat.mcp.discovery.enabled": False,
+    _MCP_DISCOVERY: dict.fromkeys(_MCP_DISCOVERY_SOURCES, False),
 }
 
 # Keys the core held with a value of another type than the one registered, which VS Code reads as
@@ -285,6 +298,17 @@ def test_a_setting_the_audit_settled_has_a_value_of_the_registered_type(
     assert key in settings, f"the core does not set {key}"
     assert settings[key] == value
     assert type(settings[key]) is type(value)
+
+
+def test_mcp_discovery_is_off_for_each_source_vs_code_registers_and_names_no_other() -> None:
+    """A boolean is not the registered type: VS Code migrates it to the object in every window, so
+    the settings of the container would differ from what the window makes of them. Each flag is
+    the boolean `false`, which `0` and `null` are not."""
+    value = _settings()[_MCP_DISCOVERY]
+
+    assert isinstance(value, dict), f"{_MCP_DISCOVERY} is registered as an object, not {value!r}"
+    assert sorted(value) == sorted(_MCP_DISCOVERY_SOURCES)
+    assert [flag for flag in value.values() if flag is not False] == []
 
 
 @pytest.mark.parametrize("key", _INERT_SETTINGS)

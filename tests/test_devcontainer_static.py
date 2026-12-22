@@ -196,6 +196,22 @@ _GIT_SCAN = {
     "git.autoRepositoryDetection": "subFolders",
 }
 _GIT_SCAN_SKIPS = ("node_modules", ".venv")
+# Names of the folders that hold build output and that a nested repository may sit in or be named
+# for. The scan skips a folder by its name alone, so it enters these only while the list does not
+# hold them, and a nested repository there must stay visible.
+_GIT_SCAN_ENTERS = ("build", "dist", "target")
+_SCAN_FOLDERS = "git.repositoryScanIgnoredFolders"
+_WORKSPACE_SETTINGS = Path(__file__).resolve().parents[1] / ".vscode" / "settings.json"
+
+
+def _workspace_scan_folders() -> list[object]:
+    """The scan list of `.vscode/settings.json`, which holds whole-line `//` comments."""
+    text = re.sub(r"^\s*//.*$", "", _WORKSPACE_SETTINGS.read_text(encoding="utf-8"), flags=re.M)
+    document = json.loads(text)
+    assert isinstance(document, dict)
+    folders = document[_SCAN_FOLDERS]
+    assert isinstance(folders, list)
+    return folders
 
 
 @pytest.mark.parametrize(("key", "value"), list(_GIT_SCAN.items()))
@@ -211,10 +227,32 @@ def test_the_git_scan_reads_every_level_of_the_workspace_and_its_subfolders(
 
 @pytest.mark.parametrize("folder", _GIT_SCAN_SKIPS)
 def test_the_git_scan_skips_the_folders_that_hold_dependencies(folder: str) -> None:
-    skipped = _settings()["git.repositoryScanIgnoredFolders"]
+    skipped = _settings()[_SCAN_FOLDERS]
 
     assert isinstance(skipped, list)
     assert folder in skipped
+
+
+@pytest.mark.parametrize("folder", _GIT_SCAN_ENTERS)
+def test_the_git_scan_enters_a_folder_named_like_a_build_output(folder: str) -> None:
+    skipped = _settings()[_SCAN_FOLDERS]
+
+    assert isinstance(skipped, list)
+    assert folder not in skipped, f"a nested repository in a folder named {folder} is not found"
+
+
+@pytest.mark.parametrize("folder", _GIT_SCAN_ENTERS)
+def test_the_workspace_settings_enter_a_folder_named_like_a_build_output_too(folder: str) -> None:
+    """The settings of the workspace override those of the container, so a name the list of the
+    workspace holds is skipped whatever the container says."""
+    assert folder not in _workspace_scan_folders()
+
+
+def test_the_workspace_and_the_container_skip_the_same_folders() -> None:
+    skipped = _settings()[_SCAN_FOLDERS]
+
+    assert isinstance(skipped, list)
+    assert sorted(map(str, skipped)) == sorted(map(str, _workspace_scan_folders()))
 
 
 # What the audit of `docs/devcontainer.md` settled against VS Code 1.151.1, as values of the
@@ -254,3 +292,14 @@ def test_a_setting_with_a_value_of_another_type_than_the_registered_one_is_not_s
     key: str,
 ) -> None:
     assert key not in _settings(), f"{key} holds a value that VS Code reads as absent"
+
+
+# Keys the audit could not settle and kept until a decision removed them. The telemetry level has
+# the application scope, which the machine settings of the container drop, so the file could not set
+# it; the completions key is registered by nothing the container installs.
+_UNSETTLED_SETTINGS = ("telemetry.telemetryLevel", "github.copilot.editor.enableAutoCompletions")
+
+
+@pytest.mark.parametrize("key", _UNSETTLED_SETTINGS)
+def test_a_setting_the_audit_could_not_settle_and_nothing_here_reads_is_not_set(key: str) -> None:
+    assert key not in _settings(), f"the core still sets {key}"

@@ -154,6 +154,31 @@ def test_the_audit_says_what_each_class_and_each_evidence_it_gives_means() -> No
             assert f"- `{evidence}`" in section, f"the audit does not say what {evidence} means"
 
 
+_TELEMETRY_HEADING = "### Telemetry"
+
+
+def test_the_page_says_once_where_vscode_telemetry_is_set_and_the_audit_links_to_it() -> None:
+    """Telemetry is an application scope setting of the user, which the machine settings of the
+    container cannot set. The one subsection says so and where to set it, and the lead of the audit,
+    which also says that the machine settings drop that scope, links to it."""
+    said = [
+        path.name
+        for path in sorted((_ROOT / "docs").rglob("*.md"))
+        for _ in range(path.read_text(encoding="utf-8").count("organization policy"))
+    ]
+    section = _audit_section()
+    home = section.split(f"\n{_TELEMETRY_HEADING}\n", 1)
+
+    assert len(home) == 2, f"the audit has no {_TELEMETRY_HEADING!r} subsection"
+    subsection = home[1].split("\n#", 1)[0]
+    for needed in ("application scope", "user settings", "organization policy"):
+        assert needed in subsection, f"the telemetry subsection does not say {needed!r}"
+    assert said == [_PAGE.name], f"where telemetry is set is said once, and it is said in {said}"
+    assert section.index("(#telemetry)") < section.index("| Key | Class | Evidence |"), (
+        "the lead of the audit links to the one place that says where telemetry is set"
+    )
+
+
 def test_the_audit_says_how_it_was_made_and_which_scope_the_machine_settings_drop() -> None:
     section = _audit_section()
 

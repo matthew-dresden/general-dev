@@ -7,7 +7,6 @@
     "github.copilot.": "Copilot, which the chat view of VS Code includes",
     "inlineChat.": "the inline chat of VS Code",
     "remote.": "remote development in VS Code",
-    "telemetry.": "the telemetry of VS Code",
     "terminal.": "the integrated terminal of VS Code",
     "workbench.": "the workbench of VS Code"
   },

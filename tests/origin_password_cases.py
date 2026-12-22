@@ -135,6 +135,11 @@ CASES: tuple[Case, ...] = (
         "https://{user}%40example.com@github.com/owner/repo.git",
         ACCEPTED,
     ),
+    Case(
+        "an unencoded at sign in a user name",
+        "https://{user}@x@github.com/owner/repo.git",
+        ACCEPTED,
+    ),
     Case("an ipv6 host", "https://[::1]:8443/owner/repo.git", ACCEPTED),
     Case("an ipv6 host and a user name", "https://{user}@[::1]:8443/owner/repo.git", ACCEPTED),
     Case(

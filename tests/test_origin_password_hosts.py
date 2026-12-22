@@ -40,13 +40,17 @@ _URL_FUNCTION = re.compile(r"^(rdc_url_\w+|rdc_remote_host)\(\)\s*\{", re.MULTIL
 # What a pinned build gets as far as the clone with: an https URL that no rule refuses, and whose
 # user name is not given an empty password. git reads `user:@host` as a user whose password is
 # given, and asks no helper for one, so a build of such an origin ends at that lookup (it says so,
-# `tests/test_origin_password_paths.py`).
+# `tests/test_origin_password_paths.py`). A user name that holds an unencoded `@` is left out as
+# well: git ends the user name at the first `@` and asks about the rest as a host, which the
+# clone's own reading of the URL does not, and no helper holds a credential for that host name.
+_AN_AT_SIGN_IN_THE_USER_NAME = "an unencoded at sign in a user name"
 _HTTPS_ROWS = [
     case
     for case in CASES
     if case.refusal is ACCEPTED
     and case.template.startswith("https://")
     and ":@" not in case.template
+    and case.name != _AN_AT_SIGN_IN_THE_USER_NAME
 ]
 # The rows that name a second host after a `?` or a `#`, which is where two readings of the end of
 # the authority part: the host before it is the host, and the one after it is text.

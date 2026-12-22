@@ -51,17 +51,18 @@ remembered answer.
 
 The URL of origin may carry a user name and may not carry a password. A URL with a scheme whose
 user-info holds a password is refused before anything is made, and the message names the fix and
-none of the URL. The user name is the one part of the user-info that is left, and it is put in no
-argument of any process and in no message: git is given the URL with no user-info, and for an http
-or https URL the user name is written to a git config file that names it for that host. The file
-is one that only this user can read, in a temporary folder that is removed when the call ends, and
-git is told the path of that file. Git asks the credential helpers of the machine for the password
-of a user it is told, and without the name no helper is asked. Git sends no login before it has a
-password for a user named that way, so a token as the user name fails at authentication, and a
-token never belongs in the URL. The user name of any other scheme is a login the transport needs,
-so it stays in the URL. Every message shows the URL with no user-info. Every git call goes through
-an injected `Runner`, so a case drives the real git against a bare repository or stands in for one
-command.
+none of the URL. So is a URL that holds white space or a control character, and one whose port is
+not a number, which is what a password that holds an unencoded `/`, `?` or `#` leaves. The user
+name is the one part of the user-info that is left, and it is put in no argument of any process and
+in no message: git is given the URL with no user-info, and for an http or https URL the user name
+is written to a git config file that names it for that host. The file is one that only this user
+can read, in a temporary folder that is removed when the call ends, and git is told the path of
+that file. Git asks the credential helpers of the machine for the password of a user it is told,
+and without the name no helper is asked. Git sends no login before it has a password for a user
+named that way, so a token as the user name fails at authentication, and a token never belongs in
+the URL. The user name of any other scheme is a login the transport needs, so it stays in the URL.
+Every message shows the URL with no user-info. Every git call goes through an injected `Runner`, so
+a case drives the real git against a bare repository or stands in for one command.
 """
 
 from __future__ import annotations
@@ -79,6 +80,7 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TextIO
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
@@ -105,6 +107,8 @@ LOCK_FILE = ".lock"
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # A name made of hexadecimal digits only is one a person may have meant as a commit.
 _HEXADECIMAL = re.compile(r"[0-9a-fA-F]+")
+# A port is digits, or nothing: `host:` names none.
+_DIGITS = re.compile(r"[0-9]*")
 _OBJECT_FORMATS = {40: "sha1", 64: "sha256"}
 _SHOWN_DIGITS = 12
 
@@ -161,11 +165,36 @@ def _first_line(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+# The command that fixes a URL of origin that is refused, which each refusal ends with.
+_SET_ORIGIN = "git remote set-url origin https://<host>/<owner>/<repo>.git"
+
 # What a URL of origin that holds a password is told: the problem, and the command that fixes it.
 _PASSWORD_REFUSAL = _message(
     "the URL of origin holds a password, so nothing is made",
     "Take the password out of the URL and let this machine's credential helper supply it:  "
-    "git remote set-url origin https://<host>/<owner>/<repo>.git",
+    f"{_SET_ORIGIN}",
+)
+
+# What a URL of origin with white space or a control character in it is told. Nothing of the URL is
+# shown, since its user name can be a token.
+_UNUSABLE_REFUSAL = _message(
+    "the URL of origin is not usable: it holds white space or a control character",
+    f"Write it on one line with no white space:  {_SET_ORIGIN}",
+)
+
+# What a URL of origin whose port is not a number is told. A password that holds an unencoded '/',
+# '?' or '#' ends the authority there, and what follows the ':' of what is left reads as the port.
+_PORT_REFUSAL = _message(
+    "the URL of origin is not usable: the port of its authority is not a number",
+    "A '/', '?' or '#' in a user name or a password ends the authority early, so what follows its "
+    "':' reads as the port. Take any password out of the URL, and write those characters of a "
+    f"user name percent-encoded:  {_SET_ORIGIN}",
+)
+
+# What a standard input that is not UTF-8 text is told.
+_NOT_UTF8_REFUSAL = _message(
+    "the URL of origin is not usable: it is not UTF-8 text",
+    f"Write it as ASCII, with percent-encoding for any other byte:  {_SET_ORIGIN}",
 )
 
 
@@ -198,30 +227,63 @@ class Remote:
         return text
 
 
+def read_origin(stream: TextIO) -> str:
+    """The URL of origin that `stream` holds, as one line without the line end that ends it.
+
+    A caller writes the URL and one line end, so that is the only text taken off: any other white
+    space is part of the URL, and `parse_origin` refuses it.
+
+    Raises:
+        ToolRefError: the bytes of the stream are not UTF-8 text. The message holds none of them.
+    """
+    try:
+        text = stream.read()
+    except UnicodeDecodeError as error:
+        raise ToolRefError(_NOT_UTF8_REFUSAL) from error
+    return text.removesuffix("\n")
+
+
+def _port_of(hostport: str) -> str:
+    """The port that the host and port of an authority name, which is empty when there is none.
+
+    The port is the text after the first `:` of the host, or after the first `:` that follows the
+    `]` of a bracketed IPv6 host. `rdc_refuse_port_in_origin` of `container.sh` reads it the same
+    way.
+    """
+    if hostport.startswith("["):
+        after = hostport.partition("]")[2]
+        return after.removeprefix(":") if after.startswith(":") else ""
+    return hostport.partition(":")[2]
+
+
 def parse_origin(text: str) -> Remote:
     """The `Remote` that the URL of origin in `text` is.
 
-    A path, an scp-like address and a URL with no user-info are used as they are. Surrounding white
-    space is dropped, so what `git remote get-url` printed is accepted as it came. A user name with
-    no password, or with an empty one, is the login of the URL for a scheme other than http and
-    https and stays in it. For http and https it is taken out of the URL and given to git in a
-    config file (`username_config`), decoded as git decodes it, so that git asks the credential
-    helpers of the machine for the password of that user and the name is in no argument.
+    `text` is the URL as one line: the line end that the caller read it with is not part of it
+    (`read_origin`). A path, an scp-like address and a URL with no user-info are used as they are. A
+    user name with no password, or with an empty one, is the login of the URL for a scheme other
+    than http and https and stays in it. For http and https it is taken out of the URL and given to
+    git in a config file (`username_config`), decoded as git decodes it, so that git asks the
+    credential helpers of the machine for the password of that user and the name is in no argument.
 
-    The rule that refuses a password is this function's, and the only one in Python: a URL with a
-    scheme (`scheme://`) is refused when the user-info of its authority holds a password. The
-    authority ends at the first `/`, `?` or `#`, the user-info is what comes before its last `@`,
-    and the password is the text after the first `:` of the user-info, so `user:@host` has none and
-    a percent-encoded `:` separates nothing. An address with no scheme has no password syntax.
-    `rdc_refuse_password_in_origin` of `container.sh` is the same rule for the shell, and
+    The rule that refuses a URL is this function's, and the only one in Python. White space and
+    control characters are refused anywhere in it, before the rest is read. A URL with a scheme
+    (`scheme://`) is then refused when the user-info of its authority holds a password, and when the
+    port of its authority is not made of digits. The authority ends at the first `/`, `?` or `#`,
+    the user-info is what comes before its last `@`, and the password is the text after the first
+    `:` of the user-info, so `user:@host` has none and a percent-encoded `:` separates nothing. A
+    password that holds an unencoded `/`, `?` or `#` ends the authority there, and what follows the
+    `:` of what is left reads as a port that is not a number. An address with no scheme has no
+    password and no port. `rdc_refuse_origin` of `container.sh` is the same rule for the shell, and
     `tests/test_origin_password.py` holds both to one table of cases.
 
     Raises:
         ToolRefError: the text is empty, starts with `-` (which git would read as an option), holds
-            a control character, is not a URL that can be read, holds a password, or names an http
-            or https user whose name decodes to a control character or to text that is not UTF-8.
+            white space or a control character, is not a URL that can be read, holds a password,
+            has a port that is not a number, or names an http or https user whose name decodes to
+            a control character or to text that is not UTF-8.
     """
-    url = text.strip()
+    url = text
     if not url:
         raise ToolRefError(
             _message(
@@ -236,10 +298,8 @@ def parse_origin(text: str) -> Remote:
                 "it starts with '-', which git would read as an option"
             )
         )
-    if not url.isprintable():
-        raise ToolRefError(
-            _message("the URL of origin is not usable: it holds a control character")
-        )
+    if any(character.isspace() or not character.isprintable() for character in url):
+        raise ToolRefError(_UNUSABLE_REFUSAL)
     try:
         parts = urlsplit(url)
     except ValueError as error:
@@ -248,11 +308,13 @@ def parse_origin(text: str) -> Remote:
             _message("the URL of origin is not usable: it is not a URL that can be read")
         ) from error
     userinfo, at, host = parts.netloc.rpartition("@")
+    user, _, password = userinfo.partition(":")
+    if parts.scheme and at and password:
+        raise ToolRefError(_PASSWORD_REFUSAL)
+    if parts.scheme and not _DIGITS.fullmatch(_port_of(host)):
+        raise ToolRefError(_PORT_REFUSAL)
     if not at:
         return Remote(url, url)
-    user, _, password = userinfo.partition(":")
-    if parts.scheme and password:
-        raise ToolRefError(_PASSWORD_REFUSAL)
     display = urlunsplit(parts._replace(netloc=host))
     if parts.scheme not in _CREDENTIAL_SCHEMES:
         login = f"{user}@{host}" if user else host
@@ -871,8 +933,9 @@ def resolve(
 ) -> Resolution:
     """Resolve `ref` against the origin at `origin` and export its config folder into the cache.
 
-    `origin` is the URL as `git remote get-url origin` prints it, and `cache_dir` is the absolute
-    folder `TOOL_CACHE_DIR` names. `dev` allows a branch or a commit.
+    `origin` is the URL as `git remote get-url origin` prints it, as one line with no line end
+    (`read_origin`), and `cache_dir` is the absolute folder `TOOL_CACHE_DIR` names. `dev` allows a
+    branch or a commit.
 
     Raises:
         ToolRefError: for every refusal in the module docstring, an origin that cannot be read, a

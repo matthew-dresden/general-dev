@@ -1378,7 +1378,7 @@ def _run_tool_resolve(args: argparse.Namespace) -> int:
     The command ends on SIGTERM, which `timeout` sends when the resolve takes too long, through the
     same clean-up as a failure, so the credential file of a call is gone when the process is.
     """
-    origin = sys.stdin.read()
+    origin = tool_ref.read_origin(sys.stdin)
     with _ended_by_sigterm():
         resolution = tool_ref.resolve(
             args.ref, origin=origin, cache_dir=Path(args.cache_dir), dev=args.dev

@@ -1501,9 +1501,19 @@ machine. The decision record says why those keys are not refused.
   pinned profile (and so the end of `up`). The refusal ends the run with exit
   code 1 before the resolver is asked and before any volume is made, and it
   gives the `git remote set-url origin` above and no part of the URL. The
-  password is the text after the first `:` of the user-info, so
-  `https://<user>:@<host>/...` has none, and an scp-like address has no
-  password syntax. A user name alone (`https://<user>@<host>/...`) is allowed:
+  authority of a URL is what stands between its `://` and the first `/`, `?` or
+  `#`, which is where git ends it, and the shell and the resolver read it the
+  same way, so a user-info written after a `?` or a `#` is part of the query,
+  and the host is the one before it. The password is the text after the first
+  `:` of the user-info, so `https://<user>:@<host>/...` has none, and an
+  scp-like address has no password syntax. White space or a control character
+  anywhere in the URL is refused too, since git keeps it as written and a line
+  break would be read as a second key of what the credential helper is asked.
+  So is a port that is not made of digits, which is what a password that holds
+  an unencoded `/`, `?` or `#` leaves: no password goes in the URL, and those
+  characters of a user name are written percent-encoded. The credential that
+  the seed stores is for the host and the port that the authority names. A user
+  name alone (`https://<user>@<host>/...`) is allowed:
   this machine's credential helper answers for that account, so it has to be
   able to supply that account's password, and git is given the name in a private
   file and not in the URL. A token never belongs in the URL, as the user name or

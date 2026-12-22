@@ -871,18 +871,56 @@ PY
     || rd_die "failed to publish secrets to Parameter Store"
 }
 
-# A URL without the user-info of its authority: what the build says of an address and what it clones,
-# since the user name in the address only picks the account, and the credential is this machine's,
-# passed on its own. A password is refused before this is reached (rdc_refuse_password_in_origin).
-# The user-info ends at the last '@' before the first '/', so an '@' in the path stays. An address
-# with no '://' has no authority and is printed as it is.
-rdc_url_without_userinfo() {
-  printf '%s' "$1" | sed -E 's|^([A-Za-z][A-Za-z0-9+.-]*://)[^/]*@|\1|'
+# The scheme of a URL, with the '://' that follows it, or a failure when the text is not a URL with a
+# scheme: the scheme is a letter and then letters, digits, '+', '-' or '.'. An scp-like address
+# (`user@host:path`) and a path have none, and so have no authority, no user-info and no port, which
+# is where every rule about those begins.
+rdc_url_scheme() {
+  local scheme="${1%%://*}"
+  [ "$scheme" != "$1" ] || return 1
+  case "$scheme" in
+    "" | [!A-Za-z]* | *[!A-Za-z0-9+.-]*) return 1 ;;
+  esac
+  printf '%s://' "$scheme"
 }
 
-# The host of an address: of the URL without its user-info, or of an scp-like address (user@host:path).
+# The authority of a URL: what stands between its '://' and the first '/', '?' or '#', as it does for
+# git and for the Python rule. This is the one place that says where an authority ends, so the
+# refusal of a password and of a port, the user-info that is taken off, the host and the URL that is
+# cloned all read the same text; an authority that ended at '/' alone would read the host of one and
+# clone another. It fails for an address that is not a URL with a scheme.
+rdc_url_authority() {
+  local prefix rest
+  prefix="$(rdc_url_scheme "$1")" || return 1
+  rest="${1#"$prefix"}"
+  printf '%s' "${rest%%[/?#]*}"
+}
+
+# A URL without the user-info of its authority: what the build says of an address and what it clones,
+# since the user name in the address only picks the account, and the credential is this machine's,
+# passed on its own. A password is refused before this is reached (rdc_refuse_origin). The user-info
+# ends at the last '@' of the authority, so an '@' in the path or the query stays. An address that is
+# not a URL with a scheme has no authority and is printed as it is.
+rdc_url_without_userinfo() {
+  local url="$1" prefix authority
+  authority="$(rdc_url_authority "$url")" || {
+    printf '%s' "$url"
+    return 0
+  }
+  prefix="$(rdc_url_scheme "$url")"
+  printf '%s%s%s' "$prefix" "${authority##*@}" "${url#"$prefix$authority"}"
+}
+
+# The host of an address, with its port when it names one, as the credential helper and the store
+# file of git name it: what the authority of a URL holds after its user-info, or the host of an
+# scp-like address (`user@host:path`), which has no port.
 rdc_remote_host() {
-  rdc_url_without_userinfo "$1" | sed -e 's|^[a-z]*://||' -e 's|^[^@/]*@||' -e 's|[:/].*$||'
+  local authority
+  if authority="$(rdc_url_authority "$1")"; then
+    printf '%s' "${authority##*@}"
+  else
+    printf '%s' "$(printf '%s\n' "$1" | sed -e 's|^[^@/]*@||' -e 's|[:/].*$||')"
+  fi
 }
 
 # This machine's stored credential for a git URL, as two lines (username,
@@ -902,24 +940,32 @@ rdc_git_credentials() {
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
-# The one rule for a password in the URL of origin: a URL with a scheme whose user-info holds a
-# password is refused, and nothing else is. The authority ends at the first '/', '?' or '#', the
-# user-info is what comes before its last '@' (so a password that holds an '@' is one whole, and an
-# '@' in the path or the query is no user-info), and the password is the text after the first ':' of
-# the user-info (so `user:@host` has none, a percent-encoded ':' separates nothing, and the ':' of a
-# port or of an IPv6 host is after the '@' and out of reach). An address with no scheme, an scp-like
-# one or a path, has no password syntax. The message names the problem and the fix and shows no part
-# of the URL, since its user name can be a token. The Python rule is `tool_ref.parse_origin`, and
-# tests/test_origin_password.py holds the two to one table of cases.
-rdc_refuse_password_in_origin() {
-  local url="$1" scheme authority userinfo
-  scheme="${url%%://*}"
-  [ "$scheme" != "$url" ] || return 0
-  case "$scheme" in
-    "" | [!A-Za-z]* | *[!A-Za-z0-9+.-]*) return 0 ;;
+# White space or a control character anywhere in a URL of origin is refused. git keeps what it is
+# given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
+# key in what `git credential fill` is asked, which is read as another host. The message names the
+# problem and the fix and shows no part of the URL, since its user name can be a token.
+rdc_refuse_unusable_origin() {
+  case "$1" in
+    *[[:space:][:cntrl:]]*)
+      rd_fail "The URL of origin is not usable: it holds white space or a control character" \
+        "git reads a line break or a space in it differently from this script, so none of it is" \
+        "used, and no part of the URL is printed here, since its user name can be a token." \
+        "" \
+        "Write it on one line with no white space:" \
+        "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+      ;;
   esac
-  authority="${url#*://}"
-  authority="${authority%%[/?#]*}"
+}
+
+# The rule for a password in the URL of origin: a URL with a scheme whose user-info holds a password
+# is refused. The user-info is what comes before the last '@' of the authority (so a password that
+# holds an '@' is one whole, and an '@' in the path or the query is no user-info), and the password
+# is the text after the first ':' of the user-info (so `user:@host` has none, a percent-encoded ':'
+# separates nothing, and the ':' of a port or of an IPv6 host is after the '@' and out of reach). An
+# address with no scheme, an scp-like one or a path, has no password syntax.
+rdc_refuse_password_in_origin() {
+  local authority userinfo
+  authority="$(rdc_url_authority "$1")" || return 0
   case "$authority" in
     *@*) ;;
     *) return 0 ;;
@@ -938,13 +984,53 @@ rdc_refuse_password_in_origin() {
     "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
 }
 
+# The rule for the port of a URL of origin: the text after the ':' that follows the host is made of
+# digits, or is empty. The host is what stands after the user-info, up to the first ':', or up to
+# the first ':' after the ']' of a bracketed IPv6 host. A password that holds an unencoded '/', '?'
+# or '#' ends the authority there and leaves its start, `user:text`, which reads as a host and a
+# port that is not a number, so that is refused instead of read as a host, and none of it printed.
+rdc_refuse_port_in_origin() {
+  local authority hostport port
+  authority="$(rdc_url_authority "$1")" || return 0
+  hostport="${authority##*@}"
+  case "$hostport" in
+    \[*)
+      port="${hostport#*\]}"
+      case "$port" in
+        :*) port="${port#:}" ;;
+        *) port="" ;;
+      esac
+      ;;
+    *)
+      port="${hostport#*:}"
+      [ "$port" != "$hostport" ] || port=""
+      ;;
+  esac
+  [ -n "${port//[0-9]/}" ] || return 0
+  rd_fail "The URL of origin is not usable: the port of its authority is not a number" \
+    "A '/', '?' or '#' in a user name or a password ends the authority early, so what follows its" \
+    "':' reads as the port. No part of the URL is printed here, since its user name can be a token." \
+    "" \
+    "Take any password out of the URL, and write those characters of a user name percent-encoded:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
+# The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
+# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for white
+# space or a control character, for a password, and for a port that is not a number, in that order.
+rdc_refuse_origin() {
+  rdc_refuse_unusable_origin "$1"
+  rdc_refuse_password_in_origin "$1"
+  rdc_refuse_port_in_origin "$1"
+}
+
 # The origin this checkout pushes to, or nothing when it has none. Every command that reads origin
-# reads it here, so a password in it is refused before the URL goes anywhere. The refusal ends the
-# subshell that a caller reads this in, so a caller ends its own run with the status it gave.
+# reads it here, so an unsafe URL is refused before it goes anywhere. The refusal ends the subshell
+# that a caller reads this in, so a caller ends its own run with the status it gave.
 rdc_origin_url() {
   local url
   url="$(git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true)"
-  rdc_refuse_password_in_origin "$url"
+  rdc_refuse_origin "$url"
   printf '%s\n' "$url"
 }
 

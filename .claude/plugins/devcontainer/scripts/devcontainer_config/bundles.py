@@ -23,8 +23,9 @@ A config folder with no `bundles` folder is one from before bundles, release 1.0
 `devcontainer.json` holds every feature. `folder_of` tells the two layouts apart by that folder and
 not by the name of a release, because the name of a tag is no proof of what it holds.
 
-A refusal is a `BundleError` that names the file at fault. Only the files of the bundles a profile
-lists are read, so a file of a bundle it does not list cannot stop its build.
+A refusal is a `BundleError` that names the file at fault, or the name that is not a bundle's. Only
+the files of the bundles a profile lists are read, so a file of a bundle it does not list cannot
+stop its build.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from gd_kit.profile.bundles import BUNDLES
 
 FOLDER_NAME = "bundles"
 FEATURES_KEY = "features"
@@ -80,10 +83,19 @@ def folder_of(config_dir: Path) -> Path | None:
 def read_bundles(folder: Path, names: Sequence[str]) -> list[Bundle]:
     """The bundles `names` lists, read from `<folder>/<name>.json`, in the order of `names`.
 
+    A name is the name of a bundle (`gd_kit.profile.bundles.BUNDLES`) and nothing else, since it is
+    a path below `folder` and, in the record of a build, one entry of a list joined by commas.
+
     Raises:
-        BundleError: a file is missing or cannot be read, is not JSON, or holds a key, a feature, a
-            tool, an extension or a setting that the format does not allow.
+        BundleError: a name is not the name of a bundle, a file is missing or cannot be read, is
+            not JSON, or holds a key, a feature, a tool, an extension or a setting that the format
+            does not allow.
     """
+    for name in names:
+        if name not in BUNDLES:
+            raise BundleError(
+                f"{name!r} is not the name of a bundle\nThe bundles are {_listed(BUNDLES)}."
+            )
     return [_read(folder / f"{name}.json", name) for name in names]
 
 

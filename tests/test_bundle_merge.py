@@ -4,7 +4,8 @@
 `devcontainer_config.bundles` read, in the canonical order of the bundles, and says what the
 container holds:
 
-- the features are the core's and then each bundle's, and a feature id belongs to one place;
+- the features are the core's and then each bundle's, and a feature belongs to one place whatever
+  tag its id carries;
 - the pipx tools are the sorted union of the `pipx` lists, and they are installed by the core's
   Python feature, whose `toolsToInstall` is that union and whose `installTools` is `"true"` when
   the union is not empty and `"false"` when it is;
@@ -100,7 +101,7 @@ def test_the_features_are_the_core_and_then_each_bundle_in_the_order_given(tmp_p
     first: dict[str, object] = {"ghcr.io/example/features/first:1": {"option": "a"}}
     second: dict[str, object] = {"ghcr.io/example/features/second:1": {}}
     bundles = _bundles(
-        tmp_path, ["second", "first"], first={"features": first}, second={"features": second}
+        tmp_path, ["azure", "aws"], aws={"features": first}, azure={"features": second}
     )
 
     result = _merge().merged_features(CORE_FEATURES, bundles)
@@ -117,7 +118,7 @@ def test_no_bundle_adds_nothing_to_the_core_and_does_not_change_it() -> None:
 
 
 def test_a_bundle_with_no_features_adds_none(tmp_path: Path) -> None:
-    bundles = _bundles(tmp_path, ["bare"], bare=_vscode(extensions=["a.b"]))
+    bundles = _bundles(tmp_path, ["gcp"], gcp=_vscode(extensions=["a.b"]))
 
     assert _merge().merged_features(CORE_FEATURES, bundles) == CORE_FEATURES
 
@@ -126,11 +127,11 @@ def test_a_feature_the_core_installs_is_refused_in_a_bundle_naming_the_file_and_
     tmp_path: Path,
 ) -> None:
     repeated = next(iter(CORE_FEATURES))
-    bundles = _bundles(tmp_path, ["greedy"], greedy={"features": {repeated: {}}})
+    bundles = _bundles(tmp_path, ["k8s"], k8s={"features": {repeated: {}}})
 
     message = _refused(_merge().merged_features, CORE_FEATURES, bundles)
 
-    assert str(tmp_path / "bundles" / "greedy.json") in message
+    assert str(tmp_path / "bundles" / "k8s.json") in message
     assert repeated in message
     assert "core" in message
 
@@ -141,15 +142,15 @@ def test_a_feature_another_bundle_installs_is_refused_naming_both_files_and_the_
     shared = "ghcr.io/example/features/shared:1"
     bundles = _bundles(
         tmp_path,
-        ["one", "two"],
-        one={"features": {shared: {}}},
-        two={"features": {shared: {"option": "b"}}},
+        ["aws", "azure"],
+        aws={"features": {shared: {}}},
+        azure={"features": {shared: {"option": "b"}}},
     )
 
     message = _refused(_merge().merged_features, CORE_FEATURES, bundles)
 
-    assert str(tmp_path / "bundles" / "one.json") in message
-    assert str(tmp_path / "bundles" / "two.json") in message
+    assert str(tmp_path / "bundles" / "aws.json") in message
+    assert str(tmp_path / "bundles" / "azure.json") in message
     assert shared in message
 
 
@@ -210,14 +211,17 @@ def test_features_of_one_registry_that_differ_in_name_are_not_one_feature(tmp_pa
 
 def test_the_pipx_tools_are_the_sorted_union_of_the_lists_of_the_bundles(tmp_path: Path) -> None:
     bundles = _bundles(
-        tmp_path, ["one", "two"], one={"pipx": ["zeta", "alpha"]}, two={"pipx": ["mid", "alpha"]}
+        tmp_path,
+        ["aws", "python"],
+        aws={"pipx": ["zeta", "alpha"]},
+        python={"pipx": ["mid", "alpha"]},
     )
 
     assert _merge().pipx_tools(bundles) == ("alpha", "mid", "zeta")
 
 
 def test_bundles_that_add_no_pipx_tool_make_an_empty_union(tmp_path: Path) -> None:
-    bundles = _bundles(tmp_path, ["bare"], bare={})
+    bundles = _bundles(tmp_path, ["gcp"], gcp={})
 
     assert _merge().pipx_tools(bundles) == ()
     assert _merge().pipx_tools([]) == ()
@@ -338,9 +342,9 @@ def test_the_extensions_are_the_core_and_then_each_bundle_in_the_order_given(
     result = _extensions(
         tmp_path,
         ["core.one", "core.two"],
-        ["second", "first"],
-        first=["first.a", "first.b"],
-        second=["second.a"],
+        ["azure", "aws"],
+        aws=["first.a", "first.b"],
+        azure=["second.a"],
     )
 
     assert result == ["core.one", "core.two", "second.a", "first.a", "first.b"]
@@ -348,14 +352,18 @@ def test_the_extensions_are_the_core_and_then_each_bundle_in_the_order_given(
 
 def test_an_extension_two_sources_list_is_kept_once_at_its_first_place(tmp_path: Path) -> None:
     result = _extensions(
-        tmp_path, ["a.one", "b.two"], ["x", "y"], x=["b.two", "c.three"], y=["c.three", "a.one"]
+        tmp_path,
+        ["a.one", "b.two"],
+        ["aws", "azure"],
+        aws=["b.two", "c.three"],
+        azure=["c.three", "a.one"],
     )
 
     assert result == ["a.one", "b.two", "c.three"]
 
 
 def test_an_extension_is_the_same_whatever_the_case_of_its_id(tmp_path: Path) -> None:
-    result = _extensions(tmp_path, ["HashiCorp.terraform"], ["x"], x=["hashicorp.Terraform"])
+    result = _extensions(tmp_path, ["HashiCorp.terraform"], ["aws"], aws=["hashicorp.Terraform"])
 
     assert result == ["HashiCorp.terraform"]
 
@@ -363,7 +371,7 @@ def test_an_extension_is_the_same_whatever_the_case_of_its_id(tmp_path: Path) ->
 def test_an_exclusion_the_core_makes_stands_when_no_bundle_lists_the_extension(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, ["-dbaeumer.vscode-eslint", "ms.one"], ["other"], other=["x.y"])
+    result = _extensions(tmp_path, ["-dbaeumer.vscode-eslint", "ms.one"], ["gcp"], gcp=["x.y"])
 
     assert result == ["-dbaeumer.vscode-eslint", "ms.one", "x.y"]
 
@@ -379,7 +387,7 @@ def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: 
 def test_an_exclusion_a_bundle_makes_yields_to_the_core_listing_the_extension(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, ["tools.core"], ["b"], b=["-tools.core", "tools.other"])
+    result = _extensions(tmp_path, ["tools.core"], ["aws"], aws=["-tools.core", "tools.other"])
 
     assert result == ["tools.core", "tools.other"]
 
@@ -387,7 +395,7 @@ def test_an_exclusion_a_bundle_makes_yields_to_the_core_listing_the_extension(
 def test_an_exclusion_yields_to_a_listing_in_another_bundle_wherever_it_comes(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, [], ["a", "b"], a=["-tools.x"], b=["tools.x"])
+    result = _extensions(tmp_path, [], ["aws", "azure"], aws=["-tools.x"], azure=["tools.x"])
 
     assert result == ["tools.x"]
 
@@ -396,28 +404,28 @@ def test_an_exclusion_yields_whatever_the_case_of_the_id(tmp_path: Path) -> None
     result = _extensions(
         tmp_path,
         ["-AmazonWebServices.aws-toolkit-vscode"],
-        ["a"],
-        a=["amazonwebservices.AWS-toolkit-vscode"],
+        ["aws"],
+        aws=["amazonwebservices.AWS-toolkit-vscode"],
     )
 
     assert result == ["amazonwebservices.AWS-toolkit-vscode"]
 
 
 def test_an_exclusion_stays_once_when_two_sources_make_it(tmp_path: Path) -> None:
-    result = _extensions(tmp_path, ["-a.b", "c.d"], ["x"], x=["-a.b", "e.f"])
+    result = _extensions(tmp_path, ["-a.b", "c.d"], ["aws"], aws=["-a.b", "e.f"])
 
     assert result == ["-a.b", "c.d", "e.f"]
 
 
 def test_an_exclusion_of_a_bundle_not_selected_is_not_made(tmp_path: Path) -> None:
     """Only the bundles that are read count: the one left out does not exclude anything."""
-    result = _extensions(tmp_path, ["core.a"], ["on"], on=["on.a"], off=["-core.a"])
+    result = _extensions(tmp_path, ["core.a"], ["aws"], aws=["on.a"], azure=["-core.a"])
 
     assert result == ["core.a", "on.a"]
 
 
 def test_no_extension_anywhere_is_an_empty_list(tmp_path: Path) -> None:
-    assert _extensions(tmp_path, [], ["bare"], bare=[]) == []
+    assert _extensions(tmp_path, [], ["gcp"], gcp=[]) == []
 
 
 # ---------------------------------------------------------------------------
@@ -434,9 +442,9 @@ def _settings(core: Mapping[str, object], bundles: list[object]) -> dict[str, ob
 def test_the_settings_are_the_cores_and_then_each_bundles_key_by_key(tmp_path: Path) -> None:
     bundles = _bundles(
         tmp_path,
-        ["b", "a"],
-        a=_vscode(settings={"a.one": 1}),
-        b=_vscode(settings={"b.one": 2, "b.two": [3]}),
+        ["azure", "aws"],
+        aws=_vscode(settings={"a.one": 1}),
+        azure=_vscode(settings={"b.one": 2, "b.two": [3]}),
     )
 
     result = _settings({"core.one": "x"}, bundles)
@@ -448,9 +456,9 @@ def test_the_settings_are_the_cores_and_then_each_bundles_key_by_key(tmp_path: P
 def test_a_setting_two_sources_give_the_same_value_collapses(tmp_path: Path) -> None:
     bundles = _bundles(
         tmp_path,
-        ["a", "b"],
-        a=_vscode(settings={"shared": {"x": [1, 2], "y": True}}),
-        b=_vscode(settings={"shared": {"y": True, "x": [1, 2]}, "own": 1}),
+        ["aws", "azure"],
+        aws=_vscode(settings={"shared": {"x": [1, 2], "y": True}}),
+        azure=_vscode(settings={"shared": {"y": True, "x": [1, 2]}, "own": 1}),
     )
 
     result = _settings({"shared": {"x": [1, 2], "y": True}}, bundles)
@@ -461,28 +469,28 @@ def test_a_setting_two_sources_give_the_same_value_collapses(tmp_path: Path) -> 
 def test_a_setting_two_sources_give_different_values_is_refused_naming_both_and_the_key(
     tmp_path: Path,
 ) -> None:
-    bundles = _bundles(tmp_path, ["a"], a=_vscode(settings={"editor.tabSize": 4}))
+    bundles = _bundles(tmp_path, ["aws"], aws=_vscode(settings={"editor.tabSize": 4}))
 
     message = _refused(_merge().merged_settings, {"editor.tabSize": 2}, bundles)
 
     assert "editor.tabSize" in message
     assert "the core" in message
-    assert str(tmp_path / "bundles" / "a.json") in message
+    assert str(tmp_path / "bundles" / "aws.json") in message
     assert "different" in message
 
 
 def test_two_bundles_that_give_a_setting_different_values_are_each_named(tmp_path: Path) -> None:
     bundles = _bundles(
         tmp_path,
-        ["a", "b"],
-        a=_vscode(settings={"x.y": "one"}),
-        b=_vscode(settings={"x.y": "two"}),
+        ["aws", "azure"],
+        aws=_vscode(settings={"x.y": "one"}),
+        azure=_vscode(settings={"x.y": "two"}),
     )
 
     message = _refused(_merge().merged_settings, {}, bundles)
 
-    assert str(tmp_path / "bundles" / "a.json") in message
-    assert str(tmp_path / "bundles" / "b.json") in message
+    assert str(tmp_path / "bundles" / "aws.json") in message
+    assert str(tmp_path / "bundles" / "azure.json") in message
     assert "x.y" in message
 
 
@@ -510,7 +518,7 @@ def test_two_bundles_that_give_a_setting_different_values_are_each_named(tmp_pat
 def test_values_that_python_calls_equal_and_json_does_not_are_different(
     tmp_path: Path, left: object, right: object
 ) -> None:
-    bundles = _bundles(tmp_path, ["a"], a=_vscode(settings={"key.name": right}))
+    bundles = _bundles(tmp_path, ["aws"], aws=_vscode(settings={"key.name": right}))
 
     message = _refused(_merge().merged_settings, {"key.name": left}, bundles)
 
@@ -518,13 +526,13 @@ def test_values_that_python_calls_equal_and_json_does_not_are_different(
 
 
 def test_no_setting_anywhere_is_an_empty_object(tmp_path: Path) -> None:
-    assert _settings({}, _bundles(tmp_path, ["bare"], bare={})) == {}
+    assert _settings({}, _bundles(tmp_path, ["gcp"], gcp={})) == {}
 
 
 def test_the_settings_the_caller_holds_are_not_changed(tmp_path: Path) -> None:
     core: dict[str, object] = {"a": {"b": [1]}}
     before = json.dumps(core)
-    bundles = _bundles(tmp_path, ["x"], x=_vscode(settings={"c": 1}))
+    bundles = _bundles(tmp_path, ["aws"], aws=_vscode(settings={"c": 1}))
 
     _merge().merged_settings(core, bundles)
 

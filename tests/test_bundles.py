@@ -426,12 +426,12 @@ _EVERY_KEY: dict[str, object] = {
 
 
 def test_a_bundle_file_with_every_key_is_read_into_its_parts(tmp_path: Path) -> None:
-    folder = _folder(tmp_path, whole=_EVERY_KEY)
+    folder = _folder(tmp_path, aws=_EVERY_KEY)
 
-    (bundle,) = _read(folder, ["whole"])
+    (bundle,) = _read(folder, ["aws"])
 
-    assert bundle.name == "whole"
-    assert bundle.path == folder / "whole.json"
+    assert bundle.name == "aws"
+    assert bundle.path == folder / "aws.json"
     assert dict(bundle.features) == {"ghcr.io/example/features/a:1": {"option": "x"}}
     assert bundle.pipx == ("tool-one", "tool.two", "tool_three")
     assert bundle.extensions == ("publisher.one", "-publisher.two")
@@ -440,9 +440,9 @@ def test_a_bundle_file_with_every_key_is_read_into_its_parts(tmp_path: Path) -> 
 
 def test_an_empty_bundle_file_is_a_bundle_that_holds_nothing_in_it(tmp_path: Path) -> None:
     """The bundle whose only tool a Dockerfile step installs has nothing to say in its file."""
-    folder = _folder(tmp_path, empty={})
+    folder = _folder(tmp_path, gcp={})
 
-    (bundle,) = _read(folder, ["empty"])
+    (bundle,) = _read(folder, ["gcp"])
 
     assert dict(bundle.features) == {}
     assert bundle.pipx == ()
@@ -451,19 +451,19 @@ def test_an_empty_bundle_file_is_a_bundle_that_holds_nothing_in_it(tmp_path: Pat
 
 
 def test_the_bundles_come_back_in_the_order_asked_for(tmp_path: Path) -> None:
-    folder = _folder(tmp_path, one={}, two={}, three={})
+    folder = _folder(tmp_path, aws={}, azure={}, terraform={})
 
-    names = [bundle.name for bundle in _read(folder, ["three", "one", "two"])]
+    names = [bundle.name for bundle in _read(folder, ["terraform", "aws", "azure"])]
 
-    assert names == ["three", "one", "two"]
+    assert names == ["terraform", "aws", "azure"]
 
 
 def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
 
-    message = _refused(folder, ["gone"])
+    message = _refused(folder, ["k8s"])
 
-    assert str(folder / "gone.json") in message
+    assert str(folder / "k8s.json") in message
 
 
 @pytest.mark.parametrize(
@@ -488,31 +488,31 @@ def test_a_name_that_is_not_a_bundle_is_refused_before_a_file_is_looked_for(
 
 
 def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Path) -> None:
-    folder = _folder(tmp_path, broken="{not json")
+    folder = _folder(tmp_path, aws="{not json")
 
-    message = _refused(folder, ["broken"])
+    message = _refused(folder, ["aws"])
 
-    assert str(folder / "broken.json") in message
+    assert str(folder / "aws.json") in message
     assert "JSON" in message
 
 
 def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
-    (folder / "binary.json").write_bytes(b"\xff\xfe\x00")
+    (folder / "aws.json").write_bytes(b"\xff\xfe\x00")
 
-    message = _refused(folder, ["binary"])
+    message = _refused(folder, ["aws"])
 
-    assert str(folder / "binary.json") in message
+    assert str(folder / "aws.json") in message
     assert "UTF-8" in message
 
 
 def test_a_bundle_file_that_cannot_be_read_is_refused_naming_the_file(tmp_path: Path) -> None:
     folder = _folder(tmp_path)
-    (folder / "folder.json").mkdir()
+    (folder / "aws.json").mkdir()
 
-    message = _refused(folder, ["folder"])
+    message = _refused(folder, ["aws"])
 
-    assert str(folder / "folder.json") in message
+    assert str(folder / "aws.json") in message
 
 
 _FEATURE = "ghcr.io/example/features/a:1"
@@ -573,20 +573,20 @@ _WRONG: list[tuple[str, object, str]] = [
 def test_a_bundle_file_of_the_wrong_shape_is_refused_naming_the_file_and_the_fault(
     tmp_path: Path, document: object, what: str
 ) -> None:
-    folder = _folder(tmp_path, wrong=json.dumps(document))
+    folder = _folder(tmp_path, aws=json.dumps(document))
 
-    message = _refused(folder, ["wrong"])
+    message = _refused(folder, ["aws"])
 
-    assert str(folder / "wrong.json") in message
+    assert str(folder / "aws.json") in message
     assert what in message
 
 
 def test_a_package_name_is_accepted_with_a_dot_a_hyphen_an_underscore_and_a_digit(
     tmp_path: Path,
 ) -> None:
-    folder = _folder(tmp_path, names={"pipx": ["aws-sso-util", "a.b", "c_d", "e2"]})
+    folder = _folder(tmp_path, python={"pipx": ["aws-sso-util", "a.b", "c_d", "e2"]})
 
-    (bundle,) = _read(folder, ["names"])
+    (bundle,) = _read(folder, ["python"])
 
     assert bundle.pipx == ("aws-sso-util", "a.b", "c_d", "e2")
 
@@ -600,17 +600,17 @@ def test_a_setting_may_hold_any_json_value(tmp_path: Path) -> None:
         "a.list": [1, "two", {"three": 3}],
         "a.object": {"nested": {"deep": True}},
     }
-    folder = _folder(tmp_path, values=_vscode(settings=values))
+    folder = _folder(tmp_path, aws=_vscode(settings=values))
 
-    (bundle,) = _read(folder, ["values"])
+    (bundle,) = _read(folder, ["aws"])
 
     assert dict(bundle.settings) == values
 
 
 def test_a_bundle_the_profile_does_not_list_is_not_read(tmp_path: Path) -> None:
-    folder = _folder(tmp_path, listed={"pipx": ["tool"]}, broken="{not json")
+    folder = _folder(tmp_path, python={"pipx": ["tool"]}, aws="{not json")
 
-    (bundle,) = _read(folder, ["listed"])
+    (bundle,) = _read(folder, ["python"])
 
     assert bundle.pipx == ("tool",)
 

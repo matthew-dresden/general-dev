@@ -4,7 +4,8 @@
 once the bundles are on top of the core. The bundles are given in the canonical order of
 `gd_kit.profile.bundles`, which is the order every list here is built in:
 
-- the features are the core's and then each bundle's, and a feature id belongs to one place;
+- the features are the core's and then each bundle's, and a feature belongs to one place whatever
+  tag its id carries;
 - the pipx tools are the sorted union of the `pipx` lists of the bundles, and the Python feature of
   the core installs them: its `toolsToInstall` is that union and its `installTools` is `"true"` when
   the union is not empty and `"false"` when it is;
@@ -54,25 +55,31 @@ def untagged(feature_id: str) -> str:
 def merged_features(core: Mapping[str, object], bundles: Sequence[Bundle]) -> dict[str, object]:
     """`core` and then the features of each of `bundles`, in that order.
 
-    A feature id belongs to the core or to one bundle, so one that is in two places is refused
-    rather than left to the later of the two.
+    A feature belongs to the core or to one bundle, and the tag of its id says which release of it
+    installs and not which feature it is, so one that is in two places is refused whatever tag
+    each id carries, rather than left to the later of the two.
 
     Raises:
         BundleError: a bundle lists a feature the core or an earlier bundle already installs.
     """
     features = dict(core)
-    owners: dict[str, Path | None] = dict.fromkeys(core)
+    owners: dict[str, tuple[str, Path | None]] = {
+        untagged(feature_id): (feature_id, None) for feature_id in core
+    }
     for bundle in bundles:
         for feature_id, options in bundle.features.items():
-            if feature_id in owners:
-                holder = _THE_CORE if owners[feature_id] is None else str(owners[feature_id])
+            held = owners.get(untagged(feature_id))
+            if held is not None:
+                held_id, path = held
+                holder = _THE_CORE if path is None else str(path)
+                as_id = "" if held_id == feature_id else f" as {held_id}"
                 raise BundleError(
                     f"{bundle.path} lists the feature {feature_id}, which {holder} already "
-                    "installs\nA feature belongs to the core or to one bundle. Take it out of one "
-                    "of the two."
+                    f"installs{as_id}\nA feature belongs to the core or to one bundle, at one "
+                    "tag. Take it out of one of the two."
                 )
             features[feature_id] = options
-            owners[feature_id] = bundle.path
+            owners[untagged(feature_id)] = (feature_id, bundle.path)
     return features
 
 

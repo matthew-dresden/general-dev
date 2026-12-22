@@ -782,6 +782,9 @@ def test_reopen_of_a_pinned_profile_of_a_checkout_with_no_origin_is_refused(
 
     assert done.returncode != 0
     assert "This checkout has no origin remote" in done.stderr, done.stderr
+    assert "by a build and a reopen alike" in " ".join(done.stderr.split()), (
+        "the refusal says that a reopen reads origin too, and not only a build"
+    )
     assert build.python.calls(TOOL_RESOLVE) == [], "there is no origin to hand the resolver"
     assert _reads(build) == [] and build.kit.code.calls() == []
 

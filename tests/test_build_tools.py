@@ -1,24 +1,37 @@
-"""The tools a build needs of this machine, and the one that only opening the window needs.
+"""The tools a build needs of this machine, and the ones that only opening the window needs.
 
 `make help` lists the tools each target needs. A build reads the configuration through the
 devcontainer CLI and lays the profile over it in Python, so it needs the CLI, git and python3 and no
 `jq`. The one `jq` call of `container.sh` reads the workspace folder of the window that `reopen`
-opens, and `up` reaches it too. These cases run the real `make` over a disposable checkout
-(`tests/build_support.py`) with a `jq` ahead of every other command that records each call and
-answers with a folder, so what is observed is which targets call it, and then read the table of
-requirements for what it says.
+opens, and `up` reaches it too. A profile that pins a `tool_ref` adds a step to that: the folder is
+read from the export of the ref, so `reopen` resolves the ref first, and needs what that takes.
+These cases run the real `make` over a disposable checkout (`tests/build_support.py`) with a `jq`
+ahead of every other command that records each call and answers with a folder, so what is observed
+is which targets call it, and then read the table of requirements for what it says. The commands a
+pinned `reopen` asks for are read from `container.sh`, each one is shown to be refused when it is
+missing, and the table is held to name them.
 """
 
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
 from build_support import Build
-from docker_stub import run
+from conftest import _function_body
+from docker_stub import command_timeout, run
 from test_container_lifecycle import WORKSPACE, a_container
 from test_makefile_contract import _prerequisites_row
+from test_profile_build_pinned import REF, _stand_in_path
 
-_MAKEFILE = Path(__file__).resolve().parents[1] / "Makefile"
+_ROOT = Path(__file__).resolve().parents[1]
+_MAKEFILE = _ROOT / "Makefile"
+_CONTAINER_SH = _ROOT / ".devcontainer" / "remote-docker" / "container.sh"
+_LIB_SH = _ROOT / ".devcontainer" / "remote-docker" / "lib.sh"
 
 
 def _recording_jq(folder: Path, record: Path) -> Path:
@@ -81,3 +94,75 @@ def test_the_table_of_requirements_names_jq_for_the_window_and_not_for_a_build()
         assert tool in build_row, f"a build needs {tool}: {build_row}"
     window_row = _prerequisites_row(makefile, "up and reopen")
     assert window_row.startswith("jq"), f"opening the window needs jq: {window_row}"
+
+
+def _container_function(name: str) -> str:
+    """The body of the shell function `name` of `container.sh`."""
+    return _function_body(name, text=_CONTAINER_SH.read_text(encoding="utf-8"))
+
+
+def _commands_a_pinned_reopen_asks_for() -> list[str]:
+    """What `reopen` asks this machine for once its profile pins a `tool_ref`, read from the code.
+
+    `rdc_reopen` calls `rdc_require_tool_config`, which asks for each command it names with
+    `rd_require_cmd` and then resolves the ref. The resolver it runs is bounded by the timeout
+    command, which `rdc_timeout_command` finds as `timeout` or as `gtimeout`.
+    """
+    assert "rdc_require_tool_config" in _container_function("rdc_reopen")
+    asked = re.findall(r"rd_require_cmd (\w+) ", _container_function("rdc_require_tool_config"))
+    assert asked, "rdc_require_tool_config asks for no command, so there is nothing to compare"
+    assert "rdc_timeout_command" in _container_function("rdc_resolve_tool_ref")
+    return [*asked, "timeout"]
+
+
+_ASKED_BEFORE_THE_RESOLVER = [
+    command for command in _commands_a_pinned_reopen_asks_for() if command != "timeout"
+]
+
+
+def _pinned_reopen_checks(
+    tmp_path: Path, present: Sequence[str]
+) -> subprocess.CompletedProcess[str]:
+    """`rdc_require_tool_config` of a pinned profile, on a PATH that holds only `present`."""
+    script = (
+        "set -euo pipefail\n"
+        f'source "{_LIB_SH}"\n'
+        f"rdc_require_tool_config() {{\n{_container_function('rdc_require_tool_config')}\n}}\n"
+        f"TOOL_REF={REF}\n"
+        "rdc_require_tool_config\n"
+    )
+    path = _stand_in_path(tmp_path, "sed", "tr", *present)
+    return subprocess.run(
+        [shutil.which("bash") or "bash", "-c", script],
+        capture_output=True,
+        text=True,
+        env={"PATH": str(path), "HOME": str(tmp_path)},
+        check=False,
+        timeout=command_timeout(),
+    )
+
+
+@pytest.mark.parametrize("missing", _ASKED_BEFORE_THE_RESOLVER)
+def test_reopen_of_a_pinned_profile_is_refused_on_a_machine_without_the_command(
+    tmp_path: Path, missing: str
+) -> None:
+    present = [command for command in _ASKED_BEFORE_THE_RESOLVER if command != missing]
+
+    done = _pinned_reopen_checks(tmp_path, present)
+
+    assert done.returncode != 0
+    assert f"'{missing}' is required but not installed" in done.stderr, done.stderr
+
+
+def test_the_table_of_requirements_says_what_a_reopen_of_a_pinned_profile_needs() -> None:
+    makefile = _MAKEFILE.read_text(encoding="utf-8")
+    window_row = _prerequisites_row(makefile, "up and reopen")
+    pinned_row = _prerequisites_row(makefile, "a pinned tool_ref")
+
+    for command in _ASKED_BEFORE_THE_RESOLVER:
+        assert re.search(rf"\b{command}\b", window_row), (
+            f"a reopen of a pinned profile asks for {command}, which the row does not say: "
+            f"{window_row}"
+        )
+    for said in ("timeout", "gtimeout", "origin", "reopen"):
+        assert said in pinned_row, f"the pinned tool_ref row does not say {said!r}: {pinned_row}"

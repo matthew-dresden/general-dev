@@ -202,6 +202,12 @@ _GIT_SCAN_SKIPS = ("node_modules", ".venv")
 _GIT_SCAN_ENTERS = ("build", "dist", "target")
 _SCAN_FOLDERS = "git.repositoryScanIgnoredFolders"
 _WORKSPACE_SETTINGS = Path(__file__).resolve().parents[1] / ".vscode" / "settings.json"
+# The walk of `configure_repo_detection` that declares each nested clone prunes the folders of
+# `DEVCONTAINER_REPO_SCAN_IGNORE`, whose default is a line of the postCreate script.
+_POSTCREATE = _CONFIG.parent / ".devcontainer.postcreate.sh"
+_WALK_PRUNES_DEFAULT = re.compile(
+    r'^: "\$\{DEVCONTAINER_REPO_SCAN_IGNORE:=([^}"]+)\}"$', re.MULTILINE
+)
 
 
 def _workspace_scan_folders() -> list[object]:
@@ -253,6 +259,22 @@ def test_the_workspace_and_the_container_skip_the_same_folders() -> None:
 
     assert isinstance(skipped, list)
     assert sorted(map(str, skipped)) == sorted(map(str, _workspace_scan_folders()))
+
+
+def test_the_walk_that_declares_nested_clones_prunes_the_folders_the_git_scan_skips() -> None:
+    """The two halves of one mechanism: the scan finds a clone at window open and the walk declares
+    it for what is cloned later, so a folder one skips and the other enters hides a clone from
+    one of them."""
+    skipped = _settings()[_SCAN_FOLDERS]
+    defaults = _WALK_PRUNES_DEFAULT.findall(_POSTCREATE.read_text(encoding="utf-8"))
+
+    assert isinstance(skipped, list)
+    assert len(defaults) == 1, f"{_POSTCREATE.name} gives DEVCONTAINER_REPO_SCAN_IGNORE no default"
+    pruned = defaults[0].split()
+    wanted = [str(folder) for folder in skipped]
+    assert sorted(set(pruned) - set(wanted)) == [], "the walk prunes folders the scan enters"
+    assert sorted(set(wanted) - set(pruned)) == [], "the scan skips folders the walk enters"
+    assert pruned == wanted, "the two lists hold the same names in another order"
 
 
 # VS Code 1.151.1 registers `chat.mcp.discovery.enabled` as an object with one boolean for each

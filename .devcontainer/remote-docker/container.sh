@@ -981,7 +981,9 @@ rdc_refuse_password_in_origin() {
     "the URL is printed here, since its user name can be a token." \
     "" \
     "Take the password out of the URL, and let this machine's credential helper supply it:" \
-    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}" \
+    "" \
+    "A url.<base>.insteadOf rule in a git config file can add a password to a URL that has none; list the rules and the file of each:  git config --show-origin --get-regexp '^url\\..*\\.insteadof\$'"
 }
 
 # The rule for the port of a URL of origin: the text after the ':' that follows the host is made of
@@ -1225,7 +1227,7 @@ rdc_origin_credentials() {
   local url="$1" creds
   creds="$(rdc_git_credentials "$url")"
   [ -n "$creds" ] || rd_die \
-    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry."
+    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry. If the URL of origin has a ':' after the user name, take it out."
   printf '%s\n' "$creds"
 }
 

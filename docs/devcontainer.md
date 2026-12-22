@@ -1500,7 +1500,11 @@ machine. The decision record says why those keys are not refused.
   a build and a rebuild, pinned or not, on every engine, and a reopen of a
   pinned profile (and so the end of `up`). The refusal ends the run with exit
   code 1 before the resolver is asked and before any volume is made, and it
-  gives the `git remote set-url origin` above and no part of the URL. The
+  gives the `git remote set-url origin` above and no part of the URL. It also
+  says that a `url.<base>.insteadOf` rule of a git config file can add a
+  password to a URL that has none, since git applies those rules to origin, and
+  gives `git config --show-origin --get-regexp '^url\..*\.insteadof$'`, which
+  lists the rules and the file of each. The
   authority of a URL is what stands between its `://` and the first `/`, `?` or
   `#`, which is where git ends it, and the shell and the resolver read it the
   same way, so a user-info written after a `?` or a `#` is part of the query,
@@ -1520,7 +1524,10 @@ machine. The decision record says why those keys are not refused.
   as a password: a token written as the user name cannot be told from an account
   name, and it fails at authentication. Every message, and the clone the seed
   runs, shows the URL with no user-info, and that holds for a remote build that
-  pins nothing too.
+  pins nothing too. A `:` after the user name with nothing after it is no
+  password, and git reads it as an empty one and asks no credential helper, so
+  the build ends with `no git credentials`, which says to take that `:` out of
+  the URL.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. [The profile
   reference](profiles.md#tool_ref) says which refs it lets through. A ref that

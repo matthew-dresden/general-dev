@@ -168,11 +168,19 @@ def _first_line(text: str) -> str:
 # The command that fixes a URL of origin that is refused, which each refusal ends with.
 _SET_ORIGIN = "git remote set-url origin https://<host>/<owner>/<repo>.git"
 
-# What a URL of origin that holds a password is told: the problem, and the command that fixes it.
+# The command that lists the rules of the git config files that rewrite a URL, and the file of each.
+# git applies them to origin, so a password can be in the URL that git gives for origin when the URL
+# that is kept for it holds none.
+_LIST_REWRITES = r"git config --show-origin --get-regexp '^url\..*\.insteadof$'"
+
+# What a URL of origin that holds a password is told: the problem, the command that fixes it, and
+# where a password that the URL kept for origin does not hold can come from.
 _PASSWORD_REFUSAL = _message(
     "the URL of origin holds a password, so nothing is made",
     "Take the password out of the URL and let this machine's credential helper supply it:  "
     f"{_SET_ORIGIN}",
+    "A url.<base>.insteadOf rule in a git config file can add a password to a URL that has none; "
+    f"list the rules and the file of each:  {_LIST_REWRITES}",
 )
 
 # What a URL of origin with white space or a control character in it is told. Nothing of the URL is

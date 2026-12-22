@@ -41,6 +41,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -456,16 +457,21 @@ class FakeContainer:
     ) -> subprocess.CompletedProcess[str]:
         command = tuple(argv)
         translated = [self._translate(part) for part in command]
-        done = subprocess.run(
-            ["sh", "-c", f'umask {self.umask}; exec "$0" "$@"', *translated],
-            input="" if stdin is None else stdin,
-            capture_output=True,
-            text=True,
-            env=self._environment(),
-            cwd=self.root,
-            check=False,
-            timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
-        )
+        # The text is the command's standard input as a file, not through a pipe this process
+        # writes, for the reason `tests/test_profile_build.py::_seeded_clone` gives.
+        with tempfile.TemporaryFile() as given:
+            given.write(("" if stdin is None else stdin).encode("utf-8"))
+            given.seek(0)
+            done = subprocess.run(
+                ["sh", "-c", f'umask {self.umask}; exec "$0" "$@"', *translated],
+                stdin=given,
+                capture_output=True,
+                text=True,
+                env=self._environment(),
+                cwd=self.root,
+                check=False,
+                timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
+            )
         self.calls.append(ContainerCall(command, stdin, root, done.returncode, done.stdout))
         return done
 

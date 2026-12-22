@@ -378,6 +378,12 @@ def _seeded_clone(
     The seed is a script on the seed container's standard input. The stand-in docker cannot run
     it, so the case runs it itself, with the container's paths pointed at a sandbox. A folder given
     as `path_first` is searched for commands before the rest of PATH is.
+
+    The script reaches `sh -s` as a file on its standard input, not through a pipe this process
+    writes. A shell reads its script as it runs it, so a pipe write is stuck while the shell waits
+    on `git clone`, and `git clone` waits on a stderr pipe this process drains only after the write.
+    On macOS a new pipe can hold as little as 512 bytes, and then the three wait on one another,
+    and the timeout of `subprocess.run` cannot end a write.
     """
     sandbox = tmp_path / "sandbox"
     workspaces = sandbox / "workspaces"
@@ -395,15 +401,18 @@ def _seeded_clone(
     path = os.environ["PATH"]
     if path_first is not None:
         path = f"{path_first}{os.pathsep}{path}"
-    ran = subprocess.run(
-        ["sh", "-s"],
-        input=seed.stdin,
-        capture_output=True,
-        text=True,
-        env=hermetic_git_env({"PATH": path, "HOME": str(sandbox)}),
-        check=False,
-        timeout=command_timeout(),
-    )
+    script = tmp_path / "seed.sh"
+    script.write_text(seed.stdin, encoding="utf-8")
+    with script.open("rb") as script_on_stdin:
+        ran = subprocess.run(
+            ["sh", "-s"],
+            stdin=script_on_stdin,
+            capture_output=True,
+            text=True,
+            env=hermetic_git_env({"PATH": path, "HOME": str(sandbox)}),
+            check=False,
+            timeout=command_timeout(),
+        )
     assert ran.returncode == 0, ran.stderr[-600:]
     return workspaces / PROJECT, seed
 

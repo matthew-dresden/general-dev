@@ -25,6 +25,7 @@ from pathlib import Path
 import pytest
 from build_support import (
     ORIGIN_URL,
+    PROFILE,
     TOOL_RESOLVE,
     WORKSPACE_VOLUME,
     Build,
@@ -828,6 +829,7 @@ def _config_root_with(
         "set -euo pipefail\n"
         f'source "{_LIB_SH}"\n'
         f"REPO_ROOT={_this_checkout(tmp_path)!r}\n"
+        f"PROFILE={PROFILE!r}\n"
         f"TOOL_REF={tool_ref!r}\n"
         f"RDC_TOOL_CONFIG_ROOT={resolved!r}\n"
         f"rdc_config_root() {{\n{body}\n}}\n"
@@ -851,7 +853,8 @@ def test_a_pinned_profile_that_was_never_resolved_has_no_configuration_root(
     assert done.returncode != 0
     assert done.stdout.strip() == "", "no folder is printed for a caller to read from"
     assert _this_checkout(tmp_path) not in done.stderr
-    assert REF in done.stderr and "resolve" in done.stderr, done.stderr
+    assert REF in done.stderr and PROFILE in done.stderr, done.stderr
+    assert "resolve" in done.stderr, done.stderr
 
 
 def test_the_configuration_root_is_the_export_once_resolved_and_the_checkout_for_no_pin(

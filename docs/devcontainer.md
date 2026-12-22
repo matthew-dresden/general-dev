@@ -1487,6 +1487,14 @@ machine. The decision record says why those keys are not refused.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
   image is built from the files of the ref.
+- `make reopen`, and the end of `make up` that calls it, read the workspace
+  folder of the window from that configuration too, so they ask the resolver
+  once per run as a build does, and the window opens on the `workspaceFolder` of
+  the export. A refusal stops the run before the VS Code server is seeded and
+  opens no window. The call needs origin to answer, and git, python3 and
+  `timeout` or `gtimeout`. No run reads the configuration of a pinned profile
+  before the resolver has answered: the script refuses to, and never reads this
+  checkout in its place.
 - The two checks that are about this checkout's `.devcontainer` are skipped,
   since the build reads the export of the ref and clones origin at it: it need
   not be committed, and the branch need not be on origin with nothing unpushed,

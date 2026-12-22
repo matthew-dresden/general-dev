@@ -38,7 +38,7 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
-# What the resolver found for the profile's `tool_ref`, once a build has asked it (rdc_resolve_tool_ref):
+# What the resolver found for the profile's `tool_ref`, once a run has asked it (rdc_resolve_tool_ref):
 # the folder that holds the `.devcontainer` the build reads and builds from, the kind of ref it is (tag,
 # branch or commit) and the commit it names. All three stay empty for a build that pins nothing, which
 # reads this checkout.
@@ -99,10 +99,22 @@ rdc_settle_unfinished_volume() {
   fi
 }
 
-# The folder whose `.devcontainer` a build reads and builds from: the export of the profile's `tool_ref`
-# once the build has resolved it, and this checkout for a build that pins nothing.
+# The folder whose `.devcontainer` a run reads and builds from: the export of the profile's `tool_ref`
+# once the run has resolved it, and this checkout for a profile that pins nothing. A profile that pins
+# a tool_ref has no other folder: this checkout's `.devcontainer` is not what it is built from, so a
+# run that reads before it resolved is refused (rdc_require_tool_config resolves) and not pointed here.
 rdc_config_root() {
-  printf '%s\n' "${RDC_TOOL_CONFIG_ROOT:-$REPO_ROOT}"
+  if [ -z "$TOOL_REF" ]; then
+    printf '%s\n' "$REPO_ROOT"
+    return 0
+  fi
+  [ -n "$RDC_TOOL_CONFIG_ROOT" ] || rd_fail "tool_ref '${TOOL_REF}' was read before it was resolved" \
+    "Profile '${PROFILE}' pins its tooling to that ref, so the configuration to read is the export of" \
+    "the ref and not this checkout's .devcontainer. No run has resolved the ref yet, and guessing" \
+    "a folder would read the wrong configuration without saying so." \
+    "" \
+    "This is a defect of the script, not of the setup. Report it with the command that was run."
+  printf '%s\n' "$RDC_TOOL_CONFIG_ROOT"
 }
 
 rdc_read_configuration() {
@@ -616,6 +628,21 @@ rdc_resolve_tool_ref() {
       "It said:" \
       "$(rd_quote "$answer")"
   rd_log "tool_ref '${TOOL_REF}' is the ${RDC_TOOL_KIND} at ${RDC_TOOL_COMMIT}, built from ${RDC_TOOL_CONFIG_ROOT}"
+}
+
+# What a run that reads the configuration without building it needs first, such as the reopen that
+# reads the workspace folder: the export of the profile's tool_ref, resolved as a build resolves it
+# (once per run). It is called from the shell that goes on to read, since a resolution made inside a
+# command substitution does not reach it. A profile that pins nothing reads this checkout and asks
+# nobody.
+rdc_require_tool_config() {
+  [ -n "$TOOL_REF" ] || return 0
+  rd_require_cmd git "Install git."
+  rd_require_cmd python3 "Install python3 (it asks the resolver for tool_ref '${TOOL_REF}')."
+  local origin
+  origin="$(rdc_origin_url)"
+  [ -n "$origin" ] || rdc_refuse_no_origin
+  rdc_resolve_tool_ref "$origin"
 }
 
 # A remote engine clones origin, so the branch has to be there, and what is not on it is not built.
@@ -1486,6 +1513,9 @@ rdc_prune_vscode_servers() {
 rdc_reopen() {
   local id name workspace authority authority_context
   id="$(rdc_require_container)"
+  # The folder the window opens is read from the configuration, which is the export of the profile's
+  # tool_ref when it pins one. A ref the resolver refuses stops the run before anything is seeded.
+  rdc_require_tool_config
 
   rdc_seed_vscode_server "$id"
   name="$(rdc_container_name "$id")"

@@ -57,6 +57,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -701,6 +702,39 @@ def test_coverage_help_row_advertised_once_in_quality() -> None:
     coverage_rows = [line for line in help_recipe.splitlines() if '"make coverage"' in line]
     assert len(coverage_rows) == 1, "make help must advertise coverage exactly once"
     assert '"host"' in coverage_rows[0]
+
+
+# ---------------------------------------------------------------------------
+# The suite runs in parallel: pytest-xdist comes from the dev group, and `test` and `coverage`
+# hand pytest the same `-n`, from one variable that has a default and a help row. `PYTEST` stays
+# the bare command, so a run by hand is serial.
+# ---------------------------------------------------------------------------
+
+
+def test_the_suite_runs_in_parallel_through_one_variable_that_has_a_default() -> None:
+    """Without the plugin pytest rejects `-n`; without the variable the count is fixed or absent."""
+    makefile = _makefile_text()
+    pyproject = tomllib.loads(
+        (find_root(Path(__file__).resolve().parent) / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    dev = pyproject["dependency-groups"]["dev"]
+    assert isinstance(dev, list)
+    assert any(re.match(r"pytest-xdist\b", str(requirement)) for requirement in dev), (
+        f"the dev group lacks pytest-xdist, which provides `-n`: {dev}"
+    )
+    default = re.search(r"^PYTEST_WORKERS \?= (\S+)\s*$", makefile, re.MULTILINE)
+    assert default is not None, "PYTEST_WORKERS has no `?=` default in the Makefile"
+    for target in ("test", "coverage"):
+        recipe = _pytest_recipe_body(makefile, target)
+        assert "$(PYTEST) -n $(PYTEST_WORKERS) " in recipe, (
+            f"the {target} recipe does not hand pytest `-n $(PYTEST_WORKERS)`: {recipe!r}"
+        )
+    assert re.search(r"^PYTEST \?= uv run --group dev pytest\s*$", makefile, re.MULTILINE), (
+        "PYTEST stays the bare command, so a run by hand is serial"
+    )
+    row = re.search(r'row "PYTEST_WORKERS=<n>"\s+""\s+"([^"]*)"', _help_recipe_body(makefile))
+    assert row is not None, "make help has no OPTIONS row for PYTEST_WORKERS"
+    assert f"Default {default.group(1)}" in row.group(1), "the row does not say the default"
 
 
 # ---------------------------------------------------------------------------

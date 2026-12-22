@@ -466,6 +466,27 @@ def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path)
     assert str(folder / "gone.json") in message
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["../outside", "evil,aws", "a/b", "AWS", "aws ", "", "ghost"],
+    ids=["a path", "a comma", "a slash", "another case", "a space", "empty", "no such bundle"],
+)
+def test_a_name_that_is_not_a_bundle_is_refused_before_a_file_is_looked_for(
+    tmp_path: Path, name: str
+) -> None:
+    """A name is a path below the folder and, in the record of a build, one entry of a list joined
+    by commas, so only the names of the bundles are read, whatever file a name can reach."""
+    folder = _folder(tmp_path)
+    (tmp_path / "outside.json").write_text("{}", encoding="utf-8")
+    (folder / "evil,aws.json").write_text("{}", encoding="utf-8")
+
+    message = _refused(folder, [name])
+
+    assert "is not the name of a bundle" in message
+    assert ".json" not in message, "no file was looked for"
+    assert all(known in message for known in BUNDLES), "the message lists the bundles there are"
+
+
 def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(tmp_path: Path) -> None:
     folder = _folder(tmp_path, broken="{not json")
 

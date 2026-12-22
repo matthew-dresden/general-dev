@@ -153,6 +153,56 @@ def test_a_feature_another_bundle_installs_is_refused_naming_both_files_and_the_
     assert shared in message
 
 
+@pytest.mark.parametrize(
+    "tag", [":3.12", ":latest", "@sha256:" + "0" * 64], ids=["a version", "latest", "a digest"]
+)
+def test_a_feature_the_core_installs_is_refused_in_a_bundle_at_any_other_tag(
+    tmp_path: Path, tag: str
+) -> None:
+    """The tag says which release of a feature installs, not which feature it is, so a bundle that
+    lists the core's Python feature at another tag asks for it twice."""
+    other = _PYTHON + tag
+    bundles = _bundles(tmp_path, ["python"], python={"features": {other: {}}})
+
+    message = _refused(_merge().merged_features, CORE_FEATURES, bundles)
+
+    assert str(tmp_path / "bundles" / "python.json") in message
+    assert other in message
+    assert _PYTHON + ":1" in message, "the id the core holds it by is named too"
+    assert "core" in message
+
+
+def test_a_feature_another_bundle_installs_at_another_tag_is_refused_naming_both_ids(
+    tmp_path: Path,
+) -> None:
+    bundles = _bundles(
+        tmp_path,
+        ["aws", "azure"],
+        aws={"features": {"ghcr.io/example/features/shared:1": {}}},
+        azure={"features": {"ghcr.io/example/features/shared:2": {}}},
+    )
+
+    message = _refused(_merge().merged_features, CORE_FEATURES, bundles)
+
+    assert str(tmp_path / "bundles" / "aws.json") in message
+    assert str(tmp_path / "bundles" / "azure.json") in message
+    assert "ghcr.io/example/features/shared:1" in message
+    assert "ghcr.io/example/features/shared:2" in message
+
+
+def test_features_of_one_registry_that_differ_in_name_are_not_one_feature(tmp_path: Path) -> None:
+    bundles = _bundles(
+        tmp_path,
+        ["aws"],
+        aws={"features": {"ghcr.io/example/features/core-one-extra:1": {}}},
+    )
+
+    result = _merge().merged_features(CORE_FEATURES, bundles)
+
+    assert "ghcr.io/example/features/core-one-extra:1" in result
+    assert "ghcr.io/example/features/core-one:1" in result
+
+
 # ---------------------------------------------------------------------------
 # the pipx tools and the Python feature that installs them
 # ---------------------------------------------------------------------------

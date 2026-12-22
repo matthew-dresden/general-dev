@@ -294,6 +294,13 @@ def test_a_bundle_file_that_cannot_be_used_is_an_override_error_that_names_it(
         override_for(bundles=("aws",), config_dir=str(tmp_path))
 
 
+def test_a_bundle_name_that_is_not_a_bundle_cannot_reach_the_record_of_the_bundles() -> None:
+    """The names are written to the container's environment joined by commas, so a name with a
+    comma in it, which a file can be called, would record two."""
+    with pytest.raises(override_config.OverrideConfigError, match="is not the name of a bundle"):
+        override_for(bundles=("evil,aws",), config_dir=REAL)
+
+
 # The one rule left of the agent a profile used to configure (docs/adr/0005 states it). The file
 # whose presence sets it off is written in two parts, so this module does not name the agent.
 _LEGACY_FILE = "open" + "code" + ".json"

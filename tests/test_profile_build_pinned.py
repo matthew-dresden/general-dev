@@ -36,6 +36,7 @@ from build_support import (
 from conftest import _function_body
 from docker_stub import Call, command_timeout
 from markdown_blocks import collapse
+from origin_password_cases import NO_CREDENTIALS_LINE
 from profile_select_support import git
 from python_stand_in import StandInCall
 from test_container_lifecycle import WORKSPACE, a_container, authority_of
@@ -668,6 +669,7 @@ def test_a_pinned_build_needs_the_credential_for_origin_even_on_the_local_engine
 
     assert done.returncode != 0
     assert "no git credentials" in done.stderr, done.stderr
+    assert NO_CREDENTIALS_LINE in done.stderr, done.stderr
     _no_engine_change_was_made(build)
 
 

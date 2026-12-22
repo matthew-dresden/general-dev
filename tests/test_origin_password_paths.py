@@ -18,6 +18,7 @@ function applies the rule, so a command added later cannot read it unchecked.
 from __future__ import annotations
 
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -28,6 +29,9 @@ from docker_stub import command_timeout
 from origin_password_cases import (
     CASES,
     FIX,
+    INSTEAD_OF,
+    INSTEAD_OF_LINE,
+    NO_CREDENTIALS_LINE,
     PORT,
     PROBLEM,
     UNUSABLE,
@@ -187,6 +191,41 @@ def test_up_of_a_pinned_profile_that_has_its_container_refuses_where_the_reopen_
     _nothing_was_told(build, user, secret)
 
 
+def _a_clean_origin_that_a_rule_of_the_checkout_gives_a_password(build: Build) -> tuple[str, str]:
+    """Give the checkout of `build` an origin whose configured URL holds no password, and a rule of
+    its own config that git applies to it, which rewrites it into a URL that does. The user name and
+    the password are made for the run."""
+    user, secret = made_for_the_run()
+    host = ORIGIN_HOST_AND_PATH.partition("/")[0]
+    if "origin" not in git(build.root, "remote").split():
+        git(build.root, "remote", "add", "origin", f"https://{ORIGIN_HOST_AND_PATH}")
+    git(build.root, "config", f"url.https://{user}:{secret}@{host}/.insteadOf", f"https://{host}/")
+    return user, secret
+
+
+@pytest.mark.parametrize("tool_ref", [REF, None], ids=["a pinned build", "an unpinned build"])
+def test_a_password_that_a_rewrite_rule_adds_is_refused_and_the_message_names_the_rule(
+    tmp_path: Path, tool_ref: str | None
+) -> None:
+    """The URL that git keeps for origin has no password, so the fix of the refusal, a new URL for
+    origin, is not what is wrong: the refusal says where the password comes from, and the command
+    it names lists the rule and the file of it."""
+    build = Build(tmp_path, tool_ref=tool_ref)
+    user, secret = _a_clean_origin_that_a_rule_of_the_checkout_gives_a_password(build)
+    assert git(build.root, "config", "--get", "remote.origin.url").strip() == (
+        f"https://{ORIGIN_HOST_AND_PATH}"
+    ), "the URL that is kept for origin has no password"
+    assert secret in git(build.root, "remote", "get-url", "origin"), "git rewrites it"
+
+    done = build.make("build")
+
+    _refused_with_nothing_made(build, done, user, secret)
+    assert INSTEAD_OF_LINE in done.stderr, done.stderr
+    listed = git(build.root, *shlex.split(INSTEAD_OF)[1:])
+    assert ".git/config" in listed.split("\t")[0], "the command names the file of the rule"
+    assert secret in listed, "the command lists the rule that adds the password"
+
+
 # ---------------------------------------------------------------------------
 # a remote engine
 # ---------------------------------------------------------------------------
@@ -330,6 +369,8 @@ def test_a_clone_of_origin_does_not_call_an_empty_password_a_password(
     build = RemoteBuild(tmp_path, "ssh", origin_url=url, tool_ref=tool_ref)
 
     assert PROBLEM not in build.done.stderr, build.done.stderr
+    assert "no git credentials" in build.done.stderr, build.done.stderr
+    assert NO_CREDENTIALS_LINE in build.done.stderr, "the refusal says what in the URL to take out"
 
 
 # ---------------------------------------------------------------------------

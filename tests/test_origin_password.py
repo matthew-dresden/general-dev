@@ -23,6 +23,7 @@ from docker_stub import command_timeout
 from origin_password_cases import (
     CASES,
     FIX,
+    INSTEAD_OF_LINE,
     MESSAGES,
     Case,
     Refusal,
@@ -142,6 +143,7 @@ def test_the_resolver_refuses_what_the_table_says_and_nothing_else(case: Case) -
     if refusal is not Refusal.NONE:
         assert message == MESSAGES[refusal]
         assert FIX in message
+        assert (INSTEAD_OF_LINE in message) is (refusal is Refusal.PASSWORD)
         holds_no_part_of_the_user_info(message, user, secret)
 
 
@@ -159,6 +161,7 @@ def test_the_shell_rule_refuses_what_the_table_says_and_nothing_else(
         assert done.stderr == ""
     else:
         assert FIX in done.stderr
+        assert (INSTEAD_OF_LINE in done.stderr) is (case.refusal is Refusal.PASSWORD)
         holds_no_part_of_the_user_info(done.stdout + done.stderr, user, secret)
 
 
@@ -178,5 +181,6 @@ def test_the_two_rules_agree_on_every_row_of_the_table(tmp_path: Path) -> None:
                 case.name
             )
             assert FIX in message and FIX in done.stderr, case.name
+            assert (INSTEAD_OF_LINE in message) == (INSTEAD_OF_LINE in done.stderr), case.name
 
     assert disagreements == []

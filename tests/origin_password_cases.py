@@ -32,6 +32,20 @@ from urllib.parse import quote
 # What a refusal says, in both languages: the problem, and the command that fixes it.
 FIX = "git remote set-url origin https://<host>/<owner>/<repo>.git"
 
+# What the refusal of a password adds, in both languages: a password can come from a rule of a git
+# config file that rewrites a URL, which git applies to origin, so the URL that `git remote -v`
+# and `git config remote.origin.url` show can have none. The command lists those rules.
+INSTEAD_OF = "git config --show-origin --get-regexp '^url\\..*\\.insteadof$'"
+INSTEAD_OF_LINE = (
+    "A url.<base>.insteadOf rule in a git config file can add a password to a URL that has none; "
+    f"list the rules and the file of each:  {INSTEAD_OF}"
+)
+
+# What the refusal of a build that has no credential for origin adds, in shell. A URL of origin
+# with a ':' after its user name makes git take the rest for a password that is empty, so git asks
+# no credential helper, which is the same refusal as for a host that has no credential.
+NO_CREDENTIALS_LINE = "If the URL of origin has a ':' after the user name, take it out."
+
 
 class Refusal(enum.Enum):
     """What a URL of origin is refused for. The value is the problem as both languages name it."""
@@ -56,7 +70,8 @@ PROBLEM = PASSWORD.value
 # standard error.
 PASSWORD_REFUSAL = (
     "ERROR: the URL of origin holds a password, so nothing is made\n"
-    f"Take the password out of the URL and let this machine's credential helper supply it:  {FIX}"
+    f"Take the password out of the URL and let this machine's credential helper supply it:  {FIX}\n"
+    f"{INSTEAD_OF_LINE}"
 )
 UNUSABLE_REFUSAL = (
     "ERROR: the URL of origin is not usable: it holds white space or a control character\n"

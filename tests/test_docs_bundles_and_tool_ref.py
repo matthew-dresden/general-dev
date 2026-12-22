@@ -45,6 +45,7 @@ _KIT_PAGE = "docs/gd-kit.md"
 _PROFILES = "docs/profiles.md"
 _CONTAINER_PAGE = "docs/devcontainer.md"
 _RUNBOOK = "docs/environment-setup.md"
+_REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 _ADR_DIRECTORY = "docs/adr"
 _ADR = f"{_ADR_DIRECTORY}/0004-bundles-and-tool-ref.md"
 _PROFILE_ADR = f"{_ADR_DIRECTORY}/0003-profiles.md"
@@ -214,20 +215,26 @@ def test_the_verification_step_names_the_probe_and_where_a_failure_is_sent() -> 
     assert "`bundles (not recorded)`" in flat
 
 
-@pytest.mark.parametrize("relative", [_README, _RUNBOOK, "docs/environment-files.md"])
-def test_each_list_of_prerequisites_names_the_timeout_a_pinned_build_or_reopen_needs(
+@pytest.mark.parametrize(
+    "relative", [_README, _RUNBOOK, "docs/environment-files.md", _REMOTE_DOCKER_README]
+)
+def test_each_list_of_prerequisites_names_the_timeout_a_pinned_run_needs_and_links_the_home(
     relative: str,
 ) -> None:
+    """The list names what to install and for whom, a profile that sets `tool_ref`, and links the
+    page that says which runs make the call: a build, a rebuild, an `up` and a reopen all do, so a
+    list that said "a build" or "a build or a reopen" would leave two of them out."""
     flat = _flat(relative)
 
     assert "`timeout`" in flat and "`gtimeout`" in flat
     assert "`brew install coreutils`" in flat
     assert "devcontainer.md#a-pinned-tool_ref)" in flat, "it does not link what a pinned build is"
-    assert "a build or a reopen of a profile that sets `tool_ref`" in flat.lower(), (
-        "a reopen of a pinned profile resolves the ref as a build does, so it needs `timeout` too"
-    )
+    assert "a profile that sets `tool_ref`" in flat.lower(), "it does not say whom it is for"
     assert "a build of a profile that sets `tool_ref`" not in flat.lower(), (
         "the list still says that only a build needs it"
+    )
+    assert "a build or a reopen of a profile that sets `tool_ref`" not in flat.lower(), (
+        "the list says again which runs make the call, which the container page says"
     )
 
 
@@ -242,6 +249,60 @@ def test_the_container_page_says_what_a_pinned_reopen_needs_as_the_code_asks_for
         assert command in flat, f"a pinned reopen asks for {command}, which the page does not say"
     assert "`gtimeout`" in flat
     assert "needs origin to answer" in flat
+
+
+def test_the_container_page_says_each_refusal_names_the_command_that_ran_and_what_dev_is() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "Each of those refusals names the command that ran" in flat
+    assert "says to run the same command with `DEV=1`" in flat
+
+
+@pytest.mark.parametrize("relative", [_CONTAINER_PAGE, _README, _LOCAL, _REMOTE])
+def test_a_profile_built_with_dev_needs_it_on_every_later_up_and_reopen_is_said_where_it_is_read(
+    relative: str,
+) -> None:
+    flat = _flat(relative)
+
+    assert "needs `DEV=1` on every later `up` and `reopen`" in flat, (
+        f"{relative} does not say that a run that resolves the ref again is given `DEV=1` too"
+    )
+
+
+def test_the_readme_says_up_and_reopen_need_git_and_python3_for_a_pinned_profile() -> None:
+    flat = _flat(_README)
+
+    assert "and `reopen` need git and python3 for it as a build does" in flat
+    assert "also needs git and python3 here, as a build does" in _text(_HELP_SNAPSHOT), (
+        "`make help` no longer says it, so the README is not saying what the code lists"
+    )
+
+
+def test_the_local_skill_does_not_call_a_pinned_reopen_usable_and_says_what_it_needs() -> None:
+    flat = _flat(_LOCAL)
+    entry = collapse(
+        _item_starting(
+            _LOCAL,
+            "- A container exists, is running, and answers the stage 2 probe",
+            "- A container exists, is running, but does not answer",
+        )
+    )
+
+    assert "already usable" not in flat
+    assert "git, python3, `timeout` and an origin that answers" in entry
+    assert "It refuses a password in the URL of origin" in entry
+    assert "names `make reopen`" in entry
+    assert _PINNED_BUILD_HOME in entry, "it does not say where what a pinned run asks is"
+    assert "the remedy names the command that ran" in flat
+
+
+def test_the_remote_skill_has_the_operator_run_the_command_that_ran_and_not_make_build() -> None:
+    flat = _flat(_REMOTE)
+
+    assert flat.count("re-run the command that ran") == 2, (
+        "the remedies of a password in origin and of a ref are for a build, a rebuild, an `up` "
+        "and a reopen alike"
+    )
 
 
 def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> None:
@@ -631,7 +692,7 @@ def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:
 # Four facts each have one home, and every other page points at it. A page that states one in full
 # again is a second place to keep true, and the copies of it had drifted before this was a rule.
 _PAGES = (
-    [_README, ".devcontainer/remote-docker/README.md"]
+    [_README, _REMOTE_DOCKER_README]
     + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / "docs").glob("*.md"))
     + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / _ADR_DIRECTORY).glob("*.md"))
     + sorted(path.relative_to(_ROOT).as_posix() for path in (_ROOT / _SKILLS).glob("*/SKILL.md"))
@@ -673,6 +734,10 @@ _ONE_HOME = {
     ),
     "what a reopen of a pinned profile needs": (
         "The call needs origin to answer, and git, python3 and",
+        {_CONTAINER_PAGE},
+    ),
+    "which runs of a pinned profile need the timeout": (
+        "all make the call, so all four need it",
         {_CONTAINER_PAGE},
     ),
     "that a password in the URL of origin is refused": (

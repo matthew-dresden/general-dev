@@ -344,6 +344,74 @@ def test_a_resolver_that_refuses_keeps_the_status_it_gave(tmp_path: Path) -> Non
     assert "ended with status" not in done.stderr
 
 
+# The four commands that resolve the ref of a pinned profile, each with what the engine holds when
+# it is run: `up` is run with a container and with none, since it builds one when there is none.
+_RESOLVING_RUNS = [
+    pytest.param("build", False, id="build"),
+    pytest.param("rebuild", False, id="rebuild"),
+    pytest.param("up", False, id="up with no container"),
+    pytest.param("up", True, id="up with a container"),
+    pytest.param("reopen", True, id="reopen"),
+]
+
+
+def _a_pinned_run(tmp_path: Path, container: bool) -> Build:
+    build = Build(tmp_path, tool_ref=REF)
+    if container:
+        _a_container_whose_workspace_the_export_names(build)
+    return build
+
+
+def _the_remedy_names_only(command: str, done: subprocess.CompletedProcess[str]) -> None:
+    """The refusal tells the person to run `make <command>` and no other of the four."""
+    assert f"make {command} PROFILE={PROFILE}" in done.stderr, done.stderr
+    for other in {"build", "rebuild", "up", "reopen"} - {command}:
+        assert f"make {other} PROFILE=" not in done.stderr, f"it names make {other}: {done.stderr}"
+
+
+@pytest.mark.parametrize(("command", "container"), _RESOLVING_RUNS)
+def test_a_timeout_setting_that_is_refused_names_the_command_that_ran(
+    tmp_path: Path, command: str, container: bool
+) -> None:
+    build = _a_pinned_run(tmp_path, container)
+
+    done = build.make(command, SKIP_VSCODE_SERVER_SEED="1", **{TIMEOUT_SETTING: "0"})
+
+    assert done.returncode != 0
+    assert f"{TIMEOUT_SETTING}=<seconds> make {command} PROFILE={PROFILE}" in done.stderr
+    _the_remedy_names_only(command, done)
+
+
+@pytest.mark.parametrize(("command", "container"), _RESOLVING_RUNS)
+def test_a_resolver_that_does_not_finish_names_the_command_that_ran(
+    tmp_path: Path, command: str, container: bool
+) -> None:
+    build = _a_pinned_run(tmp_path, container)
+    build.python.answer(TOOL_RESOLVE, hang=True)
+
+    done = build.make(command, SKIP_VSCODE_SERVER_SEED="1", **{TIMEOUT_SETTING: SHORT_TIMEOUT})
+
+    assert done.returncode != 0
+    assert f"within {SHORT_TIMEOUT}s" in done.stderr, done.stderr
+    assert f"{TIMEOUT_SETTING}=<seconds> make {command} PROFILE={PROFILE}" in done.stderr
+    _the_remedy_names_only(command, done)
+
+
+@pytest.mark.parametrize(("command", "container"), _RESOLVING_RUNS)
+def test_a_resolver_that_a_signal_ended_names_the_command_that_ran(
+    tmp_path: Path, command: str, container: bool
+) -> None:
+    build = _a_pinned_run(tmp_path, container)
+    build.python.answer(TOOL_RESOLVE, returncode=143)
+
+    done = build.make(command, SKIP_VSCODE_SERVER_SEED="1")
+
+    assert done.returncode != 0
+    assert "ended with status 143" in done.stderr, done.stderr
+    assert f"Run it again:  make {command} PROFILE={PROFILE}" in done.stderr
+    _the_remedy_names_only(command, done)
+
+
 INCOMPLETE_ANSWER = "without a commit, a kind and a folder that holds .devcontainer"
 
 

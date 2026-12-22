@@ -51,7 +51,7 @@ from tool_ref_support import (
 
 DEV_HINT = (
     f"A profile pins a release tag such as {FLOOR}. To build from a branch or a commit while "
-    "developing the tooling:  make build PROFILE=<name> DEV=1"
+    "developing the tooling:  the same command with DEV=1"
 )
 EXPORT_RULE = (
     "An export holds regular files under .devcontainer/ only, so that no path leads out of the "
@@ -313,7 +313,7 @@ def not_a_release_tag(ref: str) -> str:
         f"ERROR: tool_ref '{ref}' is a tag on origin, but not a release tag\n"
         f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, such as {FLOOR}. "
         "To build from any other tag while developing the tooling:  "
-        "make build PROFILE=<name> DEV=1"
+        "the same command with DEV=1"
     )
 
 

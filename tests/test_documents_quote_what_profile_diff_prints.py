@@ -23,6 +23,7 @@ from pathlib import Path
 import devcontainer_config.profile_push as profile_push
 import pytest
 from devcontainer_config.repo import find_root
+from gd_kit.profile.bundles import LEGACY_BUNDLES
 from gd_kit.profile.state import (
     NOT_RECORDED,
     SECTION_BUNDLES,
@@ -130,7 +131,7 @@ def _selected_and_missing(tmp_path: Path) -> str:
     return _failure(
         tmp_path,
         "bundle terraform",
-        bundles=("aws", "azure", "k8s", "terraform"),
+        bundles=LEGACY_BUNDLES,
         installed=("aws", "azure", "k8s"),
     )
 
@@ -150,7 +151,7 @@ def _bundle_differs(tmp_path: Path) -> str:
         tmp_path,
         "bundles terraform",
         bundles=("aws", "azure", "k8s"),
-        installed=("aws", "azure", "k8s", "terraform"),
+        installed=LEGACY_BUNDLES,
     )
 
 
@@ -159,7 +160,7 @@ def _not_recorded(tmp_path: Path) -> str:
         tmp_path,
         "bundles (not recorded)",
         bundles=None,
-        installed=("aws", "azure", "k8s", "terraform"),
+        installed=LEGACY_BUNDLES,
     )
 
 
@@ -167,8 +168,8 @@ def _ref_differs(tmp_path: Path) -> str:
     return _failure(
         tmp_path,
         "tool ref",
-        bundles=("aws", "azure", "k8s", "terraform"),
-        installed=("aws", "azure", "k8s", "terraform"),
+        bundles=LEGACY_BUNDLES,
+        installed=LEGACY_BUNDLES,
         tool_ref="devcontainer--v1.0.0",
         wants_ref="devcontainer--v2.0.0",
     )

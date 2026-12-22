@@ -455,6 +455,35 @@ def audit_rows(text: str, heading: str) -> tuple[list[AuditRow], list[str]]:
     return rows, problems
 
 
+def _text_after_the_table(text: str, heading: str) -> str:
+    """The text of the section under `heading` that follows its last table row, up to the next
+    heading of its level; empty when there is no such section."""
+    lines = text.splitlines()
+    if heading not in lines:
+        return ""
+    start = lines.index(heading) + 1
+    end = next(
+        (index for index in range(start, len(lines)) if lines[index].startswith("## ")), None
+    )
+    section = lines[start : len(lines) if end is None else end]
+    last = max((index for index, line in enumerate(section) if line.startswith("|")), default=-1)
+    return "\n".join(section[last + 1 :])
+
+
+def unsure_problems(text: str, heading: str) -> list[str]:
+    """The `UNSURE` keys of the audit that the notes under its table do not name in backticks, and
+    the problems in reading the table. The class says the sources could not settle the key and that
+    the notes say what is open, so a key the notes never name is an open question nobody asked."""
+    rows, problems = audit_rows(text, heading)
+    notes = _text_after_the_table(text, heading)
+    problems.extend(
+        f"the UNSURE key {key} is not named in backticks in the notes under the table"
+        for key, kind, _ in rows
+        if kind == "UNSURE" and f"`{key}`" not in notes
+    )
+    return problems
+
+
 def setting_keys(sources: Sequence[Source]) -> set[str]:
     """Every setting key that any source holds."""
     return {key for source in sources for key in source.settings}

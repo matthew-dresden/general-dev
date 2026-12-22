@@ -446,7 +446,7 @@ def test_a_bundle_the_container_was_built_with_and_the_profile_dropped_is_a_fail
 ) -> None:
     _, container = _world(
         tmp_path,
-        bundles=("aws", "azure", "k8s", "terraform"),
+        bundles=LEGACY_BUNDLES,
         installed=("aws", "k8s", "terraform"),
     )
     profile = profile_of((("bundles",), ["aws", "k8s", "terraform"]), name=NAME)

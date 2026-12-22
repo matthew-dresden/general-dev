@@ -42,6 +42,7 @@ from ownership_support import (
     table_problems,
     tool_owners,
     tools_of,
+    unsure_problems,
     untagged,
 )
 
@@ -138,6 +139,10 @@ def test_the_audit_has_a_row_for_every_setting_and_the_files_hold_what_it_keeps(
 
     assert problems == []
     assert audit_problems(rows, setting_keys(real_sources())) == []
+
+
+def test_every_unsure_key_of_the_audit_is_named_in_the_notes_under_its_table() -> None:
+    assert unsure_problems(_PAGE.read_text(encoding="utf-8"), _AUDIT_HEADING) == []
 
 
 def test_the_audit_says_what_each_class_and_each_evidence_it_gives_means() -> None:
@@ -265,6 +270,25 @@ def test_a_key_belongs_to_the_longest_namespace_it_starts_with(
     key: str, namespace: str | None
 ) -> None:
     assert namespace_of(key, _NAMESPACES) == namespace
+
+
+def test_the_longer_namespace_of_an_extension_wins_over_a_shorter_one_of_vscode() -> None:
+    """Whichever of the two the longer one belongs to, so the order the namespaces are held in
+    does not decide who owns a key."""
+    known = Namespaces(
+        builtin={"github.copilot.": "Copilot"},
+        extensions={"github.copilot.chat.": "pub.chat"},
+    )
+    flipped = Namespaces(
+        builtin={"github.copilot.chat.": "Copilot Chat"},
+        extensions={"github.copilot.": "pub.copilot"},
+    )
+
+    assert namespace_of("github.copilot.chat.model", known) == "github.copilot.chat."
+    assert namespace_of("github.copilot.enable", known) == "github.copilot."
+    assert namespace_of("github.copilot.chat.model", flipped) == "github.copilot.chat."
+    owned = setting_problems([a_source("a", settings={"github.copilot.chat.model": 1})], known)
+    assert len(owned) == 1 and "pub.chat" in owned[0], "the setting is the extension's to own"
 
 
 def test_a_setting_of_vscode_needs_nothing_listed() -> None:
@@ -611,6 +635,50 @@ def test_an_audit_with_no_table_or_a_wrong_one_is_a_problem(page: str, fragment:
     _, problems = audit_rows(page, _AUDIT_HEADING)
 
     assert any(fragment in problem for problem in problems), problems
+
+
+_UNSURE_ROW = "| `telemetry.x` | UNSURE | see below |"
+
+
+@pytest.mark.parametrize(
+    ("notes", "named"),
+    [
+        (["- `telemetry.x` stays because nothing settles it."], True),
+        (["Open questions: `telemetry.x`, and nothing else."], True),
+        (["- telemetry.x stays because nothing settles it."], False),
+        (["- `telemetry.xyz` is another key."], False),
+        ([], False),
+    ],
+    ids=["a bullet", "a sentence", "no backticks", "another key", "no notes"],
+)
+def test_an_unsure_key_the_notes_under_the_table_do_not_name_in_backticks_is_a_problem(
+    notes: list[str], named: bool
+) -> None:
+    page = a_page(*_AUDIT_HEADER, _UNSURE_ROW, "", *notes, heading=_AUDIT_HEADING)
+
+    problems = unsure_problems(page, _AUDIT_HEADING)
+
+    assert (problems == []) is named, problems
+    assert named or any("telemetry.x" in problem for problem in problems)
+
+
+def test_an_unsure_key_named_only_in_the_table_or_before_it_is_not_explained() -> None:
+    before = ["The key `telemetry.x` is open.", ""]
+    page = a_page(*before, *_AUDIT_HEADER, _UNSURE_ROW, heading=_AUDIT_HEADING)
+
+    assert len(unsure_problems(page, _AUDIT_HEADING)) == 1
+
+
+def test_a_key_the_audit_keeps_needs_no_note() -> None:
+    page = a_page(*_AUDIT_HEADER, "| `editor.a` | KEEP | window |", heading=_AUDIT_HEADING)
+
+    assert unsure_problems(page, _AUDIT_HEADING) == []
+
+
+def test_a_note_in_another_section_does_not_explain_an_unsure_key() -> None:
+    page = a_page(*_AUDIT_HEADER, _UNSURE_ROW, heading=_AUDIT_HEADING) + "\n\n`telemetry.x`\n"
+
+    assert len(unsure_problems(page, _AUDIT_HEADING)) == 1
 
 
 _AUDITED = [

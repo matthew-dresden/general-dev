@@ -44,7 +44,7 @@ _URL_FUNCTION = re.compile(r"^(rdc_url_\w+|rdc_remote_host)\(\)\s*\{", re.MULTIL
 # well: git ends the user name at the first `@` and asks about the rest as a host, which the
 # clone's own reading of the URL does not, and no helper holds a credential for that host name.
 _AN_AT_SIGN_IN_THE_USER_NAME = "an unencoded at sign in a user name"
-_HTTPS_ROWS = [
+HTTPS_ROWS = [
     case
     for case in CASES
     if case.refusal is ACCEPTED
@@ -55,7 +55,7 @@ _HTTPS_ROWS = [
 # The rows that name a second host after a `?` or a `#`, which is where two readings of the end of
 # the authority part: the host before it is the host, and the one after it is text.
 _SECOND_HOST = "evil.example.invalid"
-_QUERY_ROWS = [case for case in _HTTPS_ROWS if _SECOND_HOST in case.template]
+_QUERY_ROWS = [case for case in HTTPS_ROWS if _SECOND_HOST in case.template]
 
 
 def credential_helper_that_logs(build: Build, log: Path) -> None:
@@ -103,7 +103,7 @@ def host_stored(script: str) -> str:
     raise AssertionError(f"the seed script stores no credential: {script}")
 
 
-@pytest.mark.parametrize("case", _HTTPS_ROWS, ids=[case.name for case in _HTTPS_ROWS])
+@pytest.mark.parametrize("case", HTTPS_ROWS, ids=[case.name for case in HTTPS_ROWS])
 def test_the_host_git_is_asked_about_is_the_host_cloned_and_the_host_the_credential_is_stored_for(
     tmp_path: Path, case: Case
 ) -> None:

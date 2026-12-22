@@ -437,6 +437,46 @@ def test_the_removed_skills_targets_and_the_skills_that_drove_them_do_not_come_b
     )
 
 
+# The module behind the three subcommands the removed targets ran, and the statements of the
+# Makefile that declare a target phony. `_phony_targets` reads only the first statement, so a
+# second `.PHONY:` line naming a removed target would be read by nothing else.
+_REMOVED_MODULE = (
+    Path(".claude")
+    / "plugins"
+    / "devcontainer"
+    / "scripts"
+    / "devcontainer_config"
+    / "skills_install.py"
+)
+_PHONY_STATEMENT = re.compile(r"^\.PHONY:(.*?)(?=^\S|\Z)", re.MULTILINE | re.DOTALL)
+
+
+def _every_phony_target(makefile_text: str) -> set[str]:
+    """The targets of every `.PHONY:` statement of the Makefile, whichever line it is on."""
+    return {
+        target
+        for statement in _PHONY_STATEMENT.findall(makefile_text)
+        for target in statement.replace("\\\n", " ").split()
+    }
+
+
+def test_the_module_behind_the_removed_targets_is_gone_and_no_phony_statement_names_a_skills_one(
+    repo_root: Path,
+) -> None:
+    named = sorted(
+        target for target in _every_phony_target(_makefile_text()) if target.startswith("skills-")
+    )
+
+    assert not (repo_root / _REMOVED_MODULE).exists(), f"{_REMOVED_MODULE} is back"
+    assert named == [], f"a .PHONY statement of the Makefile names {named}, which are removed"
+
+
+def test_a_phony_statement_anywhere_in_the_makefile_is_read() -> None:
+    text = ".PHONY: build \\\n        test\n\nbuild:\n\t@true\n\n.PHONY: skills-list\n"
+
+    assert _every_phony_target(text) == {"build", "test", "skills-list"}
+
+
 def test_every_skill_declares_exactly_one_invocation_map_heading(
     skill_bodies: dict[str, str],
 ) -> None:

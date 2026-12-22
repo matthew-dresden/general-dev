@@ -67,6 +67,12 @@ _ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
 # sentence to reword.
 _RELEASE = "2.0.0"
 
+# The one release whose `skills-install` made the link in the skill folder of Claude Code. Every
+# release from 0.2.0 on prints that Claude Code installs the roster from the plugin and makes
+# nothing, so the record of the removal and the upgrade note name this release, and a sentence that
+# names another one is wrong.
+_RELEASE_OF_THE_CLAUDE_LINK = "0.1.0"
+
 
 def _text(relative: str) -> str:
     path = _ROOT / relative
@@ -363,6 +369,7 @@ _SENTENCES_THAT_NAME_THE_RELEASE = [
     (_REMOVAL_ADR, "every container held two coding agents"),
     (_REMOVAL_ADR, "This is a breaking change, released as"),
     (_SKILLS_REMOVAL_ADR, "This is a breaking change, released as"),
+    (_SKILLS_REMOVAL_ADR, "three make targets"),
     (_LIFECYCLE, "records no bundles and prints"),
     (f"{_SKILLS}/gd-profile-apply/SKILL.md", "which is one built before bundles were recorded"),
     (f"{_SKILLS}/gd-profile-create/SKILL.md", "which is one of any release"),
@@ -384,6 +391,30 @@ def test_each_sentence_that_names_the_release_names_the_one_release(
     sentence = _sentence_that_holds(relative, anchor)
 
     assert _RELEASE in sentence, f"{relative} says {sentence!r}, which does not name {_RELEASE}"
+
+
+_SENTENCES_THAT_NAME_THE_RELEASE_OF_THE_CLAUDE_LINK = [
+    (_SKILLS_REMOVAL_ADR, "made a link in the skill folder of Claude Code"),
+    (_RUNBOOK, "made it for Claude Code"),
+]
+
+
+@pytest.mark.parametrize(
+    ("relative", "anchor"),
+    _SENTENCES_THAT_NAME_THE_RELEASE_OF_THE_CLAUDE_LINK,
+    ids=[
+        f"{relative}: {anchor}"
+        for relative, anchor in _SENTENCES_THAT_NAME_THE_RELEASE_OF_THE_CLAUDE_LINK
+    ],
+)
+def test_each_sentence_that_says_which_release_made_the_claude_link_names_that_release(
+    relative: str, anchor: str
+) -> None:
+    sentence = _sentence_that_holds(relative, anchor)
+
+    assert _RELEASE_OF_THE_CLAUDE_LINK in sentence, (
+        f"{relative} says {sentence!r}, which does not name {_RELEASE_OF_THE_CLAUDE_LINK}"
+    )
 
 
 def test_the_sentence_finder_tells_a_sentence_of_this_release_from_one_of_another() -> None:
@@ -452,6 +483,37 @@ def test_the_profile_reference_says_what_the_default_does_not_carry_over() -> No
     )
     upgrade = collapse(_section(_RUNBOOK, _UPGRADE))
     assert f"Python {python['version']}" in upgrade and f"Node {node['version']}" in upgrade
+
+
+def _tools_the_kit_records_for_release_1() -> set[str]:
+    """The tools that the comment above `LEGACY_LAYOUT_COMMANDS` in `gd_kit.profile.bundles` says
+    the Python feature of release 1.0.0 installs in every container, as `installs <list> in every
+    container`."""
+    lines = Path(kit.__file__).read_text(encoding="utf-8").splitlines()
+    end = next(i for i, line in enumerate(lines) if line.startswith("LEGACY_LAYOUT_COMMANDS"))
+    start = end
+    while start > 0 and lines[start - 1].startswith("#"):
+        start -= 1
+    comment = collapse(" ".join(line.lstrip("#") for line in lines[start:end]))
+    found = re.search(r"Python feature installs (.+?) in every container", comment)
+    assert found is not None, f"the comment above LEGACY_LAYOUT_COMMANDS says {comment!r}"
+    return set(re.split(r", | and ", found.group(1)))
+
+
+def test_the_tools_the_profile_reference_names_for_release_1_are_the_ones_it_installed() -> None:
+    """The sentence names the tools by backticks, each of which a mutation can drop without any
+    other sentence of the section noticing, since the `python` bundle names several of them too.
+    They are read against the golden of release 1.0.0 and against the list the kit records."""
+    python = _release_1_options("ghcr.io/devcontainers/features/python")
+    installed = set(str(python["toolsToInstall"]).split(","))
+    sentence = _sentence_that_holds(_PROFILES, "installed more in every container")
+
+    assert set(re.findall(r"`([^`]+)`", sentence)) == {"gcloud", *installed}
+    assert _tools_the_kit_records_for_release_1() == installed
+
+
+def test_the_comment_of_the_kit_is_read_for_the_tools_it_records() -> None:
+    assert {"flake8", "pylint", "aws-sso-util"} <= _tools_the_kit_records_for_release_1()
 
 
 # ---------------------------------------------------------------------------

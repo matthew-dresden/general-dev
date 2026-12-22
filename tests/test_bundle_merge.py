@@ -296,6 +296,22 @@ def test_no_tool_and_no_python_feature_is_nothing_to_do() -> None:
     assert _merge().with_pipx_tools(held, ()) == held
 
 
+@pytest.mark.parametrize("tools", [("ruff",), ()], ids=["with tools", "with none"])
+@pytest.mark.parametrize(
+    "options", ["latest", None, ["version"], 7], ids=["a string", "null", "a list", "a number"]
+)
+def test_options_of_the_python_feature_that_are_not_an_object_are_refused_naming_it(
+    options: object, tools: tuple[str, ...]
+) -> None:
+    """Whether there is a tool to install or not: the options are read to set `installTools`."""
+    held: dict[str, object] = {_PYTHON + ":1": options}
+
+    message = _refused(_merge().with_pipx_tools, held, tools)
+
+    assert _PYTHON + ":1" in message
+    assert "not a JSON object" in message
+
+
 def test_a_feature_whose_name_only_starts_like_python_is_not_the_python_feature() -> None:
     held: dict[str, object] = {"ghcr.io/devcontainers/features/python-extra:1": {}}
 

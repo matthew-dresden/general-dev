@@ -1302,6 +1302,45 @@ def test_a_base_with_no_customizations_gets_those_of_the_bundles(tmp_path: Path)
     assert settings_of(override) == bundle_settings("node")
 
 
+def test_a_base_and_bundles_with_no_customizations_give_none_and_no_empty_key(
+    tmp_path: Path,
+) -> None:
+    base = base_configuration()
+    configuration = mapping(base["configuration"])
+    configuration.pop("customizations")
+
+    override = override_of(
+        tmp_path,
+        base={**base, "configuration": configuration},
+        bundles=["k8s"],
+        values=REAL_CONFIG,
+    )
+
+    assert not bundle_extensions("k8s") and not bundle_settings("k8s"), "k8s adds no customization"
+    assert "customizations" not in override
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        {"another-tool": {"setting": True}},
+        {"vscode": {"extensions": ["core.one"]}},
+        {"vscode": {"settings": {"a.b": 1}}},
+    ],
+    ids=["no vscode", "no settings", "no extensions"],
+)
+def test_a_part_of_the_customizations_the_base_lacks_and_no_bundle_fills_is_not_made(
+    tmp_path: Path, held: dict[str, object]
+) -> None:
+    """Nothing is made empty: an `extensions`, a `settings` or a `vscode` that the base did not
+    hold and that the bundles add nothing to stays out."""
+    base = base_configuration(customizations=held)
+
+    override = override_of(tmp_path, base=base, bundles=["k8s"], values=REAL_CONFIG)
+
+    assert override["customizations"] == held
+
+
 def test_a_setting_the_core_and_a_bundle_give_different_values_is_refused_naming_both(
     tmp_path: Path,
 ) -> None:

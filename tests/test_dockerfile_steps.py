@@ -378,6 +378,23 @@ def test_the_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_
     assert ended[2].text == "echo after", "an indented terminator ends a dashed heredoc"
 
 
+def test_a_dockerfile_that_ends_inside_a_heredoc_reads_to_its_end_and_is_not_a_crash(
+    tmp_path: Path,
+) -> None:
+    """A heredoc with no terminator takes every line after it as its body. That is the builder's
+    to refuse, so reading it is no error and no traceback, and the step is still the one the gate
+    names."""
+    unended = a_step("aws").removesuffix("STEP\n")
+    assert "STEP" not in unended.splitlines()[1:], "the step has no terminator"
+    text = a_dockerfile(unended)
+
+    steps = _steps()._instructions(text)
+
+    assert [step.keyword for step in steps] == ["FROM", "ARG", "RUN"]
+    assert steps[-1].text.rstrip().endswith("echo installed"), "the body runs to the file's end"
+    assert _gated(written(tmp_path, text)) == ["aws"]
+
+
 def test_a_comment_that_names_the_argument_is_not_a_step_and_not_a_declaration(
     tmp_path: Path,
 ) -> None:

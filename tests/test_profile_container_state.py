@@ -369,6 +369,32 @@ def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(tmp_path: Path)
         _collected(profile_of(), container)
 
 
+@pytest.mark.parametrize("record", [TOOL_REF_ENV, LAYOUT_ENV, BUNDLES_ENV])
+def test_a_record_with_a_character_that_does_not_print_is_an_error(
+    tmp_path: Path, record: str
+) -> None:
+    """The record is read out of the container's environment, which is not trusted, and it is later
+    printed, so a control sequence in it is refused and never carried. The line is one line, with a
+    known kind, so only the check that every character prints can refuse it."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.environment = {**container.environment, record: "x\x1b[31m"}
+
+    with pytest.raises(module("profile_state").CollectError, match="not a name"):
+        _collected(profile_of(), container)
+
+
+def test_a_file_name_with_a_character_that_does_not_print_is_an_error(tmp_path: Path) -> None:
+    """The name is on one line and has a known kind, so only the check that every character prints
+    can refuse it."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.write(".hostcreds/x\x1b[31m.env", "x")
+
+    with pytest.raises(module("profile_state").CollectError, match="not a name"):
+        _collected(profile_of(), container)
+
+
 def test_a_collector_that_fails_in_the_container_is_an_error_naming_what_it_said() -> None:
     state_module = module("profile_state")
 

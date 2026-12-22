@@ -420,7 +420,35 @@ STALE: list[tuple[str, str, str]] = [
 def test_a_sentence_that_is_false_now_is_not_in_the_document(
     relative: str, phrase: str, why: str
 ) -> None:
-    assert phrase not in _collapsed(relative), f"{relative} says {phrase!r}, which is false: {why}"
+    assert not _holds(phrase, _collapsed(relative)), (
+        f"{relative} says {phrase!r}, which is false: {why}"
+    )
+
+
+def _holds(phrase: str, text: str) -> bool:
+    """Whether `text` holds `phrase` whatever the case of either: a phrase that starts in lower
+    case is the same sentence once it opens a sentence of its own, capitalized."""
+    return phrase.casefold() in text.casefold()
+
+
+def _says(pattern: str, text: str) -> bool:
+    """Whether the regular expression `pattern` finds a sentence in `text`, whatever its case."""
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+    sentence = "One. The settings are merged key by key. Two."
+
+    assert _holds("the settings are merged key by key", sentence)
+    assert _holds("THE SETTINGS ARE MERGED", sentence)
+    assert not _holds("the settings are merged whole", sentence)
+
+
+def test_a_pattern_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+    sentence = "One. Reachable from the checked-out branch, and no other. Two."
+
+    assert _says(r"reachable from the checked-out branch", sentence)
+    assert not _says(r"reachable from the default branch", sentence)
 
 
 # ---------------------------------------------------------------------------
@@ -592,7 +620,7 @@ SAYS: list[tuple[str, str]] = [
 def test_a_sentence_that_is_true_now_is_in_the_document_that_has_to_say_it(
     relative: str, pattern: str
 ) -> None:
-    assert re.search(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
+    assert _says(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
 
 
 # ---------------------------------------------------------------------------

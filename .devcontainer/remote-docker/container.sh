@@ -1822,6 +1822,11 @@ rdc_up() {
 
   local id state
   id="$(rdc_require_container)"
+  # The window opens on the folder that the configuration names, which for a profile that pins a
+  # tool_ref is the export of the ref, read at the end of this run. It is resolved first, as a build
+  # and a reopen resolve it, so that a ref or an origin that is refused is refused before the
+  # container is started or the profile is pushed into it. A profile that pins nothing asks nobody.
+  rdc_require_tool_config
   state="$(rdc_container_state "$id")"
 
   case "$state" in

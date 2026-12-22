@@ -1547,7 +1547,9 @@ machine. The decision record says why those keys are not refused.
   folder of the window from that configuration too, so they ask the resolver
   once per run as a build does, and the window opens on the `workspaceFolder` of
   the export. A refusal stops the run before the VS Code server is seeded and
-  opens no window. The call needs origin to answer, and git, python3 and
+  opens no window, and `up` asks the resolver before it starts a container that
+  exists or pushes the profile into it, so a refusal leaves both undone. The
+  call needs origin to answer, and git, python3 and
   `timeout` or `gtimeout`. No run reads the configuration of a pinned profile
   before the resolver has answered: the script refuses to, and never reads this
   checkout in its place.

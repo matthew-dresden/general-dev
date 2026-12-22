@@ -593,6 +593,13 @@ def test_the_container_page_lists_the_docker_context_commands_among_those_that_r
     assert "an origin with no path is refused too" in flat
 
 
+def test_the_container_page_says_up_resolves_before_it_starts_a_container_or_pushes() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "`up` asks the resolver before it starts a container that exists or pushes" in flat
+    assert "so a refusal leaves both undone" in flat
+
+
 def test_the_container_page_says_how_every_kind_of_ref_is_cloned_and_detached() -> None:
     """How the seed clones a pinned ref is said once, where a pinned build is, and the profile
     reference links it."""

@@ -124,7 +124,6 @@ _POSITIONS: dict[str, tuple[str, ...]] = {
     "aws": ("aws",),
     "an aws profile": ("aws", "profiles", "example-dev", "region"),
     "claude": ("claude",),
-    "opencode": ("opencode",),
 }
 
 

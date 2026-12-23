@@ -28,9 +28,7 @@ the spec section it enforces:
 1. Every `SKILL.md` has a delimited frontmatter block with a `name` that is
    non-empty, matches its directory, and matches the roster pattern
    `^gd-[a-z0-9]+(-[a-z0-9]+)*$`, plus a non-empty `description` no longer
-   than 1024 characters (opencode's cap) and no longer than 500 characters
-   (house style; both limits produce their own finding) (Section 10.2's
-   "Frontmatter valid").
+   than 500 characters (house style) (Section 10.2's "Frontmatter valid").
 2. The skill roster list under `## The roster` in `docs/skills.md` and the
    directories under the canonical skills root are the same set (the roster
    cannot drift from what is installed).
@@ -94,10 +92,7 @@ _FRONTMATTER_DELIMITER = "---"
 _FRONTMATTER_LINE_PATTERN = re.compile(r"^([A-Za-z0-9_]+):\s*(.*)$")
 
 _SKILL_NAME_PATTERN = re.compile(r"^gd-[a-z0-9]+(-[a-z0-9]+)*$")
-# opencode caps skill descriptions at 1024 characters; house style keeps them
-# well under a tighter 500-character bound. Both limits are enforced, each
-# producing its own finding.
-_DESCRIPTION_LIMIT_OPENCODE = 1024
+# House style keeps skill descriptions within a 500-character bound.
 _DESCRIPTION_LIMIT_HOUSE = 500
 
 # The folded-scalar indicators `_read_frontmatter` accepts after a key: the value is
@@ -267,7 +262,7 @@ def _read_frontmatter(skill_md_path: Path, text: str) -> tuple[dict[str, str] | 
 def _check_frontmatter(skill_md_path: Path, text: str) -> list[str]:
     """Rule 4: a valid frontmatter block -- a `name` that is non-empty, matches the
     directory and the roster pattern, and a `description` that is non-empty
-    and within both length limits.
+    and within the length limit.
     """
     fields, findings = _read_frontmatter(skill_md_path, text)
     if fields is None:
@@ -291,17 +286,11 @@ def _check_frontmatter(skill_md_path: Path, text: str) -> list[str]:
     description = fields.get("description", "")
     if not description:
         findings.append(f"{skill_md_path}: frontmatter 'description' must not be empty")
-    else:
-        if len(description) > _DESCRIPTION_LIMIT_OPENCODE:
-            findings.append(
-                f"{skill_md_path}: frontmatter 'description' is {len(description)} "
-                f"characters, over the {_DESCRIPTION_LIMIT_OPENCODE}-character limit"
-            )
-        if len(description) > _DESCRIPTION_LIMIT_HOUSE:
-            findings.append(
-                f"{skill_md_path}: frontmatter 'description' is {len(description)} "
-                f"characters, over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit"
-            )
+    elif len(description) > _DESCRIPTION_LIMIT_HOUSE:
+        findings.append(
+            f"{skill_md_path}: frontmatter 'description' is {len(description)} "
+            f"characters, over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit"
+        )
 
     return findings
 
@@ -766,58 +755,25 @@ def test_skill_md_frontmatter_field_is_a_finding(
         assert substring in findings[0]
 
 
-@pytest.mark.parametrize(
-    ("description_length", "expected_findings", "expected_substrings"),
-    [
-        pytest.param(
-            _DESCRIPTION_LIMIT_HOUSE + 1,
-            1,
-            (
-                f"over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit",
-                f"'description' is {_DESCRIPTION_LIMIT_HOUSE + 1} characters",
-            ),
-            id="over-house-limit-only",
-        ),
-        pytest.param(
-            _DESCRIPTION_LIMIT_OPENCODE + 1,
-            2,
-            (
-                f"over the {_DESCRIPTION_LIMIT_OPENCODE}-character limit",
-                f"over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit",
-            ),
-            id="over-opencode-limit",
-        ),
-    ],
-)
-def test_skill_md_description_over_a_limit_is_a_distinct_finding(
-    tmp_path: Path,
-    description_length: int,
-    expected_findings: int,
-    expected_substrings: tuple[str, ...],
-) -> None:
-    """Each description limit produces its own finding: a description over the house
-    limit but under opencode's cap trips one rule, and one over opencode's cap
-    trips both, never collapsing into a single fabricated count.
-    """
+def test_skill_md_description_over_the_house_limit_is_one_finding(tmp_path: Path) -> None:
+    """A description one character over the house limit trips the one length rule, once."""
 
     def mutate(spec: dict[str, Any]) -> None:
         skill = _default_skill("gd-sample", backend=None)
-        skill["frontmatter"]["description"] = "d" * description_length
+        skill["frontmatter"]["description"] = "d" * (_DESCRIPTION_LIMIT_HOUSE + 1)
         spec["skills"]["gd-sample"] = skill
         spec["roster"] = ["gd-sample"]
 
     findings = _lint(tmp_path, mutate)
-    assert len(findings) == expected_findings
+    assert len(findings) == 1
     assert "SKILL.md" in findings[0]
-    for substring in expected_substrings:
-        assert any(substring in finding for finding in findings)
-    if expected_findings == 2:
-        assert findings[0] != findings[1]
+    assert f"over the {_DESCRIPTION_LIMIT_HOUSE}-character house limit" in findings[0]
+    assert f"'description' is {_DESCRIPTION_LIMIT_HOUSE + 1} characters" in findings[0]
 
 
-def test_skill_md_description_at_each_limit_passes(tmp_path: Path) -> None:
+def test_skill_md_description_at_the_limit_passes(tmp_path: Path) -> None:
     """A description of exactly the house limit produces no length finding: the
-    limits are inclusive maxima, not exclusive thresholds.
+    limit is an inclusive maximum, not an exclusive threshold.
     """
 
     def mutate(spec: dict[str, Any]) -> None:

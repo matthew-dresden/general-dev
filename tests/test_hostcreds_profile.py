@@ -60,7 +60,6 @@ def test_each_exported_profile_is_an_aws_export_spec_after_the_secrets() -> None
 def test_a_profile_with_nothing_to_push_has_no_specs() -> None:
     nothing: tuple[Edit, ...] = (
         (("secrets",), {}),
-        (("opencode", "providers"), []),
         (("aws",), {"profiles": {}, "export": []}),
     )
 
@@ -89,10 +88,7 @@ def test_two_exports_that_name_one_variable_are_refused() -> None:
 
 def test_an_export_whose_variable_is_a_declared_secret_is_refused() -> None:
     hostcreds = module("hostcreds")
-    clash: tuple[Edit, ...] = (
-        (("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),
-        (("opencode", "providers"), []),
-    )
+    clash: tuple[Edit, ...] = ((("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),)
 
     with pytest.raises(hostcreds.HostCredsError, match="AWS_EXPORT_EXAMPLE_DEV"):
         _specs(*clash)

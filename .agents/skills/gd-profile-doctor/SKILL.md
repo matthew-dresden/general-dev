@@ -41,14 +41,21 @@ Pushing a profile sections.
 - The container against the profile
   - What this skill runs: `make verify-container PROFILE=<name>`
   - Notes: Names each item the profile declares that the container lacks, never
-    a value. A `PASS` proves files, modes, text and git's answers, not that a
-    shell exports a secret or that an AWS session is unexpired
-    (`docs/profiles.md`, Verifying).
+    a value. It also probes the commands of every bundle in the container
+    user's login shell, and fails a selected bundle whose commands are missing
+    and a bundle the profile leaves out whose commands are there, except the
+    commands that a container built from a config from before bundles always
+    holds. A `PASS`
+    proves files, modes, text and git's answers, not that a shell exports a
+    secret or that an AWS session is unexpired (`docs/profiles.md`, Verifying).
 - What a push would change
   - What this skill runs: `make profile-diff PROFILE=<name>`
   - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
     or remove (`-`), with its section and name, such as
-    `+ secrets EXAMPLE_API_TOKEN` or `- secrets RETIRED_TOKEN`. When the
+    `+ secrets EXAMPLE_API_TOKEN` or `- secrets RETIRED_TOKEN`. A container
+    that records no bundles, which is one built before bundles were recorded
+    (any release before 2.0.0), prints `~ bundles (not recorded) (needs a
+    rebuild: make rebuild PROFILE=<name>, which records it)`. When the
     container already matches it prints the one line
     `the container matches the profile <name>`. It accepts a profile that is
     not saved, as `profile-validate` does, while `make push-creds
@@ -80,7 +87,25 @@ Pushing a profile sections.
   - Failure message: `make verify-container PROFILE=<name>` names each item that
     is missing
   - Remedy: Name `gd-profile-apply`, which pushes and verifies; for a single
-    credential that expired, name `gd-creds-doctor`.
+    credential that expired, name `gd-creds-doctor`. An item the verify groups
+    under `only a rebuild applies it` is not this check's: it is the next
+    check's, and a push does not clear it.
+- the container was built with the bundles and the ref the profile selects
+  - Prevents: a container that lacks a tool the profile selects, or holds one
+    it leaves out, which no push can fix because only a build installs a tool
+  - Failure message: `make verify-container PROFILE=<name>` prints
+    `FAIL bundles (not recorded): the container was built before bundles were
+    recorded, and only a rebuild records them` for a container built before
+    bundles were recorded (any release before 2.0.0), or a line such as
+    `FAIL no bundle azure: 'az' is in the container and the profile does not
+    select the bundle`, after which the verify prints
+    `For <items>: only a rebuild applies it, then check again:` and `make
+    rebuild PROFILE=<name>`
+  - Remedy: Name the finding and `gd-container-lifecycle`, which owns the
+    rebuild that records what a container was built with and installs what the
+    profile selects. The skill does not read a container that records no
+    bundles as having any, and it never edits the profile: if the container is
+    right, the operator changes the profile through a pull request.
 - the profile is saved
   - Prevents: diagnosing a push that every read says should work, when it is
     refused for the state of the profile folder
@@ -115,6 +140,7 @@ Pushing a profile sections.
 ## Related skills
 
 - `gd-profile-apply`: runs the repair this skill names for a container finding.
+- `gd-container-lifecycle`: owns the rebuild a bundle or ref finding needs.
 - `gd-profile-create`: how a profile comes to exist and is first checked.
 - `gd-creds-doctor`: the standing read of the credential path, and where a
   credential that expired is repaired.

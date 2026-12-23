@@ -22,7 +22,7 @@ rd_set_project_name
 : "${VSCODE_SERVER_CACHE_SUBDIR:=bin}"
 : "${CONTAINER_USER:=vscode}"
 : "${CONTAINER_UID_GID:=1000:1000}"
-: "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:noble}"
+: "${CLONE_IMAGE:=mcr.microsoft.com/devcontainers/base:ubuntu}"
 : "${DEVCONTAINER_CLI:=devcontainer}"
 : "${DEVCONTAINER_SSM_PREFIX:=/devcontainer/${PROJECT_NAME}}"
 : "${CONTAINER_WORKSPACES_ROOT:=/workspaces}"
@@ -38,6 +38,13 @@ rd_set_project_name
 : "${CLAUDE_VOLUME_LABEL:=${PERSIST_LABEL_KEY}=claude}"
 CONTAINER_WORKSPACE="${CONTAINER_WORKSPACES_ROOT}/${PROJECT_NAME}"
 RDC_OVERRIDE_CONFIG=""
+# What the resolver found for the profile's `tool_ref`, once a run has asked it (rdc_resolve_tool_ref):
+# the folder that holds the `.devcontainer` the build reads and builds from, the kind of ref it is (tag,
+# branch or commit) and the commit it names. All three stay empty for a build that pins nothing, which
+# reads this checkout.
+RDC_TOOL_CONFIG_ROOT=""
+RDC_TOOL_KIND=""
+RDC_TOOL_COMMIT=""
 # The workspace volume this build made and has not yet given a container, or nothing. From the call
 # that made it until the container that mounts it exists, the volume is a seed that nothing uses
 # and nothing has looked in, and a build that ends in that state leaves it for the retry to be
@@ -92,19 +99,39 @@ rdc_settle_unfinished_volume() {
   fi
 }
 
+# The folder whose `.devcontainer` a run reads and builds from: the export of the profile's `tool_ref`
+# once the run has resolved it, and this checkout for a profile that pins nothing. A profile that pins
+# a tool_ref has no other folder: this checkout's `.devcontainer` is not what it is built from, so a
+# run that reads before it resolved is refused (rdc_require_tool_config resolves) and not pointed here.
+rdc_config_root() {
+  if [ -z "$TOOL_REF" ]; then
+    printf '%s\n' "$REPO_ROOT"
+    return 0
+  fi
+  [ -n "$RDC_TOOL_CONFIG_ROOT" ] || rd_fail "tool_ref '${TOOL_REF}' was read before it was resolved" \
+    "Profile '${PROFILE}' pins its tooling to that ref, so the configuration to read is the export of" \
+    "the ref and not this checkout's .devcontainer. No run has resolved the ref yet, and guessing" \
+    "a folder would read the wrong configuration without saying so." \
+    "" \
+    "This is a defect of the script, not of the setup. Report it with the command that was run."
+  printf '%s\n' "$RDC_TOOL_CONFIG_ROOT"
+}
+
 rdc_read_configuration() {
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
 
-  local config="${REPO_ROOT}/.devcontainer/devcontainer.json"
+  local root config
+  root="$(rdc_config_root)"
+  config="${root}/.devcontainer/devcontainer.json"
   [ -f "$config" ] || rd_fail "There is no devcontainer configuration at ${config}" \
     "Every operation resolves the workspace path from it, so there is nothing to act on." \
     "" \
-    "This ran against ${REPO_ROOT}. Run it from the repository that owns the" \
+    "This ran against ${root}. Run it from the repository that owns the" \
     ".devcontainer directory, or point PROJECT_NAME at the right one."
 
   local resolved errors reported status=0
   errors="$(mktemp "${TMPDIR:-/tmp}/rdc-read-config.XXXXXX")"
-  resolved="$("$DEVCONTAINER_CLI" read-configuration --workspace-folder "$REPO_ROOT" 2> "$errors")" || status=$?
+  resolved="$("$DEVCONTAINER_CLI" read-configuration --workspace-folder "$root" 2> "$errors")" || status=$?
   reported="$(cat "$errors")"
   rm -f "$errors"
 
@@ -135,7 +162,8 @@ rdc_workspace_folder() {
   fi
 
   rd_require_cmd jq "Install jq: 'brew install jq' or 'apt-get install jq'"
-  local config="${REPO_ROOT}/.devcontainer/devcontainer.json"
+  local config
+  config="$(rdc_config_root)/.devcontainer/devcontainer.json"
 
   local resolved status=0
   resolved="$(rdc_read_configuration)" || status=$?
@@ -512,17 +540,110 @@ rdc_refuse_branch_not_on_origin() {
     "    $(rdc_make up)"
 }
 
-# A build is for one profile, and make hands this script the selection of it (the names, the file
-# and the ref). A script started without them has nothing to name a volume or a container for.
+# A build is for one profile, and make hands this script the selection of it (the names, the file,
+# the ref of the profile's file and the tool ref it pins). A script started without them has nothing
+# to name a volume or a container for. TOOL_REF is empty for a profile that pins nothing, so it must
+# be set and may be empty: a selection that lacks it is a make that does not know the key.
 rdc_require_build_selection() {
   local missing=() name
   for name in PROFILE PROFILE_FILE PROFILE_REF WORKSPACE_VOLUME CLAUDE_VOLUME; do
     [ -n "${!name:-}" ] || missing+=("$name")
   done
+  [ -n "${TOOL_REF+set}" ] || missing+=(TOOL_REF)
   [ "${#missing[@]}" -eq 0 ] || rd_fail "A build is for one profile, and ${missing[*]} is not set" \
-    "make selects the profile and gives this script its file, its ref and the names of its" \
-    "volumes, so a build starts from make:" \
+    "make selects the profile and gives this script its file, its ref, the tool ref it pins and" \
+    "the names of its volumes, so a build starts from make:" \
     "  ${RD_BOLD}make build PROFILE=<name>${RD_RESET}"
+}
+
+# The command that ends a call after a number of seconds: GNU's `timeout`, which macOS installs as
+# `gtimeout` with coreutils. A machine with neither is refused, as a call that nothing bounds is the
+# call that hangs a build before it has made anything.
+rdc_timeout_command() {
+  local name
+  for name in timeout gtimeout; do
+    if command -v "$name" > /dev/null 2>&1; then
+      printf '%s\n' "$name"
+      return 0
+    fi
+  done
+  rd_fail "Neither timeout nor gtimeout is installed" \
+    "A profile that pins a tool_ref asks git for it, and that call has to be bounded so that a" \
+    "server that does not answer fails the build instead of holding it." \
+    "" \
+    "Install coreutils:  ${RD_BOLD}brew install coreutils${RD_RESET} (macOS) or ${RD_BOLD}apt-get install coreutils${RD_RESET}"
+}
+
+# Asks the resolver for the profile's tool_ref ($1 is origin), once per run: the commit the ref names,
+# its kind, and the folder that holds the `.devcontainer` to build from. A build, a rebuild, an up and
+# a reopen of a profile that pins a tool_ref call it, and each refusal names the command that ran
+# (RDC_COMMAND). The resolver reads origin on its standard input (never as an argument), and it
+# neither times out nor stops git from prompting, so both are set here: the timeout is
+# TOOL_RESOLVE_TIMEOUT and git may not prompt. A refusal is the resolver's own message on stderr and
+# exit 1, passed on as it is.
+rdc_resolve_tool_ref() {
+  local origin="$1" timer dev=() answer status=0 key value
+  [ -z "$RDC_TOOL_CONFIG_ROOT" ] || return 0
+  # The timeout command takes a number with a unit, or zero for no limit, so a value that is not a
+  # whole number of seconds of 1 or more is refused here and not handed to it.
+  [[ "${TOOL_RESOLVE_TIMEOUT:-}" =~ ^[1-9][0-9]*$ ]] \
+    || rd_fail "TOOL_RESOLVE_TIMEOUT is '${TOOL_RESOLVE_TIMEOUT:-}', which is not a whole number of seconds of 1 or more" \
+      "It bounds the call that resolves tool_ref '${TOOL_REF}' on origin. Write it as digits with" \
+      "no unit and no leading zero, such as 120. A 0 is no limit at all to the timeout command, so it" \
+      "is refused too, as are 10s and 1.5." \
+      "" \
+      "Nothing was made. Set it:  ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  timer="$(rdc_timeout_command)" || exit $?
+  [ "${DEV:-}" != "1" ] || dev=(--dev)
+  rd_log "resolving tool_ref '${TOOL_REF}' of profile '${PROFILE}' on origin"
+  answer="$(printf '%s\n' "$origin" | GIT_TERMINAL_PROMPT=0 PYTHONPATH="$RD_PYTHONPATH" \
+    "$timer" "$TOOL_RESOLVE_TIMEOUT" python3 -m devcontainer_config.cli tool-resolve \
+    --ref "$TOOL_REF" --cache-dir "$TOOL_CACHE_DIR" ${dev[@]+"${dev[@]}"})" || status=$?
+  if [ "$status" -eq 124 ]; then
+    rd_fail "Resolving tool_ref '${TOOL_REF}' did not finish within ${TOOL_RESOLVE_TIMEOUT}s" \
+      "Nothing was made. The origin did not answer in time, or the cache is on a slow disk." \
+      "" \
+      "Allow it longer: ${RD_BOLD}TOOL_RESOLVE_TIMEOUT=<seconds> $(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  # Above 124 is not the resolver speaking: its own refusals are 1 and 2. 125 to 127 are the timeout
+  # command's (it failed, or could not run the resolver), and above 128 is 128 plus the number of the
+  # signal that ended it. Passed on as a bare status it would end the build with no reason.
+  if [ "$status" -gt 124 ]; then
+    rd_fail "Resolving tool_ref '${TOOL_REF}' ended with status ${status}" \
+      "The resolver did not answer: the timeout command failed or could not run it (125 to 127), or" \
+      "a signal ended it. A status above 128 is 128 plus the number of the signal that ended it," \
+      "such as 137 for a kill and 143 for a termination." \
+      "" \
+      "Nothing was made. Run it again:  ${RD_BOLD}$(rdc_make "$RDC_COMMAND")${RD_RESET}"
+  fi
+  [ "$status" -eq 0 ] || exit "$status"
+  while IFS='=' read -r key value; do
+    case "$key" in
+      TOOL_KIND) RDC_TOOL_KIND="$value" ;;
+      TOOL_COMMIT) RDC_TOOL_COMMIT="$value" ;;
+      TOOL_CONFIG_ROOT) RDC_TOOL_CONFIG_ROOT="$value" ;;
+    esac
+  done <<< "$answer"
+  [ -n "$RDC_TOOL_KIND" ] && [ -n "$RDC_TOOL_COMMIT" ] && [ -d "$RDC_TOOL_CONFIG_ROOT/.devcontainer" ] \
+    || rd_fail "The resolver answered for tool_ref '${TOOL_REF}' without a commit, a kind and a folder that holds .devcontainer" \
+      "It said:" \
+      "$(rd_quote "$answer")"
+  rd_log "tool_ref '${TOOL_REF}' is the ${RDC_TOOL_KIND} at ${RDC_TOOL_COMMIT}, built from ${RDC_TOOL_CONFIG_ROOT}"
+}
+
+# What a run that reads the configuration without building it needs first, such as the reopen that
+# reads the workspace folder: the export of the profile's tool_ref, resolved as a build resolves it
+# (once per run). It is called from the shell that goes on to read, since a resolution made inside a
+# command substitution does not reach it. A profile that pins nothing reads this checkout and asks
+# nobody.
+rdc_require_tool_config() {
+  [ -n "$TOOL_REF" ] || return 0
+  rd_require_cmd git "Install git."
+  rd_require_cmd python3 "Install python3 (it asks the resolver for tool_ref '${TOOL_REF}')."
+  local origin
+  origin="$(rdc_origin_url)" || exit $?
+  [ -n "$origin" ] || rdc_refuse_no_origin
+  rdc_resolve_tool_ref "$origin"
 }
 
 # A remote engine clones origin, so the branch has to be there, and what is not on it is not built.
@@ -550,25 +671,72 @@ rdc_require_branch_on_origin() {
   fi
 }
 
+# How an address reads, by its kind and never by its text, since an address can hold a token as its
+# user name.
+rdc_describe_address() {
+  case "$1" in
+    http://*) printf 'an http URL' ;;
+    ssh://*) printf 'an ssh URL' ;;
+    git://*) printf 'a git URL' ;;
+    file://*) printf 'a file URL' ;;
+    *://*) printf 'a URL that is neither http nor https' ;;
+    /* | ./* | ../*) printf 'a local path' ;;
+    *:*) printf 'an scp-like ssh address' ;;
+    *) printf 'a local path' ;;
+  esac
+}
+
+# A build of a profile that pins a tool_ref clones origin with this machine's credential for it, which
+# the seed stores as an https credential, so only an https origin can be cloned. Any other address,
+# an http one included, is refused before anything is made, and is named by its kind: it can hold a
+# token as its user name.
+rdc_require_https_origin() {
+  local origin="$1"
+  case "$origin" in
+    https://*) return 0 ;;
+  esac
+  rd_fail "A pinned tool_ref needs an https origin, and this checkout's origin is $(rdc_describe_address "$origin")" \
+    "A build of a profile that pins a tool_ref clones origin on the engine with this machine's" \
+    "credential for it, and the credential the clone uses is an https one. An origin that is not" \
+    "an https URL finds none, so the clone would fail inside the seed, after the workspace volume" \
+    "was made." \
+    "" \
+    "Point origin at the https URL of the repository:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
 # What every build checks first, on every engine: the selection is there, the tools are, and the
 # configuration the build reads is the configuration the container will hold (a clone carries
-# commits, not the working tree). A remote engine adds the checks of an origin clone.
+# commits, not the working tree). A remote engine adds the checks of an origin clone. A profile that
+# pins a tool_ref builds from the export of that ref instead of this checkout, so it clones origin on
+# every engine, asks the resolver for the ref here, once, before any volume exists, and skips the
+# two checks that are about this checkout's `.devcontainer`.
 rdc_build_prereqs() {
   rdc_require_build_selection
   rd_require_cmd "$DEVCONTAINER_CLI" "Install it: make devcontainer-cli"
   rd_require_cmd git "Install git."
   rd_require_cmd python3 "Install python3 (used to compare timestamps and to generate the override config)."
 
-  # A remote engine clones origin. A checkout with no origin remote is refused first: it has no
+  # Every build reads origin: a remote engine and a build of a pinned tool ref clone it, and the
+  # local engine names it as the remote of the clone of this checkout. It is read before anything
+  # is made, so a password in it is refused before the first volume. A remote engine, and a build of
+  # a pinned tool ref, clone origin, and a checkout with no origin remote is refused first: it has no
   # branch on origin either, and the advice to push the branch there could not be followed.
-  local dirty_config origin
-  if [ "$(rdc_backend)" = "remote" ]; then
-    origin="$(rdc_origin_url)"
+  local dirty_config origin clones_origin=0
+  origin="$(rdc_origin_url)" || exit $?
+  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
+    clones_origin=1
     [ -n "$origin" ] || rdc_refuse_no_origin
+  fi
+  if [ -n "$TOOL_REF" ]; then
+    rdc_require_https_origin "$origin"
+  fi
+  if [ "$(rdc_backend)" = "remote" ] && [ -z "$TOOL_REF" ]; then
     rdc_require_branch_on_origin
   fi
 
-  dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
+  dirty_config=""
+  [ -n "$TOOL_REF" ] || dirty_config="$(git -C "$REPO_ROOT" status --porcelain -- .devcontainer)"
   if [ -n "$dirty_config" ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail ".devcontainer has uncommitted changes" \
       "$(rd_quote "$dirty_config")" \
@@ -593,8 +761,11 @@ rdc_build_prereqs() {
   if [ "$(rdc_backend)" != "remote" ] || [ "$(rd_engine_kind)" = "ssh" ]; then
     rdc_require_shell_env
   fi
-  if [ "$(rdc_backend)" = "remote" ]; then
+  if [ "$clones_origin" -eq 1 ]; then
     rdc_origin_credentials "$origin" > /dev/null
+  fi
+  if [ -n "$TOOL_REF" ]; then
+    rdc_resolve_tool_ref "$origin"
   fi
 }
 
@@ -701,8 +872,56 @@ PY
     || rd_die "failed to publish secrets to Parameter Store"
 }
 
+# The scheme of a URL, with the '://' that follows it, or a failure when the text is not a URL with a
+# scheme: the scheme is a letter and then letters, digits, '+', '-' or '.'. An scp-like address
+# (`user@host:path`) and a path have none, and so have no authority, no user-info and no port, which
+# is where every rule about those begins.
+rdc_url_scheme() {
+  local scheme="${1%%://*}"
+  [ "$scheme" != "$1" ] || return 1
+  case "$scheme" in
+    "" | [!A-Za-z]* | *[!A-Za-z0-9+.-]*) return 1 ;;
+  esac
+  printf '%s://' "$scheme"
+}
+
+# The authority of a URL: what stands between its '://' and the first '/', '?' or '#', as it does for
+# git and for the Python rule. This is the one place that says where an authority ends, so the
+# refusal of a password and of a port, the user-info that is taken off, the host and the URL that is
+# cloned all read the same text; an authority that ended at '/' alone would read the host of one and
+# clone another. It fails for an address that is not a URL with a scheme.
+rdc_url_authority() {
+  local prefix rest
+  prefix="$(rdc_url_scheme "$1")" || return 1
+  rest="${1#"$prefix"}"
+  printf '%s' "${rest%%[/?#]*}"
+}
+
+# A URL without the user-info of its authority: what the build says of an address and what it clones,
+# since the user name in the address only picks the account, and the credential is this machine's,
+# passed on its own. A password is refused before this is reached (rdc_refuse_origin). The user-info
+# ends at the last '@' of the authority, so an '@' in the path or the query stays. An address that is
+# not a URL with a scheme has no authority and is printed as it is.
+rdc_url_without_userinfo() {
+  local url="$1" prefix authority
+  authority="$(rdc_url_authority "$url")" || {
+    printf '%s' "$url"
+    return 0
+  }
+  prefix="$(rdc_url_scheme "$url")"
+  printf '%s%s%s' "$prefix" "${authority##*@}" "${url#"$prefix$authority"}"
+}
+
+# The host of an address, with its port when it names one, as the credential helper and the store
+# file of git name it: what the authority of a URL holds after its user-info, or the host of an
+# scp-like address (`user@host:path`), which has no port.
 rdc_remote_host() {
-  printf '%s' "$1" | sed -e 's|^[a-z]*://||' -e 's|^[^@]*@||' -e 's|[:/].*$||'
+  local authority
+  if authority="$(rdc_url_authority "$1")"; then
+    printf '%s' "${authority##*@}"
+  else
+    printf '%s' "$(printf '%s\n' "$1" | sed -e 's|^[^@/]*@||' -e 's|[:/].*$||')"
+  fi
 }
 
 # This machine's stored credential for a git URL, as two lines (username,
@@ -722,9 +941,100 @@ rdc_git_credentials() {
     | awk '{ key = $0; if (!sub(/=.*/, "", key)) next; value = $0; sub(/^[^=]*=/, "", value); if (key == "username") u = value; else if (key == "password") p = value } END { if (u && p) printf "%s\n%s\n", u, p }'
 }
 
-# The origin this checkout pushes to, or nothing when it has none.
+# White space or a control character anywhere in a URL of origin is refused. git keeps what it is
+# given, so a leading space hides a scheme from the rest of the rule, and a line feed starts a second
+# key in what `git credential fill` is asked, which is read as another host. The message names the
+# problem and the fix and shows no part of the URL, since its user name can be a token.
+rdc_refuse_unusable_origin() {
+  case "$1" in
+    *[[:space:][:cntrl:]]*)
+      rd_fail "The URL of origin is not usable: it holds white space or a control character" \
+        "git reads a line break or a space in it differently from this script, so none of it is" \
+        "used, and no part of the URL is printed here, since its user name can be a token." \
+        "" \
+        "Write it on one line with no white space:" \
+        "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+      ;;
+  esac
+}
+
+# The rule for a password in the URL of origin: a URL with a scheme whose user-info holds a password
+# is refused. The user-info is what comes before the last '@' of the authority (so a password that
+# holds an '@' is one whole, and an '@' in the path or the query is no user-info), and the password
+# is the text after the first ':' of the user-info (so `user:@host` has none, a percent-encoded ':'
+# separates nothing, and the ':' of a port or of an IPv6 host is after the '@' and out of reach). An
+# address with no scheme, an scp-like one or a path, has no password syntax.
+rdc_refuse_password_in_origin() {
+  local authority userinfo
+  authority="$(rdc_url_authority "$1")" || return 0
+  case "$authority" in
+    *@*) ;;
+    *) return 0 ;;
+  esac
+  userinfo="${authority%@*}"
+  case "$userinfo" in
+    *:*) ;;
+    *) return 0 ;;
+  esac
+  [ -n "${userinfo#*:}" ] || return 0
+  rd_fail "The URL of origin holds a password, so nothing is made" \
+    "A password in the URL of origin is refused by every command that reads it, and no part of" \
+    "the URL is printed here, since its user name can be a token." \
+    "" \
+    "Take the password out of the URL, and let this machine's credential helper supply it:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}" \
+    "" \
+    "A url.<base>.insteadOf rule in a git config file can add a password to a URL that has none; list the rules and the file of each:  git config --show-origin --get-regexp '^url\\..*\\.insteadof\$'"
+}
+
+# The rule for the port of a URL of origin: the text after the ':' that follows the host is made of
+# digits, or is empty. The host is what stands after the user-info, up to the first ':', or up to
+# the first ':' after the ']' of a bracketed IPv6 host. A password that holds an unencoded '/', '?'
+# or '#' ends the authority there and leaves its start, `user:text`, which reads as a host and a
+# port that is not a number, so that is refused instead of read as a host, and none of it printed.
+rdc_refuse_port_in_origin() {
+  local authority hostport port
+  authority="$(rdc_url_authority "$1")" || return 0
+  hostport="${authority##*@}"
+  case "$hostport" in
+    \[*)
+      port="${hostport#*\]}"
+      case "$port" in
+        :*) port="${port#:}" ;;
+        *) port="" ;;
+      esac
+      ;;
+    *)
+      port="${hostport#*:}"
+      [ "$port" != "$hostport" ] || port=""
+      ;;
+  esac
+  [ -n "${port//[0-9]/}" ] || return 0
+  rd_fail "The URL of origin is not usable: the port of its authority is not a number" \
+    "A '/', '?' or '#' in a user name or a password ends the authority early, so what follows its" \
+    "':' reads as the port. No part of the URL is printed here, since its user name can be a token." \
+    "" \
+    "Take any password out of the URL, and write those characters of a user name percent-encoded:" \
+    "  ${RD_BOLD}git remote set-url origin https://<host>/<owner>/<repo>.git${RD_RESET}"
+}
+
+# The one rule for the URL of origin, the same as `tool_ref.parse_origin` is for the resolver, and
+# `tests/test_origin_password.py` holds the two to one table of cases. A URL is refused for white
+# space or a control character, for a password, and for a port that is not a number, in that order.
+rdc_refuse_origin() {
+  rdc_refuse_unusable_origin "$1"
+  rdc_refuse_password_in_origin "$1"
+  rdc_refuse_port_in_origin "$1"
+}
+
+# The origin this checkout pushes to, or nothing when it has none. Every command that reads origin
+# reads it here, so an unsafe URL is refused before it goes anywhere. The refusal ends the subshell
+# that a caller reads this in, so a caller ends its own run with the status it gave.
 rdc_origin_url() {
-  git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true
+  local url
+  url="$(git -C "$REPO_ROOT" remote get-url origin 2> /dev/null || true)"
+  rdc_refuse_origin "$url"
+  printf '%s\n' "$url"
 }
 
 # Makes the workspace volume of a seed. A volume that exists by now is not this build's: the check
@@ -904,8 +1214,9 @@ SEED
 
 rdc_refuse_no_origin() {
   rd_fail "This checkout has no origin remote" \
-    "A remote engine builds by cloning origin, since the machine it runs on cannot read this" \
-    "checkout, so there is nothing to clone." \
+    "A remote engine clones origin, since the machine it runs on cannot read this checkout. A profile" \
+    "that pins a tool_ref is read from origin on every engine, by a build and a reopen alike, so" \
+    "there is nothing to clone or to read." \
     "" \
     "Add it:  ${RD_BOLD}git remote add origin <url>${RD_RESET}"
 }
@@ -917,41 +1228,78 @@ rdc_origin_credentials() {
   local url="$1" creds
   creds="$(rdc_git_credentials "$url")"
   [ -n "$creds" ] || rd_die \
-    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry."
+    "no git credentials for $(rdc_remote_host "$url"). The clone runs on the engine and cannot prompt, authenticate on this machine first (e.g. 'gh auth login', or any push to $(rdc_remote_host "$url")), then retry. If the URL of origin has a ':' after the user name, take it out."
   printf '%s\n' "$creds"
 }
 
-# A remote engine clones origin, as the machine it runs on cannot read this checkout. The clone
-# runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
+# What a clone of origin checks out, as the line that clones it and the line that detaches after it
+# (no second line when no commit is given). A profile that pins a tool_ref clones it: a tag or a
+# branch by name, and a commit by cloning and detaching, since git cannot be told a commit to clone.
+# The detach is at the commit the resolver found for every kind, because a name can move between the
+# resolver's answer and the clone (a tag is moved, a branch is pushed to, a branch is made with the
+# name of the tag), and a clone that cannot be detached there fails the seed. A profile that pins
+# nothing clones the branch of this checkout and has no commit to detach at.
+rdc_origin_checkout_steps() {
+  local esc_ref="$1" esc_url="$2" esc_workspace="$3" kind="$4" esc_commit="$5"
+  if [ "$kind" = "commit" ]; then
+    printf '%s\n' "git -c credential.helper=store clone '${esc_url}' '${esc_workspace}'"
+  else
+    printf '%s\n' "git -c credential.helper=store clone --branch '${esc_ref}' '${esc_url}' '${esc_workspace}'"
+  fi
+  if [ -n "$esc_commit" ]; then
+    printf '%s\n' "git -C '${esc_workspace}' checkout --detach '${esc_commit}'"
+  fi
+}
+
+# A build clones origin when the engine is remote, as the machine it runs on cannot read this
+# checkout, and when the profile pins a tool_ref, which is read from origin on every engine. The
+# clone runs on the engine and cannot prompt, so the credential for origin is this machine's, and it
 # reaches the seed container as the standard input of the run, not as an argument.
 rdc_seed_clone_from_origin() {
-  local volume="$1" url="$2" branch host creds git_user git_secret
+  local volume="$1" url="$2" ref kind commit host creds git_user git_secret
   [ -n "$url" ] || rdc_refuse_no_origin
-  branch="$(rdc_current_branch)"
+  if [ -n "$TOOL_REF" ]; then
+    ref="$TOOL_REF" kind="$RDC_TOOL_KIND" commit="$RDC_TOOL_COMMIT"
+  else
+    ref="$(rdc_current_branch)" kind=branch commit=""
+  fi
   host="$(rdc_remote_host "$url")"
   creds="$(rdc_origin_credentials "$url")"
   git_user="$(rdc_cred_user "$creds")"
   git_secret="$(rdc_cred_secret "$creds")"
+  # The address as it is said and cloned has no user-info: this machine's credential for the whole
+  # address is what the clone uses, and it is written to the store file and nowhere else.
+  url="$(rdc_url_without_userinfo "$url")"
 
   rdc_create_volume "$volume"
-  rd_log "cloning ${url} (${branch}) into ${volume}"
+  rd_log "cloning ${url} (${ref}) into ${volume}"
   # Values are escaped for the heredoc below: it is expanded before the seed container's sh parses it, so a raw single quote in any of them would terminate the quoting around it and run as shell inside the seed container.
-  local esc_user esc_secret esc_host esc_branch esc_url esc_workspace esc_root
+  local esc_user esc_secret esc_host esc_ref esc_commit esc_url esc_workspace esc_root checkout_steps
   esc_user="$(rdc_sh_escape "$git_user")"
   esc_secret="$(rdc_sh_escape "$git_secret")"
   esc_host="$(rdc_sh_escape "$host")"
-  esc_branch="$(rdc_sh_escape "$branch")"
+  esc_ref="$(rdc_sh_escape "$ref")"
+  esc_commit="$(rdc_sh_escape "$commit")"
   esc_url="$(rdc_sh_escape "$url")"
   esc_workspace="$(rdc_sh_escape "$CONTAINER_WORKSPACE")"
   esc_root="$(rdc_sh_escape "$CONTAINER_WORKSPACES_ROOT")"
+  checkout_steps="$(rdc_origin_checkout_steps "$esc_ref" "$esc_url" "$esc_workspace" "$kind" "$esc_commit")"
   docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}" "$CLONE_IMAGE" sh -s <<SEED || {
 set -e
 umask 077
 printf 'https://%s:%s@%s\n' '${esc_user}' '${esc_secret}' '${esc_host}' > /root/.git-credentials
-git -c credential.helper=store clone --branch '${esc_branch}' '${esc_url}' '${esc_workspace}'
+${checkout_steps}
 rm -f /root/.git-credentials
 chown -R ${CONTAINER_UID_GID} '${esc_root}'
 SEED
+    local gone_heading gone_fix
+    if [ -n "$TOOL_REF" ]; then
+      gone_heading="tool_ref '${ref}' is not on origin after all, or its commit is not reachable from a branch or tag"
+      gone_fix="the resolver found it a moment ago, so it was deleted or moved since: ${RD_BOLD}$(rdc_make build)${RD_RESET} again"
+    else
+      gone_heading="branch '${ref}' is not on origin after all"
+      gone_fix="${RD_BOLD}git push -u origin ${ref}${RD_RESET}"
+    fi
     rd_fail "Cloning ${url} into the volume failed" \
       "git's own message is in the output above. On this engine it is one of three" \
       "things:" \
@@ -959,8 +1307,8 @@ SEED
       "  the credential for ${host} is rejected or lacks access to this repository" \
       "      re-authenticate on this machine (${RD_BOLD}gh auth login${RD_RESET}), then retry" \
       "" \
-      "  branch '${branch}' is not on origin after all" \
-      "      ${RD_BOLD}git push -u origin ${branch}${RD_RESET}" \
+      "  ${gone_heading}" \
+      "      ${gone_fix}" \
       "" \
       "  the engine cannot pull ${CLONE_IMAGE} or reach ${host}" \
       "      check egress from the engine: ${RD_BOLD}docker pull ${CLONE_IMAGE}${RD_RESET}"
@@ -979,11 +1327,12 @@ rdc_require_no_workspace_volume() {
 
 # The one seed of a workspace volume, on every engine: the checkout cloned into it from where the
 # engine can read it (this machine's checkout for the local engine, origin for a remote one), and
-# what the container is told besides (rdc_seed_environment).
+# what the container is told besides (rdc_seed_environment). A profile that pins a tool_ref is cloned
+# from origin at that ref on every engine, as it is built from that ref and not from this checkout.
 rdc_seed_volume() {
   local volume="$1" url
-  url="$(rdc_origin_url)"
-  if [ "$(rdc_backend)" = "remote" ]; then
+  url="$(rdc_origin_url)" || exit $?
+  if [ "$(rdc_backend)" = "remote" ] || [ -n "$TOOL_REF" ]; then
     rdc_seed_clone_from_origin "$volume" "$url"
   else
     rdc_seed_clone_from_checkout "$volume" "$url"
@@ -1032,21 +1381,23 @@ rdc_override_engine_kind() {
   fi
 }
 
-# What the container is built from on every engine: the configuration of this checkout, resolved
-# by the devcontainer CLI, with the profile's workspace volume, names, labels and environment laid
-# over it (devcontainer_config.override_config). It is a temporary file, removed when the script
+# What the container is built from on every engine: the configuration of this checkout, or of the
+# export of the profile's tool_ref when it pins one (rdc_config_root), resolved by the devcontainer
+# CLI, with the profile's workspace volume, names, labels and environment laid over it
+# (devcontainer_config.override_config). It is a temporary file, removed when the script
 # ends. It is made once per run, before anything is created or removed: a rebuild makes it ahead of
 # its teardown and the build that follows finds it made, so a configuration that cannot be read
 # stops the run while there is still nothing to clean up (decision D21).
 rdc_write_override_config() {
   [ -z "$RDC_OVERRIDE_CONFIG" ] || return 0
-  local kind resolved
+  local kind resolved root
   kind="$(rdc_override_engine_kind)"
+  root="$(rdc_config_root)"
   local settings=(
     "PROFILE_FILE=${PROFILE_FILE}"
     "PROFILE_REF=${PROFILE_REF}"
     "ENGINE_KIND=${kind}"
-    "CONFIG_DIR=${REPO_ROOT}/.devcontainer"
+    "CONFIG_DIR=${root}/.devcontainer"
     "CONTAINER_WORKSPACES_ROOT=${CONTAINER_WORKSPACES_ROOT}"
   )
   case "$kind" in
@@ -1066,7 +1417,7 @@ rdc_write_override_config() {
     | PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli profile-override "${settings[@]}" \
       > "$RDC_OVERRIDE_CONFIG" \
     || rd_fail "The override configuration could not be generated" \
-      "The configuration of this checkout was read, but laying profile '${PROFILE}' over it failed," \
+      "The configuration in ${root} was read, but laying profile '${PROFILE}' over it failed," \
       "so there is nothing to build from. The reason is in the output above." \
       "" \
       "Check the profile:  ${RD_BOLD}make profile-check PROFILE_FILE=${PROFILE_FILE}${RD_RESET}"
@@ -1074,7 +1425,7 @@ rdc_write_override_config() {
     "Building from it would produce a container with no configuration at all." \
     "" \
     "Check what the CLI resolves:" \
-    "  ${RD_BOLD}devcontainer read-configuration --workspace-folder ${REPO_ROOT}${RD_RESET}"
+    "  ${RD_BOLD}devcontainer read-configuration --workspace-folder ${root}${RD_RESET}"
 }
 
 # The three commands that run a profile against its container (push, verify, diff) are
@@ -1099,7 +1450,9 @@ rdc_run_profile_command() {
 
 # The last step of a build, and what `up` does for a container that exists: make the container hold
 # what the profile declares (devcontainer_config.profile_push). It names the commands that repeat
-# it when it fails, since a value the keychain does not hold yet is stored with creds-init.
+# it when it fails, since a value the keychain does not hold yet is stored with creds-init. The
+# closing line of a push is the engine's: which of its two lines is true depends on whether an
+# entry waits for a rebuild, which only the push knows, so this prints none of its own.
 rdc_push_profile() {
   rdc_run_profile_command profile-push push-creds \
     || rd_fail "The profile was not pushed into the container" \
@@ -1107,18 +1460,17 @@ rdc_push_profile() {
       "  ${RD_BOLD}$(rdc_make creds-init)${RD_RESET}" \
       "Then push again:" \
       "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}"
-  rd_ok "the profile is in the container"
 }
 
 # 'make verify-container': check each item the profile declares inside the container, and that it
 # holds nothing the profile does not declare. One PASS line for each item that passed, and a FAIL
-# line naming each item that did not and why, never a value.
+# line naming each item that did not and why, never a value. What to run for the items is the
+# engine's to say and it says it under the count, since a push fixes some items and only a rebuild
+# the others, so this adds no command of its own.
 rdc_verify_container() {
   rdc_run_profile_command profile-verify verify-container \
     || rd_fail "The container does not match the profile" \
-      "Each item that failed is named above. Push the profile again, then check again:" \
-      "  ${RD_BOLD}$(rdc_make push-creds)${RD_RESET}" \
-      "  ${RD_BOLD}$(rdc_make verify-container)${RD_RESET}" \
+      "Each item that failed is named above, and what to run for it is under the count." \
       "" \
       "What differs, by section and name:" \
       "  ${RD_BOLD}$(rdc_make profile-diff)${RD_RESET}"
@@ -1295,6 +1647,9 @@ rdc_prune_vscode_servers() {
 rdc_reopen() {
   local id name workspace authority authority_context
   id="$(rdc_require_container)"
+  # The folder the window opens is read from the configuration, which is the export of the profile's
+  # tool_ref when it pins one. A ref the resolver refuses stops the run before anything is seeded.
+  rdc_require_tool_config
 
   rdc_seed_vscode_server "$id"
   name="$(rdc_container_name "$id")"
@@ -1468,6 +1823,11 @@ rdc_up() {
 
   local id state
   id="$(rdc_require_container)"
+  # The window opens on the folder that the configuration names, which for a profile that pins a
+  # tool_ref is the export of the ref, read at the end of this run. It is resolved first, as a build
+  # and a reopen resolve it, so that a ref or an origin that is refused is refused before the
+  # container is started or the profile is pushed into it. A profile that pins nothing asks nobody.
+  rdc_require_tool_config
   state="$(rdc_container_state "$id")"
 
   case "$state" in
@@ -1493,6 +1853,9 @@ rdc_up() {
 # folder, and a container is attached to by its name, not by the folder it was built from.
 rdc_build_flags() {
   [ "${NO_CACHE:-0}" != "1" ] || printf '%s\n' --build-no-cache
+  # The CLI writes devcontainer-lock.json beside the configuration it is given. That is a file the
+  # ref does not hold, in the folder of an export, which the next resolution refuses as changed.
+  [ -z "$TOOL_REF" ] || printf '%s\n' --no-lockfile
   printf '%s\n' --id-label "devcontainer.project=${PROJECT_NAME}"
   printf '%s\n' --id-label "devcontainer.profile=${PROFILE}"
 }
@@ -1516,6 +1879,8 @@ rdc_build() {
   if [ "$(rdc_backend)" = "remote" ]; then
     rdc_ensure_secrets_current
     rd_log "backend: remote (context '${REMOTE_DOCKER_CONTEXT}'), workspace cloned into volume '${WORKSPACE_VOLUME}'"
+  elif [ -n "$TOOL_REF" ]; then
+    rd_log "backend: local (context '$(docker context show)'), workspace cloned from origin into volume '${WORKSPACE_VOLUME}'"
   else
     rd_log "backend: local (context '$(docker context show)'), workspace cloned from ${REPO_ROOT} into volume '${WORKSPACE_VOLUME}'"
   fi
@@ -1529,7 +1894,7 @@ rdc_build() {
   local flags=() flag
   while IFS= read -r flag; do flags+=("$flag"); done < <(rdc_build_flags)
   rd_devcontainer_up "$DEVCONTAINER_CLI" \
-    --workspace-folder "$REPO_ROOT" \
+    --workspace-folder "$(rdc_config_root)" \
     --override-config "$RDC_OVERRIDE_CONFIG" \
     "${flags[@]}"
   # The container is up, so the volume is its workspace and no longer a seed to clean up.

@@ -13,8 +13,10 @@
   // if one were still needed.)
   "git.autoRepositoryDetection": "subFolders",
   "git.repositoryScanMaxDepth": -1,
-  // Unlimited depth walks every directory, so the heavy ones are named here.
-  // The extension's own default is ["node_modules"] alone.
+  // Unlimited depth walks every directory, so the folders of dependencies and
+  // caches are named here. A folder named build, dist or target is not, so a
+  // repository inside one stays visible. The extension's own default is
+  // ["node_modules"] alone.
   "git.repositoryScanIgnoredFolders": [
     "node_modules",
     ".venv",
@@ -23,9 +25,6 @@
     ".mypy_cache",
     ".pytest_cache",
     ".ruff_cache",
-    "dist",
-    "build",
-    "target",
     ".next"
   ],
   // "subFolders" confines detection to the workspace, so opening a file from

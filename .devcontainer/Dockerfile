@@ -1,8 +1,14 @@
 # syntax=docker/dockerfile:1
-FROM mcr.microsoft.com/devcontainers/base:noble
+FROM mcr.microsoft.com/devcontainers/base:ubuntu
 
 RUN mkdir -p /home/vscode/.vscode-server/bin /home/vscode/.vscode-server/extensionsCache \
   && chown -R vscode:vscode /home/vscode/.vscode-server
+
+# The bundles the profile lists, comma separated, which `profile-override` passes as
+# `build.args`. A step below runs only for the bundle whose gate it begins with, and the empty
+# default means a build given no bundles installs none of what those steps install.
+# `devcontainer_config.dockerfile_steps` refuses a Dockerfile that gates a step in any other way.
+ARG GD_BUNDLES=""
 
 # Install the AWS session-manager-plugin at build time (AC-FUNC-003), so the
 # tool ships inside the immutable image rather than being added by
@@ -21,6 +27,7 @@ RUN mkdir -p /home/vscode/.vscode-server/bin /home/vscode/.vscode-server/extensi
 RUN <<'INSTALL_SESSION_MANAGER_PLUGIN'
 #!/usr/bin/env bash
 set -euo pipefail
+case ",${GD_BUNDLES}," in *,aws,*) ;; *) echo "skipped: the aws bundle is not selected"; exit 0 ;; esac
 arch="$(dpkg --print-architecture)"
 case "$arch" in
   amd64) plugin_dir="ubuntu_64bit" ;;
@@ -66,10 +73,8 @@ rmdir "${workdir}"
 INSTALL_SESSION_MANAGER_PLUGIN
 
 # Install the Google Cloud SDK from Google's own apt repository at build
-# time, so `gcloud` ships inside the immutable image: the g-whiz GCP MCP
-# server drives gcloud, and the login-state notice the postcreate prints
-# (notify_opencode_mcp_credentials) tells the operator to run 'gcloud auth
-# login' in the container. No trusted registry Feature installs the SDK from
+# time, so `gcloud` ships inside the immutable image for work on Google
+# Cloud. No trusted registry Feature installs the SDK from
 # Google's repository (the terraform feature ships neither the SDK nor its
 # signing key), so this RUN step follows the sanctioned session-manager-
 # plugin pattern above: the signing key is fetched over TLS from Google's
@@ -82,6 +87,7 @@ INSTALL_SESSION_MANAGER_PLUGIN
 RUN <<'INSTALL_GOOGLE_CLOUD_SDK'
 #!/usr/bin/env bash
 set -euo pipefail
+case ",${GD_BUNDLES}," in *,gcp,*) ;; *) echo "skipped: the gcp bundle is not selected"; exit 0 ;; esac
 keyring="/usr/share/keyrings/cloud.google.gpg"
 staging="$(mktemp -d)"
 export GNUPGHOME="${staging}/gnupg"

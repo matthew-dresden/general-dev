@@ -135,19 +135,15 @@ the override JSON on standard output; it prints nothing to stdout and exits 1 on
 `docker exec -i -u <user> <container> python3 - <workspace>`, so the copy in this checkout runs
 whatever the container was built with, and it ends with the status the guard ended with.
 
-`skills-install`, `skills-remove` and `skills-list` are the skills surface
-(U3): thin handlers over `devcontainer_config.skills_install`, the engine
-the `make skills-install`, `make skills-remove` and `make skills-list`
-targets also drive. Each takes `--agent` and `--scope` (defaults `both`
-and `global`, the same values the Makefile declares; `argparse`'s
-`choices=` is the validation, so an invalid value is a usage error listing
-the accepted ones). `skills-install` at the `runtime` scope prints the
-agent's one-shot incantation -- `OPENCODE_CONFIG` for opencode,
-`--plugin-dir` for Claude Code -- and never executes it; Claude Code has
-no other route, because it installs the released plugin. The engine
-owns every refusal and every filesystem rule (delete only our own
-repository-pointing symlink), this layer only prints its messages and
-maps `SkillsInstallError` to exit 1.
+`tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler over
+`devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a password in it is
+refused, and what is left of its user-info is never an argument of any process), takes `--ref`,
+`--cache-dir` and `--dev`, resolves the ref against origin, checks that it contains the first
+release that reads profiles and exports its `.devcontainer/` folder into a cache folder named for
+the commit. It prints `TOOL_REF`, `TOOL_KIND`,
+`TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints nothing to stdout and exits 1
+on any refusal. SIGTERM, which `timeout` sends, unwinds it like a refusal, so what it made in a
+temporary folder is removed, and it exits 143, the status a shell shows for that signal.
 
 This module exposes no console script and installs none: its CLI entry is
 `python3 -m devcontainer_config.cli` (the form `make creds-init PROFILE=<name>`,
@@ -164,11 +160,14 @@ import inspect
 import json
 import re
 import shlex
+import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
+from types import FrameType
 
 from gd_kit.githooks import GitHooksError, ranges_from_push_refs
 from gd_kit.profile import Profile, ProfileError, load_profile
@@ -191,7 +190,7 @@ from devcontainer_config import (
     profile_state,
     profile_verify,
     repo,
-    skills_install,
+    tool_ref,
     transport,
     transport_azure,
     transport_gcp,
@@ -267,8 +266,8 @@ _PROFILE_RESOLVE_DESCRIPTION = (
     "profiles repository, where a profile is profiles/<name>/profile.json) and "
     "prints what a build needs as one KEY=VALUE line per key on stdout: the "
     "pinned project name, the profile, its file and git ref, the engine and "
-    "instance it runs on, the container and volume names and the opencode "
-    "toggles. Refuses, with the operator-facing text on stderr, a variable that "
+    "instance it runs on, and the container and volume names. Refuses, with "
+    "the operator-facing text on stderr, a variable that "
     "is not set, a name outside the grammar, a directory that is not in a git "
     "repository, an unknown or invalid profile, an ENGINE that disagrees with "
     "the profile, and a profile folder with uncommitted changes or commits that "
@@ -287,9 +286,16 @@ _PROFILE_OVERRIDE_DESCRIPTION = (
     "Reads what `devcontainer read-configuration` printed on stdin and prints on "
     "stdout the configuration a build gives `devcontainer up` as its override: the "
     "workspace volume and folder, the container name and the project, profile and "
-    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, the opencode "
-    "toggles of the profile and what the bootstrap of the engine kind reads. The "
-    "settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
+    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, and what the "
+    "bootstrap of the engine kind reads. It "
+    "also sets the features to the core of the base and the bundles the profile "
+    "lists, read from the bundles folder of CONFIG_DIR, in place of the base's "
+    "own, installs the pipx tools of the bundles through the Python feature, "
+    "merges the extensions and the settings of the bundles into the base's, "
+    "passes the bundles to the image build as the argument GD_BUNDLES, which "
+    "gates the Dockerfile steps of the bundles no feature installs, "
+    "and records the bundles and the tool_ref in the container's "
+    "environment. The settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND "
     "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
     "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
     "exits 1 on any refusal."
@@ -309,6 +315,18 @@ _WORKSPACE_GUARD_DESCRIPTION = (
     "contents. Exits 0 when everything is pushed, 1 when something is not and "
     "2 when the workspace could not be looked at; any other status is docker's "
     "own."
+)
+
+_TOOL_RESOLVE_DESCRIPTION = (
+    "Resolves the tool_ref of a profile against origin and exports the .devcontainer/ "
+    "folder at that commit into the cache folder, which a build then reads instead of "
+    "the checkout's own. The URL of origin is read from standard input, as `git remote "
+    "get-url origin` prints it, so that its user-info is never an argument of any "
+    "process; a password in it is refused. A tag is accepted; a branch or a commit only "
+    "with --dev. The ref must be on origin and must contain the first release that reads "
+    "profiles. Prints TOOL_REF, "
+    "TOOL_KIND, TOOL_COMMIT and TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to "
+    "stdout and exits 1 on any refusal."
 )
 
 _PROFILE_LIST_DESCRIPTION = (
@@ -400,55 +418,6 @@ _SHELL_BLOCK_DESCRIPTION = (
     "postCreate appends to ~/.bashrc and ~/.zshenv, which sources every "
     "fragment under ~/.hostcreds/ at shell startup. Takes no arguments; "
     "the first line of the output is the idempotence marker."
-)
-
-# The skills surface (U3): three thin handlers over
-# devcontainer_config.skills_install, the engine the make skills-* targets
-# also drive. AGENT and SCOPE carry the make variables' values and carry
-# the same defaults the Makefile declares (AGENT ?= both, SCOPE ?= global),
-# so a direct cli call behaves like the target with no variables set.
-# argparse's choices= is the validation: an invalid value is a usage error
-# (exit 2) whose message lists the valid ones, and nothing reaches the
-# engine unvalidated.
-_SKILLS_AGENT_HELP = (
-    f"Which agent surface to act on: {', '.join(skills_install.AGENTS)}, "
-    f"or {skills_install.AGENT_BOTH} (the default)."
-)
-
-_SKILLS_SCOPE_HELP = (
-    f"Which scope to act on: {skills_install.SCOPE_GLOBAL} (the user-level "
-    f"skill directories), {skills_install.SCOPE_PROJECT} (the checkout "
-    f"itself), or {skills_install.SCOPE_RUNTIME} (print the one-shot "
-    "incantation, changing nothing)."
-)
-
-_SKILLS_INSTALL_DESCRIPTION = (
-    "Wire an agent's skill surface to this checkout's canonical .agents/"
-    "skills home. SCOPE=global creates the general-dev-skills symlink in "
-    "opencode's user-level skill directory (absolute target, recorded); "
-    "SCOPE=project reports that opencode reads the checkout natively; "
-    "SCOPE=runtime prints the agent's one-shot incantation (OPENCODE_CONFIG "
-    "for opencode, --plugin-dir for Claude Code) and never executes it. "
-    "Claude Code is not wired: it installs the released plugin, and the "
-    "global and project scopes say so. Never copies a skill body: a copy "
-    "would be a second source of truth."
-)
-
-_SKILLS_REMOVE_DESCRIPTION = (
-    "Unwire an agent's skill surface. Only SCOPE=global deletes anything, "
-    "and only a general-dev-skills symlink whose resolved target is inside "
-    "this repository: a non-symlink is refused, a symlink resolving "
-    "elsewhere is refused (your own skills are never touched), and sibling "
-    "entries are never examined. SCOPE=project and SCOPE=runtime report why "
-    "they leave the filesystem as found."
-)
-
-_SKILLS_LIST_DESCRIPTION = (
-    "Report each selected agent's state at SCOPE: installed (with the "
-    "resolved target) or not installed for the global scope, native for "
-    "opencode at the project scope; Claude Code reports that it installs "
-    "the released plugin. The runtime scope holds no persistent state and "
-    "names where its one-shot incantation is printed."
 )
 
 
@@ -680,6 +649,27 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     workspace_guard_parser.set_defaults(handler=_run_workspace_guard)
 
+    tool_resolve_parser = subparsers.add_parser(
+        "tool-resolve",
+        help="Resolve a pinned tool ref against origin and export its .devcontainer folder.",
+        description=_TOOL_RESOLVE_DESCRIPTION,
+    )
+    tool_resolve_parser.add_argument(
+        "--ref", required=True, help="The tool_ref: a tag, or with --dev a branch or a commit."
+    )
+    tool_resolve_parser.add_argument(
+        "--cache-dir",
+        required=True,
+        metavar="DIR",
+        help="TOOL_CACHE_DIR, the absolute folder that holds the exports.",
+    )
+    tool_resolve_parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="Accept a branch or a commit as well as a tag (DEV=1 of a make target).",
+    )
+    tool_resolve_parser.set_defaults(handler=_run_tool_resolve)
+
     instance_status_parser = subparsers.add_parser(
         "instance-status",
         help="Report one instance's live state (spec Section 4.5).",
@@ -765,63 +755,6 @@ def _build_parser() -> argparse.ArgumentParser:
         description=_SHELL_BLOCK_DESCRIPTION,
     )
     shell_block_parser.set_defaults(handler=_run_shell_block)
-
-    skills_install_parser = subparsers.add_parser(
-        "skills-install",
-        help="Wire an agent's skill surface to this checkout's .agents/skills home.",
-        description=_SKILLS_INSTALL_DESCRIPTION,
-    )
-    skills_install_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_install_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_install_parser.set_defaults(handler=_run_skills_install)
-
-    skills_remove_parser = subparsers.add_parser(
-        "skills-remove",
-        help="Unwire an agent's skill surface, deleting only links that point inside this repo.",
-        description=_SKILLS_REMOVE_DESCRIPTION,
-    )
-    skills_remove_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_remove_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_remove_parser.set_defaults(handler=_run_skills_remove)
-
-    skills_list_parser = subparsers.add_parser(
-        "skills-list",
-        help="Report each agent scope's state: installed, native, or not installed.",
-        description=_SKILLS_LIST_DESCRIPTION,
-    )
-    skills_list_parser.add_argument(
-        "--agent",
-        default=skills_install.AGENT_BOTH,
-        choices=skills_install.AGENT_CHOICES,
-        help=_SKILLS_AGENT_HELP,
-    )
-    skills_list_parser.add_argument(
-        "--scope",
-        default=skills_install.SCOPE_GLOBAL,
-        choices=skills_install.SCOPES,
-        help=_SKILLS_SCOPE_HELP,
-    )
-    skills_list_parser.set_defaults(handler=_run_skills_list)
 
     secrets_vault_parser = subparsers.add_parser(
         "secrets-vault",
@@ -1386,7 +1319,7 @@ def _run_profile_override(args: argparse.Namespace) -> int:
     """Print the override configuration for the settings given and the config read on stdin.
 
     Nothing is printed to stdout unless the whole override was made, so a caller that redirects
-    the output never keeps half of one. The decisions are `override_config.override_from`.
+    the output never keeps half of one. The decisions are `override_config.override_from`'s.
     """
     print(override_config.override_from(args.settings, sys.stdin.read()), end="")
     return 0
@@ -1407,6 +1340,51 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode
+
+
+class _Terminated(Exception):
+    """The process was asked to end by a signal; `status` is what a shell shows for that."""
+
+    def __init__(self, number: int) -> None:
+        super().__init__(f"ended by {signal.Signals(number).name}")
+        self.status = 128 + number
+
+
+@contextmanager
+def _ended_by_sigterm() -> Iterator[None]:
+    """Make SIGTERM raise `_Terminated` in the block, and give the handler that was there back.
+
+    A process that the default action of SIGTERM ends runs none of the `finally` blocks or context
+    managers on its stack, so the files a command made are left behind. Raised as an exception, the
+    signal unwinds the stack like any other failure, and `main` turns it into the exit status.
+    """
+
+    def end(number: int, frame: FrameType | None) -> None:
+        raise _Terminated(number)
+
+    previous = signal.signal(signal.SIGTERM, end)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def _run_tool_resolve(args: argparse.Namespace) -> int:
+    """Resolve `--ref` against the origin URL on stdin and print where its config is exported.
+
+    The URL is read from standard input so that credentials in it are in no argument of this
+    process or of git, and the decisions are `tool_ref.resolve`'s. Nothing is printed to stdout
+    unless the whole export is there, so a caller that reads the lines never reads half an answer.
+    The command ends on SIGTERM, which `timeout` sends when the resolve takes too long, through the
+    same clean-up as a failure, so the credential file of a call is gone when the process is.
+    """
+    origin = tool_ref.read_origin(sys.stdin)
+    with _ended_by_sigterm():
+        resolution = tool_ref.resolve(
+            args.ref, origin=origin, cache_dir=Path(args.cache_dir), dev=args.dev
+        )
+    print(tool_ref.render(resolution), end="")
+    return 0
 
 
 def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
@@ -2018,11 +1996,16 @@ def _run_profile_push(args: argparse.Namespace) -> int:
     )
     for line in report.lines():
         print(line)
+    print(report.closing(profile.name))
     return 0
 
 
 def _run_profile_verify(args: argparse.Namespace) -> int:
-    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1."""
+    """Check the container against the profile: a pass on stdout, a failure on stderr, exit 1.
+
+    After the count of failures it says what to run, one command for the items a push fixes and
+    another for the items only a rebuild does, so the script that runs this adds none of its own.
+    """
     profile, templates, container = _profile_and_container(args)
     report = profile_verify.verify(profile, templates_dir=templates, container=container)
     for line in report.passed_lines():
@@ -2033,6 +2016,8 @@ def _run_profile_verify(args: argparse.Namespace) -> int:
         return 0
     failed = len(report.findings)
     print(f"{failed} {'check' if failed == 1 else 'checks'} failed", file=sys.stderr)
+    for line in report.remedy_lines(profile.name):
+        print(line, file=sys.stderr)
     return 1
 
 
@@ -2062,37 +2047,6 @@ def _run_shell_block(args: argparse.Namespace) -> int:
     already ends in exactly one newline.
     """
     sys.stdout.write(hostcreds.render_startup_block())
-    return 0
-
-
-def _run_skills_install(args: argparse.Namespace) -> int:
-    """Print `skills_install.install`'s messages verbatim; runtime scope included.
-
-    The engine validates AGENT/SCOPE semantics (the parser has already
-    constrained the values), resolves the repository root and the real
-    home itself being the only machine-specific read, and prints every
-    returned line -- the runtime scope's incantations included -- without
-    ever executing one.
-    """
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.install(root, Path.home(), args.agent, args.scope):
-        print(message)
-    return 0
-
-
-def _run_skills_remove(args: argparse.Namespace) -> int:
-    """Print `skills_install.remove`'s messages verbatim; refusals exit 1 via main."""
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.remove(root, Path.home(), args.agent, args.scope):
-        print(message)
-    return 0
-
-
-def _run_skills_list(args: argparse.Namespace) -> int:
-    """Print `skills_install.report`'s state lines verbatim; read-only."""
-    root = repo.find_root(Path.cwd())
-    for message in skills_install.report(root, Path.home(), args.agent, args.scope):
-        print(message)
     return 0
 
 
@@ -2249,9 +2203,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     the only `sys.exit` site on the `devcontainer_config` command path: every
     command handler raises `SecretScanError`, `repo.RepoError`,
     `GitHooksError`, `instances.InstancesError`, `instance_ops.InstanceOpsError`,
-    `hostcreds.HostCredsError`, `skills_install.SkillsInstallError`,
+    `hostcreds.HostCredsError`,
     `profile_select.ProfileSelectError`, `override_config.OverrideConfigError`,
-    `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
+    `tool_ref.ToolRefError`, `profile_init.ProfileInitError`, `profile_ready.ReadinessError`,
     `profile_push.PushError`, `profile_state.CollectError`, `ci_signin.SignInError` or
     `gd_kit.profile.ProfileError` on a
     real failure instead of exiting itself, and this is where that exception
@@ -2269,11 +2223,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         instances.InstancesError,
         instance_ops.InstanceOpsError,
         hostcreds.HostCredsError,
-        skills_install.SkillsInstallError,
         profile_select.ProfileSelectError,
         profile_init.ProfileInitError,
         profile_ready.ReadinessError,
         override_config.OverrideConfigError,
+        tool_ref.ToolRefError,
         ProfileError,
         transport_azure.RelayTransportError,
         transport_gcp.GCPTransportError,
@@ -2284,6 +2238,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         # These name an item or a container and carry no prefix of their own.
         print(f"ERROR: {exc}", file=sys.stderr)
         exit_code = 1
+    except _Terminated as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        exit_code = exc.status
     sys.exit(exit_code)
 
 

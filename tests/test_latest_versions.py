@@ -1,0 +1,318 @@
+"""The container takes every tool at its latest release, and nothing in the repository pins one.
+
+The base image is the latest Ubuntu LTS, every feature of the core and of each bundle is at its
+`latest` tag, and every option that picks a release says `latest` (`lts` for Node, `none` where the
+option installs nothing or means what the runtime ships). The one exception is npm: the npm of
+Node LTS is used and not the latest, which `docs/devcontainer.md` records with its evidence, and
+the exception is pinned here as `npmVersion: "none"` so it cannot drift either way unseen.
+
+- The base image is named in two places that must agree: the Dockerfile builds from it, and the
+  remote scripts clone a workspace into a volume with it (`CLONE_IMAGE`). Both are read from the
+  files, so a test holds no copy of the name that the files could drift from.
+- `tests/pins_support.py` holds the rule that a feature id ends in `latest` and no option names a
+  release. The first half of this file runs it on the real files, and the second half runs it on
+  features made for the case, so that each way to pin is seen to fail.
+- `tests/data/core-features.json` is the committed copy of the `features` block of the core, ids
+  and options, so a change to what every container installs shows in a diff of that file.
+  Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, documents the legacy ids
+  and is not a pin of this content.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from build_support import (
+    REPO_CONFIG_DIR,
+    bundle_features,
+    core_golden_features,
+    feature_basename,
+    static_features,
+)
+from gd_kit.profile.bundles import BUNDLES
+from pins_support import LATEST, names_a_release, pin_problems, tag_of
+
+_ROOT = Path(__file__).resolve().parents[1]
+_DOCKERFILE = REPO_CONFIG_DIR / "Dockerfile"
+_CONTAINER_SCRIPT = REPO_CONFIG_DIR / "remote-docker" / "container.sh"
+_PAGE = _ROOT / "docs" / "devcontainer.md"
+
+_FROM = re.compile(r"^FROM\s+(\S+)\s*$", re.MULTILINE)
+_CLONE_IMAGE = re.compile(r'^: "\$\{CLONE_IMAGE:=([^}"]+)\}"$', re.MULTILINE)
+
+# The registry's unversioned tag of the Ubuntu base: it moves to each new LTS, which a codename or a
+# version number would not.
+_BASE_NAME = "mcr.microsoft.com/devcontainers/base"
+_BASE_TAG = "ubuntu"
+
+# What rewrites the golden of the core, as `docs/devcontainer.md` names it. It reads the core's
+# features and writes them where the golden is, so the file is never edited by hand.
+_REGENERATE = "jq .features .devcontainer/devcontainer.json > tests/data/core-features.json"
+
+
+def _dockerfile_image() -> str:
+    found = [match.group(1) for match in _FROM.finditer(_DOCKERFILE.read_text(encoding="utf-8"))]
+    assert len(found) == 1, f"{_DOCKERFILE} must have one FROM line, and it has {found}"
+    return found[0]
+
+
+def _clone_image_default() -> str:
+    text = _CONTAINER_SCRIPT.read_text(encoding="utf-8")
+    found = [match.group(1) for match in _CLONE_IMAGE.finditer(text)]
+    assert len(found) == 1, f"{_CONTAINER_SCRIPT} must default CLONE_IMAGE once, and it has {found}"
+    return found[0]
+
+
+def _core_options(basename: str) -> dict[str, object]:
+    (options,) = [
+        options
+        for feature_id, options in static_features().items()
+        if feature_basename(feature_id) == basename
+    ]
+    assert isinstance(options, dict), f"the options of the {basename} feature are not an object"
+    return {str(name): value for name, value in options.items()}
+
+
+# ---------------------------------------------------------------------------
+# the repository's own files
+# ---------------------------------------------------------------------------
+
+
+def test_the_remote_scripts_clone_with_the_image_the_dockerfile_builds_from() -> None:
+    assert _clone_image_default() == _dockerfile_image(), (
+        "the image that seeds a workspace volume is the one the container is built from, and the "
+        "two files must name the same one"
+    )
+
+
+def test_the_base_image_is_the_unversioned_ubuntu_tag_that_the_registry_moves_to_each_lts() -> None:
+    name, _, tag = _dockerfile_image().rpartition(":")
+
+    assert name == _BASE_NAME
+    assert tag == _BASE_TAG, (
+        f"the base is {_BASE_NAME}:{_BASE_TAG}, the latest Ubuntu LTS on arm64 and x86_64, and not "
+        "a codename or a version number, which stays on one release"
+    )
+
+
+def test_every_feature_of_the_core_is_at_latest_and_no_option_names_a_release() -> None:
+    assert pin_problems(static_features()) == []
+
+
+@pytest.mark.parametrize("name", BUNDLES)
+def test_every_feature_of_a_bundle_is_at_latest_and_no_option_names_a_release(name: str) -> None:
+    assert pin_problems(bundle_features(name)) == []
+
+
+def test_node_is_the_lts_release_and_not_the_latest() -> None:
+    assert _core_options("node")["version"] == "lts"
+
+
+def test_npm_is_the_one_that_ships_with_node_lts_because_the_latest_npm_broke_claude_code() -> None:
+    assert _core_options("node")["npmVersion"] == "none", (
+        "the latest npm (12.2.3 on the day it was tested) left Claude Code without its native "
+        "binary after `npm i -g`, and the npm that Node LTS ships worked; "
+        "docs/devcontainer.md records the evidence and says to revisit it"
+    )
+
+
+def test_the_node_feature_names_where_each_package_manager_comes_from() -> None:
+    """pnpm and yarn are tools of the core, so the file says which release of pnpm and whether yarn
+    comes from apt, and does not leave either to the feature's default."""
+    node = _core_options("node")
+
+    assert node["pnpmVersion"] == LATEST
+    assert node["installYarnUsingApt"] is False
+
+
+def test_python_is_the_latest_release() -> None:
+    assert _core_options("python")["version"] == LATEST
+
+
+def test_the_common_utils_feature_is_given_no_version_because_its_manifest_declares_none() -> None:
+    """The manifest of the feature (2.7.2) declares no option named `version`: it installs Zsh and
+    Oh My Zsh and has no release to pick. The devcontainer CLI does not refuse an option the
+    manifest lacks, and prints it after the declared ones, so the build did not show the mistake."""
+    options = _core_options("common-utils")
+
+    assert "version" not in options
+    assert {"installZsh", "installOhMyZsh", "installOhMyZshConfig"} <= set(options)
+
+
+def test_the_core_features_are_the_committed_golden_block_ids_and_options_in_order() -> None:
+    assert json.dumps(static_features(), indent=2) == json.dumps(
+        core_golden_features(), indent=2
+    ), (
+        "the core's `features` differ from tests/data/core-features.json; after "
+        f"reviewing the change, rewrite the golden with: {_REGENERATE}"
+    )
+
+
+def test_the_page_names_the_command_that_rewrites_the_golden() -> None:
+    assert _REGENERATE in _PAGE.read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------------------
+# what the documents say
+# ---------------------------------------------------------------------------
+
+_VERSIONS_HEADING = "## Versions"
+
+# The folders that hold prose a person reads, and the files at the root.
+_PROSE_ROOTS = ("docs", ".agents", ".devcontainer", "packages")
+_PROSE_FILES = ("README.md", "CLAUDE.md", "AGENTS.md")
+
+
+def _versions_section() -> str:
+    page = _PAGE.read_text(encoding="utf-8")
+    assert f"\n{_VERSIONS_HEADING}\n" in page, f"{_PAGE} has no section {_VERSIONS_HEADING!r}"
+    return page.split(f"\n{_VERSIONS_HEADING}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _prose_files() -> list[Path]:
+    found = [_ROOT / name for name in _PROSE_FILES]
+    for root in _PROSE_ROOTS:
+        found.extend(sorted((_ROOT / root).rglob("*.md")))
+    return found
+
+
+def test_the_page_says_the_base_is_the_latest_ubuntu_lts_and_every_version_is_the_latest() -> None:
+    section = _versions_section()
+
+    assert f"{_BASE_NAME}:{_BASE_TAG}" in section
+    assert "latest Ubuntu LTS" in section
+    assert "arm64" in section and "x86_64" in section
+    assert "latest at build time" in section
+
+
+def test_the_page_records_the_npm_exception_once_with_its_evidence_and_says_to_revisit_it() -> None:
+    page = _PAGE.read_text(encoding="utf-8")
+    section = _versions_section()
+
+    assert page.count("native binary") == 1, "the evidence is stated once, in the versions section"
+    assert "native binary" in section
+    assert "`npmVersion`" in section
+    assert "revisit" in section
+    assert re.search(r"\d{4}-\d{2}-\d{2}", section) is None, "the section names no date"
+    assert "%" not in section, "the section names no percentage"
+
+
+def test_the_page_says_a_tool_ref_pins_the_definition_of_the_container_and_not_its_image() -> None:
+    """A feature at `latest` resolves when the image is built, so a pinned release gives the same
+    files and not the same image, and the page must not say it gives the image."""
+    section = _versions_section()
+
+    assert "pins the definition" in section
+    assert "not the image" in section
+    assert "same image again" not in section, "a pinned release does not give the image again"
+
+
+def test_the_page_names_no_resolved_version_outside_the_npm_exception() -> None:
+    """A version that a build resolved drifts and nothing guarantees it, so the section that says
+    everything is the latest names none, and only the evidence of the exception names two."""
+    section = _versions_section()
+    before_the_subsections = section.split("\n### ", 1)[0]
+
+    assert re.search(r"\d+\.\d+", before_the_subsections) is None
+
+
+def test_no_document_names_the_codename_base_the_image_was_built_on_before() -> None:
+    named = sorted(
+        str(path.relative_to(_ROOT))
+        for path in _prose_files()
+        if "base:noble" in path.read_text(encoding="utf-8")
+    )
+
+    assert named == [], f"these documents name the old base image: {named}"
+
+
+# ---------------------------------------------------------------------------
+# the rule, on features made for the case
+# ---------------------------------------------------------------------------
+
+_FEATURE = "ghcr.io/example/features/tool"
+
+
+@pytest.mark.parametrize(
+    ("feature_id", "tag"),
+    [
+        (f"{_FEATURE}:latest", "latest"),
+        (f"{_FEATURE}:1", "1"),
+        (f"{_FEATURE}:3.0.1", "3.0.1"),
+        (_FEATURE, None),
+        (f"{_FEATURE}@sha256:abc", "sha256:abc"),
+        ("localhost:5000/features/tool", None),
+        ("localhost:5000/features/tool:2", "2"),
+    ],
+)
+def test_the_tag_of_a_feature_id_follows_the_colon_after_the_last_slash(
+    feature_id: str, tag: str | None
+) -> None:
+    assert tag_of(feature_id) == tag
+
+
+@pytest.mark.parametrize(
+    "value", ["3.14", "10.17.0", "v1.2.3", "^11.0.0", "~5", ">=5.0.0", "25", 3, 3.5, 0]
+)
+def test_an_option_that_picks_a_release_is_found(value: object) -> None:
+    assert names_a_release(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["latest", "lts", "none", "", "tmux,vim,jq", "googleworkspace/cli", "eslint", "false"],
+)
+def test_an_option_that_names_no_release_is_not(value: str) -> None:
+    assert not names_a_release(value)
+
+
+@pytest.mark.parametrize("value", [True, False, None, [], {}, ["3.14"], {"version": "3.14"}])
+def test_a_switch_and_a_value_that_is_not_text_or_a_number_names_no_release(value: object) -> None:
+    assert not names_a_release(value)
+
+
+def test_features_at_latest_with_latest_lts_and_none_options_have_no_problem() -> None:
+    features = {
+        f"{_FEATURE}:latest": {"version": "latest", "node": "lts", "minikube": "none", "on": True},
+        f"{_FEATURE}-two:latest": {},
+        f"{_FEATURE}-three:latest": "not an object",
+    }
+
+    assert pin_problems(features) == []
+
+
+@pytest.mark.parametrize(
+    ("feature_id", "options", "fragment"),
+    [
+        (f"{_FEATURE}:1", {}, "the tag is '1'"),
+        (f"{_FEATURE}:1.0.5", {}, "the tag is '1.0.5'"),
+        (_FEATURE, {}, "the tag is None"),
+        (f"{_FEATURE}@sha256:abc", {}, "the tag is 'sha256:abc'"),
+        (f"{_FEATURE}:latest", {"version": "3.14"}, "the option version is '3.14'"),
+        (f"{_FEATURE}:latest", {"npmVersion": "^11.0.0"}, "the option npmVersion"),
+        (f"{_FEATURE}:latest", {"version": 25}, "the option version is 25"),
+        (f"{_FEATURE}:latest", {"helm": "v3.1.0"}, "the option helm"),
+    ],
+)
+def test_a_feature_that_pins_is_a_problem_naming_it_and_what_pins_it(
+    feature_id: str, options: object, fragment: str
+) -> None:
+    problems = pin_problems({feature_id: options})
+
+    assert len(problems) == 1
+    assert feature_id in problems[0] and fragment in problems[0]
+
+
+def test_every_pin_of_every_feature_is_found_in_the_order_the_features_are_given() -> None:
+    features = {f"{_FEATURE}-a:1": {"version": "2"}, f"{_FEATURE}-b:latest": {"version": "3"}}
+
+    problems = pin_problems(features)
+
+    assert [problem.partition(":")[0].rpartition("/")[2] for problem in problems] == [
+        "tool-a",
+        "tool-a",
+        "tool-b",
+    ]

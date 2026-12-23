@@ -232,9 +232,69 @@ workspace folder with it:
   - macOS: `brew install jq`
   - Linux / WSL: `sudo apt-get install jq`
 
+A profile that sets `tool_ref` also needs the coreutils `timeout` ([A pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says which runs and why), and so
+do `make test` and `make coverage`:
+
+- coreutils, for `timeout`
+  - macOS: `brew install coreutils`, which installs it as `gtimeout`; either
+    name is accepted
+  - Linux / WSL: `sudo apt-get install -y coreutils`
+
 Every target checks its own prerequisites and fails with the install command for
 whatever is missing. What `make devcontainer-cli` installs, and where, is in the
 runbook's [Prerequisites](environment-setup.md#prerequisites).
+
+### The tool cache
+
+A profile that sets `tool_ref` pins the `.devcontainer/` folder its container is
+built from to a git ref on origin, as [Profiles](profiles.md#tool_ref)
+describes. The ref is resolved against origin, and that folder is exported at the
+resolved commit into a cache folder that the build then reads.
+
+- `TOOL_CACHE_DIR`: `~/.devcontainer-tool`, set in
+  `.devcontainer/remote-docker/config.env` and overridden by exporting it before
+  the build. It must be an absolute path.
+- `TOOL_RESOLVE_TIMEOUT`: `120` seconds, set and overridden the same way. It
+  bounds the call that resolves the ref, and
+  [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref) says what a build does
+  at the limit.
+- The layout under it:
+  - `origin.git` is a bare repository the commits are fetched into, never your
+    checkout.
+  - `export/<commit>/.devcontainer/` is one complete export of one commit.
+- The commit is the key. A tag that moves resolves to a new commit and gets a
+  new folder, and the old one stays. Nothing is cached by name, so a name never
+  serves content that is not the commit it names. Origin is asked what the ref is
+  on every resolve.
+- An entry is verified every time it is used, against the tree of its commit:
+  the bytes and the permission bits of every file, no file added and none
+  missing, no link. The folder is built as root, so a changed or removed file is
+  an error that names the file and the folder to delete, and an entry that is
+  intact is not written again. What is fetched depends on the ref: for a tag or
+  a branch only what the cache lacks, which is its commit or the first release
+  that reads profiles, and for a commit, which only `DEV=1` allows, every branch
+  and tag of origin on every resolve, since a commit cannot be asked for by name
+  and has to be shown to be reached by one of them.
+- An entry is written to `export/.partial-<commit>/` and renamed when it is
+  whole, so it is complete or absent. A partial folder that a crash left is never
+  used, and the next export of that commit deletes it.
+- The folder is built as root, so the cache is private to the user who runs the
+  build. A folder the resolver makes is for its owner alone whatever the umask
+  is. The cache folder, `export` and `origin.git` are each refused, with the
+  message naming the folder, when another user owns them or when their group or
+  others may write them, and nothing is fetched into a folder that is refused.
+  The fix is a folder this user owns, or `chmod go-w` on the one named.
+- One resolve at a time uses a cache. It holds an exclusive lock on `.lock` in
+  the cache folder while it fetches, exports or verifies, so two builds that
+  start together do not write one partial folder: the second waits, then finds
+  the entry the first made and verifies it. The wait is inside
+  `TOOL_RESOLVE_TIMEOUT`, and a resolve that ends, however it ends, gives the
+  lock back.
+- An export holds the regular files under `.devcontainer/` and nothing else. A
+  symlink, a submodule and any path outside that folder are refused.
+- Nothing expires. To reclaim the space, delete `TOOL_CACHE_DIR`, and the next
+  build fetches what it needs again.
 
 ## Secrets
 
@@ -335,18 +395,14 @@ itself holds no AWS credential for this path.
   profile name upper-cased, every character outside letters and digits an
   underscore.
 
-The provider keys this repository's committed configuration interpolates, both
-optional per provider:
+The provider keys the Claude providers read, both optional per provider:
 
-- `ZAI_API_KEY` from the keychain: the `zai-max` provider block reads it through
-  `{env:ZAI_API_KEY}`.
-- `OPENROUTER_API_KEY` from the keychain: the `openrouter` provider block reads
-  it through `{env:OPENROUTER_API_KEY}`.
-- Each is a secret of the profile, needed only while the profile's
-  `opencode.providers` enables its provider, which the container sees as the
-  `ZAI_ENABLED` / `OPENROUTER_ENABLED` toggles; an enabled provider whose
-  variable is absent leaves opencode in the container authenticating with
-  nothing, and the full story is in [opencode.md](opencode.md).
+- `ZAI_API_KEY` from the keychain: the `zai` provider's template runs
+  `printenv ZAI_API_KEY` as its `apiKeyHelper`.
+- `OPENROUTER_API_KEY` from the keychain: the `openrouter` provider's template
+  runs `printenv OPENROUTER_API_KEY` as its `apiKeyHelper`.
+- Each is a secret of the profile, needed only while `claude.provider` names its
+  provider; with the variable absent the request fails instead of falling back.
 
 #### Rotating a credential
 

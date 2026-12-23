@@ -1,0 +1,17 @@
+{
+  "pipx": ["ruff", "mypy", "pytest", "bandit", "pipenv", "virtualenv"],
+  "customizations": {
+    "vscode": {
+      "extensions": ["charliermarsh.ruff"],
+      "settings": {
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.codeActionsOnSave": {
+            "source.fixAll.ruff": "explicit",
+            "source.organizeImports.ruff": "explicit"
+          }
+        }
+      }
+    }
+  }
+}

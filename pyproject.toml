@@ -46,6 +46,7 @@ dev = [
     "bandit",
     "pyyaml",
     "types-pyyaml",
+    "pytest-xdist",
 ]
 
 # pythonpath is required because devcontainer_config lives inside the plugin

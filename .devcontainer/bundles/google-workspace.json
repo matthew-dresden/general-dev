@@ -1,0 +1,10 @@
+{
+  "features": {
+    "ghcr.io/devcontainers-extra/features/gh-release:latest": {
+      "repo": "googleworkspace/cli",
+      "binaryNames": "gws",
+      "version": "latest",
+      "assetRegex": "unknown-linux-gnu\\.tar\\.gz$"
+    }
+  }
+}

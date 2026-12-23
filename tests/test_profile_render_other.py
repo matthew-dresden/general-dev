@@ -1,11 +1,11 @@
-"""The AWS, Claude and opencode renderers, and what holds for every renderer.
+"""The AWS and Claude renderers, and what holds for every renderer.
 
 `render_aws_config` is the only writer of `~/.aws/config` now that the `jq` program postCreate ran
 has been removed. Its text is the same bytes that program wrote: the golden file
 `tests/data/profiles/golden/aws-config` is that program's own output for the fixture's profiles, and
 this suite is its only specification. The Claude renderer takes the provider template the caller
 loaded and returns the managed settings, adding the three Bedrock variables from the profile when
-the provider is Bedrock. The opencode renderer is the two toggles.
+the provider is Bedrock.
 
 Every renderer is pure and deterministic: nothing here imports a module that reaches the file
 system or a process, and the same profile gives the same output in every interpreter, whatever its
@@ -231,36 +231,6 @@ def test_the_settings_are_the_same_every_time() -> None:
 
 
 # ---------------------------------------------------------------------------
-# the opencode toggles
-# ---------------------------------------------------------------------------
-
-
-def _with_keys(providers: list[str]) -> Any:
-    document = fixture_document()
-    document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
-    document["opencode"]["providers"] = providers
-    return _profile(document=document)
-
-
-@pytest.mark.parametrize(
-    ("providers", "zai", "openrouter"),
-    [
-        ([], "0", "0"),
-        (["zai"], "1", "0"),
-        (["openrouter"], "0", "1"),
-        (["zai", "openrouter"], "1", "1"),
-        (["openrouter", "zai"], "1", "1"),
-    ],
-)
-def test_a_provider_is_on_only_when_the_profile_lists_it(
-    providers: list[str], zai: str, openrouter: str
-) -> None:
-    toggles = profile_module().render_opencode_toggles(_with_keys(providers))
-
-    assert toggles == {"ZAI_ENABLED": zai, "OPENROUTER_ENABLED": openrouter}
-
-
-# ---------------------------------------------------------------------------
 # no renderer touches the machine
 # ---------------------------------------------------------------------------
 
@@ -348,7 +318,6 @@ print(json.dumps({
     "credentials": p.render_credential_config(profile),
     "identity": p.render_identity(profile),
     "aws": p.render_aws_config(profile),
-    "opencode": p.render_opencode_toggles(profile),
     "claude": p.render_claude_settings(profile, {"env": {"A": "1"}}),
     "files": sorted(state.files),
     "secrets": sorted(state.secrets),

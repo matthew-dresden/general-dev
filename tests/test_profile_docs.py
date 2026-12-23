@@ -86,7 +86,8 @@ def _schema_keys(document: dict[str, Any]) -> set[str]:
 
 
 def _documents() -> list[dict[str, Any]]:
-    """The fixture, a Bedrock profile and a profile on a remote instance: every key between them."""
+    """The fixture, a Bedrock profile, a profile on a remote instance and one that holds the two
+    optional keys: every key between them."""
     bedrock = {
         "provider": "bedrock",
         "bedrock": {"aws_profile": "example-dev", "region": "us-east-1"},
@@ -95,7 +96,28 @@ def _documents() -> list[dict[str, Any]]:
         fixture_document(),
         changed(fixture_document(), (("claude",), bedrock)),
         changed(fixture_document(), (("engine",), {"instance": "remote-one"})),
+        changed(
+            fixture_document(),
+            (("bundles",), ["aws"]),
+            (("tool_ref",), "devcontainer--v2.0.0"),
+        ),
     ]
+
+
+def _subsection(heading: str) -> str:
+    """The text of the page under `heading`, up to the next heading, with each block collapsed
+    onto one line."""
+    text = _text(_PAGE)
+    start = text.index(f"{heading}\n")
+    following = re.search(r"^#{2,3} ", text[start + len(heading) :], re.MULTILINE)
+    end = len(text) if following is None else start + len(heading) + following.start()
+    return "\n".join(blocks(text[start:end]))
+
+
+def _in_prose(names: tuple[str, ...]) -> str:
+    """`names` the way the page lists them: each in backticks, the last after an `and`."""
+    quoted = [f"`{name}`" for name in names]
+    return f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
 
 # ---------------------------------------------------------------------------
@@ -147,7 +169,7 @@ def test_every_key_of_the_schema_is_named() -> None:
     missing = sorted(key for key in keys if f"`{key}`" not in page)
 
     assert missing == []
-    assert {"instance", "bedrock", "aws_profile", "sso_start_url"} <= keys
+    assert {"instance", "bedrock", "aws_profile", "sso_start_url", "bundles", "tool_ref"} <= keys
 
 
 def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
@@ -156,17 +178,88 @@ def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
     secret_entry = profile_module("secret_entry")
     fixed = [
         *model.CLAUDE_PROVIDERS,
-        *model.OPENCODE_PROVIDERS,
         *model.AWS_OUTPUTS,
         *secret_entry.GITHUB_TOKEN_NAMES,
         *model.PROVIDER_SECRETS.values(),
         secret_entry.SOURCE_KEYCHAIN,
         profile_module().DEFAULT_IDENTITY_SCOPE,
+        *profile_module("bundles").BUNDLES,
+        *profile_module("bundles").CORE,
     ]
 
     missing = sorted(value for value in fixed if f"`{value}`" not in page)
 
     assert missing == []
+
+
+def test_the_page_says_the_two_new_keys_are_optional_and_the_schema_stays_one() -> None:
+    text = _squashed(_PAGE)
+
+    assert "`bundles`: Optional." in text
+    assert "`tool_ref`: Optional." in text
+    assert "so the schema version stays `1`" in text
+    assert "refuses a profile that holds either, as an unknown key" in text
+    assert "no key has a default except that a profile without `bundles` gets the default" in text
+
+
+def test_the_page_names_each_bundle_with_the_commands_it_holds() -> None:
+    section = _subsection("### `bundles`")
+    vocabulary = profile_module("bundles")
+
+    for name, commands in vocabulary.BUNDLE_COMMANDS.items():
+        (item,) = [block for block in blocks(section) if block.startswith(f"- `{name}`:")]
+        said = item.split(":", 1)[1]
+        assert [command for command in commands if f"`{command}`" not in said] == [], name
+
+
+def test_the_page_lists_the_core_in_the_order_the_code_does() -> None:
+    section = _subsection("### `bundles`")
+    core = _in_prose(profile_module("bundles").CORE)
+
+    assert f"the features {core}" in section
+
+
+def test_the_page_says_what_an_absent_list_and_an_empty_list_mean() -> None:
+    section = _subsection("### `bundles`")
+    vocabulary = profile_module("bundles")
+    default = _in_prose(vocabulary.DEFAULT_BUNDLES)
+    later = _in_prose(
+        tuple(name for name in vocabulary.BUNDLES if name not in vocabulary.DEFAULT_BUNDLES)
+    )
+
+    assert f"A profile that leaves `bundles` out gets {default}" in section
+    assert '`"bundles": []` is the core only' in section
+    assert f"{later} are installed only when the profile lists them" in collapse(section)
+    assert "never read as the default" in section
+
+
+def test_the_page_states_the_floor_and_the_shape_the_code_checks_a_tool_ref_against() -> None:
+    section = _subsection("### `tool_ref`")
+    model = profile_module("model")
+    limit = profile_module("fields").TOOL_REF_MAX_LENGTH
+
+    assert f"`{model.SCHEMA_FIRST_RELEASE[model.SCHEMA_VERSION]}`" in section
+    assert f"at most {limit} characters" in section
+    assert "40 or 64 lower-case hexadecimal digits" in section
+    assert "the shape of the text and nothing else" in section
+
+
+def test_the_runtime_keys_example_is_valid_in_the_fixture_profile() -> None:
+    fenced = re.findall(r"```json\n(.*?)```", _text(_PAGE), re.DOTALL)
+    (example,) = [
+        json.loads(block) for block in fenced if '"bundles"' in block and '"schema"' not in block
+    ]
+
+    profile = profile_module().parse_profile({**fixture_document(), **example}, name="example")
+
+    assert profile.bundles == tuple(sorted(example["bundles"]))
+    assert profile.tool_ref == example["tool_ref"]
+
+
+def test_the_cross_field_rules_say_the_two_new_keys_stand_alone() -> None:
+    section = _subsection("## Cross-field rules")
+
+    assert "`bundles` and `tool_ref` are each checked on their own" in section
 
 
 def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:
@@ -221,7 +314,7 @@ def test_the_page_says_a_tab_is_shown_as_four_spaces() -> None:
     assert "\t" not in page
 
 
-def test_the_claude_and_opencode_sections_name_what_they_write() -> None:
+def test_the_claude_section_names_what_it_writes() -> None:
     page = _text(_PAGE)
 
     for name in (
@@ -229,8 +322,6 @@ def test_the_claude_and_opencode_sections_name_what_they_write() -> None:
         "CLAUDE_CODE_USE_BEDROCK",
         "AWS_PROFILE",
         "AWS_REGION",
-        "ZAI_ENABLED",
-        "OPENROUTER_ENABLED",
     ):
         assert f"`{name}`" in page, name
 
@@ -246,7 +337,6 @@ def test_the_page_names_the_functions_a_later_unit_calls() -> None:
         "ensure_identity_include",
         "render_aws_config",
         "render_claude_settings",
-        "render_opencode_toggles",
         "desired_state",
         "diff",
     ):
@@ -282,14 +372,14 @@ def test_the_page_names_every_key_profile_resolve_prints() -> None:
         profile="demo",
         profile_file=Path("profile.json"),
         profile_ref="ref",
+        tool_ref="tool",
         engine="local",
         instance="",
-        opencode_toggles={"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "0"},
     )
 
     printed = [key for key, _ in selection.keys()]
 
-    assert len(printed) == len(set(printed)) == 11
+    assert len(printed) == len(set(printed)) == 10
     assert [key for key in printed if f"`{key}`" not in page] == []
 
 
@@ -335,7 +425,7 @@ def test_the_kit_page_lists_the_profile_module_and_links_the_page_instead_of_the
 
 
 def test_no_document_other_than_the_page_restates_the_schema() -> None:
-    schema_only = ("sso_start_url", "OPENROUTER_ENABLED", "aws_profile")
+    schema_only = ("sso_start_url", "tool_ref", "aws_profile")
     holders = [
         str(relative)
         for relative in (

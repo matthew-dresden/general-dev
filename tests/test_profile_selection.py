@@ -79,6 +79,7 @@ DUMPED = (
     "PROFILE",
     "PROFILE_FILE",
     "PROFILE_REF",
+    "TOOL_REF",
     "ENGINE",
     "INSTANCE",
     "CONTAINER_NAME",
@@ -86,6 +87,7 @@ DUMPED = (
     "CLAUDE_VOLUME",
     "RDC_ALL",
     "NO_CACHE",
+    "DEV",
 )
 UNSET = "<unset>"
 
@@ -277,6 +279,8 @@ def test_the_selection_reaches_container_sh_as_exported_keys(tmp_path: Path) -> 
     assert seen["PROFILE"] == PROFILE
     assert seen["PROFILE_FILE"] == str(profile_file(root))
     assert seen["PROFILE_REF"] != UNSET
+    assert seen["TOOL_REF"] == "", "a profile with no tool_ref hands the script the key, empty"
+    assert seen["DEV"] == UNSET, "DEV is the caller's to give, and nothing in a selection sets it"
     assert seen["ENGINE"] == "local"
     assert seen["CONTAINER_NAME"] == f"general-dev-{PROFILE}"
     assert seen["WORKSPACE_VOLUME"] == f"general-dev-{PROFILE}"
@@ -305,6 +309,27 @@ def test_a_no_cache_target_keeps_its_own_variable_beside_the_selection(
     assert done.returncode == 0, done.stderr
     (seen,) = _runs_of(done.stdout)
     assert (seen["ARGS"], seen["NO_CACHE"], seen["PROFILE"]) == (subcommand, "1", PROFILE)
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild", "up"])
+def test_dev_reaches_container_sh_as_the_caller_gave_it(tmp_path: Path, target: str) -> None:
+    kit = StubKit(tmp_path)
+    root = _profiles(tmp_path, PROFILE)
+    dump = _dumping_script(tmp_path)
+
+    done = _make(
+        kit,
+        tmp_path,
+        target,
+        f"PROFILE={PROFILE}",
+        f"CONTAINER_SH={dump}",
+        "DEV=1",
+        GD_PROFILES_DIR=str(root),
+    )
+
+    assert done.returncode == 0, done.stderr
+    (seen,) = _runs_of(done.stdout)
+    assert seen["DEV"] == "1", "the script reads DEV from its environment, as it reads FORCE"
 
 
 def test_an_instance_profile_sets_the_engine_to_its_instance(tmp_path: Path) -> None:

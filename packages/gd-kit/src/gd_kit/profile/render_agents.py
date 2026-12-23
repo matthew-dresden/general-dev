@@ -1,10 +1,9 @@
-"""Render a profile's `claude` and `opencode` sections.
+"""Render a profile's `claude` section.
 
-Two pure functions. `render_claude_settings` turns the provider's template, which the caller
+One pure function. `render_claude_settings` turns the provider's template, which the caller
 loaded, into Claude's managed settings: the template as it is, and for the Bedrock provider the
-three variables that tell Claude Code to call Bedrock with the profile's AWS profile and region.
-`render_opencode_toggles` is one on-or-off variable for each provider opencode knows. Neither
-reads a file: the template is an argument and the result is returned.
+three variables that tell Claude Code to call Bedrock with the profile's AWS profile and region. It
+reads no file: the template is an argument and the result is returned.
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from gd_kit.nesting import TOO_DEEP, nests_too_deeply
-from gd_kit.profile.model import OPENCODE_PROVIDERS, PROVIDER_BEDROCK, Profile, RenderError
+from gd_kit.profile.model import PROVIDER_BEDROCK, Profile, RenderError
 
 # The managed settings file Claude Code reads for the whole machine.
 CLAUDE_SETTINGS_PATH = "/etc/claude-code/managed-settings.json"
@@ -24,7 +23,6 @@ BEDROCK_PROFILE_VAR = "AWS_PROFILE"
 BEDROCK_REGION_VAR = "AWS_REGION"
 
 _ENABLED = "1"
-_DISABLED = "0"
 
 
 def render_claude_settings(profile: Profile, template: object) -> dict[str, Any]:
@@ -67,17 +65,3 @@ def render_claude_settings(profile: Profile, template: object) -> dict[str, Any]
                 )
         settings["env"] = {**env, **owned}
     return settings
-
-
-def opencode_toggle_name(provider: str) -> str:
-    """The variable that switches `provider` on or off in opencode's environment."""
-    return f"{provider.upper()}_ENABLED"
-
-
-def render_opencode_toggles(profile: Profile) -> dict[str, str]:
-    """`<PROVIDER>_ENABLED` for each provider opencode knows: `1` when listed, else `0`."""
-    listed = set(profile.opencode.providers)
-    return {
-        opencode_toggle_name(provider): _ENABLED if provider in listed else _DISABLED
-        for provider in OPENCODE_PROVIDERS
-    }

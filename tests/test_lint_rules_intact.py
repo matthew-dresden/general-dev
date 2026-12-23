@@ -552,11 +552,13 @@ def test_each_target_is_handed_every_tracked_file_of_its_kind(
 
 
 def test_every_tracked_shell_script_is_checked_whatever_its_name() -> None:
-    """The scripts with no `.sh` suffix (the opencode wrappers) are shell scripts too."""
-    suffixless = [name for name in _shell_scripts() if not name.endswith(".sh")]
-    assert suffixless, "the repository tracks shell scripts with no .sh suffix"
+    """A script is found by its shebang, so one with no `.sh` suffix is a shell script too.
+
+    The repository need track none of that kind; `_SHELL_SEEDS` seeds one and the shell lint fails
+    on it, which is the proof that the search reaches a script by its first line.
+    """
     handed = _dry_run_files("lint-sh", "shellcheck", _tracked())
-    assert set(suffixless) <= set(handed)
+    assert set(_shell_scripts()) <= set(handed)
 
 
 def test_the_shebang_search_runs_only_when_git_lists_a_file() -> None:
@@ -831,7 +833,7 @@ _SHELL_SEEDS: dict[str, tuple[str, str]] = {
         "#!/usr/bin/env bash\nset -euo pipefail\necho '$HOME'\n",
     ),
     "a script with no suffix": (
-        ".devcontainer/opencode/bin/seeded",
+        ".devcontainer/seeded-script",
         "#!/usr/bin/env bash\nset -euo pipefail\necho '$HOME'\n",
     ),
 }

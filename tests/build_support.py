@@ -25,15 +25,32 @@ import shutil
 import subprocess
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, command_timeout, run
+from gd_kit.profile.bundles import CORE
 from gitfixtures import generated_root, init_repo, rev_parse
-from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
+from profile_select_support import git, profile_file, profiles_repo, pushed, valid_documents
+from profile_support import changed, fixture_document
 from python_stand_in import StandInCall, StandInPython
 
 _ROOT = Path(__file__).resolve().parents[1]
+
+# The folder of this repository's own container definition: the static `devcontainer.json`, which
+# holds the core features, and the `bundles` folder beside it, one file for each optional bundle.
+REPO_CONFIG_DIR = _ROOT / ".devcontainer"
+
+# The committed copy of the whole `features` block of release 1.0.0's `devcontainer.json`. A clone
+# in CI is shallow and holds no tag, so the release's own file cannot be read there.
+GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-v1.0.0-features.json"
+
+# The committed copy of the `features` block of this checkout's own devcontainer.json, which is the
+# core: ids and options. Release 1.0.0's block above documents the legacy ids and is not a pin of
+# the content, and this one is, so a change to the core's features shows in a diff of this file. It
+# is rewritten by the command `docs/devcontainer.md` names and never by a test.
+CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "core-features.json"
 
 # What a build runs, relative to the repository root.
 _COPIED = (
@@ -78,6 +95,15 @@ SSM_PREFIX = "/devcontainer/instance-prefix"
 # The container a build leaves, as the engine's stand-in names it once the build has made it.
 BUILT_CONTAINER = "built-container-id"
 
+# The origin a pinned build clones, which this machine's credential helper holds a credential for,
+# and the subcommand of `devcontainer_config.cli` that resolves a profile's `tool_ref` against it.
+ORIGIN_URL = "https://git.example.invalid/team/general-dev.git"
+TOOL_RESOLVE = "tool-resolve"
+
+# What the resolver stand-in records of each call it answers: its standard input, and whether git
+# was told that it may not prompt.
+TOOL_RESOLVE_ENVIRONMENT = ("GIT_TERMINAL_PROMPT",)
+
 # The profile most cases are about, and the names a build gives its volumes.
 PROFILE = "demo"
 WORKSPACE_VOLUME = f"{PROJECT}-{PROFILE}"
@@ -97,6 +123,107 @@ SHELL_ENV = (
 )
 
 
+def read_features(path: Path) -> dict[str, object]:
+    """The object under `features` in the JSON file `path`, which is empty when the file holds no
+    `features` key (a bundle whose tools are not a feature's has none); the case fails naming the
+    file if it is not there or `features` is not an object."""
+    assert path.is_file(), f"{path} does not exist"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{path} is not a JSON object"
+    features = document.get("features", {})
+    assert isinstance(features, dict), f"{path} holds no object under 'features'"
+    return {str(feature): options for feature, options in features.items()}
+
+
+def static_features() -> dict[str, object]:
+    """The `features` the repository's static `devcontainer.json` holds, which `read-configuration`
+    prints under `configuration`: the core, since every bundle has a file of its own."""
+    return read_features(REPO_CONFIG_DIR / "devcontainer.json")
+
+
+def bundle_features(name: str) -> dict[str, object]:
+    """The features the repository's file for the bundle `name` installs."""
+    return read_features(REPO_CONFIG_DIR / "bundles" / f"{name}.json")
+
+
+def bundle_document(name: str) -> dict[str, object]:
+    """The JSON object in the repository's file for the bundle `name`."""
+    path = REPO_CONFIG_DIR / "bundles" / f"{name}.json"
+    assert path.is_file(), f"{path} does not exist"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{path} is not a JSON object"
+    return {str(key): value for key, value in document.items()}
+
+
+def _vscode_of(document: Mapping[str, object]) -> dict[str, object]:
+    customizations = document.get("customizations", {})
+    assert isinstance(customizations, dict), "`customizations` is not an object"
+    vscode = customizations.get("vscode", {})
+    assert isinstance(vscode, dict), "`customizations.vscode` is not an object"
+    return {str(key): value for key, value in vscode.items()}
+
+
+def bundle_pipx(name: str) -> list[str]:
+    """The pipx tools the repository's file for the bundle `name` adds, as the file lists them."""
+    tools = bundle_document(name).get("pipx", [])
+    assert isinstance(tools, list), f"the `pipx` of {name} is not a list"
+    return [str(tool) for tool in tools]
+
+
+def bundle_extensions(name: str) -> list[str]:
+    """The extensions the repository's file for the bundle `name` lists, `-` entries included."""
+    extensions = _vscode_of(bundle_document(name)).get("extensions", [])
+    assert isinstance(extensions, list), f"the extensions of {name} are not a list"
+    return [str(extension) for extension in extensions]
+
+
+def bundle_settings(name: str) -> dict[str, object]:
+    """The settings the repository's file for the bundle `name` holds."""
+    settings = _vscode_of(bundle_document(name)).get("settings", {})
+    assert isinstance(settings, dict), f"the settings of {name} are not an object"
+    return {str(key): value for key, value in settings.items()}
+
+
+def feature_basename(feature_id: str) -> str:
+    """The name that ends a feature's id: `ghcr.io/x/features/python:1` is `python`."""
+    return feature_id.rsplit("/", 1)[1].split(":")[0]
+
+
+def core_features() -> dict[str, object]:
+    """The static file's features that gd-kit's `CORE` names, as `read-configuration` prints them
+    for a checkout whose file holds the core and nothing more."""
+    return {
+        feature_id: options
+        for feature_id, options in static_features().items()
+        if feature_basename(feature_id) in CORE
+    }
+
+
+def core_customizations() -> dict[str, object]:
+    """The `customizations` the repository's static `devcontainer.json` holds, which
+    `read-configuration` prints under `configuration`: the extensions and the settings of the core,
+    since every bundle holds its own in its file."""
+    document = json.loads((REPO_CONFIG_DIR / "devcontainer.json").read_text(encoding="utf-8"))
+    assert isinstance(document, dict), "devcontainer.json is not a JSON object"
+    customizations = document.get("customizations")
+    assert isinstance(customizations, dict), "devcontainer.json holds no `customizations`"
+    return {str(key): value for key, value in customizations.items()}
+
+
+def golden_features() -> dict[str, object]:
+    """The whole `features` block of release 1.0.0's `devcontainer.json`, as committed."""
+    document = json.loads(GOLDEN_FEATURES.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{GOLDEN_FEATURES} is not a JSON object"
+    return {str(feature): options for feature, options in document.items()}
+
+
+def core_golden_features() -> dict[str, object]:
+    """The whole `features` block of this checkout's core, as committed."""
+    document = json.loads(CORE_GOLDEN_FEATURES.read_text(encoding="utf-8"))
+    assert isinstance(document, dict), f"{CORE_GOLDEN_FEATURES} is not a JSON object"
+    return {str(feature): options for feature, options in document.items()}
+
+
 def base_configuration(**configuration: object) -> dict[str, object]:
     """What `devcontainer read-configuration` prints for a checkout in `CHECKOUT`.
 
@@ -109,6 +236,8 @@ def base_configuration(**configuration: object) -> dict[str, object]:
         "name": "devcontainer",
         "remoteUser": "vscode",
         "build": {"dockerfile": "Dockerfile"},
+        "features": core_features(),
+        "customizations": core_customizations(),
         "workspaceFolder": f"/workspaces/{CHECKOUT}",
         "shutdownAction": "none",
         "containerEnv": {"KEPT": "from the base"},
@@ -165,6 +294,63 @@ def head_of(root: Path) -> str:
     return rev_parse(root, "HEAD")
 
 
+@dataclass(frozen=True)
+class Resolution:
+    """What the resolver tells a build about a profile's `tool_ref`, and the folder it exported.
+
+    `config_root` is the folder that holds `.devcontainer/` at `commit`, as the resolver exports it
+    under its cache; `lines` is what `tool-resolve` prints for it.
+    """
+
+    ref: str
+    kind: str
+    commit: str
+    config_root: Path
+
+    @property
+    def lines(self) -> str:
+        return (
+            f"TOOL_REF={self.ref}\nTOOL_KIND={self.kind}\n"
+            f"TOOL_COMMIT={self.commit}\nTOOL_CONFIG_ROOT={self.config_root}\n"
+        )
+
+
+def resolution_of(
+    tmp_path: Path, ref: str, kind: str = "tag", *, bundles: bool = True
+) -> Resolution:
+    """The resolution of `ref`, with a copy of this repository's `.devcontainer` exported for it.
+
+    `bundles` False leaves out the `bundles` folder, which is how release 1.0.0's export looks.
+    """
+    commit = uuid.uuid4().hex + uuid.uuid4().hex[:8]
+    config_root = tmp_path / "tool-cache" / "export" / commit
+    shutil.copytree(
+        REPO_CONFIG_DIR,
+        config_root / ".devcontainer",
+        ignore=shutil.ignore_patterns("__pycache__", *(() if bundles else ("bundles",))),
+    )
+    return Resolution(ref, kind, commit, config_root)
+
+
+def pinned_documents(tool_ref: str, *names: str) -> dict[str, object]:
+    """A valid profile document for each of `names`, on the local engine, pinned to `tool_ref`."""
+    return {
+        name: changed(fixture_document(), (("engine",), "local"), (("tool_ref",), tool_ref))
+        for name in names
+    }
+
+
+def allow_origin(root: Path, secret: str) -> None:
+    """Give the checkout `root` an origin, and a credential helper that holds `secret` for it."""
+    git(root, "remote", "add", "origin", ORIGIN_URL)
+    git(
+        root,
+        "config",
+        "credential.helper",
+        f"!f() {{ echo username=builder; echo password={secret}; }}; f",
+    )
+
+
 def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = None) -> None:
     """What a first build is told: no volume exists, and the devcontainer CLI reads `configuration`.
 
@@ -213,7 +399,13 @@ def make_in(
 
 
 class Build:
-    """A checkout, a profiles repository holding `names`, and the answers of a first build."""
+    """A checkout, a profiles repository holding `names`, and the answers of a first build.
+
+    With `tool_ref` the profiles are pinned to it, the checkout has an origin that this machine
+    holds a credential for (`secret`), and the resolver stand-in answers with `resolution`: the
+    ref as a tag, a branch or a commit (`kind`), and an export of this repository's
+    `.devcontainer` that has a `bundles` folder, or has not (`bundles`).
+    """
 
     def __init__(
         self,
@@ -221,13 +413,32 @@ class Build:
         *names: str,
         shell_env: str = SHELL_ENV,
         answered: Sequence[str] = PROFILE_COMMANDS,
+        tool_ref: str | None = None,
+        kind: str = "tag",
+        bundles: bool = True,
     ) -> None:
         self.tmp_path = tmp_path
         self.kit = StubKit(tmp_path)
-        self.python = StandInPython(tmp_path, answered, watching=self.kit.devcontainer.log)
+        self.python = StandInPython(
+            tmp_path,
+            (*answered, TOOL_RESOLVE),
+            watching=self.kit.devcontainer.log,
+            timeline=self.kit.timeline_file,
+            reading=(TOOL_RESOLVE,),
+            environment=TOOL_RESOLVE_ENVIRONMENT,
+        )
         answer_a_build(self.kit)
         self.root = checkout(tmp_path, shell_env)
-        self.profiles = pushed(profiles_repo(tmp_path, valid_documents(*(names or (PROFILE,)))))
+        self.secret = f"secret-{uuid.uuid4().hex}"
+        self.resolution: Resolution | None = None
+        if tool_ref is None:
+            documents = valid_documents(*(names or (PROFILE,)))
+        else:
+            documents = pinned_documents(tool_ref, *(names or (PROFILE,)))
+            self.resolution = resolution_of(tmp_path, tool_ref, kind, bundles=bundles)
+            self.python.answer(TOOL_RESOLVE, stdout=self.resolution.lines)
+            allow_origin(self.root, self.secret)
+        self.profiles = pushed(profiles_repo(tmp_path, documents))
 
     def invocation(
         self,
@@ -285,14 +496,15 @@ class Build:
         return {str(key): value for key, value in document.items()}
 
 
-def engine_changes(kit: StubKit) -> list[str]:
+def engine_changes(kit: StubKit, before: int | None = None) -> list[str]:
     """What the run asked of the engine that creates, starts, runs in or removes anything.
 
     Each call is one line, in order, without the context of the engine. A run that stopped before
-    it touched the engine has none, which is what a case about a refusal asserts.
+    it touched the engine has none, which is what a case about a refusal asserts. `before` limits
+    it to the first calls of the run, as many as a stand-in counted when it was called.
     """
     changes = []
-    for _, call in kit.timeline():
+    for _, call in kit.timeline()[:before]:
         words = call.line.removeprefix(f"--context {LOCAL_CONTEXT} ").split()
         if not words:
             continue
@@ -358,7 +570,8 @@ def remote_environment(
     A disposable checkout has no instance to resolve, so a stand-in resolver says the engine is an
     EC2 or an SSH one, and the selection `make` would have exported is given directly. `docker
     context show` answers the remote context. With `python`, its directory is first on PATH, so a
-    push of the profile is answered by the stand-in.
+    push of the profile is answered by the stand-in. The profile has no `tool_ref` unless `env`
+    gives `TOOL_REF`, which is the selection key that says so.
     """
     kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
     environment = kit.environment(
@@ -372,7 +585,7 @@ def remote_environment(
         WORKSPACE_VOLUME=WORKSPACE_VOLUME,
         CLAUDE_VOLUME=CLAUDE_VOLUME,
         SKIP_SECRETS_CHECK="1",
-        **env,
+        **{"TOOL_REF": "", **env},
     )
     resolver = resolver_bin(tmp_path, resolver_block(kind, tmp_path / "certs"))
     directories = [str(kit.bin_dir), str(resolver), os.environ["PATH"]]

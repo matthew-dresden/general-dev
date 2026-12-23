@@ -131,7 +131,11 @@ make devcontainer-cli
 [Prerequisites](../../docs/environment-setup.md#prerequisites) describes, with
 the Node.js version it needs. `make up PROFILE=<name>` and
 `make reopen PROFILE=<name>` also need `jq`, which a build does not
-(`brew install jq`).
+(`brew install jq`). A profile that sets `tool_ref` also needs `timeout`
+(`brew install coreutils`, which installs it as `gtimeout`) and an origin that
+answers ([A pinned
+`tool_ref`](../../docs/devcontainer.md#a-pinned-tool_ref) says which runs and
+why).
 
 - Every target checks its own prerequisites and fails with the install command
   for whatever is missing.
@@ -184,7 +188,8 @@ A profile runs on a remote instance when its `engine` field is
 created, checked and saved as steps 6 to 10 of
 [environment-setup.md](../../docs/environment-setup.md) say.
 
-1. Push this repository's branch to GitHub: a remote engine clones origin.
+1. Push this repository's branch to GitHub: a remote engine clones origin. (A
+   profile that pins a `tool_ref` needs that ref on origin instead.)
 2. `make push-secrets INSTANCE=<name>`, once per instance (re-run after token
    rotation or template changes). The project is `general-dev`, pinned: its name
    is not taken from the folder of the checkout or from `PROJECT_NAME`.
@@ -439,11 +444,12 @@ The workspace volume holds a working tree independent of your Mac.
 
 - What you change there is on neither the Mac nor GitHub until you push it *from
   inside the container*, and a rebuild clones again (from `origin` on a remote
-  engine, from the Mac checkout on the local one), so anything unpushed there
-  does not come back.
+  engine, from the Mac checkout on the local one, and from `origin` at the ref
+  on every engine for a profile that pins a `tool_ref`), so anything unpushed
+  there does not come back.
 - The local clone carries the commits reachable from the checked-out branch of
-  the Mac checkout. A branch that is only on the Mac is not in the container,
-  so the guard does not flag it.
+  the Mac checkout, unless the profile pins a `tool_ref`. A branch that is only
+  on the Mac is not in the container, so the guard does not flag it.
 
 ```bash
 make check PROFILE=<name>   # exits non-zero if the workspace holds
@@ -520,8 +526,9 @@ container still uses it, which the closing line says.
 - `minikube-config` and `vscode` (the Dev Containers extension's engine-wide
   server cache) are excluded as shared (`SHARED_VOLUMES` overrides the list).
 - The VS Code server volume is excluded by its mount point.
-- `devcontainer-base:noble` and `vsc-volume-bootstrap` stay cached: they hold no
-  project state and make the rebuild faster.
+- The base image `CLONE_IMAGE` names (`base:ubuntu` by default) and
+  `vsc-volume-bootstrap` stay cached: they hold no project state and make the
+  rebuild faster.
 
 The equivalent by hand:
 
@@ -551,33 +558,40 @@ What `build` does:
 
 1. Generates an override config, the resolved `devcontainer.json` with
    `workspaceMount` pointed at the workspace volume, the profile's names,
-   labels and opencode toggles, the engine kind's environment, and
-   `build.dockerfile` and `build.context` rewritten absolute, since the override
-   lives in a temp file and the CLI resolves relative paths against it. The
-   committed file is untouched.
+   labels, the engine kind's environment, and `build.dockerfile` and
+   `build.context` rewritten absolute, since the override lives in a temp file
+   and the CLI resolves relative paths against it. The committed file is
+   untouched.
 2. Creates the volume `general-dev-<profile>-claude` if it is not there, and
    hands it to the container's user.
 3. Clones the repo into a volume named `general-dev-<profile>` on the engine,
    using the cached base image, then hands the tree to the container's uid. A
    remote engine clones **origin**; the local engine clones this checkout, and
    the commits reachable from its checked-out branch are in the container,
-   pushed or not. A build that ends before a container exists removes the
+   pushed or not. A profile that pins a `tool_ref` clones origin at that ref on
+   every engine ([A pinned
+   `tool_ref`](../../docs/devcontainer.md#a-pinned-tool_ref)). A build that ends
+   before a container exists removes the
    volume it made; [Creating the
    container](../../docs/devcontainer.md#creating-the-container) says what else
    it does.
 4. Runs `devcontainer up` against it.
 5. Pushes the profile into the container, the same push as
-   `make push-creds PROFILE=<name>`, and ends by saying
-   `the profile is in the container`. A credential that cannot be resolved fails
-   this step and the build exits non-zero, with the container up and the profile
-   not in it.
+   `make push-creds PROFILE=<name>`, and ends with the push's closing line,
+   `the profile is in the container` unless an entry waits for a rebuild
+   ([Entries that need a
+   rebuild](../../docs/profiles.md#entries-that-need-a-rebuild)). A credential
+   that cannot be resolved fails this step and the build exits non-zero, with
+   the container up and the profile not in it.
 
 It refuses to start, before anything is made or removed, when:
 
-- Branch missing from `origin`, or has unpushed commits (a remote engine only)
+- Branch missing from `origin`, or has unpushed commits (a remote engine only,
+  and not for a profile that pins a `tool_ref`)
   - Why: the checkout is cloned from origin
   - Override: `FORCE=1`
-- `.devcontainer` has uncommitted changes (every engine)
+- `.devcontainer` has uncommitted changes (every engine, and not for a profile
+  that pins a `tool_ref`, which reads the folder of the ref)
   - Why: config is read from your machine while the checkout comes from
     commits, so the container would not contain the config that built it
   - Override: `FORCE=1`, or commit the change; a path marked `??` that no
@@ -586,7 +600,7 @@ It refuses to start, before anything is made or removed, when:
   - Why: the build seeds it into the workspace volume
   - Fix: `make init`
 - This checkout has no `origin` remote, or this machine holds no git credential
-  for it (a remote engine only)
+  for it (a remote engine, and a profile that pins a `tool_ref` on any engine)
   - Why: the engine clones origin and cannot prompt
 - The profile's folder has uncommitted changes or unpushed commits
   - Why: the container records the ref of its profile

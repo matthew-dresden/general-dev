@@ -28,68 +28,52 @@
     }
   ],
   "features": {
-    "ghcr.io/devcontainers/features/aws-cli:1": {
-      "version": "latest"
+    "ghcr.io/devcontainers/features/python:latest": {
+      "version": "latest",
+      "installTools": "false"
     },
-    "ghcr.io/devcontainers/features/azure-cli:1": {},
-    "ghcr.io/devcontainers/features/python:1": {
-      "version": "3.14",
-      "installTools": "true",
-      "toolsToInstall": "flake8,black,yapf,mypy,pydocstyle,pycodestyle,bandit,pipenv,virtualenv,pytest,pylint,aws-sso-util"
-    },
-    "ghcr.io/devcontainers/features/node:2.1.0": {
-      "version": "25",
-      "npmVersion": "^11.0.0",
+    "ghcr.io/devcontainers/features/node:latest": {
+      "version": "lts",
+      "npmVersion": "none",
+      "pnpmVersion": "latest",
+      "installYarnUsingApt": false,
       "nodeGypDependencies": true
     },
-    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
-      "version": "latest",
-      "helm": "latest",
-      "minikube": "none"
-    },
-    "ghcr.io/devcontainers/features/common-utils:2": {
-      "version": "latest",
+    "ghcr.io/devcontainers/features/common-utils:latest": {
       "installZsh": true,
       "installOhMyZsh": true,
       "installOhMyZshConfig": false
     },
-    "ghcr.io/devcontainers/features/github-cli:1": {
+    "ghcr.io/devcontainers/features/github-cli:latest": {
       "version": "latest"
     },
-    "ghcr.io/devcontainers/features/docker-in-docker:4.0.0": {
+    "ghcr.io/devcontainers/features/docker-in-docker:latest": {
       "version": "latest"
     },
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0.5": {},
-    "ghcr.io/va-h/devcontainers-features/uv:1.1.4": {
+    "ghcr.io/anthropics/devcontainer-features/claude-code:latest": {},
+    "ghcr.io/va-h/devcontainers-features/uv:latest": {
       "version": "latest"
     },
-    "ghcr.io/devcontainers-extra/features/apt-packages:1.0.6": {
+    "ghcr.io/devcontainers-extra/features/apt-packages:latest": {
       "packages": "tmux,vim,bc,nmap,sipcalc,netcat-openbsd,jq"
-    },
-    "ghcr.io/devcontainers/features/terraform:1": {
-      "version": "latest",
-      "terragrunt": "latest",
-      "tflint": "latest"
     }
   },
   "customizations": {
     "vscode": {
       "extensions": [
-        "-AmazonWebServices.aws-toolkit-vscode",
-        "aws-scripting-guy.cform",
+        "-ms-python.autopep8",
+        "-dbaeumer.vscode-eslint",
         "ms-python.debugpy",
-        "charliermarsh.ruff",
         "ms-python.python",
         "ms-python.vscode-pylance",
+        "ms-python.vscode-python-envs",
+        "ms-azuretools.vscode-containers",
         "redhat.vscode-yaml",
         "streetsidesoftware.code-spell-checker",
         "wayou.vscode-todo-highlight",
-        "dbaeumer.vscode-eslint",
-        "Angular.ng-template",
         "anthropic.claude-code",
         "mutantdino.resourcemonitor",
-        "wholroyd.jinja",
-        "bierner.markdown-mermaid"
+        "wholroyd.jinja"
       ],
       "settings": {
         "resmon.show.cputemp": false,
@@ -124,7 +108,6 @@
         "terminal.integrated.enablePersistentSessions": true,
         "terminal.integrated.persistentSessionReviveProcess": "never",
         "terminal.integrated.scrollback": 100000,
-        "terminal.integrated.persistentSessionScrollback": 100000,
         "git.detectSubmodules": true,
         "git.detectSubmodulesLimit": 20,
         "git.repositoryScanMaxDepth": -1,
@@ -136,23 +119,11 @@
           ".mypy_cache",
           ".pytest_cache",
           ".ruff_cache",
-          "dist",
-          "build",
-          "target",
           ".next"
         ],
         "git.autoRepositoryDetection": "subFolders",
         "git.openRepositoryInParentFolders": "never",
-        "python.linting.enabled": true,
         "python.defaultInterpreterPath": "/usr/local/python/current/bin/python3",
-        "python.defaultFormatter": "charliermarsh.ruff",
-        "[python]": {
-          "editor.defaultFormatter": "charliermarsh.ruff",
-          "editor.codeActionsOnSave": {
-            "source.fixAll.ruff": "explicit",
-            "source.organizeImports.ruff": "explicit"
-          }
-        },
         "editor.formatOnSave": true,
         "files.autoSave": "afterDelay",
         "files.associations": {
@@ -161,33 +132,6 @@
           "Dockerfile*": "dockerfile",
           "*.sql": "sql"
         },
-        "docker.attachShellCommand.linuxContainer": "/bin/bash",
-        "[typescript]": {
-          "editor.codeActionsOnSave": {
-            "source.fixAll.eslint": "explicit"
-          }
-        },
-        "[javascript]": {
-          "editor.codeActionsOnSave": {
-            "source.fixAll.eslint": "explicit"
-          }
-        },
-        "eslint.validate": [
-          "javascript",
-          "typescript"
-        ],
-        "aws.profile": "default",
-        "aws.telemetry": false,
-        "aws.suppressPrompts": {
-          "regionAddAutomatically": true,
-          "credentialsCreateAutomatically": true,
-          "connectionWizard": true
-        },
-        "aws.codeWhisperer.shareCodeWhispererContentWithAWS": false,
-        "aws.experiments.jsonResourceModification": true,
-        "aws.toolkit.useConnectionWizard": false,
-        "claude-code.telemetry.enabled": false,
-        "claude-code.shareCodeContext": false,
         "chat.agent.enabled": true,
         "chat.agent.maxRequests": 50,
         "chat.tools.terminal.enableAutoApprove": true,
@@ -197,53 +141,37 @@
         },
         "chat.tools.terminal.blockDetectedFileWrites": "outsideWorkspace",
         "chat.tools.terminal.preventShellHistory": false,
-        "chat.tools.terminal.terminalProfile.linux": "zsh",
-        "chat.tools.terminal.autoReplyToPrompts": true,
+        "chat.tools.terminal.terminalProfile.linux": {
+          "path": "zsh"
+        },
         "chat.implicitContext.enabled": {
           "panel": "always"
         },
         "chat.instructionsFilesLocations": {
           ".github/instructions": true
         },
-        "chat.promptFilesLocations": {
-          ".github/prompts": true
-        },
-        "chat.useNestedClaudeMdFiles": true,
-        "chat.promptFilesRecommendations": [],
-        "chat.edits2.enabled": true,
         "chat.checkpoints.enabled": true,
         "chat.math.enabled": true,
-        "chat.mcp.discovery.enabled": false,
+        "chat.mcp.discovery.enabled": {
+          "claude-desktop": false,
+          "copilot": false,
+          "windsurf": false,
+          "cursor-global": false,
+          "cursor-workspace": false
+        },
         "chat.mcp.autostart": "newAndOutdated",
         "chat.mcp.gallery.enabled": true,
         "chat.mcp.assisted.nuget.enabled": false,
-        "chat.mcp.serverSampling": true,
-        "chat.customAgentInSubagent.enabled": true,
         "chat.detectParticipant.enabled": true,
-        "chat.tools.eligibleForAutoApproval": [
-          "Read",
-          "Glob",
-          "Grep",
-          "WebFetch"
-        ],
         "chat.tools.urls.autoApprove": {
           "https://**": true
         },
-        "inlineChat.enableV2": true,
         "inlineChat.notebookAgent": false,
-        "chat.sendElementsToChat.enabled": true,
-        "chat.sendElementsToChat.attachCss": true,
-        "chat.sendElementsToChat.attachImages": true,
         "chat.allowAnonymousAccess": false,
-        "chat.agent.thinkingStyle": "fixedScrolling",
         "chat.agent.codeBlockProgress": true,
-        "chat.agent.thinking.collapsedTools": "always",
         "chat.agent.thinking.generateTitles": true,
         "chat.implicitContext.suggestedContext": true,
-        "chat.renderRelatedFiles": true,
         "chat.editing.autoAcceptDelay": 0,
-        "chat.editing.confirmEditRequestRemoval": false,
-        "chat.editing.confirmEditRequestRetry": false,
         "chat.editor.wordWrap": "on",
         "chat.editRequests": "inline",
         "chat.checkpoints.showFileChanges": true,
@@ -252,22 +180,15 @@
         "chat.viewSessions.enabled": true,
         "chat.viewSessions.orientation": "sideBySide",
         "chat.exitAfterDelegation": true,
-        "chat.commandCenter.enabled": false,
-        "chat.viewTitle.enabled": true,
-        "chat.viewWelcome.enabled": false,
-        "chat.notifyWindowOnConfirmation": true,
-        "chat.notifyWindowOnResponseReceived": true,
+        "chat.notifyWindowOnConfirmation": "windowNotFocused",
+        "chat.notifyWindowOnResponseReceived": "windowNotFocused",
         "chat.tools.todos.showWidget": true,
         "chat.undoRequests.restoreInput": true,
-        "inlineChat.finishOnType": true,
-        "inlineChat.holdToSpeech": true,
         "github.copilot.enable": {
           "*": false
         },
-        "github.copilot.editor.enableAutoCompletions": false,
         "github.copilot.renameSuggestions.triggerAutomatically": false,
         "chat.extensionUnification.enabled": false,
-        "telemetry.telemetryLevel": "off",
         "remote.autoForwardPorts": false,
         "remote.autoForwardPortsSource": "process",
         "remote.restoreForwardedPorts": false,

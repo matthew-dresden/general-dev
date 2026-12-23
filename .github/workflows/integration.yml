@@ -13,7 +13,7 @@
 # broken -- never for want of secrets.
 #
 # The second job, profile-build, is the only per-PR test of a real build: it
-# builds a CI profile (tests/data/profiles) into a container on the runner's
+# builds the CI profiles (tests/data/profiles) into containers on the runner's
 # own docker, through make targets only. Its one secret is the job's
 # GITHUB_TOKEN, which reaches `make ci-git-credentials` on standard input from
 # one step's environment, so it is on no command line and in no script.
@@ -293,14 +293,29 @@ jobs:
             echo "WARNING: the surviving-fixture listing could not be read; the sshd fixture's end state is unknown and vanishes with this ephemeral runner" >&2
           fi
 
-  # A real build of the CI profile on the runner's own docker, through make
+  # A real build of each CI profile on the runner's own docker, through make
   # targets only: the workflow shell holds no logic, so what runs here is what a
   # developer runs. Each step is one command and says `shell: bash`, and
   # readiness is whatever the targets themselves wait on, never a pause here.
+  # The profiles are built one after another, each verified, checked and removed
+  # before the next:
+  #   ci-local    leaves the image to its defaults and builds this checkout's own
+  #               .devcontainer with every default bundle, the aws bundle's
+  #               Dockerfile step included;
+  #   ci-bundles  selects the four bundles that no default holds, gcp,
+  #               google-workspace, node and python, so every other Dockerfile
+  #               step and every other bundle is built, the verification finds
+  #               the default bundles absent and finds the commands of these in
+  #               a login shell;
+  #   ci-pinned   pins the first release that reads profiles, so the build reads
+  #               its .devcontainer from origin at that tag and clones origin at
+  #               it, and the four bundles of that release are the only ones its
+  #               layout accepts.
   #
   # The job has a timeout of its own, since the ssh job's is sized for a
-  # lifecycle probe and not for an image build. Its token reads the repository
-  # and nothing else.
+  # lifecycle probe and not for an image build. Three builds in one job have not
+  # been timed, so the number is the one a single build was given until a run
+  # shows what they take. Its token reads the repository and nothing else.
   profile-build:
     name: profile-build
     runs-on: ubuntu-latest
@@ -345,6 +360,13 @@ jobs:
       # build would find no git credential to hand the container. The token is
       # this step's environment variable, read by the target on standard input:
       # it is on no command line, in no script and in no log.
+      #
+      # This one sign-in serves all three builds. The target never replaces a
+      # credential file, so a second sign-in would fail, and it has nothing to
+      # add: every CI profile names the same one account, and the credential a
+      # pinned build clones origin with is this machine's for the host of origin,
+      # asked for by the origin's URL and by no profile, which is the credential
+      # this step wrote for github.com.
       - name: Sign git in for the profile's account
         shell: bash
         env:
@@ -371,3 +393,46 @@ jobs:
         if: always()
         shell: bash
         run: make clean PROFILE=ci-local CONFIRM=destroy FORCE=1
+
+      # A profile that selects the four bundles no default holds, built from
+      # this checkout like the first. The verification asks for the commands of
+      # every bundle, so it fails if a selected bundle is missing and if any
+      # other bundle is there.
+      - name: Build the container of the profile that selects four bundles
+        shell: bash
+        run: make build PROFILE=ci-bundles FORCE=1
+
+      - name: Verify the container of the bundle profile against it
+        shell: bash
+        run: make verify-container PROFILE=ci-bundles
+
+      - name: Check the workspace repositories of the bundle profile
+        shell: bash
+        run: make check PROFILE=ci-bundles
+
+      - name: Remove the container and its volumes of the bundle profile
+        if: always()
+        shell: bash
+        run: make clean PROFILE=ci-bundles CONFIRM=destroy FORCE=1
+
+      # A profile pinned to the first release that reads profiles, which holds no
+      # bundle files: the build resolves the tag on origin, reads the
+      # .devcontainer of that tag, and clones origin at the tag, with the
+      # credential the sign-in above wrote. It is built after the others so a
+      # failure of the pinned path leaves the builds of this checkout reported.
+      - name: Build the container of the profile pinned to a release
+        shell: bash
+        run: make build PROFILE=ci-pinned FORCE=1
+
+      - name: Verify the container of the pinned profile against it
+        shell: bash
+        run: make verify-container PROFILE=ci-pinned
+
+      - name: Check the workspace repositories of the pinned profile
+        shell: bash
+        run: make check PROFILE=ci-pinned
+
+      - name: Remove the container and its volumes of the pinned profile
+        if: always()
+        shell: bash
+        run: make clean PROFILE=ci-pinned CONFIRM=destroy FORCE=1

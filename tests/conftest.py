@@ -114,7 +114,7 @@ def _read_repo_file(relative_path: str, *, error_cls: type[Exception]) -> str:
     Shared by `tests/test_state_bucket_name.py` (reading
     `remote-instances/root.hcl` as `BucketNameError`) and
     `tests/test_tool_version_floors.py` (reading `remote-instances/root.hcl`
-    and `.devcontainer/devcontainer.json` as `FloorAssertionError`): both
+    and `.devcontainer/bundles/terraform.json` as `FloorAssertionError`): both
     need the identical "does not exist under this checkout" failure shape
     but a module-specific exception type, so `error_cls` is a required
     keyword argument rather than each caller re-declaring its own reader.

@@ -74,6 +74,9 @@ _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
 _HOSTCREDS_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/hostcreds.py"
 _CONTAINER_SH_RELATIVE_PATH = ".devcontainer/remote-docker/container.sh"
+_PROFILE_PUSH_RELATIVE_PATH = (
+    ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_push.py"
+)
 _PROFILE_SELECT_RELATIVE_PATH = (
     ".claude/plugins/devcontainer/scripts/devcontainer_config/profile_select.py"
 )
@@ -169,14 +172,17 @@ _FLAG_LOCATIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 # The build-output lines the runbook's step 11 tells the reader to expect,
-# each with the substring `container.sh` must carry.
-_BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str], ...] = (
+# each with the file that prints it and the substring that file must carry: the push's closing line
+# is the engine's (`profile_push.py`), since which of its two closing lines is true is a fact of
+# what the push found, and the script only runs it.
+_BUILD_OUTPUT_CLAIMS: tuple[tuple[str, str, str, str], ...] = (
     (
         "profile_pushed",
         "the profile is in the container",
+        _PROFILE_PUSH_RELATIVE_PATH,
         "the profile is in the container",
     ),
-    ("container_is_up", "container is up", "container is up"),
+    ("container_is_up", "container is up", _CONTAINER_SH_RELATIVE_PATH, "container is up"),
 )
 
 # The steps the runbook numbers, in order: the numbered headings must run from
@@ -243,10 +249,6 @@ def _cli_text() -> str:
 
 def _hostcreds_source_text() -> str:
     return _read_repo_text(_HOSTCREDS_RELATIVE_PATH)
-
-
-def _container_sh_text() -> str:
-    return _read_repo_text(_CONTAINER_SH_RELATIVE_PATH)
 
 
 def _section_text(heading: str) -> str:
@@ -434,19 +436,19 @@ def test_creds_init_output_claims_quoted_in_the_runbook_appear_in_cli_source(
     )
 
 
-# The secrets section's provider-key story: the committed config
-# interpolates BOTH provider keys, each optional per provider (needed only
-# while its toggle leaves that provider enabled), and the old one-key
-# prescriptive claim ("the one entry this repository's committed
-# configuration expects") is retired: it predates the openrouter provider
-# and would mislead a reader into shipping an incomplete profile.
+# The secrets section's provider-key story: the two Claude providers that
+# read a key each run `printenv` on it as their `apiKeyHelper`, each key is
+# optional per provider (needed only while `claude.provider` names that
+# provider), and the old one-key prescriptive claim ("the one entry this
+# repository's committed configuration expects") is retired: it predates the
+# openrouter provider and would mislead a reader into shipping an incomplete
+# profile.
 _SECRETS_PROVIDER_KEY_FACTS: tuple[tuple[str, str], ...] = (
     ("zai_key_named", "ZAI_API_KEY"),
     ("openrouter_key_named", "OPENROUTER_API_KEY"),
-    ("zai_interpolation_form", "{env:ZAI_API_KEY}"),
-    ("openrouter_interpolation_form", "{env:OPENROUTER_API_KEY}"),
-    ("zai_toggle_named", "ZAI_ENABLED"),
-    ("openrouter_toggle_named", "OPENROUTER_ENABLED"),
+    ("zai_key_helper", "printenv ZAI_API_KEY"),
+    ("openrouter_key_helper", "printenv OPENROUTER_API_KEY"),
+    ("provider_named", "claude.provider"),
     ("optional_per_provider_wording", "optional per provider"),
 )
 
@@ -459,15 +461,16 @@ _SECRETS_RETIRED_ONE_KEY_CLAIM = "The one entry this repository's committed conf
     ids=[fact_id for fact_id, _ in _SECRETS_PROVIDER_KEY_FACTS],
 )
 def test_secrets_section_states_both_provider_keys_as_optional(fact_id: str, needle: str) -> None:
-    """The secrets section names both provider keys, both interpolation forms,
-    both toggles and the optional-per-provider story.
+    """The secrets section names both provider keys, the helper each Claude
+    provider reads its key with, the setting that makes a key necessary and the
+    optional-per-provider story.
 
-    The shipped opencode config carries two `{env:...}` interpolations since
-    the openrouter provider landed, and each entry's need is conditional on
-    its provider's toggle. Pinning each fact separately (the
-    `_SECRETS_FACTS` discipline of `test_docs_environment_files.py`) means a
-    future edit that drops one name, one interpolation form, or the
-    optionality qualifier fails the one assertion that names it.
+    The `zai` and `openrouter` templates each run `printenv` on their key as
+    their `apiKeyHelper`, and each entry's need is conditional on
+    `claude.provider`. Pinning each fact separately (the `_SECRETS_FACTS`
+    discipline of `test_docs_environment_files.py`) means a future edit that
+    drops one name, one helper, or the optionality qualifier fails the one
+    assertion that names it.
     """
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert needle in section, (
@@ -479,16 +482,16 @@ def test_secrets_section_states_both_provider_keys_as_optional(fact_id: str, nee
 def test_secrets_section_does_not_claim_one_expected_entry() -> None:
     """The retired one-key prescriptive claim is absent from the runbook.
 
-    The claim predates the openrouter provider: the committed config now
-    interpolates two keys, each optional per provider, so a surviving
-    "one entry" statement would contradict the secrets section's own
-    parametrized facts above.
+    The claim predates the openrouter provider: two Claude providers now read
+    a key, each optional per provider, so a surviving "one entry" statement
+    would contradict the secrets section's own parametrized facts above.
     """
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert _SECRETS_RETIRED_ONE_KEY_CLAIM not in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section still carries "
-        f"the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the committed "
-        "config interpolates ZAI_API_KEY and OPENROUTER_API_KEY, both optional per provider."
+        f"the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the zai and "
+        "openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both optional per "
+        "provider."
     )
 
 
@@ -708,27 +711,26 @@ def test_expiry_notice_names_the_profile_so_the_command_it_prints_works() -> Non
 
 
 @pytest.mark.parametrize(
-    "claim_id,runbook_needle,container_sh_needle",
+    "claim_id,runbook_needle,source_path,source_needle",
     _BUILD_OUTPUT_CLAIMS,
-    ids=[claim_id for claim_id, _, _ in _BUILD_OUTPUT_CLAIMS],
+    ids=[claim_id for claim_id, _, _, _ in _BUILD_OUTPUT_CLAIMS],
 )
-def test_build_output_claims_quoted_in_the_runbook_appear_in_container_sh(
-    claim_id: str, runbook_needle: str, container_sh_needle: str
+def test_build_output_claims_quoted_in_the_runbook_appear_in_the_source_that_prints_them(
+    claim_id: str, runbook_needle: str, source_path: str, source_needle: str
 ) -> None:
     """Step 11's verify quotes (`the profile is in the container`, `container is up`) print.
 
-    The build's success output lives in `container.sh`, one refactor away
-    from disagreeing with the runbook's step 11 verify line; both sides are
-    read here so the drift fails whichever file moved.
+    The build's success output lives in `container.sh` and in the push's closing line, one
+    refactor away from disagreeing with the runbook's step 11 verify line; both sides are read
+    here so the drift fails whichever file moved.
     """
     section = _section_text_normalized(_BUILD_SECTION_HEADING)
     assert runbook_needle in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_BUILD_SECTION_HEADING!r} section no longer quotes "
         f"the build output {runbook_needle!r} (claim {claim_id!r})."
     )
-    source = _container_sh_text()
-    assert container_sh_needle in source, (
-        f"{_CONTAINER_SH_RELATIVE_PATH} no longer prints {container_sh_needle!r}, which "
+    assert source_needle in _read_repo_text(source_path), (
+        f"{source_path} no longer prints {source_needle!r}, which "
         f"the runbook's step 11 verify line tells the reader to expect (claim {claim_id!r})."
     )
 

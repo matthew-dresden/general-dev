@@ -7,12 +7,14 @@ turns a valid profile into the text of the files a push writes. Standard library
 `loader` and `cli` touch the file system:
 
 - `model`: the frozen `Profile` and the values its fields take;
+- `bundles`: the vocabulary of bundles, the optional sets of tools a profile adds to the core of a
+  container;
 - `fields`, `secret_entry`, `redaction`, `validate`: the format of each value, the rules for a
   secret entry, what an error may say about text that looks like a credential, and the validator
   that collects every problem;
 - `loader`: `load_profile`, which reads a file and names the profile for its folder;
 - `render_git`, `render_aws`, `render_agents`: pure functions from a profile to the text of the
-  git, AWS, Claude and opencode files;
+  git, AWS and Claude files;
 - `state`: `desired_state` and `diff`, which compare names and never a value;
 - `cli`: `python3 -m gd_kit.profile validate <path>` or `validate --path-env NAME`.
 
@@ -28,13 +30,12 @@ from gd_kit.profile.model import (
     Engine,
     GitAccount,
     GitHub,
-    Opencode,
     OrgRoute,
     Profile,
     RenderError,
     Secret,
 )
-from gd_kit.profile.render_agents import render_claude_settings, render_opencode_toggles
+from gd_kit.profile.render_agents import render_claude_settings
 from gd_kit.profile.render_aws import render_aws_config
 from gd_kit.profile.render_git import (
     IDENTITY_BEGIN_MARKER,
@@ -74,7 +75,6 @@ __all__ = [
     "GitAccount",
     "GitConfigError",
     "GitHub",
-    "Opencode",
     "OrgRoute",
     "Profile",
     "ProfileError",
@@ -91,5 +91,4 @@ __all__ = [
     "render_claude_settings",
     "render_credential_config",
     "render_identity",
-    "render_opencode_toggles",
 ]

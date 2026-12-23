@@ -26,9 +26,10 @@ A container belongs to a profile. `PROFILE=<name>` names the profile whose
 container this skill acts on, and the skill passes it on every target it runs;
 the container, its volumes and its engine all follow from the profile, so this
 skill takes no container name and no engine of its own. A build clones
-general-dev into the profile's own volume and then pushes what the profile
-declares; `docs/devcontainer.md` describes the build, and this skill does not
-restate it.
+general-dev into the profile's own volume (this checkout on the local engine,
+origin at the ref when the profile sets `tool_ref`) and then pushes what the
+profile declares; `docs/devcontainer.md` describes the build, and this skill
+does not restate it.
 
 Diagnosis happens in two stages, in this order, because the order is what keeps
 a failure's message pointed at its real cause: building against an engine that
@@ -125,11 +126,15 @@ absent container is read as a normal, actionable state rather than as a failure:
 
 Whenever a container already exists (stage 2 step 2 resolved one), this skill
 also reports whether the image behind it is stale, that is whether the
-Dockerfile or feature list `.devcontainer/devcontainer.json` names has changed
-since that image was built. No primitive in this repository computes that
-comparison today; this skill reports it as `NOT RUN`, naming that no `rdc_*`
-function of this name exists yet, the same convention `gd-instance-list` and
-`gd-env-doctor` already use for a probe that has no owner. A stale image is never
+Dockerfile, the core features of `.devcontainer/devcontainer.json` or a bundle
+file under `.devcontainer/bundles` has changed since that image was built. No
+primitive in this repository computes that comparison today; this skill reports
+it as `NOT RUN`, naming that no `rdc_*` function of this name exists yet, the
+same convention `gd-instance-list` and `gd-env-doctor` already use for a probe
+that has no owner. A change to the profile's own `bundles` or `tool_ref` is not
+part of that comparison: the container records both, and
+`make profile-diff PROFILE=<name>` prints a difference as needing a rebuild,
+which this skill passes on and never acts on. A stale image is never
 acted on by this skill: rebuilding replaces the container and its volumes, which
 is the destructive path `## Invocation map` never takes, and which the
 confirmation of the `gd-container-lifecycle` skill that Section 4.2's roster
@@ -156,8 +161,14 @@ combination of container present or absent and running or stopped:
   - Reason: Nothing to reuse or resume; this is the one state in which
     `rdc_build`'s own already-exists guard cannot fire. The build clones
     general-dev into the profile's own volume, so on the local engine the commits
-    of this checkout travel into the container, and the target ends by pushing
-    what the profile declares.
+    of this checkout travel into the container, unless the profile sets
+    `tool_ref`, which clones origin at that ref on every engine. That build
+    asks more of this machine, the local engine included, and resolves the ref
+    once before it makes anything (`docs/devcontainer.md`, A pinned `tool_ref`).
+    A refusal there is the target's own: this skill states its text and the
+    command it names, waits, and never sets `DEV=1`. A profile built with
+    `DEV=1` needs `DEV=1` on every later `up` and `reopen`, so the operator adds
+    it to those too. The target ends by pushing what the profile declares.
 - A container exists and is not running
   - Target: `make start PROFILE=<name>`
   - Reason: Resumes the same container against the same image with no re-clone
@@ -165,8 +176,14 @@ combination of container present or absent and running or stopped:
     "Start or stop the container. The checkout survives either way."
 - A container exists, is running, and answers the stage 2 probe
   - Target: `make reopen PROFILE=<name>`
-  - Reason: The container is already usable; only the editor needs to attach to
-    it, which `reopen` does by the container's name and engine on every engine.
+  - Reason: Nothing is left to build or start; the editor attaches to the
+    container, which `reopen` does by the container's name and engine on every
+    engine. For a profile that sets `tool_ref` it first resolves the ref against
+    origin, so it asks of this machine what a pinned build asks
+    (`docs/devcontainer.md`, A pinned `tool_ref`): git, python3, `timeout` and
+    an origin that answers. It refuses a password in the URL of origin, and
+    every refusal comes before a window opens and names
+    `make reopen PROFILE=<name>`.
 - A container exists, is running, but does not answer the stage 2 probe
   - Target: `make restart PROFILE=<name>`
   - Reason: The docker-reported state and the container's own responsiveness
@@ -236,9 +253,13 @@ the two disagree, and it never reruns the target on its own to try again.
   matches nothing (`## Diagnosis`, stage 2 step 2): its own failure already states
   every candidate and the exact `PROFILE=<name>` invocation to retry with,
   printed unchanged, and this skill waits for the operator to supply it and
-  re-invoke rather than guessing. Third, a build or a profile folder the selection
-  refuses (uncommitted `.devcontainer`, or a profile with changes that are not
-  pushed) is stated with its remedy and waited on; this skill never sets `FORCE`.
+  re-invoke rather than guessing. Third, a build, an `up` or a reopen, or a
+  profile folder, that the selection refuses (uncommitted `.devcontainer`, a
+  profile with changes that are not pushed, an origin whose URL holds a
+  password, or, for a profile that sets `tool_ref`, a ref origin does not have,
+  an origin that is not https, a missing credential or a missing `timeout`) is
+  stated with its remedy and waited on, and the remedy names the command that
+  ran, which the operator runs again; this skill never sets `FORCE` or `DEV=1`.
 - A gate is reached (Section 4.4): This skill reaches no Section 4.4 gate: it
   creates no AWS resource, runs no `terragrunt apply` or `terragrunt destroy`,
   and performs no phase 4 cutover. `GATE-APPLY`, `GATE-CUTOVER` and

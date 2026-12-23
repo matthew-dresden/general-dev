@@ -66,7 +66,6 @@ def beta_document() -> dict[str, object]:
     return changed(
         fixture_document(),
         (("secrets",), {"BETA_ONLY": {"source": "keychain", "service": BETA_SERVICE}}),
-        (("opencode", "providers"), []),
         (("aws", "export"), []),
     )
 
@@ -255,7 +254,6 @@ def test_a_profile_whose_secrets_cannot_be_read_as_credentials_fails_the_scan_na
         demo=changed(
             fixture_document(),
             (("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),
-            (("opencode", "providers"), []),
         ),
     )
     stage_text(root, "README.md", "nothing sensitive here\n")

@@ -12,6 +12,14 @@ each file by its mode and, when it has rendered text, by that text; the git stor
 each account with no VS Code attached; `gh` signed in as each account with the default active; and
 the identity include being the last thing in `~/.gitconfig`.
 
+`bundle_checks` is the probe of what the container holds, apart from what it records: one check for
+each bundle, which looks for the bundle's commands in the container user's login shell and expects
+them present when the profile selects the bundle and absent when it does not, except the commands
+that an image built before bundles holds whatever is selected, when the container records that
+layout. It is not part of `declared_checks`, which a push runs over what it wrote: a push cannot
+install a tool, so a container that lacks one is pushed to like any other, and the verification is
+what says so.
+
 Nothing here writes to the container.
 """
 
@@ -21,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
+from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES, LEGACY_LAYOUT_COMMANDS
 from gd_kit.profile.model import Profile
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH
 from gd_kit.profile.render_aws import AWS_CONFIG_PATH, render_aws_config
@@ -37,7 +46,7 @@ from gd_kit.profile.render_git import (
     render_identity,
     routed_accounts,
 )
-from gd_kit.profile.state import GH_HOSTS_PATH
+from gd_kit.profile.state import GH_HOSTS_PATH, State
 
 from devcontainer_config import hostcreds
 from devcontainer_config.profile_state import (
@@ -89,6 +98,24 @@ fi
 if [ "$4" = "text" ]; then cmp -s - "$target" || exit 15; fi
 """
 )
+# What `BundleCheck`'s script exits with when the container user has no login shell to run the
+# probe in: its own number, so no other failure can read as it.
+_NO_LOGIN_SHELL = 21
+
+# The container user's login shell is the shell of the user's passwd entry. A login shell is what
+# the node feature's PATH is set up for, so the global npm tools are on it and are not on the PATH
+# of a plain exec, which is why the probe does not run `command -v` in the exec's own shell. The
+# arguments are the commands. Each one found is printed as `found <command>`, and only such a line
+# is read, so a message of the day or a notice that a profile script prints is never taken for
+# a command. `command -v` is in every POSIX shell, so the same script works under bash and zsh.
+_BUNDLE_PROBE_SCRIPT = r"""
+shell="$(getent passwd "$(id -un)" | cut -d: -f7)"
+[ -n "$shell" ] || exit @NO_LOGIN_SHELL@
+exec "$shell" -lc 'for name in "$@"; do
+  if command -v "$name" >/dev/null 2>&1; then printf "found %s\n" "$name"; fi
+done' probe "$@"
+""".replace("@NO_LOGIN_SHELL@", str(_NO_LOGIN_SHELL))
+_FOUND = "found "
 _GH_SCRIPT = f'awk "$2" "$HOME/{GH_HOSTS_PATH}" | grep -Fqx -- "$1"'
 # One `git credential fill` inside the container, with the extension's socket variable removed
 # and prompting off, which is how a process with no VS Code attached sees git. Only its exit
@@ -100,10 +127,15 @@ _GIT_STORE_SCRIPT = (
 
 @dataclass(frozen=True)
 class Finding:
-    """One thing that is wrong: the item and a sentence that names it, never a value."""
+    """One thing that is wrong: the item and a sentence that names it, never a value.
+
+    `rebuild` is True for an item that a push cannot fix and only a rebuild does: the person is
+    told which command to run from it.
+    """
 
     item: str
     problem: str
+    rebuild: bool = False
 
 
 class Check(Protocol):
@@ -310,6 +342,65 @@ class GitconfigCheck:
         if IDENTITY_BEGIN_MARKER not in current:
             return "is missing from ~/.gitconfig"
         return "is not the last thing in ~/.gitconfig"
+
+
+@dataclass(frozen=True)
+class BundleCheck:
+    """The commands of one bundle are in the container exactly when the profile selects it.
+
+    The item says which: `bundle <name>` for a selected bundle, whose commands are expected, and
+    `no bundle <name>` for one that is not, whose commands are expected to be absent. A problem
+    names each command that is not as expected.
+    """
+
+    name: str
+    commands: tuple[str, ...]
+    selected: bool
+
+    @property
+    def item(self) -> str:
+        return f"bundle {self.name}" if self.selected else f"no bundle {self.name}"
+
+    def run(self, container: ContainerRunner) -> str | None:
+        done = container(["sh", "-c", _BUNDLE_PROBE_SCRIPT, "check", *self.commands])
+        if done.returncode == _NO_LOGIN_SHELL:
+            return "could not be checked: the container user has no login shell"
+        if done.returncode != 0:
+            return f"could not be checked (the check exited {done.returncode})"
+        found = {
+            line.removeprefix(_FOUND)
+            for line in done.stdout.splitlines()
+            if line.startswith(_FOUND)
+        }
+        wrong = tuple(command for command in self.commands if (command in found) != self.selected)
+        if not wrong:
+            return None
+        quoted = ", ".join(f"'{command}'" for command in wrong)
+        verb = "is" if len(wrong) == 1 else "are"
+        if self.selected:
+            return f"{quoted} {verb} not in the container and the profile selects the bundle"
+        return f"{quoted} {verb} in the container and the profile does not select the bundle"
+
+
+def bundle_checks(profile: Profile, observed: State) -> tuple[Check, ...]:
+    """The probe of every bundle, in the canonical order: the selected ones for their commands to
+    be there and the rest for theirs to be absent.
+
+    A container whose environment records the layout from before bundles (`observed.legacy_layout`)
+    holds some commands of bundles the profile leaves out whatever is selected
+    (`LEGACY_LAYOUT_COMMANDS`), so those are not expected absent: a bundle has no check when none
+    of its commands is left to ask for, and no line says it passed. A selected bundle is always
+    expected whole, so what that layout lacks of one (`ruff` of `python`) is still a finding.
+    """
+    regardless = LEGACY_LAYOUT_COMMANDS if observed.legacy_layout else {}
+    checks: list[Check] = []
+    for name in BUNDLES:
+        selected = name in profile.bundles
+        left_out = () if selected else regardless.get(name, ())
+        commands = tuple(command for command in BUNDLE_COMMANDS[name] if command not in left_out)
+        if commands:
+            checks.append(BundleCheck(name, commands, selected))
+    return tuple(checks)
 
 
 def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:

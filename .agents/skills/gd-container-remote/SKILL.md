@@ -80,7 +80,13 @@ engine the profile names, and refused otherwise.
     `make reopen PROFILE=<name>`
   - Notes: The same state diagnosis `gd-container-local` performs, on the
     remote context the profile names. A build seeds the profile's volume from
-    origin and ends by pushing what the profile declares.
+    origin and ends by pushing what the profile declares. A profile that sets
+    `tool_ref` is built from that ref of origin on every engine, not from this
+    checkout, and `DEV=1` lets the ref be a branch, a commit or a tag that is not
+    a release instead of a release tag. A profile built with `DEV=1` needs
+    `DEV=1` on every later `up` and `reopen`. What such a build, and a reopen of
+    the profile, ask of this machine is in `docs/devcontainer.md`, A pinned
+    `tool_ref`.
 
 ## Checks
 
@@ -104,6 +110,31 @@ engine the profile names, and refused otherwise.
   - Remedy: State the push the refusal names (`git push -u origin <branch>`),
     wait for the operator, then re-run `make build PROFILE=<name>`; never set
     `FORCE=1` on the operator's behalf, because it builds without those commits.
+- the URL of origin holds no password
+  - Prevents: a password in the URL of origin reaching a volume, a clone or a
+    process
+  - Failure message: `The URL of origin holds a password, so nothing is made`
+  - Remedy: State the refusal's own text and the `git remote set-url origin` it
+    names, wait for the operator, then re-run the command that ran, which the
+    refusal names; the rule is in `docs/devcontainer.md`, A pinned `tool_ref`.
+- the profile's tool_ref resolves on origin, for a profile that sets one
+  - Prevents: a build from a ref that origin does not have, or from one that
+    moves
+  - Failure message: `tool_ref '<ref>' is not on origin`,
+    `tool_ref '<ref>' is a branch on origin, and a branch moves`,
+    `tool_ref '<ref>' is a tag on origin, but not a release tag`,
+    `A pinned tool_ref needs an https origin, and this checkout's origin is
+    <kind>`, `TOOL_RESOLVE_TIMEOUT is '<value>', which is not a whole number of
+    seconds of 1 or more`, `Resolving tool_ref '<ref>' ended with status <N>`,
+    `the tool cache folder <path> is owned by another user`, or `Neither timeout
+    nor gtimeout is installed`
+  - Remedy: State the refusal's own text and the command it names, wait for the
+    operator, then re-run the command that ran; never set `DEV=1` on the
+    operator's behalf, because it lets a branch or a commit be built, and for a
+    missing timer name the install it prints, `brew install coreutils` on macOS.
+    An origin that is not an https URL, an http one included, is pointed at the
+    https URL of the repository with the `git remote set-url` the refusal
+    prints, and a timeout is digits with no unit.
 - no unpushed work would be stranded by a rebuild
   - Prevents: a rebuild re-cloning from origin and discarding container-only
     commits

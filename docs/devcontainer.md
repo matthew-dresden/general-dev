@@ -24,9 +24,10 @@ a container on this machine's engine or on a remote instance's.
   volumes of its own and each attached to by a VS Code window of its own.
   `make status` and `make list-containers` list every profile's container, and
   `make profile-list` adds the profiles that have none.
-- The workspace volume holds a clone of this checkout and is the only copy of
-  whatever in it is not pushed, so the targets that destroy it run [the
-  guard](#guarding-unpushed-work) first, on every engine.
+- The workspace volume holds a clone of this checkout, or of origin at the ref
+  of a profile that pins a `tool_ref` ([A pinned `tool_ref`](#a-pinned-tool_ref)),
+  and is the only copy of whatever in it is not pushed, so the targets that
+  destroy it run [the guard](#guarding-unpushed-work) first, on every engine.
 - The Claude state volume holds Claude Code's login and history and outlives
   the container: a rebuild keeps it and `make clean PROFILE=<name>` removes it
   ([Claude Code](#claude-code)). The label `devcontainer.persist=claude` marks
@@ -48,7 +49,8 @@ a container on this machine's engine or on a remote instance's.
   `/workspaces/general-dev`, the same path in every container.
   - The Dockerfile declares a `# syntax=docker/dockerfile:1` directive (required
     for the heredoc `RUN` form used below) and is
-    `FROM mcr.microsoft.com/devcontainers/base:noble` plus two layers.
+    `FROM mcr.microsoft.com/devcontainers/base:ubuntu` plus three layers, the
+    latest Ubuntu LTS ([Versions](#versions)).
   - The first layer creates `~/.vscode-server` and the directories the server
     volumes mount over, owned by `vscode`.
   - Why ownership matters: Docker creates a missing mount point as a named
@@ -65,13 +67,84 @@ a container on this machine's engine or on a remote instance's.
     postCreate included, before it seeds the server.
   - The second layer installs the AWS session-manager-plugin (see the dedicated
     bullet below).
-- Features: aws-cli, azure-cli, Python 3.14, Node 25, kubectl + helm (minikube
-  disabled via `"minikube": "none"`), common-utils, docker-in-docker, uv,
-  `ghcr.io/devcontainers/features/terraform:1` (Terraform, Terragrunt and
-  tflint, each pinned `latest`); `jq` joins the existing apt-packages list.
+  - The third layer installs the Google Cloud SDK, `gcloud`, from Google's own
+    apt repository, after checking the pinned fingerprint of its signing key; a
+    mismatch fails the build.
+  - The second and third layers install the tools of the `aws` and the `gcp`
+    bundle, which no feature installs, so each runs only for its bundle. The
+    Dockerfile declares `ARG GD_BUNDLES=""`, the empty default meaning a
+    `devcontainer up` with no override installs neither the Session Manager
+    plugin nor `gcloud`, and the override passes the bundles of the profile as
+    `build.args.GD_BUNDLES`, comma separated. Each layer begins, right after
+    `set -euo pipefail`, with a one-line gate that exits successfully unless
+    that list names its bundle as a whole word, so `aws` does not select a
+    layer for `awsx`. The signature and fingerprint checks that follow the gate
+    are unchanged.
+  - `devcontainer_config.dockerfile_steps` reads the Dockerfile on every build
+    of a config folder that has bundles. It refuses a layer that uses the
+    argument in any other way, a layer that names a word that is not a bundle,
+    an argument that is not declared once with that default before the first
+    layer it gates, and a Dockerfile with no layer for a bundle of the profile
+    that claims one. The refusal names the Dockerfile and comes before anything
+    is made, because a layer that always runs, or never does, says nothing.
+- Features: the file holds the core, the features every container has: Python,
+  Node LTS with pnpm and yarn, common-utils, github-cli, docker-in-docker,
+  claude-code, uv and apt-packages (`jq` is in its list), each at its latest
+  release ([Versions](#versions)). The core's Python feature installs no tool
+  of its own: its `installTools` is `"false"` and it has no `toolsToInstall`.
+  The bundles are the optional groups of tools a profile adds on top of the
+  core. A bundle owns its tools and the VS Code extensions and settings that
+  exist only because of them, and each is a file of its own,
+  `.devcontainer/bundles/<name>.json`, that holds up to three keys and no other:
+  - `features` are the features that install its tools, as
+    `{"<feature id>": {<options>}}`, so a feature id is written in one file
+    only.
+  - `pipx` lists the pipx tools it adds, by package name and never by version.
+    The core's Python feature installs them: the override sets its
+    `toolsToInstall` to the sorted union of the lists of the bundles the
+    profile selects, and its `installTools` to `"true"`, or leaves it `"false"`
+    when no selected bundle adds a tool.
+  - `customizations.vscode` holds the `extensions` the bundle owns and the
+    `settings` that exist only because of its tools. An extension entry that
+    starts with `-` excludes that extension.
+  - A bundle whose only tool a Dockerfile step installs has nothing to say in
+    its file, which is then `{}`.
+  - `aws` is aws-cli, the Session Manager plugin (a Dockerfile step) and
+    `aws-sso-util` (a pipx tool). `azure` is azure-cli. `gcp` is the Google
+    Cloud CLI (a Dockerfile step). `google-workspace` is the `gws` CLI,
+    installed from its GitHub release by the `gh-release` feature. `k8s` is
+    kubectl + helm (minikube disabled via `"minikube": "none"`). `node` is
+    TypeScript and ESLint, each feature and each npm package at `latest`
+    ([Versions](#versions)). `python` is ruff, mypy, pytest, bandit, pipenv and
+    virtualenv, all pipx tools. `terraform` is
+    `ghcr.io/devcontainers/features/terraform:latest` (Terraform, Terragrunt
+    and tflint, each `latest`).
+  - The [`bundles` key](profiles.md#bundles) is how a profile chooses, and says
+    what a profile that leaves it out gets.
+  - The Dev Containers CLI reads the override config in place of this file and
+    does not merge the two, so the override sets `features` to the core and the
+    bundles of the profile, and a bundle left out is not installed. It also
+    merges what the bundles own into `customizations.vscode`: the extensions
+    are the core's list and then each bundle's, in the canonical order of the
+    bundles and each once; a `-` entry is dropped when the core or a selected
+    bundle lists that extension, so a bundle can claim an extension the core
+    excludes; and the settings are merged by their top-level key, where a key
+    that two sources set to different values is refused naming both sources and
+    the key, and an object value is compared whole, as [ADR
+    0004](adr/0004-bundles-and-tool-ref.md) says.
+    A config folder with no `bundles` folder, which is that of a release before
+    bundles, holds every feature in `devcontainer.json`, and the override
+    carries its features and customizations unchanged. [The two rules a
+    build adds](profiles.md#cross-field-rules), one for such a config and one
+    for an EC2 engine, are in the profile reference.
+  - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
+    plugin, are in a container only when its profile selects the bundle that
+    owns them, `gcp` or `aws` ([`bundles`](profiles.md#bundles) says what a
+    profile gets when it lists none). A config built from a release before
+    bundles runs both layers, as that release always did.
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
-  layer rather than by a devcontainer Feature: no registry Feature for it
-  exists.
+  layer, for the `aws` bundle, rather than by a devcontainer Feature: no
+  registry Feature for it exists.
   - The spec originally named
     `ghcr.io/devcontainers-extra/features/aws-ssm-session-manager-plugin:1` as
     the mechanism, but that Feature has never existed in any registry, and the
@@ -99,30 +172,39 @@ a container on this machine's engine or on a remote instance's.
     ruling signed at commit `9a38c703adda210e27c2c34607cb1a09a4d63378`).
   - The azure CLI, the azure engine's own cloud CLI, needs no such custom step:
     a registry feature for it exists,
-    `ghcr.io/devcontainers/features/azure-cli:1`, and the features list above
-    carries it.
-- The IaC engine is Terraform, licensed BUSL-1.1; the installed Terraform and
-  Terragrunt versions satisfy the floors `>= 1.10` and `>= 1.1.3` respectively.
+    `ghcr.io/devcontainers/features/azure-cli:latest`, and the `azure` bundle
+    above carries it.
+- The IaC engine is Terraform, licensed BUSL-1.1. Where the `terraform` bundle
+  is selected, the installed Terraform and Terragrunt versions satisfy the
+  floors `>= 1.10` and `>= 1.1.3` respectively.
 - Features contribute VS Code extensions of their own, merged with the
   `customizations.vscode.extensions` list: the container image's
   `devcontainer.metadata` label records which feature added which.
   - The aws-cli feature contributes `AmazonWebServices.aws-toolkit-vscode`,
     which nothing here uses: nobody signs into it, so its explorer sat on a Sign
-    in button, and it shows a telemetry notice on first activation regardless of
-    the `aws.telemetry` setting, on every rebuild anew because the
-    acknowledgment lives in `data/`, which is deliberately not persisted.
-  - The `-`-prefixed entry in the extensions list is the spec's opt-out and
-    keeps the feature (the CLI is used) while dropping its extension.
-  - `aws.telemetry: false` stays in the settings so a manual install of the
-    toolkit still collects nothing.
+    in button, and it shows a telemetry notice on first activation, on every
+    rebuild anew because the acknowledgment lives in `data/`, which is
+    deliberately not persisted.
+  - The `-`-prefixed entry in the extensions of the `aws` bundle is the spec's
+    opt-out and keeps the feature (the CLI is used) while dropping its
+    extension. The entry is the bundle's because the feature is, and the
+    toolkit's `aws.*` settings are gone with the extension.
+  - The `node` feature adds the ESLint extension, which only the `node` bundle
+    uses, so the core excludes it with a `-` entry and the `node` bundle lists
+    it, which a container that selects the bundle reads as a claim. The core
+    excludes `ms-python.autopep8` in the same way, since Ruff formats and the
+    `python` bundle brings it. [The profile
+    reference](profiles.md#bundles) says what a profile without that bundle
+    has.
 - `devcontainer-lock.json` is not tracked.
   - The CLI writes it when it resolves a feature it has no entry for, so a
     tracked copy left `.devcontainer` dirty after the first build with a new
     feature, and the build guard then refused the next build: it clones from
     origin, where a locally written lock would not be.
   - The file is an output, not an input; builds resolve features from the tags
-    in `devcontainer.json` without it.
-  - Feature versions are pinned there instead.
+    in `devcontainer.json` and the bundle files without it.
+  - Nothing pins a feature in that file or in this one: every feature is at
+    its `latest` tag ([Versions](#versions)).
 - uv is a feature because `make lint` runs every linter through `uvx` or
   `uv run`, so without it the target fails at the tool rather than on findings,
   and nothing else installed it: not a feature, not `project-setup.sh`.
@@ -138,12 +220,8 @@ a container on this machine's engine or on a remote instance's.
     that: it takes no value from the folder of the checkout or from the host,
     so it is the same on every machine, and the project's name in it is the one
     `devcontainer_config.repo.PROJECT_NAME` defines.
-  - It sets no `ZAI_ENABLED` or `OPENROUTER_ENABLED` either. The profile sets
-    them, so a container built without one stops provisioning and names
-    `make build PROFILE=<name>`.
   - The label is what the Makefile targets match on. A container VS Code makes
-    from this file alone has no profile, so it stops provisioning (above) and no
-    target selects it by profile.
+    from this file alone has no profile, so no target selects it by profile.
   - `make build PROFILE=<name>` renames the container `general-dev-<name>` in
     the override it lays over the file, and stamps `devcontainer.profile` and
     `devcontainer.profile.ref` beside the project label.
@@ -364,11 +442,378 @@ a container on this machine's engine or on a remote instance's.
   - No gitlink is written, so every `git submodule` command stays a no-op, and
     the files are generated rather than committed so a rebuild recreates them.
   - `DEVCONTAINER_REPOS_DIR` and `DEVCONTAINER_REPO_SCAN_IGNORE` control the
-    directory and the folders the walk prunes.
+    directory and the folders the walk prunes. The default of the second is the
+    list `git.repositoryScanIgnoredFolders` holds, so the walk and the scan skip
+    the same folders, and a test fails when the two lists differ.
   - That walk is a snapshot of what exists when the container is built: `repos/`
     is declared as a whole directory, so anything cloned there later is still
     picked up immediately, while a repository cloned later *inside another
     clone* waits for the next window open.
+
+## Versions
+
+Every tool the container installs is the latest at build time, except that the
+base image and Node are the latest LTS, which is not always the newest release.
+Nothing in this repository pins a version, so what a build resolves is whatever
+is current when it runs and is not recorded here. A `tool_ref`
+pins the definition of the container, the files of one release, and
+not the image, since a feature at `latest` still resolves when the image is
+built ([A pinned `tool_ref`](#a-pinned-tool_ref)).
+
+- The base is the latest Ubuntu LTS,
+  `mcr.microsoft.com/devcontainers/base:ubuntu`, which is published for arm64
+  and x86_64. The tag `ubuntu` moves to each new LTS, where a codename or a
+  number stays on one release. The remote scripts seed a workspace volume from
+  the same image (`CLONE_IMAGE`), and `tests/test_latest_versions.py` fails
+  if the two names differ.
+- Every feature id, in the core and in each bundle, ends in the `latest` tag.
+  Every option that picks a release says `latest`, and Node says `lts`, the
+  latest LTS release. `none` marks an option that adds nothing: for
+  `npmVersion` it leaves npm as Node ships it, and for `minikube` it skips
+  minikube. The same test fails on any other tag and on an option that names a
+  number. A feature is given a `version` only where its manifest declares one:
+  `common-utils` declares none, so the core gives it none.
+- The Python feature installs the `latest` release and installs no tool of its
+  own: the `python` bundle adds the tools.
+- pnpm is `latest`. The Node feature has no option that names a release of
+  yarn: `installYarnUsingApt` is `false`, so the feature sets yarn up itself,
+  with Corepack where the Node release ships it and as Yarn Classic from npm
+  where it does not, which is every Node release from 25 on. The Node LTS of a
+  build is one of them, so yarn is Yarn Classic, at the release npm resolves for
+  it.
+- The Dockerfile steps that install the Session Manager plugin and `gcloud`
+  fetch what their vendors publish at that moment, and pin only the key that
+  signs it.
+- The tools that a feature installs, `gws`, `eslint` and `typescript` among
+  them, are not checked against a signature by this repository's code, unlike
+  the two Dockerfile steps above, which check one against the key they pin.
+- The engine VM that hosts Docker on a remote engine runs its own Ubuntu
+  release, which its requirements page names ([EC2](ec2-requirements.md),
+  [azure](azure-requirements.md), [gcp](gcp-requirements.md)), and that release
+  is independent of the container base image, so a container of a newer Ubuntu
+  runs on an older host.
+
+### npm is the one that ships with Node
+
+The Node feature's `npmVersion` is `none`, so the container uses the npm that
+ships with Node LTS and not the latest npm. Apart from the base image and Node,
+which are the latest LTS, it is the one tool that is not the latest. In a
+throwaway `node:lts` container, the latest npm (12.2.3 was what `latest`
+resolved to) left Claude Code with a "native binary not installed" error after
+`npm i -g`, and the npm that Node LTS ships (11.21.3) did not.
+`tests/test_latest_versions.py` pins the value, and it is to be revisited when
+the latest npm installs Claude Code.
+
+### The golden of the core's features
+
+`tests/data/core-features.json` is the committed copy of the `features` block of
+the core file, ids and options, so a change to what every container installs
+shows in a diff of it, and a test fails when the two differ. Rewrite the golden
+after reviewing a change with:
+
+```sh
+jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
+```
+
+Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, stays as
+it is: it documents the legacy ids and is not a pin of this content.
+
+## What owns each tool, extension and setting
+
+Every tool, every extension and every group of settings of a container has one
+owner, the core or a bundle, and a reason to be there. The table lists them all,
+and `tests/test_bundle_ownership.py` reads it against the files: an entry that
+a file holds and the table lacks fails, and so does an entry that no file backs.
+
+- A tool is what a feature, a pipx entry or a Dockerfile step installs. What
+  each feature installs, and the extensions it adds that a source excludes, is
+  in `tests/data/feature-contents.json`, so a feature nothing describes fails. The
+  tools of a bundle are the commands its probe looks for
+  ([`BUNDLE_COMMANDS`](gd-kit.md)), so a tool added to a bundle with no probe
+  fails too. What postCreate installs into a running container is not in the
+  image and is not listed.
+- A group of settings is a namespace that VS Code owns or one that an extension
+  owns, as `tests/data/settings-namespaces.json` says. A setting of an
+  extension is kept only by a source that lists or excludes that extension, in
+  itself or in the core, so a setting cannot outlive its extension.
+- Two sources that disagree fail: an extension that two of them list, a setting
+  that two of them give different values, and an extension that a bundle
+  excludes and another source lists. The core excluding an extension that a
+  bundle lists is the claim the bundle makes, so it passes.
+- An exclusion has to exclude something: a feature of its own source adds the
+  extension, or another source lists it.
+
+| Kind | Item | Owner | Reason |
+| --- | --- | --- | --- |
+| tool | `python` | core | language runtime |
+| tool | `node` | core | language runtime |
+| tool | `pnpm` | core | Node package manager |
+| tool | `yarn` | core | Node package manager |
+| tool | `zsh` | core | login shell |
+| tool | `oh-my-zsh` | core | shell setup |
+| tool | `gh` | core | GitHub CLI |
+| tool | `docker` | core | docker in docker |
+| tool | `claude` | core | Claude Code CLI |
+| tool | `uv` | core | runs the linters |
+| tool | `tmux` | core | persistent terminals |
+| tool | `vim` | core | editor in the shell |
+| tool | `bc` | core | calculator |
+| tool | `nmap` | core | network checks |
+| tool | `sipcalc` | core | subnet arithmetic |
+| tool | `netcat-openbsd` | core | port checks |
+| tool | `jq` | core | JSON in the shell |
+| tool | `aws` | aws | AWS CLI |
+| tool | `aws-sso-util` | aws | SSO login helper |
+| tool | `session-manager-plugin` | aws | SSM tunnel |
+| tool | `az` | azure | Azure CLI |
+| tool | `gcloud` | gcp | Google Cloud CLI |
+| tool | `gws` | google-workspace | Workspace CLI |
+| tool | `kubectl` | k8s | Kubernetes CLI |
+| tool | `helm` | k8s | Kubernetes charts |
+| tool | `eslint` | node | JavaScript linter |
+| tool | `tsc` | node | TypeScript compiler |
+| tool | `ruff` | python | linter and formatter |
+| tool | `mypy` | python | type checker |
+| tool | `pytest` | python | test runner |
+| tool | `bandit` | python | security scan |
+| tool | `pipenv` | python | Python environments |
+| tool | `virtualenv` | python | Python environments |
+| tool | `terraform` | terraform | infrastructure as code |
+| tool | `terragrunt` | terraform | Terraform wrapper |
+| tool | `tflint` | terraform | Terraform linter |
+| extension | `-ms-python.autopep8` | core | Ruff formats (`python` bundle) |
+| extension | `-dbaeumer.vscode-eslint` | core | only node uses it |
+| extension | `ms-python.debugpy` | core | Python debugger |
+| extension | `ms-python.python` | core | Python support |
+| extension | `ms-python.vscode-pylance` | core | Python language server |
+| extension | `ms-python.vscode-python-envs` | core | Python environments |
+| extension | `ms-azuretools.vscode-containers` | core | container tools |
+| extension | `redhat.vscode-yaml` | core | YAML support |
+| extension | `streetsidesoftware.code-spell-checker` | core | spelling |
+| extension | `wayou.vscode-todo-highlight` | core | TODO marks |
+| extension | `anthropic.claude-code` | core | Claude Code |
+| extension | `mutantdino.resourcemonitor` | core | resource monitor |
+| extension | `wholroyd.jinja` | core | Jinja templates |
+| extension | `-AmazonWebServices.aws-toolkit-vscode` | aws | not used here |
+| extension | `aws-scripting-guy.cform` | aws | CloudFormation |
+| extension | `ms-vscode.azurecli` | azure | Azure CLI commands |
+| extension | `dbaeumer.vscode-eslint` | node | ESLint |
+| extension | `charliermarsh.ruff` | python | Ruff |
+| extension | `HashiCorp.terraform` | terraform | Terraform support |
+| setting | `resmon.*` | core | mutantdino.resourcemonitor |
+| setting | `terminal.*` | core | built-in |
+| setting | `git.*` | core | built-in |
+| setting | `python.*` | core | ms-python.python |
+| setting | `editor.*` | core | built-in |
+| setting | `files.*` | core | built-in |
+| setting | `chat.*` | core | built-in |
+| setting | `inlineChat.*` | core | built-in |
+| setting | `workbench.*` | core | built-in |
+| setting | `github.copilot.*` | core | built-in |
+| setting | `remote.*` | core | built-in |
+| setting | `[typescript]` | node | dbaeumer.vscode-eslint |
+| setting | `[javascript]` | node | dbaeumer.vscode-eslint |
+| setting | `eslint.*` | node | dbaeumer.vscode-eslint |
+| setting | `[python]` | python | charliermarsh.ruff |
+
+## Audit of the settings
+
+Every key of `customizations.vscode.settings`, in the core and in each bundle,
+is in the table below, with a class and the evidence for it.
+`tests/test_bundle_ownership.py` reads the table against the files: a key that a
+file holds and the table lacks fails, so does a kept key that no file holds, and
+so does a key the table calls dead or ineffective that a file still holds.
+
+The audit was made against VS Code 1.151.1. These settings reach the machine
+settings of the container ([the definition](#definition) says how), and VS Code
+reads that file without the settings registered with the application scope
+([Telemetry](#telemetry) says where that leaves the telemetry level). A key that
+nothing registers is ignored. The registrations were read in the
+workbench of VS Code, in its built-in extensions and in the manifests of the
+extensions the container installs.
+
+- `KEEP`: registered with a scope the machine settings honor, which is the
+  evidence.
+- `DEAD`: removed, because nothing registers the key, its own message
+  deprecates it, or the value it held is of another type than the registered
+  one and VS Code reads it as absent.
+- `INEFFECTIVE`: removed, because it is registered with the application scope.
+- `UNSURE`: kept, because the sources could not settle it; the notes under the
+  table say what is open. No key has this class now. The class is kept for the
+  next audit, and its count stays 0 until a person decides that a key belongs
+  in it.
+- `window`: the window scope, which is also the scope of a key that gives none.
+- `resource`: the resource scope.
+- `language`: the language-overridable scope, which a `[language]` block holds
+  its settings in.
+- `overridable`: the machine-overridable scope.
+- `unregistered`: no registration of the key in the sources above.
+- `deprecated`: the registration carries a message that deprecates the key.
+- `inert`: the key is registered, the value the file held is of another type
+  than the registration, and VS Code does not convert it, so the key reads as
+  absent and changes nothing.
+- `app`: the application scope.
+- `see below`: the notes under the table.
+
+| Key | Class | Evidence |
+| --- | --- | --- |
+| `[javascript]` | KEEP | language |
+| `[python]` | KEEP | language |
+| `[typescript]` | KEEP | language |
+| `chat.agent.codeBlockProgress` | KEEP | window |
+| `chat.agent.enabled` | KEEP | window |
+| `chat.agent.maxRequests` | KEEP | window |
+| `chat.agent.thinking.collapsedTools` | DEAD | deprecated |
+| `chat.agent.thinking.generateTitles` | KEEP | window |
+| `chat.agent.thinkingStyle` | DEAD | deprecated |
+| `chat.allowAnonymousAccess` | KEEP | window |
+| `chat.checkpoints.enabled` | KEEP | window |
+| `chat.checkpoints.showFileChanges` | KEEP | window |
+| `chat.commandCenter.enabled` | DEAD | unregistered |
+| `chat.customAgentInSubagent.enabled` | DEAD | unregistered |
+| `chat.detectParticipant.enabled` | KEEP | window |
+| `chat.editRequests` | KEEP | window |
+| `chat.editing.autoAcceptDelay` | KEEP | window |
+| `chat.editing.confirmEditRequestRemoval` | INEFFECTIVE | app |
+| `chat.editing.confirmEditRequestRetry` | INEFFECTIVE | app |
+| `chat.editor.wordWrap` | KEEP | window |
+| `chat.edits2.enabled` | DEAD | unregistered |
+| `chat.exitAfterDelegation` | KEEP | window |
+| `chat.extensionUnification.enabled` | KEEP | window |
+| `chat.implicitContext.enabled` | KEEP | window |
+| `chat.implicitContext.suggestedContext` | KEEP | window |
+| `chat.instructionsFilesLocations` | KEEP | window |
+| `chat.math.enabled` | KEEP | window |
+| `chat.mcp.assisted.nuget.enabled` | KEEP | window |
+| `chat.mcp.autostart` | KEEP | window |
+| `chat.mcp.discovery.enabled` | KEEP | window |
+| `chat.mcp.gallery.enabled` | KEEP | window |
+| `chat.mcp.serverSampling` | DEAD | inert |
+| `chat.notifyWindowOnConfirmation` | KEEP | window |
+| `chat.notifyWindowOnResponseReceived` | KEEP | window |
+| `chat.promptFilesLocations` | DEAD | deprecated |
+| `chat.promptFilesRecommendations` | DEAD | inert |
+| `chat.renderRelatedFiles` | DEAD | unregistered |
+| `chat.restoreLastPanelSession` | KEEP | window |
+| `chat.sendElementsToChat.attachCss` | DEAD | unregistered |
+| `chat.sendElementsToChat.attachImages` | DEAD | unregistered |
+| `chat.sendElementsToChat.enabled` | DEAD | unregistered |
+| `chat.tools.eligibleForAutoApproval` | DEAD | inert |
+| `chat.tools.terminal.autoApprove` | KEEP | window |
+| `chat.tools.terminal.autoReplyToPrompts` | DEAD | unregistered |
+| `chat.tools.terminal.blockDetectedFileWrites` | KEEP | window |
+| `chat.tools.terminal.enableAutoApprove` | KEEP | window |
+| `chat.tools.terminal.ignoreDefaultAutoApproveRules` | KEEP | window |
+| `chat.tools.terminal.preventShellHistory` | KEEP | window |
+| `chat.tools.terminal.terminalProfile.linux` | KEEP | window |
+| `chat.tools.todos.showWidget` | KEEP | window |
+| `chat.tools.urls.autoApprove` | KEEP | window |
+| `chat.undoRequests.restoreInput` | KEEP | window |
+| `chat.useNestedClaudeMdFiles` | DEAD | unregistered |
+| `chat.viewSessions.enabled` | KEEP | window |
+| `chat.viewSessions.orientation` | KEEP | window |
+| `chat.viewTitle.enabled` | DEAD | unregistered |
+| `chat.viewWelcome.enabled` | DEAD | unregistered |
+| `claude-code.shareCodeContext` | DEAD | unregistered |
+| `claude-code.telemetry.enabled` | DEAD | unregistered |
+| `docker.attachShellCommand.linuxContainer` | DEAD | unregistered |
+| `editor.formatOnSave` | KEEP | language |
+| `eslint.validate` | KEEP | resource |
+| `files.associations` | KEEP | window |
+| `files.autoSave` | KEEP | language |
+| `git.autoRepositoryDetection` | KEEP | window |
+| `git.detectSubmodules` | KEEP | resource |
+| `git.detectSubmodulesLimit` | KEEP | resource |
+| `git.openRepositoryInParentFolders` | KEEP | resource |
+| `git.repositoryScanIgnoredFolders` | KEEP | resource |
+| `git.repositoryScanMaxDepth` | KEEP | resource |
+| `github.copilot.editor.enableAutoCompletions` | DEAD | unregistered |
+| `github.copilot.enable` | KEEP | window |
+| `github.copilot.renameSuggestions.triggerAutomatically` | KEEP | window |
+| `inlineChat.enableV2` | DEAD | unregistered |
+| `inlineChat.finishOnType` | DEAD | unregistered |
+| `inlineChat.holdToSpeech` | DEAD | unregistered |
+| `inlineChat.notebookAgent` | KEEP | window |
+| `python.defaultFormatter` | DEAD | unregistered |
+| `python.defaultInterpreterPath` | KEEP | overridable |
+| `python.linting.enabled` | DEAD | unregistered |
+| `remote.autoForwardPorts` | KEEP | window |
+| `remote.autoForwardPortsSource` | KEEP | window |
+| `remote.otherPortsAttributes` | KEEP | window |
+| `remote.restoreForwardedPorts` | KEEP | window |
+| `resmon.disk.format` | KEEP | window |
+| `resmon.show.battery` | KEEP | window |
+| `resmon.show.cputemp` | KEEP | window |
+| `resmon.show.disk` | KEEP | window |
+| `resmon.updatefrequencyms` | KEEP | window |
+| `telemetry.telemetryLevel` | INEFFECTIVE | app |
+| `terminal.integrated.defaultProfile.linux` | KEEP | window |
+| `terminal.integrated.enablePersistentSessions` | KEEP | window |
+| `terminal.integrated.persistentSessionReviveProcess` | KEEP | window |
+| `terminal.integrated.persistentSessionScrollback` | INEFFECTIVE | app |
+| `terminal.integrated.profiles.linux` | KEEP | window |
+| `terminal.integrated.scrollback` | KEEP | window |
+| `workbench.secondarySideBar.defaultVisibility` | KEEP | window |
+
+What the removal of a key changes:
+
+- `chat.agent.thinkingStyle` and `chat.agent.thinking.collapsedTools` carry a
+  message that points to `chat.persistentProgress` and
+  `chat.persistentProgressVerbosity`, and `chat.promptFilesLocations` carries
+  one that announces its removal. The value each held is its registered
+  default, so removing them changes no value.
+- `claude-code.telemetry.enabled` and `claude-code.shareCodeContext` name keys
+  the Claude Code extension does not register, which registers only keys that
+  start with `claudeCode.`.
+- `github.copilot.editor.enableAutoCompletions` is registered by neither VS Code
+  nor the manifest of its built-in Copilot extension. The code of that
+  extension names the key three times, in a table of key names, in a table of
+  defaults and in a dump for telemetry, and reads it nowhere else, so nothing
+  that was read gates completions on it. The separate GitHub Copilot extension
+  was not available to read, and no extension list of this repository names it,
+  so nothing the container installs is known to register the key.
+- Three keys held a value of another type than the registered one, and VS Code
+  reads each as absent, so they are removed and no behavior changes:
+  `chat.mcp.serverSampling` held a boolean where an object of settings per
+  server is registered, and VS Code looks a server up as a property of the
+  value; `chat.promptFilesRecommendations` held an array where an object is
+  registered, and VS Code reads an array as no recommendation;
+  `chat.tools.eligibleForAutoApproval` held an array where an object is
+  registered, and VS Code looks a tool up as a property of the value, so every
+  tool stays eligible, as it is by default. If a setting per tool was meant,
+  the registered form is an object that maps a tool name to a boolean.
+- Four kept keys held a value of another type than the registered one, and each
+  was settled against VS Code. `chat.tools.terminal.terminalProfile.linux` is
+  an object with a string `path`, or null: VS Code refuses a string, so the
+  agent terminal used the default profile, which is `tmux` here, and not the
+  `zsh` the value named, and the value is `{"path": "zsh"}`.
+  `chat.notifyWindowOnConfirmation` and `chat.notifyWindowOnResponseReceived`
+  are one of `off`, `windowNotFocused` and `always`: VS Code migrates a `true`
+  to `windowNotFocused`, which is also the default, and the files say that.
+  `chat.mcp.discovery.enabled` is registered as an object with a flag per
+  source (`claude-desktop`, `copilot`, `windsurf`, `cursor-global` and
+  `cursor-workspace`) and no other property, and VS Code migrates a boolean to
+  the object with that value for every source. The files hold the object with
+  every flag `false`, which is what the migration makes of `false`.
+
+`chat.allowAnonymousAccess` is registered with the window scope and
+`included: false`, which leaves it out of the settings registry. It is a boolean
+that defaults to `false`, and its registration marks it experimental. It is kept
+because VS Code reads it and the file holds the default, so the key pins that
+default.
+
+`git.repositoryScanIgnoredFolders` is matched by folder name, and the scan does
+not enter a folder that matches. The list names the folders of dependencies and
+caches, so a clone named like one of them, or below one, is not found. It does
+not name `build`, `dist` or `target`, so a nested repository in a folder with
+one of those names stays visible.
+
+### Telemetry
+
+The telemetry level of VS Code, `telemetry.telemetryLevel`, is a user setting
+with the application scope. The machine settings of the container cannot set it,
+so no file of this repository does. Set it in the user settings of the VS Code
+that runs on the Mac, or by organization policy.
 
 ## Provisioning flow (postCreate)
 
@@ -408,11 +853,6 @@ a container on this machine's engine or on a remote instance's.
      credential-startup block appended to both: `python3` with `PYTHONPATH`
      holding the plugin scripts directory and `packages/gd-kit/src`, required
    - `ccd` / `ccdr` aliases: `claude-code` feature
-   - opencode installed globally, `~/.config/opencode/opencode.json` written
-     from `.devcontainer/opencode.json` (GLM 5.3 flagship + GLM 5.3 Flash; the
-     z.ai key is injected at run time through `{env:ZAI_API_KEY}`, supplied by
-     the hostcreds startup block from a `ZAI_API_KEY` secret of the profile):
-     the node feature + `jq`
    - `tm-*` commands sourced into both shells: `tmux`
    - `resmon-disks.py` linked into `~/.local/bin` for postAttach: `python3`,
      required
@@ -492,8 +932,7 @@ main-screen renderer.
   declaring it both picks the renderer and retires the prompt and the tip that
   advertises it.
 
-Both templates also map Claude Code's model tiers onto GLM models, the same
-models opencode uses.
+Both templates also map Claude Code's model tiers onto GLM models.
 
 - `ANTHROPIC_BASE_URL` selects the Anthropic-compatible endpoint.
 - The `ANTHROPIC_DEFAULT_*_MODEL` entries map Claude Code's model tiers onto
@@ -536,8 +975,8 @@ then.
   `--separate-git-dir`, and that `FORCE=1` skips the guard.
 - A finding names the repository and the branch or file names it is about, never
   what a file holds.
-- It looks at the clone in the container and at nothing on this Mac. The local
-  seed carries the checked-out branch only
+- It looks at the clone in the container and at nothing on this Mac. Unless the
+  profile pins a `tool_ref`, the local seed carries the checked-out branch only
   ([Creating the container](#creating-the-container), step 6), so a branch that
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
@@ -702,8 +1141,10 @@ duplicated between the two `.git/hooks/*` files. The command behind it is in
   the tests, actionlint over the workflows, markdown, US English spelling, no
   em or en dash in any tracked file, and a secrets scan of whatever is
   currently staged.
-- **pre-push** execs `make hooks-run-push`, which runs `lint` first and then
-  scans every commit in the pushed range, not just the tip.
+- **pre-push** execs `make hooks-run-push`, which runs `lint`, then scans every
+  commit in the pushed range, not just the tip, then runs `make test` and
+  `make coverage`, the steps CI runs. A step that fails stops the push before
+  the slower ones run.
   - Git hands the hook one `<local ref> <local sha> <remote ref> <remote sha>`
     line per ref being pushed on stdin.
   - `gd_kit.githooks.ranges_from_push_refs` turns that into one `<a>..<b>` range
@@ -759,8 +1200,9 @@ page](gd-kit.md#commands) says what a make target does with that code.
 - Running that command (or any of the other patterns the Bypass denial section
   below lists) through Claude Code's `Bash` tool is itself a denied bypass.
 
-The workspace is cloned into a volume on every engine, so the container has its
-own `.git` directory, one `make hooks-install` on the host never touches.
+The workspace is cloned into a volume on every engine, from this checkout or
+from origin at a pinned ref, so the container has its own `.git` directory, one
+`make hooks-install` on the host never touches.
 
 - Without a second install, a commit made from a container terminal, where most
   work in this repository happens, would run no secret scan at all, the
@@ -880,13 +1322,18 @@ PROFILE=<name>` followed by it. It runs, in this order:
      which seed it. The EC2, azure and gcp engines bootstrap it from their store.
    - A remote engine also needs an `origin` remote and this machine's credential
      for it.
+   - A profile that sets a `tool_ref` is built from that ref and not from this
+     checkout, which changes three of the checks above and adds one
+     ([A pinned `tool_ref`](#a-pinned-tool_ref)).
 2. Then the container and the volumes: no container of that profile may already
    exist on the engine, and no workspace volume of that name may be left
    ([a volume with no container](#a-volume-with-no-container) says what a build
    refuses and what clears it).
 3. The override config, generated by
    `python3 -m devcontainer_config.cli profile-override`, which reads the
-   resolved `devcontainer.json` on standard input and prints the override.
+   resolved `devcontainer.json` on standard input and prints the override. The
+   configuration is read from this checkout's `.devcontainer`, or from the export
+   of the profile's `tool_ref`.
 4. On an EC2, azure or gcp engine, `shell.env` is published to the engine's store
    when this machine's copy is newer than the published one, so the container
    bootstraps from the file as it is now. An SSH engine has no store.
@@ -909,11 +1356,12 @@ PROFILE=<name>` followed by it. It runs, in this order:
    When the removal itself fails, the run names the `docker volume rm` that
    removes the volume. A volume that is there when the build goes to create it is
    refused and never removed.
-   - The local engine clones this checkout, which the seed container mounts
-     read-only. The clone holds the checked-out branch, so a commit that is
-     reachable from the checked-out branch is in the container whether or not it
-     is pushed. The other local branches of this checkout are not carried: a
-     branch that is only on this Mac is not in the container.
+   - The local engine clones this checkout, unless the profile pins a
+     `tool_ref`. The seed container mounts the checkout read-only. The clone
+     holds the checked-out branch, so a commit that is reachable from the
+     checked-out branch is in the container whether or not it is pushed. The
+     other local branches of this checkout are not carried: a branch that is
+     only on this Mac is not in the container.
    - The clone names the real origin, and its remote-tracking refs are the ones
      this checkout last knew of it, not this checkout's branches, so a commit
      that is not pushed still shows as not pushed from inside the container.
@@ -932,6 +1380,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
      this machine's git credential on the seed container's standard input. The
      EC2, azure and gcp engines bootstrap `shell.env` from their store at
      postCreate.
+   - A profile that pins a `tool_ref` clones **origin** at that ref on every
+     engine, the local one included ([A pinned
+     `tool_ref`](#a-pinned-tool_ref)).
 7. `devcontainer up --override-config …`, which blocks through the image build
    and postCreate and propagates its exit code.
 8. The profile push step, which is last.
@@ -962,12 +1413,27 @@ What the override holds:
   configuration, `vscode-server-general-dev` and
   `vscode-extensions-cache-general-dev`, one pair for every profile on an
   engine.
-- `containerEnv` carries the profile's opencode toggles, `ZAI_ENABLED` and
-  `OPENROUTER_ENABLED`, and what the engine's kind adds: for an EC2 engine
+- `containerEnv` carries what the engine's kind adds: for an EC2 engine
   `DEVCONTAINER_SSM_PREFIX`, for azure `DEVCONTAINER_ENGINE_KIND` and
   `DEVCONTAINER_VAULT_NAME`, for gcp `DEVCONTAINER_ENGINE_KIND`,
   `DEVCONTAINER_GCP_PROJECT` and `DEVCONTAINER_SECRETS_PREFIX`, and for an SSH
   engine an empty `DEVCONTAINER_SSM_PREFIX`. The local engine adds nothing.
+- `features` is the core of the base configuration, whose Python feature
+  installs the pipx tools of the profile's bundles, and the features of each of
+  those [`bundles`](profiles.md#bundles). `customizations` is the base's, with
+  the extensions and the settings of the bundles merged into `vscode`
+  ([Definition](#definition) says the rules). The CLI reads the override in
+  place of `devcontainer.json` and does not merge the two, so a bundle the
+  profile leaves out is not installed. `containerEnv` also records the
+  selection, as
+  `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
+  `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
+  build, and the layout of a config from before bundles as
+  `DEVCONTAINER_LAYOUT` ([the rule](profiles.md#cross-field-rules)). A container
+  built before bundles were recorded, which is one of any
+  release before 2.0.0, has neither variable, so it is told from one built with
+  no bundles ([A container built before bundles were
+  recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - The committed file is untouched. The override is written to a temp file, and
   the CLI resolves a config's relative paths against the config it was handed,
   so `build.dockerfile` and `build.context` are rewritten absolute against
@@ -981,12 +1447,16 @@ prefix on an EC2 engine, whatever the folder is called.
 
 The config is read from this machine while the checkout comes from commits, so
 the build refuses to run when `.devcontainer` has uncommitted changes, otherwise
-the container would not contain the config that built it.
+the container would not contain the config that built it. A profile that pins a
+`tool_ref` reads the config from the export of that ref, so it has no such
+refusal.
 
 The build ends at the profile push step, which puts the profile's credentials
-in the container (see the Secrets model section below) and prints `the profile
-is in the container`. A credential that fails to resolve fails that step, so the
-build exits non-zero with the container up and the profile not in it.
+in the container (see the Secrets model section below) and ends with the push's
+closing line, `the profile is in the container` unless an entry waits for a
+rebuild ([Entries that need a rebuild](profiles.md#entries-that-need-a-rebuild)).
+A credential that fails to resolve fails that step, so the build exits non-zero
+with the container up and the profile not in it.
 
 - Fix the credential (`make creds-init PROFILE=<name>` stores what is missing),
   and run `make push-creds PROFILE=<name>`; no rebuild is needed.
@@ -996,6 +1466,130 @@ build exits non-zero with the container up and the profile not in it.
 The image carries no asdf: Python and Node come from devcontainer features, and
 nothing else references asdf. A project that wants it must add that support
 deliberately.
+
+### A pinned `tool_ref`
+
+A profile that sets [`tool_ref`](profiles.md#tool_ref) is built from the
+`.devcontainer` folder of that git ref on origin, and not from this checkout.
+[ADR 0004](adr/0004-bundles-and-tool-ref.md) records why. The Makefile,
+`container.sh` and kit code that run are still this checkout's, and the build
+above changes as the list below says.
+
+A pinned ref is trusted exactly as this checkout's own `.devcontainer/` is, and
+that includes the host-side keys of its `devcontainer.json`. The override is the
+whole resolved configuration of the ref, so `initializeCommand` runs on this
+machine as this user, and `runArgs` and `mounts` reach the engine. `tool_ref`
+therefore controls what the container is built from, and not only what goes
+into it, and a profile that names a ref names something trusted with this
+machine. The decision record says why those keys are not refused.
+
+- The build asks the resolver, `python3 -m devcontainer_config.cli
+  tool-resolve`, for the ref once per run, with origin on its standard input.
+  The call is among the checks, so a build that cannot resolve the ref makes
+  nothing, and a rebuild asks before it removes anything and so destroys nothing.
+  A refusal ends the run with exit code 1 and the resolver's own message. The
+  resolver refuses a ref that origin holds neither as a tag nor as a branch, a
+  commit that no branch or tag of origin reaches, and a name that is both a tag
+  and a branch on origin, since a profile cannot say which one it means.
+  [The tool cache](environment-files.md#the-tool-cache) says where the resolver
+  keeps the export, which is the folder the build reads, and how it keeps it
+  intact.
+- `TOOL_RESOLVE_TIMEOUT`, in seconds, is set in
+  `.devcontainer/remote-docker/config.env` and bounds that call. A call that is
+  not finished by then ends the run and the message names the setting. The
+  value is a whole number of seconds of 1 or more, written as digits with no
+  unit and no leading zero, and any other value (`0`, `010`, `10s`, `1.5`) is
+  refused before the resolver runs. The bound is `timeout`, or `gtimeout` where
+  coreutils installs that name (`brew install coreutils` on macOS), and a
+  machine with neither is refused with the install command. A build, a
+  rebuild, an `up` and a reopen of a profile that sets `tool_ref` all make the
+  call, so all four need it. A resolver that ends with a status above 124,
+  which is the `timeout` command failing or a signal ending it, is refused with
+  that status named and not passed on bare. Each of those refusals names the
+  command that ran, so a run of `up` is told `make up PROFILE=<name>` and never
+  `make build PROFILE=<name>`. Git is told not to prompt, so a credential that
+  origin asks for and this machine does not give is a refusal and not a wait.
+- The origin of this checkout must be an `https` URL, because the credential
+  the seed writes for the clone is an https one and a clone of any other kind
+  of address finds none. An `http` URL, an ssh URL, an scp-like address, a `git`
+  or `file` URL and a local path are refused before anything is made. The
+  message names the kind of address and not the address, and gives the
+  `git remote set-url origin https://<host>/<owner>/<repo>.git` that fixes it.
+- A password in the URL of origin is refused by every command that reads origin:
+  a build and a rebuild, pinned or not, on every engine, a reopen of a pinned
+  profile (and so the end of `up`), and every command that names the docker
+  context of an instance, which takes the name of the repository from origin
+  with the same rule. That name is the last segment of the path of the URL, so
+  an origin with no path is refused too, and its host is never the name. The
+  refusal ends the run with exit
+  code 1 before the resolver is asked and before any volume is made, and it
+  gives the `git remote set-url origin` above and no part of the URL. It also
+  says that a `url.<base>.insteadOf` rule of a git config file can add a
+  password to a URL that has none, since git applies those rules to origin, and
+  gives `git config --show-origin --get-regexp '^url\..*\.insteadof$'`, which
+  lists the rules and the file of each. The
+  authority of a URL is what stands between its `://` and the first `/`, `?` or
+  `#`, which is where git ends it, and the shell and the resolver read it the
+  same way, so a user-info written after a `?` or a `#` is part of the query,
+  and the host is the one before it. The password is the text after the first
+  `:` of the user-info, so `https://<user>:@<host>/...` has none, and an
+  scp-like address has no password syntax. White space or a control character
+  anywhere in the URL is refused too, since git keeps it as written and a line
+  break would be read as a second key of what the credential helper is asked.
+  So is a port that is not made of digits, which is what a password that holds
+  an unencoded `/`, `?` or `#` leaves: no password goes in the URL, and those
+  characters of a user name are written percent-encoded. The credential that
+  the seed stores is for the host and the port that the authority names. A user
+  name alone (`https://<user>@<host>/...`) is allowed:
+  this machine's credential helper answers for that account, so it has to be
+  able to supply that account's password, and git is given the name in a private
+  file and not in the URL. A token never belongs in the URL, as the user name or
+  as a password: a token written as the user name cannot be told from an account
+  name, and it fails at authentication. Every message, and the clone the seed
+  runs, shows the URL with no user-info, and that holds for a remote build that
+  pins nothing too. A `:` after the user name with nothing after it is no
+  password, and git reads it as an empty one and asks no credential helper, so
+  the build ends with `no git credentials`, which says to take that `:` out of
+  the URL.
+- `DEV=1`, given on the command line or inherited from the environment, is
+  passed to the resolver as `--dev`, and any other value is not. [The profile
+  reference](profiles.md#tool_ref) says which refs it lets through. A ref that
+  does not contain `devcontainer--v1.0.0`, the first release that reads a
+  profile, is refused either way, and so is an origin that holds no tag of that
+  name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged
+  without it. An inherited `DEV=1` widens the gate for every build of that
+  shell, so unset it unless you mean it. The refusal of a branch, a commit or a
+  tag that is not a release says to run the same command with `DEV=1`, and a
+  profile that was built with `DEV=1` needs `DEV=1` on every later `up` and
+  `reopen`, since each resolves the ref again.
+- `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
+  `devcontainer up --workspace-folder` all name the folder of the export, so the
+  image is built from the files of the ref. The build passes `--no-lockfile` to
+  `devcontainer up`, so the CLI writes no `devcontainer-lock.json` into the
+  export, and the resolver refuses an export that holds one as changed.
+- The `reopen` target, and the end of `up` that calls it, read the workspace
+  folder of the window from that configuration too, so they ask the resolver
+  once per run as a build does, and the window opens on the `workspaceFolder` of
+  the export. A refusal stops the run before the VS Code server is seeded and
+  opens no window, and `up` asks the resolver before it starts a container that
+  exists or pushes the profile into it, so a refusal leaves both undone. The
+  call needs origin to answer, and git, python3 and
+  `timeout` or `gtimeout`. No run reads the configuration of a pinned profile
+  before the resolver has answered: the script refuses to, and never reads this
+  checkout in its place.
+- The two checks that are about this checkout's `.devcontainer` are skipped,
+  since the build reads the export of the ref and clones origin at it: it need
+  not be committed, and the branch need not be on origin with nothing unpushed,
+  on a remote engine. A profile that pins nothing keeps both.
+- The seed clones origin at the ref on every engine, the local one included.
+  A tag or a branch is cloned with `git clone --branch <ref>`, and a commit is
+  cloned by no name. Each is then detached at the commit the resolver found, so
+  a tag that was moved, or a branch that was pushed to or was made with the
+  name of the tag, between the resolver's answer and the clone fails the seed
+  and never leaves a volume that holds other tooling than the build read. The
+  credential is this machine's, on the seed container's standard input, so a
+  pinned build needs an `origin` remote and a credential for it on the local
+  engine too.
 
 ## Certificate lifecycle
 
@@ -1529,11 +2123,10 @@ families they fall into.
   the directory set are equal, so the list cannot drift from what is actually
   installed, and enforces the rest of the structural contract in the same run:
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a
-    non-empty `description` no longer than 500 characters (opencode caps
-    descriptions at 1024; the lint enforces both limits), and a `name` matching
-    its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern. A description
-    folded onto indented lines with `>-` is measured as the one line it joins
-    into.
+    non-empty `description` no longer than 500 characters, and a `name`
+    matching its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$` pattern. A
+    description folded onto indented lines with `>-` is measured as the one
+    line it joins into.
   - Every skill that declares `Interview backend: <backend>` restricts
     `<backend>` to one of `answers.BACKENDS`, and gives a `## Questions` list of
     `field: prompt` items whose field names, as a set, equal

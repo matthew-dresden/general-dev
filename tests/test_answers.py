@@ -172,10 +172,15 @@ def test_required_fields_follows_branching(backend: str, host_proxy: bool) -> No
 # value still needs that exact valid shape to exercise the True (accepted)
 # rows of this table, so it is generated at runtime rather than written as a
 # source literal at all.
+#
+# The two generated rows carry an explicit test id. The default id of a row is
+# its values, and a value generated per process would give each pytest-xdist
+# worker a different id for the same row, so the workers would collect
+# different tests and xdist would refuse the run.
 _VALID_8HEX_INSTANCE_ID = _synthetic_instance_id(8)
 _VALID_17HEX_INSTANCE_ID = _synthetic_instance_id(17)
 
-_PATTERN_CASES: tuple[tuple[str, Any, bool], ...] = (
+_PATTERN_CASES: tuple[object, ...] = (
     # git_provider_url -- bare host, no scheme, no path (AC-FUNC-007)
     ("git_provider_url", "github.com", True),
     ("git_provider_url", "git.example.co.uk", True),
@@ -185,8 +190,12 @@ _PATTERN_CASES: tuple[tuple[str, Any, bool], ...] = (
     ("git_provider_url", "<github-host>", False),  # placeholder branch
     ("git_provider_url", "", False),  # empty-string branch
     # remote_instance_id -- 'i-' plus exactly 8 or 17 hex chars (AC-FUNC-008)
-    ("remote_instance_id", _VALID_8HEX_INSTANCE_ID, True),
-    ("remote_instance_id", _VALID_17HEX_INSTANCE_ID, True),
+    pytest.param(
+        "remote_instance_id", _VALID_8HEX_INSTANCE_ID, True, id="remote_instance_id-8-hex-True"
+    ),
+    pytest.param(
+        "remote_instance_id", _VALID_17HEX_INSTANCE_ID, True, id="remote_instance_id-17-hex-True"
+    ),
     ("remote_instance_id", "i-0123abc", False),
     ("remote_instance_id", "i-01234abg", False),
     ("remote_instance_id", "i-01234ABC", False),

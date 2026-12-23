@@ -32,8 +32,10 @@ GUARDED_MODULES = (
     "test_engine_container_path.py",
     "test_make_exec.py",
     "test_make_init_hint.py",
+    "test_postcreate_hooks.py",
     "test_printed_commands.py",
     "test_profile_build.py",
+    "test_profile_build_pinned.py",
     "test_profile_build_remote.py",
 )
 

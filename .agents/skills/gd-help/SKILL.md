@@ -1,7 +1,7 @@
 ---
 name: gd-help
 description: >-
-  The roster index, mapping the skill hierarchy and its eight families, names
+  The roster index, mapping the skill hierarchy and its seven families, names
   the one skill to invoke for a stated goal, and points at the make targets each
   family drives; reads only, changes nothing, and is itself the entry point
   every other skill names when the right skill is unclear.
@@ -16,7 +16,7 @@ it indexes is the list in `docs/skills.md`, which `tests/test_skill_lint.py`
 pins to the directories actually present, so this index cannot name a skill that
 does not exist.
 
-The hierarchy is one flat namespace, `gd-<name>`, grouped into eight
+The hierarchy is one flat namespace, `gd-<name>`, grouped into seven
 families by the middle segment. The list below is this skill's
 invocation map: each family's make targets, beside its members.
 
@@ -49,7 +49,9 @@ invocation map: each family's make targets, beside its members.
     `make rebuild PROFILE=<name>`, `make list-containers`; `PROFILE=<name>`
     selects the container, `ALL=1` takes the fleet forms of `start`, `stop`,
     `restart`, `check` and `clean`, and `make status` and
-    `make list-containers` list every profile
+    `make list-containers` list every profile; a build of a profile that sets
+    `tool_ref` clones origin at that ref and takes `DEV=1` to let the ref be a
+    branch or a commit (`docs/devcontainer.md`, A pinned `tool_ref`)
 - creds-
   - Members: `gd-creds-setup`, `gd-creds-rotate`, `gd-creds-doctor`
   - Drives: `make creds-init PROFILE=<name>`, `make push-creds PROFILE=<name>`,
@@ -64,10 +66,6 @@ invocation map: each family's make targets, beside its members.
   - Members: `gd-cert-lifecycle`
   - Drives: `make cert-ca`, `make cert-client`, `make cert-publish`,
     `make cert-install`, `make cert-status`
-- skills-
-  - Members: `gd-skills-install`, `gd-skills-remove`, `gd-skills-scope`
-  - Drives: `make skills-install`, `make skills-remove`, `make skills-list`
-    (AGENT= and SCOPE= selectors)
 - (cross-cutting)
   - Members: `gd-quality`, `gd-help`
   - Drives: `make validate`, `make lint`, `make test`

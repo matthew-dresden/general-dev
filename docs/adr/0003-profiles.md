@@ -8,11 +8,12 @@ Accepted.
 
 What a container needs lives in several places: the GitHub accounts and the
 identity each commits as, the credentials the keychain holds, the AWS profiles,
-and the provider Claude Code and opencode call. Each place has its own format
-and its own setup interview, so no single file says what one container is, and a
-second machine or a second container repeats the interview from memory. A file
-that did say it would be useful to keep and to review, and the more of it a team
-shares the more it matters that it can never carry a secret.
+and the provider Claude Code calls (a second agent, removed by
+[ADR 0005](0005-remove-opencode.md), called one too). Each place has its own
+format and its own setup interview, so no single file says what one container
+is, and a second machine or a second container repeats the interview from
+memory. A file that did say it would be useful to keep and to review, and the
+more of it a team shares the more it matters that it can never carry a secret.
 
 ## Decision
 
@@ -30,8 +31,9 @@ decisions behind it.
   remove. It does not say how to get there.
 - Validation is complete and strict. A profile that is not valid is refused with
   one error that lists every problem, a key the schema does not know is a
-  problem, and nothing is given a default, so a field that is missing is a
-  mistake to fix and not a value to guess.
+  problem. A key the schema requires has no default, so a field that is missing
+  is a mistake to fix and not a value to guess. The optional `bundles` is the
+  one key that has one, which [0004](0004-bundles-and-tool-ref.md) records.
 - The rules for a secret entry are written once, in the shared package, and both
   a profile and the push that turns a secret into a file read them, so two lists
   of reserved names cannot disagree. A profile reserves two names more than that

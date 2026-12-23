@@ -1,16 +1,21 @@
 """`.github/workflows/integration.yml`: the profile build, and what the SSH engine job still does.
 
 The workflow holds two jobs that run on every pull request. `ssh-engine-integration` exercises the
-SSH engine against an sshd container on the runner. `profile-build` builds a CI profile
-(`tests/test_ci_profiles.py`) into a real container on the runner's own docker, and it is the only
-test of that path a pull request gets. These cases read the YAML and run nothing, and they pin what
-makes the build a build of the repository's own targets:
+SSH engine against an sshd container on the runner. `profile-build` builds the CI profiles
+(`tests/test_ci_profiles.py`) into real containers on the runner's own docker, and it is the only
+test of that path a pull request gets. These cases read the YAML and run nothing, apart from the
+sign-in target the job's one sign-in step runs, and they pin what makes the build a build of the
+repository's own targets:
 
 - it is `make` and nothing else, in order: the install of the devcontainer CLI at the version the
-  Makefile pins, the private files, the git sign-in, the build, the verification, the check and
-  the removal;
-- every step says `shell: bash`, no step sleeps, and the job has its own timeout and a read-only
-  token;
+  Makefile pins, the private files, the git sign-in, and then for each profile the build, the
+  verification, the check and the removal, for the profile of this checkout, for a profile that
+  selects some bundles and for a profile pinned to the first release;
+- the git sign-in is made once. The target never replaces a credential file, so a second one would
+  fail, and the credential a pinned build reads for origin is this machine's for the host of origin,
+  which the one sign-in wrote, whichever profile asks;
+- every step says `shell: bash`, no step sleeps, and the job has its own timeout, which is an
+  integer and no particular number, and a read-only token;
 - the token reaches `make` on standard input, from a step environment variable that holds the
   secret, and is on no command line, in no script and in no other place in the file;
 - a command that names a profile can find it: `GD_PROFILES_DIR` is the folder under the checkout
@@ -21,13 +26,18 @@ makes the build a build of the repository's own targets:
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Sequence
+import subprocess
+import uuid
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
 from acting_targets import ACTING_TARGETS
-from devcontainer_config import repo
+from devcontainer_config import ci_signin, repo
+from devcontainer_config.profile_checks import git_usernames
+from gd_kit.profile import Profile, load_profile
+from gd_kit.profile.render_git import CREDENTIALS_PATH
 from workflow_steps import (
     MakeCommand,
     load_workflow,
@@ -45,6 +55,14 @@ SSH_JOB = "ssh-engine-integration"
 # build that names no profile.
 CLI_INSTALL_TARGET = "devcontainer-cli"
 NO_PROFILE_TARGETS = (CLI_INSTALL_TARGET, "init")
+
+# The profiles the job builds, in the order it builds them: the profile of this checkout, a profile
+# that selects some of the bundles, and a profile pinned to the first release. What each proves is
+# `tests/test_ci_profiles.py`'s.
+BUILT_PROFILES = ("ci-local", "ci-bundles", "ci-pinned")
+
+# What the job runs for each profile, in this order, after the one sign-in.
+PER_PROFILE_TARGETS = ("build", "verify-container", "check", "clean")
 
 # The sign-in target, and the one line it is run on: the token comes from the step's environment
 # variable by a here-string, which is the target's standard input.
@@ -110,42 +128,82 @@ def _script(step: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_the_integration_workflow_builds_the_ci_profile_through_make_only() -> None:
+def _build_commands() -> list[MakeCommand]:
+    return [command for command in make_commands(WORKFLOW) if command.job == BUILD_JOB]
+
+
+def _commands_of(profile: str) -> list[MakeCommand]:
+    """The make commands of the build job that name `profile`, in the order the job runs them."""
+    return [c for c in _build_commands() if c.variables.get("PROFILE") == profile]
+
+
+def _step_of(profile: str, target: str) -> Mapping[str, str]:
+    """The one step of the build job that runs `target` for `profile`, as its text keys.
+
+    A make step has `name`, `if`, `shell` and `run`, all text, which are the only keys read.
+    """
+    return _only(
+        [
+            step
+            for step in _run_steps(BUILD_JOB)
+            if any(
+                command[0] == target and command[1].get("PROFILE") == profile
+                for command in make_commands_in(step["run"])
+            )
+        ],
+        f"the step of make {target} for {profile}",
+    )
+
+
+def test_the_integration_workflow_builds_the_ci_profiles_through_make_only() -> None:
     steps = _run_steps(BUILD_JOB)
     scripts = [_script(step) for step in steps]
 
     not_make = [script for script in scripts if _ONE_MAKE_COMMAND.fullmatch(script) is None]
     assert not_make == [], f"every step of {BUILD_JOB} is one make command: {not_make}"
-    commands = make_commands(WORKFLOW)
-    build = [command for command in commands if command.job == BUILD_JOB]
+    build = _build_commands()
     assert [command.target for command in build] == [
         CLI_INSTALL_TARGET,
         "init",
         SIGN_IN_TARGET,
-        "build",
-        "verify-container",
-        "check",
-        "clean",
+        *PER_PROFILE_TARGETS * len(BUILT_PROFILES),
     ]
-    profiles = {command.variables["PROFILE"] for command in build if "PROFILE" in command.variables}
-    assert len(profiles) == 1, f"{BUILD_JOB} builds more than one profile: {profiles}"
     for command in build:
         assert ("PROFILE" in command.variables) == (command.target not in NO_PROFILE_TARGETS), (
             command.line
         )
 
 
-def test_the_build_and_the_removal_are_forced_and_the_removal_always_runs() -> None:
-    build = _command_of(BUILD_JOB, "build")
-    clean = _command_of(BUILD_JOB, "clean")
+def test_the_job_builds_the_profiles_in_the_order_checkout_bundle_subset_pinned_release() -> None:
+    named = [c.variables["PROFILE"] for c in _build_commands() if "PROFILE" in c.variables]
+    first_seen = [profile for index, profile in enumerate(named) if profile not in named[:index]]
 
-    assert build.variables.get("FORCE") == "1"
-    assert clean.variables.get("FORCE") == "1"
-    assert clean.variables.get("CONFIRM") == "destroy"
-    step = _only(
-        [step for step in _run_steps(BUILD_JOB) if "make clean" in step["run"]], "the removal step"
+    assert first_seen == list(BUILT_PROFILES), f"{BUILD_JOB} names {named}"
+
+
+@pytest.mark.parametrize("profile", BUILT_PROFILES)
+def test_each_profile_is_built_verified_checked_and_removed_in_that_order(profile: str) -> None:
+    commands = [c for c in _commands_of(profile) if c.target != SIGN_IN_TARGET]
+
+    assert [command.target for command in commands] == list(PER_PROFILE_TARGETS)
+    positions = [_build_commands().index(command) for command in commands]
+    assert positions == list(range(positions[0], positions[0] + len(positions))), (
+        f"the four steps of {profile} are not one after another"
     )
-    assert step.get("if") == "always()"
+
+
+@pytest.mark.parametrize("profile", BUILT_PROFILES)
+def test_each_build_and_removal_is_forced_and_each_removal_always_runs(profile: str) -> None:
+    build = _step_of(profile, "build")
+    clean = _step_of(profile, "clean")
+    build_command = _only(make_commands_in(build["run"]), f"the command of the {profile} build")
+    clean_command = _only(make_commands_in(clean["run"]), f"the command of the {profile} removal")
+
+    assert build_command[1].get("FORCE") == "1"
+    assert clean_command[1].get("FORCE") == "1"
+    assert clean_command[1].get("CONFIRM") == "destroy"
+    assert clean.get("if") == "always()", f"the removal of {profile} does not always run"
+    assert "if" not in build, f"the build of {profile} is conditional"
 
 
 def test_every_step_of_the_integration_workflow_runs_in_bash_and_none_sleeps() -> None:
@@ -186,6 +244,89 @@ def test_the_token_reaches_make_on_stdin_from_one_step_variable_only() -> None:
         r"make " + SIGN_IN_TARGET + r" PROFILE=[a-z0-9-]+ <<< \"\$" + TOKEN_VARIABLE + r"\"",
         _script(step),
     ), _script(step)
+
+
+def test_the_git_sign_in_is_made_once_for_the_first_profile_before_any_build() -> None:
+    build = _build_commands()
+    sign_in = _only([c for c in build if c.target == SIGN_IN_TARGET], "sign-ins in the build job")
+    first_build = next(c for c in build if c.target == "build")
+
+    assert [c for c in make_commands(WORKFLOW) if c.target == SIGN_IN_TARGET] == [sign_in], (
+        f"{WORKFLOW} signs git in somewhere besides the build job, or more than once"
+    )
+    assert build.index(sign_in) < build.index(first_build)
+    assert sign_in.variables["PROFILE"] == BUILT_PROFILES[0]
+
+
+def _git_stand_in(
+    argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """`git config --global credential.helper store`, which succeeds and touches nothing."""
+    return subprocess.CompletedProcess(list(argv), 0, "", "")
+
+
+def _built_profile(name: str) -> Profile:
+    path = repo.find_root(Path(__file__).resolve().parent) / "tests/data/profiles" / name
+    assert (path / "profile.json").is_file(), f"{path / 'profile.json'} is not tracked"
+    return load_profile(path / "profile.json")
+
+
+def test_the_one_sign_in_serves_every_profile_and_a_second_one_would_be_refused(
+    tmp_path: Path,
+) -> None:
+    """Why the job does not sign in again for the profiles it builds after the first.
+
+    A pinned build clones origin with this machine's credential for it, and on the runner that is
+    the file the sign-in wrote. The file names the accounts the first profile names, which are the
+    accounts every profile the job builds names, so it holds a credential for each of them. The
+    target never replaces a credential file, so a sign-in for a later profile fails.
+    """
+    token = uuid.uuid4().hex
+    home = tmp_path / "home"
+    home.mkdir()
+    environment = {ci_signin.RUNNER_VARIABLE: ci_signin.RUNNER_VALUE}
+    first, *later = BUILT_PROFILES
+    signed = ci_signin.sign_in(
+        _built_profile(first), token, home=home, environ=environment, runner=_git_stand_in
+    )
+    credentials = home / CREDENTIALS_PATH
+    written = credentials.read_bytes()
+
+    for name in later:
+        profile = _built_profile(name)
+        assert set(git_usernames(profile)) <= set(signed.usernames), (
+            f"{name} names an account the sign-in for {first} holds no credential for"
+        )
+        with pytest.raises(ci_signin.SignInError) as refused:
+            ci_signin.sign_in(profile, token, home=home, environ=environment, runner=_git_stand_in)
+        assert CREDENTIALS_PATH in str(refused.value)
+        assert token not in str(refused.value)
+        assert credentials.read_bytes() == written, f"a sign-in for {name} changed the file"
+
+
+_CONTAINER_SH = repo.find_root(Path(__file__).resolve().parent) / (
+    ".devcontainer/remote-docker/container.sh"
+)
+
+
+def _shell_function(name: str) -> str:
+    """The body of the shell function `name` in container.sh."""
+    found = re.search(
+        rf"^{name}\(\) \{{\n(.*?)^\}}\n", _CONTAINER_SH.read_text(encoding="utf-8"), re.S | re.M
+    )
+    assert found is not None, f"container.sh has no function {name}"
+    return found.group(1)
+
+
+def test_the_credential_a_pinned_clone_uses_is_asked_for_by_the_url_of_origin_alone() -> None:
+    asked = _shell_function("rdc_git_credentials")
+    wrapper = _shell_function("rdc_origin_credentials")
+
+    assert "git credential fill" in asked
+    assert "url=" in asked
+    for text in (asked, wrapper):
+        assert "PROFILE" not in text, "the credential of origin does not depend on the profile"
+        assert "username=" not in text, "no account is asked for by name"
 
 
 def test_no_script_holds_an_expression_and_the_token_is_used_only_as_standard_input() -> None:

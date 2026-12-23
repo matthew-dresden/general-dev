@@ -3,10 +3,11 @@
 A profile is one JSON file, `profiles/<name>/profile.json` in the profiles
 repository, that says what one container is built with: where it runs, the
 GitHub accounts it commits as, the names of its secrets, the AWS profiles it can
-use and the provider Claude Code and opencode call. A profile holds names only,
+use and the provider Claude Code calls. A profile holds names only,
 never a value: it names a secret and says where its value is kept.
 [ADR 0003](adr/0003-profiles.md) records why profiles exist and what they
-decide.
+decide, and [ADR 0004](adr/0004-bundles-and-tool-ref.md) why a profile chooses
+its bundles and pins its tool ref.
 
 The `gd_kit.profile` package reads a profile into a typed, frozen `Profile`,
 refuses a file that breaks the schema with one error that lists every problem,
@@ -76,9 +77,6 @@ twelve-digit number in a tracked file. A real profile holds the twelve digits.
   },
   "claude": {
     "provider": "anthropic-oauth"
-  },
-  "opencode": {
-    "providers": ["zai"]
   }
 }
 ```
@@ -125,9 +123,6 @@ profile.
       "aws_profile": "example-dev",
       "region": "us-east-1"
     }
-  },
-  "opencode": {
-    "providers": []
   }
 }
 ```
@@ -136,9 +131,10 @@ profile.
 
 This page is the one place the schema is written down. The schema version is
 `1`, every key in the lists below is required unless its entry says otherwise,
-no key has a default, and a key the schema does not know is a problem wherever
-it sits. A key written twice in one object is a problem too, because JSON
-parsers keep the last one and say nothing.
+no key has a default except that a profile without `bundles` gets the default
+bundles, and a key the schema does not know is a problem wherever it sits. A key
+written twice in one object is a problem too, because JSON parsers keep the last
+one and say nothing.
 
 A document nested more than 32 levels deep, counting each object and list that
 holds another, is refused with the one problem `not a usable profile: the
@@ -157,17 +153,36 @@ the Claude state volume of the profile `a` is `general-dev-a-claude`, which is
 also the workspace volume of a profile `a-claude`, and one volume cannot be
 both.
 
-- `schema`: The integer `1`, the version this tool reads.
+- `schema`: The integer `1`, the version this tool reads. A number above `1`
+  is a profile for a newer tool, and is refused as `schema: is newer than the 1
+  this tool reads; update this checkout, or pin the profile's gd-kit to a
+  release that reads it`. Any other value is refused as `schema: must be the
+  integer 1, the version this tool reads`.
 - `engine`: `"local"`, or an object with `instance`, the name of a remote
   instance.
 - `github`: The accounts and how they are used, below.
 - `secrets`: The names of the credentials the container receives, below.
 - `aws`: The AWS profiles written into the container, below.
 - `claude`: The provider Claude Code calls, below.
-- `opencode`: The providers opencode may call, below.
+- Removed: the `opencode` section, which configured an agent the container no
+  longer installs. A profile that still has it is refused, with the other
+  problems of the file, as `profile: the key 'opencode' was removed, because the
+  container no longer installs opencode; delete the 'opencode' section from the
+  profile`. To migrate, delete the `opencode` section. [ADR
+  0005](adr/0005-remove-opencode.md) records the removal.
+- `bundles`: Optional. The bundles installed on top of the core, below. A
+  profile that leaves it out gets the default bundles.
+- `tool_ref`: Optional. The git ref the container's tooling comes from, below. A
+  profile that leaves it out uses the checkout it is run from.
 
 `engine.instance` follows the same name grammar as a profile name, with no
 reserved word.
+
+The two optional keys are additive, so the schema version stays `1`: a profile
+that holds neither is the profile it was before they existed. A release of this
+tool from before they were added refuses a profile that holds either, as an
+unknown key, so a profiles repository moves its pin of gd-kit to a release that
+reads them before it adds one.
 
 ### `github`
 
@@ -227,10 +242,112 @@ letters, digits, dots, underscores and hyphens.
 - `bedrock`: Required for the `bedrock` provider and refused for every other
   one: an object with `aws_profile`, a name in `aws.export`, and `region`.
 
-### `opencode`
+### `bundles`
 
-- `providers`: A list of `zai` and `openrouter`, each at most once. It may be
-  empty.
+A container always has the core: the features `python`, `node`, `common-utils`,
+`github-cli`, `docker-in-docker`, `claude-code`, `uv` and `apt-packages`. A
+bundle is a named set of related tools together with the VS Code extensions and
+settings that exist only because of them, and `bundles` is the list of the
+bundles the container gets on top of the core, each at most once:
+
+- `aws`: The AWS CLI, the Session Manager plugin and `aws-sso-util`, as `aws`,
+  `session-manager-plugin` and `aws-sso-util`.
+- `azure`: The Azure CLI, `az`.
+- `gcp`: The Google Cloud CLI, `gcloud`.
+- `google-workspace`: The Google Workspace CLI, `gws`.
+- `k8s`: `kubectl` and `helm`.
+- `node`: TypeScript and ESLint, as `tsc` and `eslint`.
+- `python`: Ruff, mypy, pytest, bandit, pipenv and virtualenv, as `ruff`,
+  `mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv`.
+- `terraform`: `terraform`, `terragrunt` and `tflint`.
+
+The core holds the Python and Node runtimes, and the `python` and `node` bundles
+hold the tools around them, so listing either name asks for the bundle and is
+never refused as a core name.
+
+What a bundle file holds, and how a build merges its tools, extensions and
+settings into the core, is in [the container
+definition](devcontainer.md#definition).
+
+A profile that leaves `bundles` out gets `aws`, `azure`, `k8s` and `terraform`,
+the four bundles that release `devcontainer--v1.0.0` installed in every
+container. That release and 1.0.1 installed more in every container: `gcloud`,
+and the Python tools `flake8`, `black`, `yapf`, `mypy`, `pydocstyle`,
+`pycodestyle`, `bandit`, `pipenv`, `virtualenv`, `pytest` and `pylint`, besides
+`aws-sso-util`. `gcloud` is in the `gcp` bundle. The `python` bundle holds
+`mypy`, `pytest`, `bandit`, `pipenv` and `virtualenv` and adds `ruff`, which
+replaces `black`, `flake8`, `yapf`, `pydocstyle`, `pycodestyle` and `pylint`, so
+no bundle holds those six. A profile that leaves `bundles` out installs no
+Python formatter: the Python feature sets autopep8 as the formatter of Python
+files, the core excludes that extension, and Ruff comes with the `python`
+bundle. `gcp`, `google-workspace`, `node` and `python` are
+installed only when the profile lists them, so a profile that leaves `bundles`
+out has no `gcloud`, none of the tools of the `python` bundle, no TypeScript and
+no ESLint until it lists `gcp`, `python` and `node`. The versions are the latest
+([Versions](devcontainer.md#versions)). `"bundles": []` is the core only. A list
+gets exactly the bundles it names on top of the core, kept in alphabetical order
+whatever order the file gives, so listing `terraform` before `aws` is the same
+profile as listing `aws` first.
+
+A name that is no bundle, a name listed twice and the name of a core feature
+that is no bundle are each a problem, and a list with a problem is refused and
+never read as the default.
+
+### `tool_ref`
+
+`tool_ref` is a git ref name as plain text, and it names one of three things on
+origin. A profile that leaves it out uses the checkout it is run from.
+
+- A release tag, `devcontainer--v<major>.<minor>.<patch>`, with no leading zero,
+  such as `devcontainer--v2.0.0`. It is the pinned form, and the only kind that
+  is built without `DEV=1`.
+- A branch. A branch moves, so a build of one is refused without `DEV=1`.
+- A commit, written as the 40 or 64 lower-case hexadecimal digits of its id. A
+  commit names no release, so a build of one is refused without `DEV=1`, and
+  origin must hold a branch or a tag that reaches it. A short id or one with an
+  upper-case digit is read as a name, and when origin holds no tag or branch of
+  that name the build says a commit is given as 40 or 64 lower-case hexadecimal
+  digits.
+
+A tag of any other name, such as `devcontainer--v1.2.3-rc1`, is not a release
+either, and is built only with `DEV=1`.
+
+```json
+{
+  "bundles": ["aws", "node", "terraform"],
+  "tool_ref": "devcontainer--v2.0.0"
+}
+```
+
+The schema checks the shape of the text and nothing else, so a profile is
+checked with no network, and `make profile-check PROFILE_FILE=<path>` and
+`make profile-validate PROFILE=<name>` pass a profile whose `tool_ref` is a
+branch or a commit that `make build PROFILE=<name>` then refuses. The text is at
+most 200 characters of letters, digits, `.`, `_`, `-`
+and `/`, starts with a letter or digit, and has no `..`, no `//`, no trailing
+`/` or `.`, no part between slashes that starts with `.`, and no part that ends
+with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
+a commit, whether `DEV=1` is needed, and whether it is no older than
+`devcontainer--v1.0.0`, the first release that reads a profile, needs origin and
+is not a schema rule. `gd_kit.profile.model.SCHEMA_FIRST_RELEASE` holds that
+release for each schema version. [A pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
+what a pinned build needs.
+
+A build clones origin at the ref ([a pinned
+`tool_ref`](devcontainer.md#a-pinned-tool_ref) says how a build clones it), so
+the workspace of the container is a clone with `HEAD` detached and never on a
+branch. The [unpushed-work
+guard](devcontainer.md#guarding-unpushed-work) counts a detached commit as
+pushed when a branch of the clone holds it, and the clone holds every branch of
+origin. A release tag on a commit that a branch of origin contains is therefore
+not unpushed work. A tag that no branch of origin contains is: the guard reports
+the detached `HEAD`, `make check PROFILE=<name>` fails, and
+`make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` refuse until
+`FORCE=1` is given. A commit pinned with `DEV=1` is read the same way.
+`tests/test_workspace_guard_pinned_clone.py` runs the guard over a clone at a
+tag a branch holds and over one at a tag none holds, each made with the
+steps the seed prints.
 
 ## Cross-field rules
 
@@ -241,12 +358,32 @@ field it depends on does not hide a problem in this one.
   `github.accounts`.
 - A provider that reads a key needs its secret in `secrets`: `anthropic-api-key`
   needs `ANTHROPIC_API_KEY`, `zai` needs `ZAI_API_KEY` and `openrouter` needs
-  `OPENROUTER_API_KEY`. The same holds for each entry in `opencode.providers`.
-  `anthropic-oauth` signs in interactively and `bedrock` reads an AWS profile,
-  so neither needs a secret.
+  `OPENROUTER_API_KEY`. `anthropic-oauth` signs in interactively and `bedrock`
+  reads an AWS profile, so neither needs a secret.
 - `claude.bedrock.aws_profile` must be one of `aws.export`, since it is the
   Mac's session that Claude signs in with.
 - `aws.output` is required exactly when `aws.profiles` is not empty.
+- `bundles` and `tool_ref` are each checked on their own and against no other
+  key. A rule that needs more than the file, such as whether a ref is on origin,
+  is not a rule of this page.
+- Two rules need the build and not the file, and a build that breaks one stops
+  before it makes anything and says how to fix it.
+  [ADR 0004](adr/0004-bundles-and-tool-ref.md) records why for both.
+  - A container on an EC2 engine needs the `aws` bundle, so a profile on one
+    that leaves it out is refused, and `aws` is never added for it.
+  - A config with no `bundles` folder predates bundles, as the config of a
+    `tool_ref` older than release 2.0.0 does, and its `devcontainer.json` holds
+    every feature. Its container is therefore built with the four bundles
+    release 1.0.0 installed, so a profile on it lists exactly those four or
+    leaves `bundles` out, and any other selection is refused with a message that
+    names the four. That layout installs more than the four, whatever is
+    selected: `gcloud` and the Python tools that [the default leaves
+    out](#bundles) are in every container of it. A build records the layout as
+    `DEVCONTAINER_LAYOUT=legacy`, so that [the verification](#verifying) does
+    not fail the container for them. The absent folder is the only sign of that
+    layout, so a build also refuses such a config whose `devcontainer.json`
+    lacks a feature that the four bundle files of this checkout install,
+    comparing the ids without their version tags, and names the ids it lacks.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is
@@ -370,19 +507,25 @@ object, when its `env` is not an object, when it is nested more deeply than a
 profile may be ([the limit](#schema-reference)), or when the template already
 sets one of those three variables, since the profile owns them.
 
-### opencode toggles
+### Provider variables of an older config root
 
-`render_opencode_toggles` returns `ZAI_ENABLED` and `OPENROUTER_ENABLED`, each
-`"1"` when `opencode.providers` lists the provider and `"0"` when it does not.
+A profile no longer chooses `ZAI_ENABLED` or `OPENROUTER_ENABLED`, and a build
+sets neither, with one exception. A build of a config root that holds
+`opencode.json` sets both to `0` in the container's environment, only when that
+file exists, and a config root without it gets neither variable. A pinned
+[`tool_ref`](#tool_ref) from before the removal is such a root, and its
+container refused to provision unless both variables were set. [ADR
+0005](adr/0005-remove-opencode.md) records why.
 
 ## Desired state and difference
 
-`desired_state(profile)` reduces a profile to a `State` of names only: the
-secret names, the exported AWS profile names, the accounts `gh` and git are
-signed in as, the account each scope commits as, the Claude provider, the
-opencode toggles and the paths of the files a push manages. A `State` never
-holds a value, so a report built from one cannot leak a secret, an email address
-or a URL.
+`desired_state(profile)` reduces a profile to a `State` of names, with one flag
+that only a container sets: the secret names, the exported AWS profile names,
+the accounts `gh` and git are signed in as, the account each scope commits as,
+the Claude provider, the bundles, the ref the container is built with and the
+paths of the files a push manages. A `State` holds no secret, no email address
+and no URL, and a report built from one prints names only: the ref is compared,
+and a line says `tool ref` and never the ref.
 
 - `gh_accounts` is every account when `github.gh` is true and none otherwise.
 - `git_accounts` is the default account and every account an organization routes
@@ -390,17 +533,31 @@ or a URL.
 - `identity` maps a scope to the account it commits as: each organization by
   name, and the default under `(default)`, which GitHub does not allow as an
   organization name, so no organization can collide with it.
+- `bundles` is the set of bundles the profile resolves to: [the
+  default](#bundles) when the key is left out, and the empty set for `[]`. The
+  state of a container has a third value, which is no set at all: a container
+  built before the build recorded its bundles has no record, and its `bundles`
+  is unknown.
+- `tool` is `ref` mapped to the profile's `tool_ref`, and empty when the profile
+  has none.
 - `files` always holds `/etc/claude-code/managed-settings.json`,
   `.git-credentials`, `.config/git/config` and `.config/git/profile-identity`,
   one `.config/git/identity-<account>` for each routed account,
   `.config/gh/hosts.yml` when `github.gh` is true and `.aws/config` when
   `aws.profiles` is not empty.
+- `legacy_layout` is a boolean and no name: true for a container whose
+  environment records `DEVCONTAINER_LAYOUT=legacy`, an image built from a config
+  from before bundles ([the rule](#cross-field-rules)). A profile cannot be of
+  that layout, so the desired state holds false and `diff` does not compare it.
+  The probe under [Verifying](#verifying) reads it.
 
 `diff(desired, actual)` compares two states, the second collected from a
 container by the caller, and returns the `Entry` values a push would add, change
 and remove. An `Entry` is a section and a name and nothing else. A name only the
 desired state holds is added, a name only the actual state holds is removed, and
-a name both hold with a different account, provider or toggle is changed. The
+a name both hold with a different account, provider or ref is changed. A
+container that records no bundles is the one changed entry `(not recorded)`: no
+bundle is added or removed, since nothing says which the container holds. The
 entries are sorted, and `is_empty` is true when the container already matches.
 
 ## Pushing a profile
@@ -425,13 +582,15 @@ A push has four steps, and nothing in the container changes before the fourth.
    characters or more.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
-   opencode toggles differ. It holds no value, so it can be printed.
+   bundles and ref differ. It holds no value, so it can be printed.
 3. It resolves every value: each secret from the keychain, each account from
    `git credential fill` and `gh auth token` on the Mac, and each file it
    rewrites from the container. A value the Mac cannot give stops the push
    here, naming the item.
 4. It runs the steps in order and stops at the first that fails, then checks
-   everything it wrote with the checks that `verify` runs.
+   everything it wrote with the file and sign-in checks that `verify` runs. The
+   probe of the bundles is `verify`'s alone, since a push cannot install a tool
+   and so cannot answer for one.
 
 A value travels on standard input and never on a command line. A failed step
 names its item and quotes the first line of the error, except for a step that
@@ -530,11 +689,66 @@ The provider a container holds is found by comparing the managed settings,
 byte for byte, with the render for the profile's own provider. A file that
 differs is a changed provider, and no stamp is kept beside it.
 
-### Toggles that need a rebuild
+### Entries that need a rebuild
 
-The opencode toggles are variables of the container's environment, which a push
-cannot change. A push reads each one from the environment and reports a toggle
-that is unset or differs as needing a rebuild, and it writes nothing for it.
+The bundles and the ref are what a container's environment records of how it
+was built. The build writes `DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`,
+`gd_kit.profile.bundles` spells the two names once, and the collector reads them
+back with `printenv`. A push cannot change an environment variable, so it reads
+each entry, reports one that differs as needing a rebuild, and writes nothing
+for it. One function, `rebuild_entries` in `devcontainer_config.profile_push`,
+picks those entries, and `profile-diff`, `push-creds` and `verify-container` all
+use it. A third variable, `DEVCONTAINER_LAYOUT`, is written only for a config
+from before bundles ([the rule](#cross-field-rules)). It is no entry and is
+compared with nothing: it says what the image holds, which the probe under
+[Verifying](#verifying) reads.
+
+- A bundle the profile selects and the container was not built with is added
+  (`+ bundles <name>`), and one the container was built with and the profile no
+  longer selects is removed (`- bundles <name>`).
+- A ref that differs, or that only one side has, is `tool ref`. It is compared
+  and never printed. An unset `DEVCONTAINER_TOOL_REF` and an empty one both mean
+  no ref, since a release before 2.0.0 had no `tool_ref` and pinned nothing.
+
+Each line of `profile-diff` names the profile in the command that fixes it:
+
+```text
++ bundles terraform (needs a rebuild: make rebuild PROFILE=<name>)
+- bundles azure (needs a rebuild: make rebuild PROFILE=<name>)
+~ tool ref (needs a rebuild: make rebuild PROFILE=<name>)
+```
+
+`make push-creds PROFILE=<name>` prints one line for each such entry after what
+it wrote, such as `bundles azure: differs from the container's environment,
+which only a rebuild changes`. A bundle name in the container's record that this
+checkout does not know is read as `(unrecognized)`, since the record is read out
+of the container like every name.
+
+A push ends with one line that says which of two things is true, and exits 0
+for both. When no entry waits for a rebuild it is `the profile is in the
+container`. When some do, it is `the profile's files and credentials are in the
+container, and the entries listed above wait for a rebuild: make rebuild
+PROFILE=<name>`, so the last line of a push is never a claim that the profile
+is in the container while an entry above it says it is not.
+
+The bundles are read in three states, which are different facts:
+
+- A set: `DEVCONTAINER_BUNDLES` lists them, such as `aws,terraform`.
+- None: the variable is there and empty. A profile with `"bundles": []` matches
+  it, and a profile that selects a bundle adds each one it selects.
+- Not recorded: the variable is not there, which is how a container built before
+  bundles were recorded is, any release before 2.0.0 (`devcontainer--v1.0.0` and
+  `devcontainer--v1.0.1`). It is not read as the bundles those releases
+  installed or as any other set, since the absence of a record says nothing of
+  what the container holds.
+
+For the last, `profile-diff` prints one line and says a rebuild records the
+bundles: `~ bundles (not recorded) (needs a rebuild: make rebuild
+PROFILE=<name>, which records it)`. `verify-container` fails it the same way
+until the container is rebuilt once. What such a container holds is found by the
+probe under Verifying, which reads neither the bundles nor the ref record. [What
+the rebuild removes, and what to run first](environment-setup.md#a-container-built-before-bundles-were-recorded)
+is in the runbook.
 
 ### Verifying
 
@@ -544,9 +758,48 @@ each file exists, is not empty, has its mode and its directory's mode, and, when
 it holds no secret, is exactly the text the profile renders. It also checks
 that the container's own git store answers for each account with no VS Code
 window attached, that `gh` is signed in as each account with the default active,
-and that the include is the last thing in `~/.gitconfig`. Then it compares the
-container with the desired state: what the container holds and the profile does
-not declare is a finding, and so is a toggle that needs a rebuild.
+and that the include is the last thing in `~/.gitconfig`. It probes the bundles,
+which is described below. Then it compares the container with the desired state:
+what the container holds and the profile does not declare is a finding, and so
+is an entry that needs a rebuild ([Entries that need a
+rebuild](#entries-that-need-a-rebuild)): a bundle or the ref. A
+finding for one reads `FAIL <section> <name>: differs from the container's
+environment, which only a rebuild changes`, such as these two:
+
+- `FAIL bundles terraform: differs from the container's environment, which only
+  a rebuild changes`
+- `FAIL tool ref: differs from the container's environment, which only a rebuild
+  changes`
+
+A container that records no bundles fails with the remedy and with no guess at
+what it holds: `FAIL bundles (not recorded): the container was built before
+bundles were recorded, and only a rebuild records them`. It fails until the
+container is rebuilt once.
+
+The probe is separate from the records of the bundles and the ref, so it
+answers for a container whatever they say. It reads one other variable, the
+layout record below. There is one check for each bundle, in the canonical
+order. It runs the commands of the bundle (`BUNDLE_COMMANDS` in
+`gd_kit.profile.bundles`)
+through the container user's login shell, the shell of the user's `passwd`
+entry started as a login, because the node feature sets the path of the global
+npm tools for a login and a plain `docker exec` does not have it. It asks for
+each command with `command -v` and reads only the `found <command>` lines of its
+own answer, so what a login prints is not taken for a command. A selected
+bundle passes as `PASS bundle <name>` when every one of its commands is found,
+and a bundle the profile leaves out passes as `PASS no bundle <name>` when none
+is. Each fails the other way with the commands named:
+
+- `FAIL bundle terraform: 'terraform', 'terragrunt', 'tflint' are not in the
+  container and the profile selects the bundle`
+- `FAIL no bundle azure: 'az' is in the container and the profile does not
+  select the bundle`
+
+A container that records [the layout from before
+bundles](#cross-field-rules) is not expected to lack the commands that layout
+installs whatever is selected. A bundle with no other command has no check and
+no line, so `gcp` is not listed for such a container, and `python` is checked
+for `ruff` alone. A selected bundle is still expected whole.
 
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each
@@ -569,10 +822,18 @@ check says where its proof ends:
 - The `gh` check, made when `github.gh` is true, proves that `hosts.yml` lists
   each account and that the default is the active one. It does not prove that
   a token is valid or that `gh auth status` succeeds.
+- The bundle probe proves that the container user's login shell finds each
+  command of a selected bundle and none of a bundle the profile leaves out,
+  except the commands that the layout from before bundles always holds. It
+  does not prove that a command runs, that it is the version the bundle pins, or
+  that a shell opened another way, such as a plain `docker exec`, has the same
+  path.
 - The comparison with the desired state proves that nothing undeclared remains
   among the secrets, AWS sessions, `gh` and git accounts, managed files and
-  identity routes. It asks the Mac nothing, and it looks at no file of the
-  store but the `*.env` fragments.
+  identity routes, and that the container's record of its bundles and ref is
+  the profile's. It asks the Mac nothing, and it looks at no file of the
+  store but the `*.env` fragments. The record says what the container was built
+  with and not what it holds, which is the probe's to say.
 
 ### Running it from make
 
@@ -595,21 +856,31 @@ and no value is ever on its command line.
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target
-  fails when any check failed. A `github.com` line of the credential file whose
-  user part is not a GitHub user name fails as `git.accounts (unrecognized)`,
-  since the container holds an account the profile does not declare
-  ([what a push observes](#pushing-a-profile)).
+  fails when any check failed. After the count of failed checks it prints what
+  to run, in two groups so that no item is sent to a command that cannot fix
+  it. `For <items>: push the profile again, then check again:` has
+  `make push-creds PROFILE=<name>` and `make verify-container PROFILE=<name>`,
+  for what a push writes. `For <items>: only a rebuild applies it, then check
+  again:` has `make rebuild PROFILE=<name>` and `make verify-container
+  PROFILE=<name>`, for a bundle, the ref and every bundle probe, a
+  probe that could not be run included. A `github.com` line of
+  the credential file whose user part is not a GitHub user name fails as
+  `git.accounts (unrecognized)`, since the container holds an account the
+  profile does not declare
+  ([what a push observes](#pushing-a-profile)). A bundle whose commands are not
+  as the profile says fails as `bundle <name>` or `no bundle <name>`
+  ([Verifying](#verifying)).
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
-  section and name and nothing else, and changes nothing. A toggle that needs a
-  rebuild says so. When the container already matches it prints one line, `the
-  container matches the profile <name>`. A `github.com` line of the credential
-  file whose user part is not a GitHub user name shows as
+  section and name and nothing else, and changes nothing. A bundle or the ref
+  that needs a rebuild says so. When the container already matches it
+  prints one line, `the container matches the profile <name>`. A `github.com`
+  line of the credential file whose user part is not a GitHub user name shows as
   `git.accounts (unrecognized)`.
 
   ```text
   + secrets EXAMPLE_API_TOKEN
-  ~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE=<name>)
+  ~ tool ref (needs a rebuild: make rebuild PROFILE=<name>)
   - secrets RETIRED_TOKEN
   ```
 
@@ -814,13 +1085,15 @@ these keys, in this order, for the shell to read.
   commit the guard below checked, so a commit that touches only another
   profile does not move it, and a tag on a later commit is not the ref. A
   container records it.
+- `TOOL_REF`: The profile's [`tool_ref`](#tool_ref) as the profile writes it,
+  and empty when the profile has none. It is a different value from
+  `PROFILE_REF`: that one names a commit of the profiles repository, and this
+  one names the release of this repository a container is built from.
 - `ENGINE`: `local`, or the instance the profile's `engine` field names.
 - `INSTANCE`: The instance the profile's `engine` field names, and empty for a
   profile on the local engine.
 - `CONTAINER_NAME` and `WORKSPACE_VOLUME`: `general-dev-<name>`.
 - `CLAUDE_VOLUME`: `general-dev-<name>-claude`.
-- `ZAI_ENABLED` and `OPENROUTER_ENABLED`: The opencode toggles that
-  `render_opencode_toggles` returns.
 
 The command prints nothing to standard output and exits 1 when it refuses, and
 the message on standard error names the variable and says how to fix it. It
@@ -887,14 +1160,33 @@ A runner has no keychain, no credential helper and no profile of its own, so the
 repository tracks the profiles CI builds under `tests/data/profiles`, and a job
 sets `GD_PROFILES_DIR` to `tests/data` as
 [Selecting a profile](#selecting-a-profile) describes. Each is valid as tracked:
-one GitHub account, no secret, no AWS profile, `gh` off, no opencode provider
-and the `anthropic-oauth` provider, which asks for no value. The `fixture`
+one GitHub account, no secret, no AWS profile, `gh` off and the
+`anthropic-oauth` provider, which asks for no value. The `fixture`
 profile stays the complete example the unit tests read, in a root of its own at
 `tests/data/fixture-root/profiles/fixture/profile.json`: it is not valid as
 tracked, so it cannot sit among profiles that are, and it is not what a runner
 can build.
 
-- `ci-local` runs on the local engine, which on a runner is its own docker.
+- `ci-local` runs on the local engine, which on a runner is its own docker. It
+  writes neither `bundles` nor `tool_ref`, so it builds this checkout's own
+  `.devcontainer` with the default bundles.
+- `ci-bundles` is `ci-local` with `"bundles": ["gcp", "google-workspace",
+  "node", "python"]`. It builds this checkout too, with the four bundles that no
+  default holds, so every other step of the Dockerfile and every other bundle is
+  built, and [the bundle probe](#verifying) has the four default bundles to
+  expect absent and has the commands of these four to find in a login shell.
+  `ci-local` builds the four default bundles, which are the `aws` step of the
+  Dockerfile among them.
+- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
+  `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
+  `.devcontainer` of that tag on origin and clones origin at it
+  ([`tool_ref`](#tool_ref)). The release holds no bundle files, so the profile
+  lists the four bundles it installed instead of leaving the choice to the
+  default ([the rule](#cross-field-rules)). It ties a required check to the
+  frozen content of that release, and [what to do when that content stops
+  building, and what a fork without the tag
+  sees](adr/0004-bundles-and-tool-ref.md#consequences), is in the decision
+  record.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
   SSH engine job stands in for.
 
@@ -905,8 +1197,9 @@ runs `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1` on the empty engine,
 which finds no container and no volume and exits 0, so the run proves that the
 removal reaches the engine. `CONFIRM=destroy` is read only with `ALL=1`, so it
 does nothing here.
-`profile-build` builds `ci-local` into a real container, and a pull request has
-no other test of that path. It checks out the head branch of the pull request,
+`profile-build` builds `ci-local`, `ci-bundles` and `ci-pinned`, in that order,
+into real containers, and a pull request has no other test of that path. It
+checks out the head branch of the pull request,
 from the repository it is in, and not the detached merge commit that
 `actions/checkout` checks out by default: the [unpushed-work
 guard](devcontainer.md#guarding-unpushed-work) that `make check PROFILE=ci-local`
@@ -919,23 +1212,35 @@ this order:
 - `make devcontainer-cli` installs the devcontainer CLI at the version the
   Makefile pins ([Prerequisites](environment-setup.md#prerequisites)).
 - `make init` creates the two private files from their examples. A local build
-  seeds `shell.env` into the container, and no build reads the other file. The
-  example names no version of the github MCP server, so postCreate downloads no
-  server binary and says so in its notices.
+  seeds `shell.env` into the container, and no build reads the other file.
 - `make ci-git-credentials PROFILE=ci-local` signs git in, as
   [Running it from make](#running-it-from-make) describes. The token is the
   job's `GITHUB_TOKEN`, given to that one step as an environment variable and
   read by the target on standard input, so it is on no command line and in no
   script. The job's token can read the repository and nothing else
-  (`permissions: contents: read`).
-- `make build PROFILE=ci-local FORCE=1` builds the container and pushes the
+  (`permissions: contents: read`). The job signs in once, for all three
+  profiles. The target never replaces a credential file, so a second sign-in
+  would fail, and none is needed: the three profiles name the same account, and
+  the credential a pinned build clones origin with is this machine's for the
+  host of origin, which the build asks git for by the URL of origin and not by a
+  profile. On a runner that is the file this step wrote.
+
+Then each profile in turn, `ci-local` first, has these four steps, one after
+another, before the next profile starts:
+
+- `make build PROFILE=<name> FORCE=1` builds the container and pushes the
   profile into it. `FORCE=1` skips the profile guard. The checkout is a pushed
   branch, so the guard may pass without it, which no run has shown yet.
-- `make verify-container PROFILE=ci-local` and `make check PROFILE=ci-local`
-  verify the container against the profile and check its repositories.
-- `make clean PROFILE=ci-local CONFIRM=destroy FORCE=1` removes the container
+- `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
+  the container against the profile and check its repositories. For
+  `ci-bundles` the verification is where a bundle that was left out is expected
+  to be absent and where the commands of its four bundles are found in a login
+  shell, and for `ci-pinned` it checks a container built from the 1.0.0 content
+  against the verification of this checkout.
+- `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
 
 Every step is a make target. The job has a timeout of its own, since the
 timeout of the SSH job is sized for a lifecycle probe and not for an image
-build.
+build. Three builds in one job have not been timed, and the number the job
+holds is the one a single build was given.

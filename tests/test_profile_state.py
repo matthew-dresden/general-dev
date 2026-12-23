@@ -2,9 +2,12 @@
 
 The desired state holds names and nothing else: the names of the secrets, the AWS profiles the Mac
 exports, the accounts `gh` and git are signed in as, the account each scope commits as, the Claude
-provider, the opencode toggles and the paths of the files the push manages. The `actual` side is
-the same type, collected from a container by a later unit. `diff` says what the push would add,
-change and remove, again by name only, so a report of a difference never holds a value.
+provider, the bundles and the ref of the tooling the container is built with, and the paths of
+the files the push manages. The `actual` side is the same type, collected
+from a container by a later unit. `diff` says what the push would add, change and remove, again by
+name only, so a report of a difference never holds a value. The bundles are the one section whose
+actual side can be unknown: a container built before the build recorded them holds no record, and
+that is a state of its own, neither none nor every bundle.
 """
 
 from __future__ import annotations
@@ -30,8 +33,10 @@ def _empty_state() -> Any:
         git_accounts=frozenset(),
         identity={},
         provider=None,
-        opencode={},
+        bundles=frozenset(),
+        tool={},
         files=frozenset(),
+        legacy_layout=False,
     )
 
 
@@ -43,7 +48,8 @@ def _as_json(state: Any) -> dict[str, Any]:
         "git_accounts": sorted(state.git_accounts),
         "identity": dict(sorted(state.identity.items())),
         "provider": state.provider,
-        "opencode": dict(sorted(state.opencode.items())),
+        "bundles": None if state.bundles is None else sorted(state.bundles),
+        "tool": dict(sorted(state.tool.items())),
         "files": sorted(state.files),
     }
 
@@ -175,17 +181,56 @@ def test_the_managed_files_include_one_identity_file_per_routed_account() -> Non
     }
 
 
-def test_the_provider_and_toggles_are_the_profiles() -> None:
+def test_the_provider_is_the_profiles() -> None:
     module = profile_module()
     document = fixture_document()
     document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
-    document["opencode"]["providers"] = ["openrouter"]
+    document["claude"]["provider"] = "openrouter"
     profile = module.parse_profile(document, name="demo")
 
     state = module.desired_state(profile)
 
-    assert state.provider == profile.claude.provider
-    assert dict(state.opencode) == module.render_opencode_toggles(profile)
+    assert state.provider == profile.claude.provider == "openrouter"
+
+
+@pytest.mark.parametrize(
+    ("edits", "expected"),
+    [
+        pytest.param((), frozenset(profile_module("bundles").DEFAULT_BUNDLES), id="the default"),
+        pytest.param(
+            ((("bundles",), ["terraform", "aws"]),),
+            frozenset({"aws", "terraform"}),
+            id="a list, whatever its order",
+        ),
+        pytest.param(((("bundles",), []),), frozenset(), id="none: the core only"),
+        pytest.param(((("bundles",), ["node"]),), frozenset({"node"}), id="an opt-in one"),
+    ],
+)
+def test_the_bundles_of_the_desired_state_are_the_ones_the_profile_resolves_to(
+    edits: tuple[tuple[tuple[str, ...], object], ...], expected: frozenset[str]
+) -> None:
+    profile = _profile(*edits)
+
+    state = profile_module().desired_state(profile)
+
+    assert state.bundles == expected
+    assert state.bundles == frozenset(profile.bundles)
+
+
+def test_a_profile_that_selects_no_bundle_wants_the_empty_set_and_not_an_unrecorded_one() -> None:
+    state = profile_module().desired_state(_profile((("bundles",), [])))
+
+    assert state.bundles is not None
+    assert state.bundles == frozenset()
+
+
+def test_the_tool_is_empty_without_a_ref_and_names_the_ref_with_one() -> None:
+    module = profile_module()
+
+    assert dict(module.desired_state(_profile()).tool) == {}
+    assert dict(module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0"))).tool) == {
+        "ref": "devcontainer--v2.0.0"
+    }
 
 
 def test_the_secrets_and_exports_are_the_names_the_profile_lists() -> None:
@@ -235,7 +280,8 @@ def test_a_fresh_container_is_missing_everything_the_profile_declares() -> None:
             *(("git.accounts", name) for name in desired.git_accounts),
             *(("identity", scope) for scope in desired.identity),
             ("claude", "provider"),
-            *(("opencode", name) for name in desired.opencode),
+            *(("bundles", name) for name in desired.bundles),
+            *(("tool", name) for name in desired.tool),
             *(("files", path) for path in desired.files),
         ]
     )
@@ -251,7 +297,8 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         gh_accounts=desired.gh_accounts | {"old-user"},
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
-        opencode={**desired.opencode, "OLD_ENABLED": "1"},
+        bundles=desired.bundles | {"node"},
+        tool={"ref": "devcontainer--v1.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
     )
 
@@ -265,7 +312,8 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
             ("gh.accounts", "old-user"),
             ("git.accounts", "old-user"),
             ("identity", "old-org"),
-            ("opencode", "OLD_ENABLED"),
+            ("bundles", "node"),
+            ("tool", "ref"),
             ("files", ".config/old"),
             ("files", "/etc/old.json"),
         ]
@@ -285,18 +333,19 @@ def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
     assert found.added == () and found.removed == ()
 
 
-def test_a_different_provider_and_a_different_toggle_are_changes() -> None:
+def test_a_different_provider_and_a_different_ref_are_changes() -> None:
     module = profile_module()
-    desired = module.desired_state(_profile())
+    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
     drifted = dataclasses.replace(
         desired,
         provider="zai",
-        opencode={**desired.opencode, "ZAI_ENABLED": "0"},
+        tool={"ref": "devcontainer--v1.0.0"},
     )
 
     found = module.diff(desired, drifted)
 
-    assert _entries(found.changed) == [("claude", "provider"), ("opencode", "ZAI_ENABLED")]
+    assert _entries(found.changed) == [("claude", "provider"), ("tool", "ref")]
+    assert found.added == () and found.removed == ()
 
 
 def test_a_container_with_no_provider_is_missing_it_rather_than_changed() -> None:
@@ -307,6 +356,86 @@ def test_a_container_with_no_provider_is_missing_it_rather_than_changed() -> Non
 
     assert _entries(found.added) == [("claude", "provider")]
     assert found.changed == ()
+
+
+def test_a_different_set_of_bundles_is_added_and_removed_by_name() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile((("bundles",), ["aws", "terraform"])))
+    actual = dataclasses.replace(desired, bundles=frozenset({"aws", "azure"}))
+
+    found = module.diff(desired, actual)
+
+    assert _entries(found.added) == [("bundles", "terraform")]
+    assert _entries(found.removed) == [("bundles", "azure")]
+    assert found.changed == ()
+
+
+def test_a_container_that_holds_the_bundles_the_profile_selects_has_no_difference_in_them() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile((("bundles",), ["aws", "terraform"])))
+
+    found = module.diff(
+        desired, dataclasses.replace(desired, bundles=frozenset(["terraform", "aws"]))
+    )
+
+    assert found.is_empty
+
+
+def test_a_container_built_with_no_bundle_is_missing_each_one_the_profile_selects() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile((("bundles",), ["aws", "terraform"])))
+
+    found = module.diff(desired, dataclasses.replace(desired, bundles=frozenset()))
+
+    assert _entries(found.added) == [("bundles", "aws"), ("bundles", "terraform")]
+    assert found.removed == () and found.changed == ()
+
+
+def test_bundles_that_were_never_recorded_are_one_change_and_not_each_bundle_added() -> None:
+    """None is not an empty set: the container may hold every bundle the profile selects, and the
+    state has no way to say so. One entry, under a name that is no bundle, says it."""
+    module = profile_module()
+    desired = module.desired_state(_profile())
+
+    found = module.diff(desired, dataclasses.replace(desired, bundles=None))
+
+    assert module.state.NOT_RECORDED == "(not recorded)"
+    assert _entries(found.changed) == [("bundles", "(not recorded)")]
+    assert found.added == () and found.removed == ()
+
+
+def test_not_recorded_is_one_change_whichever_side_holds_it() -> None:
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    unrecorded = dataclasses.replace(desired, bundles=None)
+
+    assert _entries(module.diff(unrecorded, desired).changed) == [("bundles", "(not recorded)")]
+    assert module.diff(unrecorded, unrecorded).is_empty
+
+
+def test_a_different_ref_is_a_change_named_ref_and_the_ref_is_in_no_entry() -> None:
+    module = profile_module()
+    wanted = f"devcontainer--v{uuid.uuid4().hex[:6]}"
+    held = f"devcontainer--v{uuid.uuid4().hex[:6]}"
+    desired = module.desired_state(_profile((("tool_ref",), wanted)))
+
+    found = module.diff(desired, dataclasses.replace(desired, tool={"ref": held}))
+
+    assert _entries(found.changed) == [("tool", "ref")]
+    assert found.added == () and found.removed == ()
+    assert wanted not in repr(found) and held not in repr(found)
+
+
+def test_a_ref_only_the_profile_holds_is_added_and_one_only_the_container_holds_is_removed() -> (
+    None
+):
+    module = profile_module()
+    pinned = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
+    unpinned = module.desired_state(_profile())
+
+    assert _entries(module.diff(pinned, unpinned).added) == [("tool", "ref")]
+    assert _entries(module.diff(unpinned, pinned).removed) == [("tool", "ref")]
+    assert module.diff(pinned, pinned).is_empty
 
 
 def test_the_difference_names_what_differs_and_never_a_value() -> None:
@@ -362,6 +491,19 @@ def test_the_difference_in_one_direction_is_the_other_directions_opposite() -> N
     assert forward.changed == backward.changed
 
 
+def test_the_layout_from_before_bundles_is_a_fact_of_the_image_and_no_difference() -> None:
+    """Only a container can be of that layout, so a profile never declares it: the desired state
+    holds `False`, and `diff` does not compare the flag in either direction, since a push cannot
+    change an image."""
+    module = profile_module()
+    desired = module.desired_state(_profile())
+    legacy = dataclasses.replace(desired, legacy_layout=True)
+
+    assert desired.legacy_layout is False
+    assert module.diff(desired, legacy).is_empty
+    assert module.diff(legacy, desired).is_empty
+
+
 def test_every_entry_belongs_to_a_known_section() -> None:
     module = profile_module()
     desired = module.desired_state(_profile())
@@ -377,7 +519,8 @@ def test_every_entry_belongs_to_a_known_section() -> None:
         "git.accounts",
         "identity",
         "claude",
-        "opencode",
+        "bundles",
+        "tool",
         "files",
     }
 

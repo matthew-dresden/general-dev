@@ -9,9 +9,9 @@ fails here before anyone reads it:
 - Python: every string literal, docstring and comment of every module of `devcontainer_config`,
   read from the syntax tree and the token stream. A module, class or function docstring is a string
   literal of the tree, so it is read with the rest.
-- Shell: every line of `.devcontainer/**/*.sh` and of the scripts in `.devcontainer/opencode/bin`
-  that is not a comment, which holds each `echo`, `printf` and `rd_*` message, wherever it wraps. A
-  comment of a script is a note to its author and is left out.
+- Shell: every line of `.devcontainer/**/*.sh` that is not a comment, which holds each `echo`,
+  `printf` and `rd_*` message, wherever it wraps. A comment of a script is a note to its author and
+  is left out.
 - The Makefile: every line that prints (`printf`, `echo`, `$(error)`, `$(warning)`, `$(info)`)
   and is not a comment. A help row names its target in a quoted cell and says `PROFILE=<name>`
   further along in its description, which `tests/test_help_snapshot.py` checks, so it is not read
@@ -46,7 +46,7 @@ _TIMEOUT_ENV_VAR = "MESSAGES_NAME_THE_PROFILE_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _PACKAGE_GLOB = ".claude/plugins/devcontainer/scripts/devcontainer_config/*.py"
-_SHELL_GLOBS = (".devcontainer/*.sh", ".devcontainer/opencode/bin/*")
+_SHELL_GLOBS = (".devcontainer/*.sh",)
 _WHOLE_GLOBS = ("*.example", "pyproject.toml")
 
 # What the text of a formatted value stands for when a message is read without running it.

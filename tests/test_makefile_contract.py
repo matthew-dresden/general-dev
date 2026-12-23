@@ -57,6 +57,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,12 @@ OFF_MACHINE_TOKENS: tuple[str, ...] = ("docker", "aws", "ssh", "curl", "http")
 # per the `test` PREREQUISITES row. Defined once so the two parametrized
 # suites that exercise each tool (row membership, guard fail-fast behavior)
 # cannot list a different tool set from one another.
-TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq")
+TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq", "timeout")
+
+# The names a prerequisite tool is found under, when it has more than one: coreutils installs the
+# command that ends a process at a time limit as `timeout`, and as `gtimeout` where the name
+# `timeout` is taken, which is what Homebrew does on macOS.
+_NAMES_OF_A_TOOL: dict[str, tuple[str, ...]] = {"timeout": ("timeout", "gtimeout")}
 
 # The `test:` recipe's opening banner line (`@printf ... running pytest
 # suite`) has no shell operators, so this host's `make` runs it by directly
@@ -220,7 +226,7 @@ _NOT_ABOUT_THE_SUITE = {
     "tested": f"here needs patching to be tested {_WORD}ally",
     "the-module": f"The module is {_WORD} in the same sense the sibling suites are",
     "module-suite": f"The unit suite drives this module {_WORD}ally through its explicit root",
-    "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.skills_install` (U3).",
+    "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.helpline`.",
 }
 
 
@@ -430,6 +436,10 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
     support on the machine running the test. The returned text may still
     carry `$(NAME)` Make-variable references; pass it through
     `_resolve_make_refs` before asserting on its rendered content.
+
+    A row too long for one line goes on in the lines that follow it with an empty first column,
+    which the reader sees as the same row, so they are joined to it with the three spaces the row
+    puts between its parts.
     """
     help_body = _help_recipe_body(makefile_text)
     pattern = re.compile(
@@ -438,7 +448,13 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
     )
     match = pattern.search(help_body)
     assert match is not None, f"no PREREQUISITES row found for {label!r} in the help recipe"
-    return match.group(1)
+    continuation = re.compile(r"\t@printf '  %-23s %s\\n' \"\"\s+\"([^\"]*)\"\n")
+    row = match.group(1)
+    position = match.end() + 1
+    while (more := continuation.match(help_body, position)) is not None:
+        row += "   " + more.group(1)
+        position = more.end()
+    return row
 
 
 def _row_tool_names(row: str) -> list[str]:
@@ -501,16 +517,32 @@ def _minimal_path_missing_tool(tool: str, tmp_path: Path) -> str:
     for other in (*TEST_PREREQUISITE_TOOLS, *_UNGUARDED_RECIPE_UTILITIES):
         if other == tool:
             continue
-        other_path = shutil.which(other)
-        assert other_path is not None, (
-            f"{other} must be installed on the machine running this test suite"
-        )
-        (bin_dir / other).symlink_to(other_path)
+        _link_one_name_of(bin_dir, other)
     doctored_path = str(bin_dir)
-    assert shutil.which(tool, path=doctored_path) is None, (
-        f"{tool!r} is unexpectedly resolvable inside a minimal PATH built without it"
-    )
+    for name in _names_of(tool):
+        assert shutil.which(name, path=doctored_path) is None, (
+            f"{name!r} is unexpectedly resolvable inside a minimal PATH built without {tool!r}"
+        )
     return doctored_path
+
+
+def _names_of(tool: str) -> tuple[str, ...]:
+    """Every name `tool` is found under, which is the tool's own name unless it has others."""
+    return _NAMES_OF_A_TOOL.get(tool, (tool,))
+
+
+def _link_one_name_of(bin_dir: Path, tool: str) -> str:
+    """A link in `bin_dir` to `tool`, under the first of its names this machine has.
+
+    Returns the name the link has. The machine running the suite must have the tool under one of
+    its names, as `make test` itself requires.
+    """
+    for candidate in _names_of(tool):
+        found = shutil.which(candidate)
+        if found is not None:
+            (bin_dir / candidate).symlink_to(found)
+            return candidate
+    raise AssertionError(f"{tool} must be installed on the machine running this test suite")
 
 
 # The variable and the default of the timeout every real `make` run in this file is
@@ -633,10 +665,13 @@ def test_coverage_target_is_phony() -> None:
 
 
 def test_coverage_recipe_expands_pytest_with_the_cov_gate() -> None:
-    """The coverage recipe is the exact CI coverage command, through $(PYTEST)."""
+    """The coverage recipe is the exact CI coverage command, through $(PYTEST).
+
+    It also names the workers, which the parallel suite takes from `PYTEST_WORKERS`.
+    """
     recipe = _coverage_recipe_body(_makefile_text())
     sources = " ".join(f"--cov={path}" for path in _PACKAGE_COVERAGE_PATHS)
-    expected = f"$(PYTEST) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
+    expected = f"$(PYTEST) -n $(PYTEST_WORKERS) {sources} {_COVERAGE_FAIL_UNDER_FLAG}"
     assert expected in recipe, (
         f"the coverage recipe must expand to {expected!r}; recipe was: {recipe!r}"
     )
@@ -670,6 +705,39 @@ def test_coverage_help_row_advertised_once_in_quality() -> None:
     coverage_rows = [line for line in help_recipe.splitlines() if '"make coverage"' in line]
     assert len(coverage_rows) == 1, "make help must advertise coverage exactly once"
     assert '"host"' in coverage_rows[0]
+
+
+# ---------------------------------------------------------------------------
+# The suite runs in parallel: pytest-xdist comes from the dev group, and `test` and `coverage`
+# hand pytest the same `-n`, from one variable that has a default and a help row. `PYTEST` stays
+# the bare command, so a run by hand is serial.
+# ---------------------------------------------------------------------------
+
+
+def test_the_suite_runs_in_parallel_through_one_variable_that_has_a_default() -> None:
+    """Without the plugin pytest rejects `-n`; without the variable the count is fixed or absent."""
+    makefile = _makefile_text()
+    pyproject = tomllib.loads(
+        (find_root(Path(__file__).resolve().parent) / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    dev = pyproject["dependency-groups"]["dev"]
+    assert isinstance(dev, list)
+    assert any(re.match(r"pytest-xdist\b", str(requirement)) for requirement in dev), (
+        f"the dev group lacks pytest-xdist, which provides `-n`: {dev}"
+    )
+    default = re.search(r"^PYTEST_WORKERS \?= (\S+)\s*$", makefile, re.MULTILINE)
+    assert default is not None, "PYTEST_WORKERS has no `?=` default in the Makefile"
+    for target in ("test", "coverage"):
+        recipe = _pytest_recipe_body(makefile, target)
+        assert "$(PYTEST) -n $(PYTEST_WORKERS) " in recipe, (
+            f"the {target} recipe does not hand pytest `-n $(PYTEST_WORKERS)`: {recipe!r}"
+        )
+    assert re.search(r"^PYTEST \?= uv run --group dev pytest\s*$", makefile, re.MULTILINE), (
+        "PYTEST stays the bare command, so a run by hand is serial"
+    )
+    row = re.search(r'row "PYTEST_WORKERS=<n>"\s+""\s+"([^"]*)"', _help_recipe_body(makefile))
+    assert row is not None, "make help has no OPTIONS row for PYTEST_WORKERS"
+    assert f"Default {default.group(1)}" in row.group(1), "the row does not say the default"
 
 
 # ---------------------------------------------------------------------------
@@ -796,6 +864,44 @@ def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_p
     assert hint in combined, f"the failure output must carry the install command for {tool!r}"
     assert "passed" not in combined and "failed" not in combined, (
         "pytest must never run when a prerequisite tool is missing"
+    )
+
+
+@pytest.mark.parametrize("recipe", ["test", "coverage"])
+@pytest.mark.parametrize("name", _NAMES_OF_A_TOOL["timeout"])
+def test_either_name_of_the_timeout_command_satisfies_the_guard(
+    recipe: str, name: str, tmp_path: Path
+) -> None:
+    """The tests need a command that ends a process at a time limit, which coreutils installs as
+    `timeout` or as `gtimeout`, so a machine that has the one is not refused for lacking the
+    other. `PYTEST` is `true`, so a guard that passes ends the run without starting the suite."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in (*TEST_PREREQUISITE_TOOLS, *_UNGUARDED_RECIPE_UTILITIES, "true"):
+        if tool != "timeout":
+            _link_one_name_of(bin_dir, tool)
+    stand_in = shutil.which("true")
+    assert stand_in is not None, "true must be installed on the machine running this suite"
+    (bin_dir / name).symlink_to(stand_in)
+    for other in set(_names_of("timeout")) - {name}:
+        assert shutil.which(other, path=str(bin_dir)) is None
+    env = {**os.environ, "PATH": str(bin_dir), "PYTEST": "true"}
+
+    result = _run_make(recipe, env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
+
+    combined = result.stdout + result.stderr
+    assert result.returncode == 0, combined
+    assert "is not installed" not in combined
+
+
+def test_the_help_row_and_the_guard_give_one_install_command_for_the_timeout_command() -> None:
+    makefile_text = _makefile_text()
+    hint = _install_hint(makefile_text, "timeout")
+    row = _resolve_make_refs(makefile_text, _prerequisites_row(makefile_text, "test"))
+
+    assert "coreutils" in hint
+    assert f"timeout (or gtimeout): {hint}" in row, (
+        "the help row says the same command the guard prints, and that either name counts"
     )
 
 

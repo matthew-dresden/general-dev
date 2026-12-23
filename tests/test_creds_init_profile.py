@@ -601,9 +601,7 @@ def test_a_profile_that_is_not_valid_is_refused_before_the_keychain_is_asked(
 def test_a_profile_that_declares_no_secret_has_nothing_to_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    profile = profile_on_disk(
-        tmp_path, (("secrets",), {}), (("opencode", "providers"), []), (("aws", "export"), [])
-    )
+    profile = profile_on_disk(tmp_path, (("secrets",), {}), (("aws", "export"), []))
     keychain = FakeKeychain()
 
     code = run_creds_init(monkeypatch, keychain, StubGetpass(), "--profile-file", str(profile))

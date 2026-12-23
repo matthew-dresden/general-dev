@@ -1,0 +1,13 @@
+{
+  "features": {
+    "ghcr.io/devcontainers/features/aws-cli:latest": {
+      "version": "latest"
+    }
+  },
+  "pipx": ["aws-sso-util"],
+  "customizations": {
+    "vscode": {
+      "extensions": ["-AmazonWebServices.aws-toolkit-vscode", "aws-scripting-guy.cform"]
+    }
+  }
+}

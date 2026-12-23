@@ -4,7 +4,8 @@ A profile is one JSON file that names everything a container is built with and h
 secret, no token, no password. The loader returns a frozen, typed `Profile`, or it raises one
 `ProfileError` that lists every problem in the file, so a person fixes the whole file in one pass.
 Every field is required, no default is invented for one, and a key the schema does not know is a
-problem wherever it sits.
+problem wherever it sits. The two optional keys, `bundles` and `tool_ref`, are the exception, and
+`tests/test_profile_bundles.py` holds their cases.
 
 Every case starts from the fixture profile (`tests/data/fixture-root/profiles/fixture/profile.json`
 with its account numbers swapped in), which is valid, and changes the one thing the case is about.
@@ -64,7 +65,6 @@ def test_the_fixture_profile_loads_as_a_typed_profile() -> None:
     assert [secret.name for secret in profile.secrets] == list(document["secrets"])
     assert profile.claude.provider == document["claude"]["provider"]
     assert profile.claude.bedrock is None
-    assert list(profile.opencode.providers) == document["opencode"]["providers"]
 
 
 def test_the_aws_section_keeps_every_field_and_the_declared_order() -> None:
@@ -108,8 +108,9 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         (profile.secrets[0], "source"),
         (profile.aws.profiles[0], "region"),
         (profile.claude, "provider"),
-        (profile.opencode, "providers"),
         (profile.engine, "instance"),
+        (profile, "bundles"),
+        (profile, "tool_ref"),
     ):
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(target, attribute, "changed")
@@ -119,7 +120,7 @@ def test_the_loaded_profile_is_frozen_all_the_way_down() -> None:
         profile.secrets,
         profile.aws.profiles,
         profile.aws.export,
-        profile.opencode.providers,
+        profile.bundles,
     ):
         assert isinstance(collection, tuple)
 
@@ -143,7 +144,6 @@ def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_pa
         fixture_document(),
         (("github", "orgs"), {}),
         (("secrets",), {}),
-        (("opencode", "providers"), []),
         (("aws", "export"), []),
     )
 
@@ -151,7 +151,6 @@ def test_empty_orgs_secrets_and_exports_are_valid_when_nothing_needs_them(tmp_pa
 
     assert profile.github.orgs == ()
     assert profile.secrets == ()
-    assert profile.opencode.providers == ()
     assert profile.aws.export == ()
 
 
@@ -314,7 +313,7 @@ def test_every_problem_is_listed_in_one_error_one_line_each(tmp_path: Path) -> N
         (("schema",), 2),
         (("github", "default"), "nobody"),
         (("claude", "provider"), "magic"),
-        (("opencode", "extra"), 1),
+        (("aws", "extra"), 1),
     )
     path = write_profile(tmp_path, document)
 
@@ -327,7 +326,7 @@ def test_every_problem_is_listed_in_one_error_one_line_each(tmp_path: Path) -> N
     assert len(lines) == len(error.problems)
     assert all(line.startswith("ERROR: ") for line in lines)
     assert all(str(path) in line for line in lines)
-    for needle in ("schema", "github.default", "claude.provider", "opencode"):
+    for needle in ("schema", "github.default", "claude.provider", "aws"):
         assert mentioning(error.problems, needle), needle
 
 
@@ -396,7 +395,6 @@ _UNKNOWN_KEY_SITES = [
     ),
     pytest.param(("claude",), "claude", id="claude"),
     pytest.param(("claude", "bedrock"), "claude.bedrock", id="bedrock"),
-    pytest.param(("opencode",), "opencode", id="opencode"),
 ]
 
 
@@ -423,7 +421,6 @@ _MISSING_KEY_SITES = [
     pytest.param(("secrets",), "profile", id="secrets"),
     pytest.param(("aws",), "profile", id="aws"),
     pytest.param(("claude",), "profile", id="claude"),
-    pytest.param(("opencode",), "profile", id="opencode"),
     pytest.param(("github", "accounts"), "github", id="accounts"),
     pytest.param(("github", "default"), "github", id="default"),
     pytest.param(("github", "orgs"), "github", id="orgs"),
@@ -438,7 +435,6 @@ _MISSING_KEY_SITES = [
     pytest.param(("aws", "profiles"), "aws", id="aws-profiles"),
     pytest.param(("aws", "export"), "aws", id="aws-export"),
     pytest.param(("claude", "provider"), "claude", id="provider"),
-    pytest.param(("opencode", "providers"), "opencode", id="providers"),
     *[
         pytest.param(
             ("aws", "profiles", "example-dev", field), "aws.profiles['example-dev']", id=field
@@ -500,9 +496,15 @@ def _replace(document: Any, path: tuple[str | int, ...], value: object) -> Any:
 
 
 def _junk_cases() -> Iterator[Any]:
+    runtime = changed(
+        fixture_document(),
+        (("bundles",), ["aws", "node"]),
+        (("tool_ref",), "devcontainer--v2.0.0"),
+    )
     for document_id, document in (
         ("fixture", fixture_document()),
         ("bedrock", _bedrock_document()),
+        ("runtime", runtime),
     ):
         for path in _paths(document):
             for junk in _JUNK:
@@ -540,11 +542,25 @@ def test_parse_profile_refuses_a_document_that_is_not_an_object(document: object
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version", [0, 2, 99, "1", 1.0, True, None, [1]])
+@pytest.mark.parametrize("version", [0, -1, "1", 1.0, 2.0, True, None, [1]])
 def test_only_schema_version_one_is_read(tmp_path: Path, version: object) -> None:
     problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
 
     assert mentioning(problems, "schema", "must be the integer 1")
+
+
+@pytest.mark.parametrize("version", [2, 3, 99, 10**6])
+def test_a_schema_version_newer_than_the_one_this_tool_reads_says_so(
+    tmp_path: Path, version: int
+) -> None:
+    """A newer number is a profile for a newer tool, so the remedy is a newer tool, not an edit."""
+    problems = problems_of(tmp_path, changed(fixture_document(), (("schema",), version)))
+
+    assert problems == (
+        "schema: is newer than the 1 this tool reads; update this checkout, or pin the "
+        "profile's gd-kit to a release that reads it",
+    )
+    assert str(version) not in problems[0]
 
 
 @pytest.mark.parametrize("engine", ["remote", "Local", "", None, 5, [], {}, {"instance": 5}])
@@ -866,8 +882,12 @@ _AWS = ("aws", "profiles", "example-dev")
         ("account_id", "12345678901"),
         ("account_id", "1234567890123"),
         ("account_id", "12345678901a"),
-        ("account_id", f" {ACCOUNT_ID_DEV}"),
-        ("account_id", int(ACCOUNT_ID_DEV)),
+        # An account number generated for this process: an explicit id keeps the test id the same
+        # in every pytest-xdist worker, which collects the same tests only when the ids agree.
+        pytest.param(
+            "account_id", f" {ACCOUNT_ID_DEV}", id="account_id-generated-with-a-leading-space"
+        ),
+        pytest.param("account_id", int(ACCOUNT_ID_DEV), id="account_id-generated-as-an-integer"),
         ("account_id", ""),
         ("account_name", ""),
         ("account_name", "   "),
@@ -924,7 +944,15 @@ def test_an_aws_profile_name_outside_its_grammar_is_refused(tmp_path: Path, name
     assert mentioning(problems_of(tmp_path, document), "aws.profiles", repr(name))
 
 
-@pytest.mark.parametrize("name", [f"AdministratorAccess-{ACCOUNT_ID_DEV}", "a.b_c", "X"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        # Generated for this process, so it carries an explicit id (see the account_id rows above).
+        pytest.param(f"AdministratorAccess-{ACCOUNT_ID_DEV}", id="AdministratorAccess-generated"),
+        "a.b_c",
+        "X",
+    ],
+)
 def test_an_aws_profile_name_inside_its_grammar_loads(tmp_path: Path, name: str) -> None:
     entry = fixture_document()["aws"]["profiles"]["example-dev"]
     document = changed(
@@ -1087,7 +1115,7 @@ def test_a_provider_that_needs_a_key_refuses_a_profile_without_that_secret(
 
 
 def test_the_oauth_provider_needs_no_secret(tmp_path: Path) -> None:
-    document = changed(fixture_document(), (("secrets",), {}), (("opencode", "providers"), []))
+    document = changed(fixture_document(), (("secrets",), {}))
 
     assert load(tmp_path, document).claude.provider == "anthropic-oauth"
 
@@ -1171,57 +1199,6 @@ def test_the_provider_needs_are_not_checked_against_secrets_that_are_not_an_obje
 
 
 # ---------------------------------------------------------------------------
-# opencode
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("value", ["zai", {}, 5, None])
-def test_the_opencode_providers_must_be_a_list(tmp_path: Path, value: object) -> None:
-    problems = problems_of(
-        tmp_path, changed(fixture_document(), (("opencode", "providers"), value))
-    )
-
-    assert mentioning(problems, "opencode.providers", "must be a list")
-
-
-@pytest.mark.parametrize("provider", ["anthropic", "bedrock", "Zai", "", None, 5])
-def test_an_opencode_provider_must_be_zai_or_openrouter(tmp_path: Path, provider: object) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), [provider]))
-
-    assert mentioning(problems_of(tmp_path, document), "opencode.providers[0]", "zai")
-
-
-def test_an_opencode_provider_cannot_be_listed_twice(tmp_path: Path) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), ["zai", "zai"]))
-
-    assert mentioning(
-        problems_of(tmp_path, document), "opencode.providers", "'zai'", "more than once"
-    )
-
-
-@pytest.mark.parametrize(
-    ("provider", "secret"), [("zai", "ZAI_API_KEY"), ("openrouter", "OPENROUTER_API_KEY")]
-)
-def test_an_opencode_provider_needs_its_key_secret(
-    tmp_path: Path, provider: str, secret: str
-) -> None:
-    document = changed(fixture_document(), (("opencode", "providers"), [provider]))
-    document["secrets"].pop(secret, None)
-
-    problems = problems_of(tmp_path, document)
-
-    assert mentioning(problems, "opencode.providers", provider, f"secrets.{secret}")
-
-
-def test_both_opencode_providers_load_when_both_keys_are_secrets(tmp_path: Path) -> None:
-    document = fixture_document()
-    document["secrets"]["OPENROUTER_API_KEY"] = {"source": "keychain"}
-    document["opencode"]["providers"] = ["zai", "openrouter"]
-
-    assert list(load(tmp_path, document).opencode.providers) == ["zai", "openrouter"]
-
-
-# ---------------------------------------------------------------------------
 # every section is checked even when another is wrong
 # ---------------------------------------------------------------------------
 
@@ -1237,7 +1214,6 @@ def test_a_profile_with_a_problem_in_every_section_reports_a_problem_in_each(
         (("secrets", "ZAI_API_KEY", "source"), "git"),
         (("aws", "output"), "xml"),
         (("claude", "provider"), "magic"),
-        (("opencode", "providers"), ["anthropic"]),
     )
 
     problems = problems_of(tmp_path, document)
@@ -1249,6 +1225,5 @@ def test_a_profile_with_a_problem_in_every_section_reports_a_problem_in_each(
         "secrets['ZAI_API_KEY'].source",
         "aws.output",
         "claude.provider",
-        "opencode.providers[0]",
     ):
         assert mentioning(problems, where), where

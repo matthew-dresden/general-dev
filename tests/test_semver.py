@@ -29,9 +29,11 @@ from gd_kit.semver import (
     name_problem,
     next_release,
     parse_version,
+    series_prefix,
     subjects_since,
     validate_name,
     validate_prefix,
+    version_of,
 )
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner
@@ -89,6 +91,58 @@ def test_a_semver_text_is_its_three_numbers(text: str, numbers: tuple[int, int, 
 )
 def test_a_text_that_is_not_strict_semver_has_no_version(text: str) -> None:
     assert parse_version(text) is None
+
+
+@pytest.mark.parametrize(
+    ("tag", "version"),
+    [
+        pytest.param(f"{PREFIX}1.2.3", (1, 2, 3), id="a release of the series"),
+        pytest.param(f"{PREFIX}0.10.0", (0, 10, 0), id="a version that is newer by value"),
+        pytest.param(f"{PREFIX}1.2.3-rc1", None, id="a pre-release"),
+        pytest.param(f"{PREFIX}1.2", None, id="two parts"),
+        pytest.param(f"{PREFIX}01.2.3", None, id="a leading zero"),
+        pytest.param(f"{PREFIX}1.2.3.4", None, id="four parts"),
+        pytest.param(f"other-{PREFIX}1.2.3", None, id="the prefix in the middle"),
+        pytest.param("core--v1.2.3", None, id="another series"),
+        pytest.param("1.2.3", None, id="no prefix"),
+        pytest.param(PREFIX, None, id="the prefix alone"),
+    ],
+)
+def test_a_tag_is_a_release_of_a_series_only_as_its_prefix_and_a_strict_version(
+    tag: str, version: tuple[int, int, int] | None
+) -> None:
+    assert version_of(tag, PREFIX) == version
+
+
+@pytest.mark.parametrize(
+    ("tag", "prefix"),
+    [
+        pytest.param("devcontainer--v1.0.0", "devcontainer--v", id="the floor tag"),
+        pytest.param("app-v10.0.0", "app-v", id="the shortest prefix of a multi-digit version"),
+        pytest.param("a/b.c_d-v0.0.1", "a/b.c_d-v", id="every character a prefix may hold"),
+        pytest.param("v1.2.3", "v", id="a one letter prefix"),
+    ],
+)
+def test_the_prefix_of_a_release_tag_is_the_text_before_its_version(tag: str, prefix: str) -> None:
+    assert series_prefix(tag) == prefix
+    assert version_of(tag, series_prefix(tag)) is not None
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("1.2.3", id="a version alone"),
+        pytest.param("app-v1.2", id="two parts"),
+        pytest.param("app-v1.2.3-rc1", id="a pre-release"),
+        pytest.param("app-v01.2.3", id="a leading zero"),
+        pytest.param("app-v1.2.3.4", id="four parts, whose prefix would end in a dot"),
+        pytest.param("app*-v1.2.3", id="a glob character in the prefix"),
+    ],
+)
+def test_a_tag_that_is_not_a_prefix_and_a_version_has_no_series_prefix(tag: str) -> None:
+    with pytest.raises(SemverError, match="ERROR: "):
+        series_prefix(tag)
 
 
 @pytest.mark.parametrize(

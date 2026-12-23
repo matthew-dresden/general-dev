@@ -16,6 +16,12 @@ from types import MappingProxyType
 
 SCHEMA_VERSION = 1
 
+# The release that first read each schema version, by version: the oldest `tool_ref` a profile of
+# that schema may name. A later schema adds its own entry. The version is written out here and
+# never taken from `SCHEMA_VERSION`, so a new version with no entry fails at once on the lookup
+# instead of inheriting the floor of the one before it.
+SCHEMA_FIRST_RELEASE: Mapping[int, str] = MappingProxyType({1: "devcontainer--v1.0.0"})
+
 ENGINE_LOCAL = "local"
 
 # A profile's name is its folder, and `repo` is the one name the profiles repository keeps for
@@ -31,7 +37,6 @@ CLAUDE_VOLUME_SUFFIX = "-claude"
 
 CLAUDE_PROVIDERS = ("anthropic-oauth", "anthropic-api-key", "bedrock", "zai", "openrouter")
 PROVIDER_BEDROCK = "bedrock"
-OPENCODE_PROVIDERS = ("zai", "openrouter")
 
 # The secret each provider that reads a key needs. The OAuth provider signs in interactively and
 # Bedrock reads an AWS profile, so neither needs one.
@@ -175,15 +180,14 @@ class Claude:
 
 
 @dataclass(frozen=True)
-class Opencode:
-    """The providers opencode may use."""
-
-    providers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
 class Profile:
-    """One container's whole configuration, by name."""
+    """One container's whole configuration, by name.
+
+    `bundles` is the bundles the container gets on top of its core, already resolved: the profile's
+    list in canonical order, the default when the file left the key out, and empty for the core
+    only. `tool_ref` is the git ref the container's tooling comes from, or None when the profile
+    names none.
+    """
 
     name: str
     schema: int
@@ -192,4 +196,5 @@ class Profile:
     secrets: tuple[Secret, ...]
     aws: Aws
     claude: Claude
-    opencode: Opencode
+    bundles: tuple[str, ...]
+    tool_ref: str | None

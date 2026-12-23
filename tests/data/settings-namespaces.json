@@ -1,0 +1,21 @@
+{
+  "builtin": {
+    "chat.": "the chat view of VS Code",
+    "editor.": "the editor of VS Code",
+    "files.": "the file handling of VS Code",
+    "git.": "the git support of VS Code",
+    "github.copilot.": "Copilot, which the chat view of VS Code includes",
+    "inlineChat.": "the inline chat of VS Code",
+    "remote.": "remote development in VS Code",
+    "terminal.": "the integrated terminal of VS Code",
+    "workbench.": "the workbench of VS Code"
+  },
+  "extensions": {
+    "[javascript]": "dbaeumer.vscode-eslint",
+    "[python]": "charliermarsh.ruff",
+    "[typescript]": "dbaeumer.vscode-eslint",
+    "eslint.": "dbaeumer.vscode-eslint",
+    "python.": "ms-python.python",
+    "resmon.": "mutantdino.resourcemonitor"
+  }
+}

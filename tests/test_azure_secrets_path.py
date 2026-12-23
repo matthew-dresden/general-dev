@@ -45,8 +45,10 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from build_support import bundle_features, static_features
 from conftest import _function_body
 from devcontainer_config.hostprobe import read_positive_seconds
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
@@ -54,7 +56,6 @@ _CERTS_SH = _RD_DIR / "certs.sh"
 _PUSH_SECRETS_SH = _RD_DIR / "push-secrets.sh"
 _CONTAINER_SH = _RD_DIR / "container.sh"
 _POSTCREATE_SH = _REPO_ROOT / ".devcontainer" / "postcreate-wrapper.sh"
-_DEVCONTAINER_JSON = _REPO_ROOT / ".devcontainer" / "devcontainer.json"
 
 _TIMEOUT_ENV_VAR = "AZURE_SECRETS_PATH_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -510,13 +511,20 @@ def test_postcreate_aws_bootstrap_keeps_its_own_imds_variables() -> None:
 
 
 # ---------------------------------------------------------------------------
-# devcontainer.json: the azure CLI ships in the image beside the aws CLI.
+# the bundles: the azure CLI ships in the image beside the aws CLI.
 # ---------------------------------------------------------------------------
 
 
-def test_the_azure_cli_feature_sits_beside_the_aws_cli_feature() -> None:
-    text = _DEVCONTAINER_JSON.read_text(encoding="utf-8")
-    aws_at = text.index('"ghcr.io/devcontainers/features/aws-cli:1"')
-    azure_at = text.index('"ghcr.io/devcontainers/features/azure-cli:1"')
-    assert aws_at < azure_at, "the azure feature is declared beside the aws one"
-    assert text.count('"ghcr.io/devcontainers/features/azure-cli:1"') == 1
+def test_the_azure_cli_feature_is_the_azure_bundle_and_comes_after_the_aws_cli_feature() -> None:
+    """The two bundles are files of their own, each the one place its feature is written, and a
+    profile that leaves `bundles` out installs both, the azure one after the aws one."""
+    aws = bundle_features("aws")
+    azure = bundle_features("azure")
+    assert len(aws) == 1 and len(azure) == 1, "each of the two CLIs is one feature"
+    assert not set(azure) & set(static_features()), "the core does not carry the azure CLI too"
+
+    default = [feature for name in DEFAULT_BUNDLES for feature in bundle_features(name)]
+    assert {*aws, *azure} <= set(default), "a profile that leaves `bundles` out installs both"
+    assert default.index(next(iter(aws))) < default.index(next(iter(azure))), (
+        "and the azure CLI is declared after the aws one, as it was beside it in release 1.0.0"
+    )

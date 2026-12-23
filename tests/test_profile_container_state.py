@@ -3,11 +3,14 @@
 `collect` runs one script in the container, sent on stdin so that the checkout's version is the one
 that runs, and turns its answer into a `gd_kit.profile.state.State` of names: the secrets and the
 AWS sessions in `~/.hostcreds`, the accounts in `~/.git-credentials` and `hosts.yml`, the account
-each scope commits as, the managed files that exist and the opencode toggles of the container's
-environment. It never prints a value, so it reads the name out of each file in the container and
-leaves the rest of it there. The Claude provider is the one thing it cannot read as a name: it is
-found by comparing the managed settings with the render for the profile's own provider, so a file
-that differs is a changed provider and no stamp is kept beside it.
+each scope commits as, the managed files that exist, and the bundles and the ref that the
+container's environment records. It never prints a value, so it reads the name out of
+each file in the container and leaves the rest of it there. The Claude provider is the one thing it
+cannot read as a name: it is found by comparing the managed settings with the render for the
+profile's own provider, so a file that differs is a changed provider and no stamp is kept beside
+it. The bundles are read in three states, which are different facts: a set, none (the variable is
+there and empty) and not recorded (the variable is not there, as in a container built before
+bundles were recorded, by any release before 2.0.0).
 
 The container is a folder and the script is the real one (`profile_push_support`).
 """
@@ -15,11 +18,13 @@ The container is a folder and the script is the real one (`profile_push_support`
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 from gd_kit.profile import Entry, Profile
+from gd_kit.profile.bundles import BUNDLES_ENV, LAYOUT_ENV, LEGACY_LAYOUT, TOOL_REF_ENV
 from profile_push_support import (
     FakeContainer,
     a_container,
@@ -107,6 +112,8 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
     push = module("profile_push")
     profile = profile_of()
     _, values = a_mac()
+    # A container built by an earlier release holds the two provider variables, which no section of
+    # a profile names any more: the diff never mentions them.
     container = a_container(
         tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
     )
@@ -142,11 +149,7 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
         ("secrets", "EXAMPLE_API_TOKEN"),
         ("secrets", "ZAI_API_KEY"),
     ]
-    assert _names(found.changed) == [
-        ("claude", "provider"),
-        ("identity", "example-org"),
-        ("opencode", "ZAI_ENABLED"),
-    ]
+    assert _names(found.changed) == [("claude", "provider"), ("identity", "example-org")]
     assert _names(found.removed) == [
         ("files", ".config/git/identity-old-user"),
         ("files", ".config/git/identity-personal-user"),
@@ -182,7 +185,7 @@ def test_provider_is_changed_when_the_managed_settings_differ_from_the_render(
     changed = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
     assert _names(changed.changed) == [("claude", "provider")]
 
-    other = profile_of((("claude",), {"provider": "zai"}), (("opencode", "providers"), []))
+    other = profile_of((("claude",), {"provider": "zai"}))
     other_template = push.load_provider_template(TEMPLATES, "zai")
     container.write(_SETTINGS, push.managed_settings_text(other, other_template), mode=0o644)
     assert _provider_of(profile, container) == state_module.DIFFERS, (
@@ -243,17 +246,153 @@ def test_hosts_yml_is_read_whatever_its_indentation_and_only_for_github_com(
     assert "not-printed" not in container.output_text()
 
 
-def test_the_toggles_come_from_the_containers_environment_and_an_unset_one_is_absent(
+class _Recorded(Protocol):
+    """The part of a collected `State` that says what the container was built with."""
+
+    @property
+    def bundles(self) -> frozenset[str] | None: ...
+
+    @property
+    def tool(self) -> Mapping[str, str]: ...
+
+    @property
+    def legacy_layout(self) -> bool: ...
+
+
+def _collected(profile: Profile, container: FakeContainer) -> _Recorded:
+    state: _Recorded = module("profile_state").collect(
+        profile, container, _expected_settings(profile)
+    )
+    return state
+
+
+@pytest.mark.parametrize(
+    ("built_with", "expected"),
+    [
+        pytest.param(("aws", "terraform"), frozenset({"aws", "terraform"}), id="a set"),
+        pytest.param((), frozenset(), id="none: the variable is there and empty"),
+        pytest.param(None, None, id="not recorded: the variable is not there"),
+    ],
+)
+def test_the_bundles_are_read_back_in_three_states_a_set_none_and_not_recorded(
+    tmp_path: Path, built_with: tuple[str, ...] | None, expected: frozenset[str] | None
+) -> None:
+    _, values = a_mac()
+    container = a_container(tmp_path, values, bundles=built_with)
+
+    state = _collected(profile_of(), container)
+
+    assert state.bundles == expected
+    assert (state.bundles is None) is (expected is None)
+
+
+def test_the_collector_asks_for_the_three_variables_by_the_names_the_override_writes(
     tmp_path: Path,
 ) -> None:
-    state_module = module("profile_state")
-    profile = profile_of()
+    """The names are spelled once, in gd-kit, so the override that writes them and the collector
+    that reads them cannot drift apart."""
     _, values = a_mac()
-    container = a_container(tmp_path, values, environment={"ZAI_ENABLED": "1"})
+    container = a_container(tmp_path, values)
 
-    state = state_module.collect(profile, container, _expected_settings(profile))
+    _collected(profile_of(), container)
 
-    assert dict(state.opencode) == {"ZAI_ENABLED": "1"}
+    collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
+    assert BUNDLES_ENV in collector.argv
+    assert TOOL_REF_ENV in collector.argv
+    assert LAYOUT_ENV in collector.argv
+
+
+@pytest.mark.parametrize(
+    ("built_with", "tool_ref", "expected"),
+    [
+        pytest.param(
+            ("aws",), "devcontainer--v2.0.0", {"ref": "devcontainer--v2.0.0"}, id="pinned"
+        ),
+        pytest.param(("aws",), "", {}, id="recorded as unpinned: present and empty"),
+        pytest.param(None, "", {}, id="built before the record: the variable is not there"),
+    ],
+)
+def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
+    tmp_path: Path, built_with: tuple[str, ...] | None, tool_ref: str, expected: dict[str, str]
+) -> None:
+    _, values = a_mac()
+    container = a_container(tmp_path, values, bundles=built_with, tool_ref=tool_ref)
+
+    state = _collected(profile_of(), container)
+
+    assert dict(state.tool) == expected
+
+
+@pytest.mark.parametrize(
+    ("record", "expected"),
+    [
+        pytest.param(LEGACY_LAYOUT, True, id="the layout from before bundles"),
+        pytest.param(None, False, id="no record: the variable is not there"),
+        pytest.param("", False, id="an empty record"),
+        pytest.param("bundles", False, id="a value that is not the name of that layout"),
+    ],
+)
+def test_the_layout_a_container_records_is_read_back_and_only_that_name_of_it_counts(
+    tmp_path: Path, record: str | None, expected: bool
+) -> None:
+    _, values = a_mac()
+    container = a_container(
+        tmp_path, values, environment={} if record is None else {LAYOUT_ENV: record}
+    )
+
+    state = _collected(profile_of(), container)
+
+    assert state.legacy_layout is expected
+
+
+def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:
+    """The record is read out of the container like every name, so a name that is no bundle is
+    held as `(unrecognized)`: what a state holds can be printed, and a value there may be a
+    token."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    odd = sentinel("not-a-bundle")
+    container.environment = {**container.environment, BUNDLES_ENV: f"aws,{odd},"}
+
+    state = _collected(profile_of(), container)
+
+    assert state.bundles == frozenset({"aws", "(unrecognized)"})
+    assert odd not in repr(state)
+
+
+def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(tmp_path: Path) -> None:
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.environment = {**container.environment, TOOL_REF_ENV: "one\ntwo"}
+
+    with pytest.raises(module("profile_state").CollectError, match="not a name"):
+        _collected(profile_of(), container)
+
+
+@pytest.mark.parametrize("record", [TOOL_REF_ENV, LAYOUT_ENV, BUNDLES_ENV])
+def test_a_record_with_a_character_that_does_not_print_is_an_error(
+    tmp_path: Path, record: str
+) -> None:
+    """The record is read out of the container's environment, which is not trusted, and it is later
+    printed, so a control sequence in it is refused and never carried. The line is one line, with a
+    known kind, so only the check that every character prints can refuse it."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.environment = {**container.environment, record: "x\x1b[31m"}
+
+    with pytest.raises(module("profile_state").CollectError, match="not a name"):
+        _collected(profile_of(), container)
+
+
+def test_a_file_name_with_a_character_that_does_not_print_is_an_error(tmp_path: Path) -> None:
+    """The name is on one line and has a known kind, so only the check that every character prints
+    can refuse it."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+    container.write(".hostcreds/x\x1b[31m.env", "x")
+
+    with pytest.raises(module("profile_state").CollectError, match="not a name"):
+        _collected(profile_of(), container)
 
 
 def test_a_collector_that_fails_in_the_container_is_an_error_naming_what_it_said() -> None:

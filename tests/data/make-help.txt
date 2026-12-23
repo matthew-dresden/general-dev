@@ -113,17 +113,14 @@ PROFILES
   make profile-validate   host    Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>
   make profile-list       host    Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>
 
-SKILLS                            wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved
-  make skills-install     host    Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime
-  make skills-remove      host    Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime
-  make skills-list        host    Show each agent scope: installed (target), native (project), or for Claude Code the released plugin. AGENT=opencode|claude|both SCOPE=global|project|runtime
-
 OPTIONS
   ENGINE=local|<name>             Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails.
   PROFILE=<name>                  The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none.
   GD_PROFILES_DIR=<dir>           Root of your clone of the profiles repository. Set in the environment; there is no default.
   FORCE=1                         Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes.
+  DEV=1                           Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too.
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
+  PYTEST_WORKERS=<n>              How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order.
   NO_CACHE=1                      What the no-cache targets set. Works with build and rebuild directly.
 
 PREREQUISITES
@@ -131,9 +128,13 @@ TARGETS                   REQUIREMENTS
   container targets       docker
   remote engine           aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)
   build and rebuild       devcontainer CLI, git, python3          make devcontainer-cli
+  a pinned tool_ref       timeout or gtimeout                     brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
+                          and an origin remote that answers: build, rebuild, up and reopen each resolve the ref there
   up and reopen           jq                                      brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+                          a profile that pins a tool_ref also needs git and python3 here, as a build does
   lint                    uv                                      brew install uv
-  test                    uv, zsh, jq   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)   jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+  test                    uv, zsh, jq, timeout   uv: brew install uv   zsh: brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
+                          jq: brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)   timeout (or gtimeout): brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
 
   Every target checks what it needs and fails with the command that installs it.
 

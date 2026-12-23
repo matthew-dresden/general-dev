@@ -1,0 +1,10 @@
+{
+  "features": {
+    "ghcr.io/devcontainers/features/azure-cli:latest": {}
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.azurecli"]
+    }
+  }
+}

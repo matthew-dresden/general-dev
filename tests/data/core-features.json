@@ -1,0 +1,31 @@
+{
+  "ghcr.io/devcontainers/features/python:latest": {
+    "version": "latest",
+    "installTools": "false"
+  },
+  "ghcr.io/devcontainers/features/node:latest": {
+    "version": "lts",
+    "npmVersion": "none",
+    "pnpmVersion": "latest",
+    "installYarnUsingApt": false,
+    "nodeGypDependencies": true
+  },
+  "ghcr.io/devcontainers/features/common-utils:latest": {
+    "installZsh": true,
+    "installOhMyZsh": true,
+    "installOhMyZshConfig": false
+  },
+  "ghcr.io/devcontainers/features/github-cli:latest": {
+    "version": "latest"
+  },
+  "ghcr.io/devcontainers/features/docker-in-docker:latest": {
+    "version": "latest"
+  },
+  "ghcr.io/anthropics/devcontainer-features/claude-code:latest": {},
+  "ghcr.io/va-h/devcontainers-features/uv:latest": {
+    "version": "latest"
+  },
+  "ghcr.io/devcontainers-extra/features/apt-packages:latest": {
+    "packages": "tmux,vim,bc,nmap,sipcalc,netcat-openbsd,jq"
+  }
+}

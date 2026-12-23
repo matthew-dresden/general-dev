@@ -17,7 +17,7 @@ What that buys you, and why you would use it:
   - List every profile and its container with `make profile-list`, and every
     container on every engine at once with `make list-containers`.
 - **Work survives the laptop.** Every container works in its own clone of this
-  checkout, in a volume on its engine. Remote containers live on an engine
+  repository, in a volume on its engine. Remote containers live on an engine
   reached over the network, and keep running through sleeps, restarts and
   offline stretches.
   - **EC2 engine.** Reached through an SSM port forward carrying the docker API
@@ -43,7 +43,6 @@ What that buys you, and why you would use it:
 
 - [Quick start, local](#quick-start-local)
 - [Quick start, remote](#quick-start-remote)
-- [The opencode MCP servers](docs/opencode.md#the-mcp-servers)
 - [Daily use](#daily-use)
 - [Working on projects](#working-on-projects)
 - [Conveniences](#conveniences)
@@ -57,10 +56,12 @@ What that buys you, and why you would use it:
   and point `GD_PROFILES_DIR` at the clone once per machine
   ([step 4 of the runbook](docs/environment-setup.md#4-get-the-profiles-repository)).
 - The container works in a clone of this checkout, in a volume made when it is
-  built. The commits reachable from the checked-out branch are in it whether or
-  not they are pushed; an edit that is not committed is not, and a branch that
-  is only on this Mac is not. What is done in the container reaches this
-  checkout through git.
+  built, unless the profile pins a `tool_ref`, which clones origin at that ref
+  on every engine ([A pinned
+  `tool_ref`](docs/devcontainer.md#a-pinned-tool_ref)). The commits reachable
+  from the checked-out branch are in that clone whether or not they are pushed;
+  an edit that is not committed is not, and a branch that is only on this Mac is
+  not. What is done in the container reaches this checkout through git.
 
 **The make route, in the order they are run:**
 
@@ -84,6 +85,11 @@ make reopen PROFILE=<name>
   exists. A new profiles repository holds none, so its first profile is
   written by hand and committed:
   [The first profile](docs/profiles.md#the-first-profile).
+- Two optional keys of the profile choose what its image holds: `bundles` the
+  tools it installs on top of the core
+  ([`bundles`](docs/profiles.md#bundles)), and `tool_ref` the release of this
+  repository it is built from ([`tool_ref`](docs/profiles.md#tool_ref)). A
+  profile that sets neither is built from this checkout.
 - Before `make creds-init PROFILE=<name>`, commit the profile on a branch of
   the profiles repository: a selection stops with `has no commit yet` for a
   folder no commit has touched. Before `make build PROFILE=<name>`, replace
@@ -94,8 +100,13 @@ make reopen PROFILE=<name>
   ([The first profile](docs/profiles.md#the-first-profile)).
 - Coming from a release before profiles: [Upgrading from before
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
-- On release 1.0.0 and removed an account from a profile: [Upgrading from
-  release 1.0.0](docs/environment-setup.md#upgrading-from-release-100).
+- Coming from a release before 2.0.0: [Upgrading from a release before
+  2.0.0](docs/environment-setup.md#upgrading-from-a-release-before-200).
+- Containers built before bundles were recorded, by any release before 2.0.0,
+  need one rebuild: [A container built before bundles were
+  recorded](docs/environment-setup.md#a-container-built-before-bundles-were-recorded).
+- On release 1.0.0 and removed an account from a profile: [A token revoked by
+  release 1.0.0](docs/environment-setup.md#a-token-revoked-by-release-100).
 - In the container, run `claude`, then `/login`, once per container.
 
 Once per machine rather than once per container:
@@ -203,8 +214,13 @@ make exec PROFILE=<name>
 - Common build prerequisites, on the laptop: docker CLI and git; for `build` and
   `rebuild` additionally the devcontainer CLI, which `make devcontainer-cli`
   installs at the version the Makefile pins, and python3. `up` and `reopen`
-  also need `jq`; a build alone does not. Missing tools fail fast with the
-  install command.
+  also need `jq`; a build alone does not. A profile that sets `tool_ref` needs
+  the coreutils `timeout` (`gtimeout` after `brew install coreutils` on macOS)
+  and an origin that answers, and `up` and `reopen` need git and python3 for it
+  as a build does; `make test` and `make coverage` need `timeout` too
+  ([A pinned `tool_ref`](docs/devcontainer.md#a-pinned-tool_ref) says which
+  runs). A profile built with `DEV=1` needs `DEV=1` on every later `up` and
+  `reopen`. Missing tools fail fast with the install command.
 - `make reopen PROFILE=<name>` opens the window attached to the container; the
   same step is the way back after any disconnect, the container never stopped
   (`shutdownAction: "none"`).
@@ -349,8 +365,8 @@ git clone https://github.com/<org>/<another-project>
 
 - Each clone shows up as its own repo in Source Control the moment you clone it,
   with nothing to add anywhere, even though `repos/` is gitignored.
-- Containers of different profiles are separate: each has its own clone of this
-  checkout and its own volume, so a project cloned into one is not in another.
+- Containers of different profiles are separate: each has its own clone and its
+  own volume, so a project cloned into one is not in another.
 
 How VS Code discovers nested repositories, and what postCreate writes to make
 clones under clones visible: the Definition section of
@@ -360,24 +376,6 @@ clones under clones visible: the Definition section of
 
 - `ccd`, `claude --dangerously-skip-permissions`
 - `ccdr`, `claude --dangerously-skip-permissions --resume`
-- opencode, installed by postCreate (no devcontainer feature ships it): a
-  generic install against the neutral committed config, no vendor default, with
-  the providers optional and toggleable and the full provider, MCP and
-  agent-harness story in [docs/opencode.md](docs/opencode.md).
-  - The z.ai coding plan's GLM 5.3 flagship and GLM 5.3 Flash are one example of
-    what a toggle can enable; each enabled provider reads its key at request
-    time through the `{env:ZAI_API_KEY}` or `{env:OPENROUTER_API_KEY}`
-    interpolation, supplied by the hostcreds startup block, never committed and
-    never in `shell.env`.
-- The skills suite: `make skills-install`, `make skills-remove` and
-  `make skills-list` wire, unwire and report this repo's `.agents/skills` roster
-  in opencode on this Mac, selected by `AGENT=opencode|claude|both` and
-  `SCOPE=global|project|runtime`.
-  - For example, `make skills-install AGENT=opencode SCOPE=global` symlinks the
-    roster into `~/.config/opencode/skills`.
-  - Claude Code installs the released plugin instead; see
-    [docs/skills.md](docs/skills.md).
-  - Symlinks, never copies.
 - `make verify-container PROFILE=<name>` re-checks inside the container each
   item the profile declares, naming each failure and never a value.
 - One remote engine per project under `remote-instances/`, matching the
@@ -399,8 +397,11 @@ clones under clones visible: the Definition section of
   [docs/devcontainer.md](docs/devcontainer.md#claude-code).
 - Shift+Enter inserts a newline in every VS Code terminal, tmux or not, once
   `make keybindings` has run on the machine.
-- kubectl + helm installed (minikube removed); Python 3.14, Node 25, AWS CLI,
-  docker-in-docker via devcontainer features.
+- Python, Node LTS and docker-in-docker are in every image, by devcontainer
+  features, on the latest Ubuntu LTS, and each is the latest at build time
+  ([Versions](docs/devcontainer.md#versions)). The AWS CLI, the Azure CLI,
+  kubectl + helm (minikube removed) and Terraform are there by bundle, which
+  the profile's `bundles` key chooses ([`bundles`](docs/profiles.md#bundles)).
 
 ## Caveats
 
@@ -424,8 +425,8 @@ clones under clones visible: the Definition section of
 
 ## Layout
 
-- `.devcontainer/`: Devcontainer definition (image + features), postcreate
-  setup, shared shell functions
+- `.devcontainer/`: Devcontainer definition (image + the core features, and a
+  file for each bundle in `bundles/`), postcreate setup, shared shell functions
 - `.devcontainer/remote-docker/`: Remote engines, EC2 and azure: the transports
   (SSM forward, relay forward), certificate and secret entry points, instance
   config, see its [README](.devcontainer/remote-docker/README.md)
@@ -446,7 +447,7 @@ clones under clones visible: the Definition section of
 - `repos/`: Where project repositories are cloned. Only its `.gitkeep` is
   tracked
 - `.agents/skills/`: Canonical agent-agnostic skills home (roster prefixed
-  `gd-`); wired into an agent on this Mac by the `skills-*` make targets
+  `gd-`); Claude Code reaches it through the released plugin
 - `.claude-plugin/`: The released Claude Code plugin's manifest, whose `skills`
   field names `.agents/skills`; see [Releasing the
   plugin](docs/skills.md#releasing-the-plugin)
@@ -480,10 +481,10 @@ clones under clones visible: the Definition section of
   and the targets that write, check and select a profile
 - `docs/adr/`: Decision records: the shared package
   ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge
-  ([0002](docs/adr/0002-autonomous-merge.md)) and profiles
-  ([0003](docs/adr/0003-profiles.md))
-- `docs/opencode.md`: The opencode install in the container: providers and
-  toggles, the eight shipped MCP servers, the generated agent harness, the
-  keep-alive model and the per-user seam
-- `CLAUDE.md`: Engineering standards for AI-assisted work in this repo (opencode
-  reads the same content as `AGENTS.md`, a symlink to it)
+  ([0002](docs/adr/0002-autonomous-merge.md)), profiles
+  ([0003](docs/adr/0003-profiles.md)), bundles and the pinned tool ref
+  ([0004](docs/adr/0004-bundles-and-tool-ref.md)), the removal of the second
+  agent ([0005](docs/adr/0005-remove-opencode.md)) and the removal of the skills
+  targets ([0006](docs/adr/0006-remove-the-skills-targets.md))
+- `CLAUDE.md`: Engineering standards for AI-assisted work in this repo
+  (`AGENTS.md` is a symlink to it, for the agents that read that name)

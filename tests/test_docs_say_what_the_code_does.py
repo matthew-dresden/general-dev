@@ -96,6 +96,26 @@ EMPTY_ITEM_ELSEWHERE_WHY = (
 PUSH_WRITES_WHEN = (
     "the third step of a push only resolves values, and the first write is the fourth"
 )
+DEFAULT_WHY = (
+    "releases 1.0.0 and 1.0.1 installed gcloud and eleven Python tools in every container, and the "
+    "default bundles do not carry them over"
+)
+VERSIONS_WHY = (
+    "the base and Node are the latest LTS, which is not always the newest release, and the build "
+    "log shows Yarn Classic from npm for a Node that ships no Corepack"
+)
+OWNERSHIP_WHY = "docs/devcontainer.md lists what the ownership tests fail, and says it once"
+FORMATTER_WHY = (
+    "a profile with no `python` bundle has no Ruff, so Ruff formats only where that bundle is"
+)
+CLAUDE_LINK_WHY = (
+    "only release 0.1.0 made the link in the skill folder of Claude Code, and the releases from "
+    "0.2.0 on print that Claude Code installs the roster from the plugin"
+)
+PROBE_WHY = (
+    "the probe reads DEVCONTAINER_LAYOUT, so it is separate from the records of bundles and ref"
+)
+HISTORY_WHY = "a reference page says what is, and a release's past or a `now` is history"
 
 # (file, the sentence as it read, why it is false now)
 STALE: list[tuple[str, str, str]] = [
@@ -302,6 +322,95 @@ STALE: list[tuple[str, str, str]] = [
         "nothing in the container changes before the last two",
         PUSH_WRITES_WHEN,
     ),
+    ("docs/profiles.md", "asks for what it always got", DEFAULT_WHY),
+    ("docs/adr/0004-bundles-and-tool-ref.md", "asks for what it always got", DEFAULT_WHY),
+    ("docs/environment-setup.md", "gets what those releases installed", DEFAULT_WHY),
+    (
+        "docs/adr/0005-remove-opencode.md",
+        "The image keeps `gcloud` and the Session Manager plugin",
+        "gcloud is the gcp bundle's, so a profile that leaves bundles out has none",
+    ),
+    (
+        "packages/gd-kit/src/gd_kit/profile/bundles.py",
+        "builds the image it always did",
+        DEFAULT_WHY,
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "cannot be built with those two bundles",
+        "a config from before bundles builds with aws among the four, and its Dockerfile has no "
+        "gate to refuse for",
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "such a config must also hold the features of that default",
+        "the profile reference holds the rule, and the record keeps the reason",
+    ),
+    (
+        "docs/devcontainer.md",
+        "`none` marks an option that means what the runtime ships",
+        "the minikube option of the k8s bundle is none and means do not install",
+    ),
+    (
+        "docs/devcontainer.md",
+        "written as digits with no unit, and any other value",
+        "the script refuses a number with a leading zero as well",
+    ),
+    (
+        "docs/devcontainer.md",
+        "are in a container only when its profile lists the bundle that owns them",
+        "a profile that leaves bundles out selects aws without listing it",
+    ),
+    (
+        "docs/devcontainer.md",
+        "BUSL-1.1; the installed Terraform and Terragrunt versions satisfy the floors",
+        "only where the terraform bundle is selected",
+    ),
+    (
+        "docs/devcontainer.md",
+        "Everything the container installs is the latest at build time",
+        VERSIONS_WHY,
+    ),
+    ("docs/devcontainer.md", "It is the one version that is not the latest.", VERSIONS_WHY),
+    (
+        "docs/devcontainer.md",
+        "through Corepack, with the npm fallback the feature documents",
+        VERSIONS_WHY,
+    ),
+    (
+        "docs/devcontainer.md",
+        "and which extensions it adds, is in `tests/data/feature-contents.json`",
+        "the file records the extensions that a source excludes, and not every one a feature adds",
+    ),
+    (
+        "docs/devcontainer.md",
+        "the settings are merged key by key",
+        "a setting that holds an object is compared whole and not key by key",
+    ),
+    (
+        "docs/adr/0004-bundles-and-tool-ref.md",
+        "They fail a setting that no namespace or extension explains",
+        OWNERSHIP_WHY,
+    ),
+    ("docs/devcontainer.md", "Ruff formats instead", FORMATTER_WHY),
+    ("docs/devcontainer.md", "in the same way, because Ruff formats.", FORMATTER_WHY),
+    (
+        "docs/adr/0006-remove-the-skills-targets.md",
+        "Releases 1.0.0 and 1.0.1 made a link",
+        CLAUDE_LINK_WHY,
+    ),
+    (
+        "docs/environment-setup.md",
+        "which the releases before 2.0.0 made for Claude Code",
+        CLAUDE_LINK_WHY,
+    ),
+    ("docs/profiles.md", "The probe is separate from the record, so it answers", PROBE_WHY),
+    ("docs/profiles.md", "which does not read the record", PROBE_WHY),
+    ("docs/profiles.md", "gcp` bundle's now", HISTORY_WHY),
+    ("docs/profiles.md", "a build now takes", HISTORY_WHY),
+    ("docs/profiles.md", "releases 1.0.0 and 1.0.1 built on", HISTORY_WHY),
+    ("docs/profiles.md", "releases 1.0.0 and 1.0.1 put gcloud", HISTORY_WHY),
+    ("docs/devcontainer.md", '`{"path": "zsh"}` now', HISTORY_WHY),
 ]
 
 
@@ -311,7 +420,35 @@ STALE: list[tuple[str, str, str]] = [
 def test_a_sentence_that_is_false_now_is_not_in_the_document(
     relative: str, phrase: str, why: str
 ) -> None:
-    assert phrase not in _collapsed(relative), f"{relative} says {phrase!r}, which is false: {why}"
+    assert not _holds(phrase, _collapsed(relative)), (
+        f"{relative} says {phrase!r}, which is false: {why}"
+    )
+
+
+def _holds(phrase: str, text: str) -> bool:
+    """Whether `text` holds `phrase` whatever the case of either: a phrase that starts in lower
+    case is the same sentence once it opens a sentence of its own, capitalized."""
+    return phrase.casefold() in text.casefold()
+
+
+def _says(pattern: str, text: str) -> bool:
+    """Whether the regular expression `pattern` finds a sentence in `text`, whatever its case."""
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+    sentence = "One. The settings are merged key by key. Two."
+
+    assert _holds("the settings are merged key by key", sentence)
+    assert _holds("THE SETTINGS ARE MERGED", sentence)
+    assert not _holds("the settings are merged whole", sentence)
+
+
+def test_a_pattern_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> None:
+    sentence = "One. Reachable from the checked-out branch, and no other. Two."
+
+    assert _says(r"reachable from the checked-out branch", sentence)
+    assert not _says(r"reachable from the default branch", sentence)
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +482,11 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
         "docs/devcontainer.md",
         "What `FORCE=1` skips",
         (".devcontainer/remote-docker/README.md",),
+    ),
+    (
+        "docs/environment-setup.md",
+        "Upgrading from a release before 2.0.0",
+        ("README.md",),
     ),
 ]
 
@@ -384,6 +526,7 @@ NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.
 LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
 FORCE_GUARD = r"`FORCE=1` skips the guard"
+LAYOUT_EXCEPTION = r"except the commands that a container built from a config from before bundles"
 
 # (file, a regex that finds the sentence in the file read with its line breaks collapsed)
 SAYS: list[tuple[str, str]] = [
@@ -426,6 +569,48 @@ SAYS: list[tuple[str, str]] = [
     ("docs/environment-files.md", r"A build needs no `jq`"),
     (".devcontainer/remote-docker/README.md", r"also need `jq`, which a build does not"),
     ("docs/environment-files.md", r"A profile refuses two more, `GH_TOKEN` and `GITHUB_TOKEN`"),
+    ("README.md", r"Claude Code reaches it through the released plugin"),
+    ("docs/devcontainer.md", r"the base image and Node are the latest LTS"),
+    ("docs/devcontainer.md", r"sets yarn up itself[^.]*Yarn Classic from npm"),
+    (
+        "docs/devcontainer.md",
+        r"an object value is compared whole, as \[ADR 0004\]\(adr/0004-bundles-and-tool-ref\.md\)",
+    ),
+    ("docs/adr/0004-bundles-and-tool-ref.md", r"a value that is an object is compared whole"),
+    ("docs/devcontainer.md", r"only when its profile selects the bundle that owns them"),
+    (
+        "docs/devcontainer.md",
+        r"Where the `terraform` bundle is selected, the installed Terraform and Terragrunt "
+        r"versions",
+    ),
+    ("docs/profiles.md", r"leaves `bundles` out installs no Python formatter"),
+    (
+        "docs/devcontainer.md",
+        r"`-ms-python\.autopep8` \| core \| Ruff formats \(`python` bundle\) \|",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`UNSURE`: kept[^.]*\. No key has this class now\. The class is kept for the next "
+        r"audit[^.]*count stays 0 until a person decides",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`chat\.allowAnonymousAccess` is registered with the window scope and `included: false`",
+    ),
+    (
+        "docs/adr/0006-remove-the-skills-targets.md",
+        r"Release 0\.1\.0 made a link in the skill folder of Claude Code when its `skills-install` "
+        r"ran",
+    ),
+    ("docs/environment-setup.md", r"Release 0\.1\.0 made it for Claude Code"),
+    ("docs/profiles.md", r"The probe is separate from the records of the bundles and the ref"),
+    (
+        "docs/profiles.md",
+        r"The bundle probe proves[^.]*leaves out, except[^.]*layout from before bundles",
+    ),
+    ("docs/profiles.md", r"`legacy_layout` is a boolean and no name"),
+    (".agents/skills/gd-profile-apply/SKILL.md", LAYOUT_EXCEPTION),
+    (".agents/skills/gd-profile-doctor/SKILL.md", LAYOUT_EXCEPTION),
 ]
 
 
@@ -435,7 +620,7 @@ SAYS: list[tuple[str, str]] = [
 def test_a_sentence_that_is_true_now_is_in_the_document_that_has_to_say_it(
     relative: str, pattern: str
 ) -> None:
-    assert re.search(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
+    assert _says(pattern, _collapsed(relative)), f"{relative} does not say {pattern!r}"
 
 
 # ---------------------------------------------------------------------------
@@ -469,6 +654,21 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         r"(?i)`FORCE=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
         r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?FORCE=1",
         ("docs/devcontainer.md",),
+    ),
+    (
+        "what releases 1.0.0 and 1.0.1 installed that the default bundles do not",
+        r"`flake8`",
+        ("docs/profiles.md",),
+    ),
+    (
+        "how the seed clones a pinned ref and detaches it at the commit the resolver found",
+        r"(?i)(?:detaches the clone|is then detached) at the commit the resolver found",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "that a profile with no `python` bundle has no Python formatter",
+        r"no Python formatter",
+        ("docs/profiles.md",),
     ),
 ]
 

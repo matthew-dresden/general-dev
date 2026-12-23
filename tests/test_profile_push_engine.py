@@ -4,8 +4,9 @@ A push resolves every value on the Mac before it writes anything, so a credentia
 changes nothing in the container. It then runs one step at a time and stops at the first that
 fails, naming the item and never a value, and it ends by checking each item it wrote: the mode, the
 text that is not secret, and that the container's own git store answers for each account. The
-verification a person asks for (`verify`) runs the same checks and adds what the profile no longer
-declares and the toggles that need a rebuild. Both name items and never values.
+verification a person asks for (`verify`) runs the same checks and adds the probe of the bundles'
+commands, what the profile no longer declares and the entries of the environment that need a
+rebuild. Both name items and never values.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from gd_kit.profile import Entry
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from profile_push_support import (
     PROJECT,
     FakeContainer,
@@ -339,10 +342,16 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         git_accounts=frozenset(),
         identity={},
         provider=None,
-        opencode={},
+        bundles=frozenset(DEFAULT_BUNDLES),
+        tool={},
         files=frozenset({".config/git/identity-gone-user", ".aws/config", ".config/gh/hosts.yml"}),
+        legacy_layout=False,
     )
-    bare = profile_of((("github", "gh"), False), (("aws",), {"profiles": {}, "export": []}))
+    bare = profile_of(
+        (("github", "gh"), False),
+        (("aws",), {"profiles": {}, "export": []}),
+        (("tool_ref",), "devcontainer--v2.0.0"),
+    )
 
     planned = push.plan(bare, observed, "{}\n", "demo-project")
 
@@ -353,7 +362,7 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         "git identity of gone-user",
         "secret GONE",
     ]
-    assert planned.rebuild == ("OPENROUTER_ENABLED", "ZAI_ENABLED")
+    assert planned.rebuild == (Entry("tool", "ref"),)
 
 
 def test_plan_of_an_empty_container_removes_nothing() -> None:

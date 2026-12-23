@@ -35,6 +35,7 @@ from build_support import (
     remote_environment,
 )
 from docker_stub import StubKit
+from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from profile_select_support import profile_file, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInCall, StandInPython
 
@@ -88,6 +89,21 @@ def test_push_creds_pushes_the_profile_into_the_selected_container(tmp_path: Pat
     assert_ran_as(push, "profile-push", build.profiles)
     assert push.context == LOCAL_CONTEXT, "the push is aimed at the engine the container is on"
     assert build.python.calls("creds-init") == [], "a push does not ask for a value"
+
+
+def test_push_creds_says_what_the_push_said_and_adds_no_closing_line_of_its_own(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_running_container(build)
+    closing = "the closing line the push chose"
+    build.python.answer("profile-push", stdout=f"wrote secret EXAMPLE_API_TOKEN\n{closing}\n")
+
+    done = build.make("push-creds")
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.rstrip().splitlines()[-2:] == ["wrote secret EXAMPLE_API_TOKEN", closing]
+    assert "the profile is in the container" not in done.stdout
 
 
 def test_push_creds_names_the_remedies_when_the_push_fails(tmp_path: Path) -> None:
@@ -174,7 +190,39 @@ def test_verify_container_fails_naming_each_failed_item(tmp_path: Path) -> None:
     assert done.returncode != 0
     assert "FAIL secret EXAMPLE_API_TOKEN: is missing" in done.stderr
     assert "FAIL git include stanza: is missing" in done.stderr
-    assert f"make push-creds PROFILE={PROFILE}" in done.stderr, "the remedy is named"
+    assert "named above, and what to run for it is under the count" in done.stderr, (
+        "the footer sends the reader to the lines above it and to the remedy under the count"
+    )
+    assert f"make profile-diff PROFILE={PROFILE}" in done.stderr
+    assert "make push-creds" not in done.stderr, (
+        "which command fixes an item is the engine's to say, so the script names none of its own"
+    )
+    assert "make rebuild" not in done.stderr
+    assert "push the profile again" not in done.stderr.lower(), (
+        "nor does it tell the reader to push, which cannot fix every item"
+    )
+
+
+def test_verify_container_prints_the_remedy_the_engine_printed_and_adds_none(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_running_container(build)
+    remedy = (
+        "For bundle aws: only a rebuild applies it, then check again:\n"
+        f"  make rebuild PROFILE={PROFILE}\n"
+    )
+    build.python.answer(
+        "profile-verify",
+        returncode=1,
+        stderr=f"FAIL bundle aws: 'aws' is not in the container\n1 check failed\n{remedy}",
+    )
+
+    done = build.make("verify-container")
+
+    assert done.returncode != 0
+    assert remedy in done.stderr, "the engine's own words reach the person unchanged"
+    assert f"make push-creds PROFILE={PROFILE}" not in done.stderr
 
 
 def test_verify_container_without_a_container_says_so_and_checks_nothing(tmp_path: Path) -> None:
@@ -196,11 +244,17 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     tmp_path: Path,
 ) -> None:
     """The real command, the real engine, and an answer from the container as the collector gives
-    it: one name per line, and a toggle with its value."""
+    it: one name per line, the bundles the container records and the tooling ref it was built
+    from."""
     build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
     a_running_container(build)
     build.kit.docker.answer(
-        "exec", "sh", "-s", stdout="secret OLD_SECRET\nopencode ZAI_ENABLED 0\n"
+        "exec",
+        "sh",
+        "-s",
+        stdout=(
+            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\ntool devcontainer--v1.0.0\n"
+        ),
     )
 
     done = build.make("profile-diff")
@@ -213,10 +267,27 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
     assert "+ secrets ZAI_API_KEY" in lines
     assert "+ files .git-credentials" in lines
     assert "- secrets OLD_SECRET" in lines
-    assert f"~ opencode ZAI_ENABLED (needs a rebuild: make rebuild PROFILE={PROFILE})" in lines
+    assert f"- tool ref (needs a rebuild: make rebuild PROFILE={PROFILE})" in lines
     collector = [call for call in build.kit.docker.calls() if "sh" in call.argv]
     assert collector, "the collector was run in the container"
     assert collector[0].argv[:5] == ("exec", "-i", "-u", USER, CONTAINER)
+
+
+def test_profile_diff_of_a_container_that_records_no_bundles_says_a_rebuild_records_them(
+    tmp_path: Path,
+) -> None:
+    """An answer with no `bundles` line is a container built before the record existed."""
+    build = Build(tmp_path, answered=("profile-push", "profile-verify", "creds-init"))
+    a_running_container(build)
+    build.kit.docker.answer("exec", "sh", "-s", stdout="secret OLD_SECRET\n")
+
+    done = build.make("profile-diff")
+
+    assert done.returncode == 0, done.stderr
+    assert (
+        f"~ bundles (not recorded) (needs a rebuild: make rebuild PROFILE={PROFILE}, "
+        "which records it)"
+    ) in done.stdout.splitlines()
 
 
 def test_profile_diff_without_a_container_says_so(tmp_path: Path) -> None:

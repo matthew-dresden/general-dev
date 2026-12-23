@@ -23,8 +23,7 @@ The list below is the skill roster: one item per skill directory under
   installed, and enforces the rest of the structural contract in the same run:
   - Every `SKILL.md` opens with a `---`-delimited frontmatter block holding a
     `name` that matches its directory and the `^gd-[a-z0-9]+(-[a-z0-9]+)*$`
-    pattern, and a non-empty `description` no longer than 500 characters
-    (opencode additionally caps descriptions at 1024; both limits are enforced).
+    pattern, and a non-empty `description` no longer than 500 characters.
     A description too long for one line is folded: `description: >-` with its
     words on the indented lines below, which the check joins with single spaces
     before it counts.
@@ -166,21 +165,6 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   and that removing the principal's `ssm:StartSession` grant is the mechanism,
   and ends every material-changing operation by rewriting the docker context and
   completing a handshake before reporting success
-- gd-skills-install: `gd-skills-install` (skills-): wires opencode's skill
-  surface to the canonical `.agents/skills` home by symlink, never a copy, and
-  tells Claude Code's route (the released plugin) rather than wiring it;
-  verifies every `gd-*` name resolves through the agent; drives
-  `make skills-install` with AGENT= and SCOPE= (global symlink, project native,
-  or the printed runtime incantation)
-- gd-skills-remove: `gd-skills-remove` (skills-): removes a skill from one
-  agent's surface by unwiring, deleting only a symlink resolving inside this
-  repository, with the canonical copy verified to survive; drives
-  `make skills-remove`
-- gd-skills-scope: `gd-skills-scope` (skills-): records which scope an agent
-  surface receives (global symlink, the checkout read natively, or the printed
-  one-shot runtime incantation), in that surface's own configuration, never by
-  deleting from the canonical home; drives `make skills-install` and verifies
-  with `make skills-list`
 - gd-quality: `gd-quality` (cross-cutting): asks nothing, reads the sub-target
   set `make validate` invokes from the Makefile itself rather than a copy
   embedded in the skill, interprets each failing sub-target's root cause and
@@ -189,84 +173,27 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
   stops and asks for human approval on a suspected false positive, hands
   anything else it cannot fix to `gd-env-doctor` or the operator, and ends by
   reporting the exit code of a fresh `make validate` run
-- gd-help: `gd-help` (cross-cutting): the roster index: maps the eight families,
+- gd-help: `gd-help` (cross-cutting): the roster index: maps the seven families,
   names the one skill to invoke for a stated goal, and points at the make
   targets each family drives
 
 ## Installing for agents
 
-The roster above serves any agent you run on this Mac; wiring opencode is the
-`make skills-install` family, driven interactively by `gd-skills-install`
-(undone by `gd-skills-remove`, recorded in an agent's own configuration by
-`gd-skills-scope`). Claude Code is not wired by this repository: it installs the
-released plugin.
+Claude Code is the one agent this repository ships a skills surface for, and it
+is not wired: it installs the released plugin, and no make target wires,
+unwires or lists anything. [ADR 0006](adr/0006-remove-the-skills-targets.md)
+records why.
 
-- Two selectors form the matrix, both defaulted by the Makefile (`AGENT=both`,
-  `SCOPE=global`) and validated with their accepted sets named on any other
-  value:
+- A symlink in `~/.claude/skills` loads nothing, because Claude Code reads one
+  folder level there and the roster is a folder of folders, and a plugin that is
+  a folder is not an install.
+- `claude --plugin-dir <checkout>` loads this checkout as the plugin for one
+  session through its root manifest. It is a way to try a change before it is
+  released, not an install.
+- A devcontainer is not an install target, because the roster lives in the
+  checkout that builds the container, not in any image.
 
-- opencode
-  - SCOPE=global: symlink `general-dev-skills` in `~/.config/opencode/skills`
-  - SCOPE=project: native: opencode reads `.agents/skills` directly, nothing to
-    wire
-  - SCOPE=runtime: prints the `OPENCODE_CONFIG` one-shot
-- claude
-  - SCOPE=global: not wired: says it installs the released plugin
-  - SCOPE=project: not wired: says the same
-  - SCOPE=runtime: prints the `claude --plugin-dir` one-shot
-- both
-  - SCOPE=global: both entries above
-  - SCOPE=project: both entries above
-  - SCOPE=runtime: both entries above
-
-Every combination is a native-Mac operation touching no devcontainer: a
-devcontainer is not an install target, because the roster lives in the checkout
-that builds the container, not in any image.
-
-The global scope's one symlink points at this checkout's `.agents/skills` with
-an absolute target, which is fine for a Mac-personal install and is recorded by
-the install output and `make skills-list`.
-
-- Removal is safe next to your own skills by construction: `make skills-remove`
-  deletes only a symlink whose resolved target is this repository's skills home.
-- A personal skill of yours (a real directory, or a link resolving anywhere
-  else) is named in a refusal and left untouched, and install likewise refuses
-  to replace an existing `general-dev-skills` entry it did not create.
-- Nothing outside the one named path is ever addressed.
-
-The project scope needs no wiring on the opencode side, because `.agents/skills`
-is the checkout opencode runs in, so it is read natively.
-
-- Claude Code has no filesystem route to wire. A symlink in `~/.claude/skills`
-  loads nothing, because Claude Code reads one folder level there and the roster
-  is a folder of folders, and a plugin that is a folder is not an install.
-- An earlier release did create that symlink for `AGENT=claude SCOPE=global`.
-  `make skills-remove` and `make skills-list` still find and remove it, by the
-  same rule as any other link: only if it resolves to this repository's skills
-  home.
-
-The runtime scope changes no filesystem state: it prints a one-shot incantation
-for launching the agent against this checkout from outside it, and never
-executes it; the operator decides:
-
-```sh
-make skills-install AGENT=opencode SCOPE=runtime
-```
-
-The opencode incantation carries one caveat worth knowing: an `OPENCODE_CONFIG`
-override replaces the project config rather than merging with it, so the printed
-JSON embeds the provider/model block read from `.devcontainer/opencode.json` at
-generation time plus the `skills.paths` override. A bare skills-only file would
-launch opencode with no provider at all.
-
-- The Claude Code incantation is `claude --plugin-dir <checkout>`, which loads
-  this checkout as the plugin for one session through its root manifest. It is a
-  way to try a change before it is released, not an install.
-- It is printed only when the installed build advertises `--plugin-dir` (decided
-  from `claude --help` at run time). A build without it gets an explicit
-  unsupported message pointing at [Releasing the plugin](#releasing-the-plugin).
-
-For where this wiring sits in the fresh-machine sequence, see
+For where this sits in the fresh-machine sequence, see
 [environment-setup.md](environment-setup.md).
 
 ## Releasing the plugin
@@ -348,7 +275,6 @@ a judgment, an answer, or a multi-step procedure spanning several targets.
 | `INSTANCE_ID link recovery` | gd-instance-create |
 | `credential expiry troubleshooting` | gd-creds-doctor |
 | `scanner-blocked-commit remedy` | gd-quality |
-| `opencode/claude agent setup pointers` | gd-skills-install |
 
 ## Coverage guarantee
 

@@ -1,0 +1,14 @@
+{
+  "features": {
+    "ghcr.io/devcontainers/features/terraform:latest": {
+      "version": "latest",
+      "terragrunt": "latest",
+      "tflint": "latest"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["HashiCorp.terraform"]
+    }
+  }
+}

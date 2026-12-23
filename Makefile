@@ -245,16 +245,6 @@ LOCAL_CONTEXT = $(shell source $(CONFIG) && echo $$LOCAL_DOCKER_CONTEXT)
 REMOTE_CONTEXT = $(shell source $(CONFIG) && echo $$REMOTE_DOCKER_CONTEXT)
 
 UVX ?= uvx
-# The skills targets' selectors (U3), defaulted here once so `make
-# skills-install` with no variables behaves like the documented default
-# (both agents, global scope) and the cli subcommands receive a value even
-# when the caller sets neither -- the recipes pass "$(AGENT)"/"$(SCOPE)"
-# unconditionally, and an empty value would be an argparse usage error
-# instead of the default. Both values are validated (with the valid sets
-# named) by the cli's argparse choices=, so a typo like AGENT=code fails
-# fast with the accepted values rather than acting on a guess.
-AGENT ?= both
-SCOPE ?= global
 # Every `uv run` this Makefile performs (PYTEST, and the hooks that exec it)
 # must keep its virtual environment OUTSIDE the repository. A host-OS
 # `.venv` inside the workspace directory is what the Python/Ruff extensions
@@ -288,14 +278,26 @@ SECURITY_LINT ?= uv run --group dev bandit
 # the same uvx environment supplies one rather than relying on the host's.
 WORKFLOW_LINT ?= $(UVX) --from actionlint-py --with shellcheck-py actionlint
 PYTEST ?= uv run --group dev pytest
+# How many processes `test` and `coverage` run the suite in: the `-n` of pytest-xdist, which the
+# dev group installs. `auto` is one process per CPU that xdist detects, a number is exactly that
+# many, and `0` runs the suite in this one process, in file order, which is how to reproduce a
+# failure that depends on order or to read one test's output without a worker's prefix. It is a
+# variable so that a machine with few cores, a runner with many, or a person chasing a failure sets
+# its own count, on the command line (`make test PYTEST_WORKERS=4`) or in the environment. PYTEST
+# stays the bare command, so `uv run --group dev pytest tests` run by hand is serial.
+PYTEST_WORKERS ?= auto
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
-# can never document or print different remediation for the same tool.
-TEST_PREREQUISITE_TOOLS := uv zsh jq
+# can never document or print different remediation for the same tool. The
+# tests bound the commands they run with `timeout`, which coreutils installs as
+# `gtimeout` where Homebrew leaves the name `timeout` alone, so the guard
+# accepts either.
+TEST_PREREQUISITE_TOOLS := uv zsh jq timeout
 TEST_INSTALL_HINT_uv := brew install uv
 TEST_INSTALL_HINT_zsh := brew install zsh (macOS) or sudo apt-get install -y zsh (Linux, WSL)
 TEST_INSTALL_HINT_jq := brew install jq (macOS) or sudo apt-get install -y jq (Linux, WSL)
+TEST_INSTALL_HINT_timeout := brew install coreutils (macOS) or sudo apt-get install -y coreutils (Linux, WSL)
 # Every linter is handed every file git tracks of its kind, so there is no exclusion
 # list and no path is left out. A clone under repos/, a node_modules tree or any other
 # untracked directory is not part of this repository and is never listed. A shell
@@ -325,7 +327,7 @@ PRIVATE_FILES ?= shell.env devcontainer-environment-variables.json
         keybindings validate coverage test cert-status list-instances instance-init instance-plan instance-deploy instance-status instance-stop instance-start instance-destroy instance-link \
         engine-init engine-verify engine-remove \
         connect-status connect-stop connect-refresh connect-list bucket-list bucket-delete \
-        skills-install skills-remove skills-list release pr-title github-verify github-apply \
+        release pr-title github-verify github-apply \
         profile-check profile-init profile-validate profile-list ci-git-credentials
 
 # The help surface. Every two-column row (target, scope, description) renders
@@ -455,25 +457,27 @@ help:
 	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
 	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
 	row "make profile-list"     "host"   "Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>"; \
-	note "SKILLS" "wire this repo's .agents/skills roster into opencode on this Mac; Claude Code installs the released plugin; no devcontainer involved"; \
-	row "make skills-install"   "host"   "Wire opencode: global symlink (default), project (native), runtime one-shot (printed, never run). Claude Code is not wired. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-remove"    "host"   "Delete only a general-dev-skills symlink resolving inside this repo, an older Claude Code link included; refuses all else. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
-	row "make skills-list"      "host"   "Show each agent scope: installed (target), native (project), or for Claude Code the released plugin. AGENT=opencode|claude|both SCOPE=global|project|runtime"; \
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
 	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails."; \
 	row "PROFILE=<name>"        ""       "The profile an acting target acts on: profiles/<name> in the profiles repository. It names the container, volumes and engine. status and list-containers need none."; \
 	row "GD_PROFILES_DIR=<dir>" ""       "Root of your clone of the profiles repository. Set in the environment; there is no default."; \
 	row "FORCE=1"               ""       "Proceed past the unpushed-work and uncommitted-config guards, and past a profile with unsaved changes."; \
+	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
+	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"
 	@printf '  %-23s %s\n' "container targets"     "docker"
 	@printf '  %-23s %s\n' "remote engine"         "aws, session-manager-plugin, and the instance id recorded by instance-deploy (make instance-link)"
 	@printf '  %-23s %s\n' "build and rebuild"     "devcontainer CLI, git, python3          make devcontainer-cli"
+	@printf '  %-23s %s\n' "a pinned tool_ref"     "timeout or gtimeout                     $(TEST_INSTALL_HINT_timeout)"
+	@printf '  %-23s %s\n' ""                      "and an origin remote that answers: build, rebuild, up and reopen each resolve the ref there"
 	@printf '  %-23s %s\n' "up and reopen"         "jq                                      $(TEST_INSTALL_HINT_jq)"
+	@printf '  %-23s %s\n' ""                      "a profile that pins a tool_ref also needs git and python3 here, as a build does"
 	@printf '  %-23s %s\n' "lint"                  "uv                                      brew install uv"
-	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)   jq: $(TEST_INSTALL_HINT_jq)"
+	@printf '  %-23s %s\n' "test"                  "uv, zsh, jq, timeout   uv: $(TEST_INSTALL_HINT_uv)   zsh: $(TEST_INSTALL_HINT_zsh)"
+	@printf '  %-23s %s\n' ""                      "jq: $(TEST_INSTALL_HINT_jq)   timeout (or gtimeout): $(TEST_INSTALL_HINT_timeout)"
 	@printf '\n  %s\n' "Every target checks what it needs and fails with the command that installs it."
 	@printf '\n'
 
@@ -782,9 +786,11 @@ disconnect:
 # does not exist or is not valid, an ENGINE that disagrees with the profile's --
 # and prints the selection as KEY=VALUE lines. Reading them here exports each
 # to whatever runs next, so $(CONTAINER_SH) is told the profile, the pinned
-# project name, the names of its container and volumes and its opencode
-# toggles, and every docker call it makes is aimed at the engine the profile
-# names. container.sh derives the instance from ENGINE, and refuses a caller's
+# project name, the names of its container and volumes, and every docker call
+# it makes is aimed at the engine the profile names. The selection holds TOOL_REF beside PROFILE_REF: the profile's tool_ref,
+# empty when it pins none. DEV is not part of it: it reaches $(CONTAINER_SH) as the
+# caller gave it, and a build asks the resolver for --dev only when it is 1.
+# container.sh derives the instance from ENGINE, and refuses a caller's
 # INSTANCE that names another engine as it always has, because the recipe hands
 # it INSTANCE as the caller gave it, whatever the selection exported. $(1) is
 # UNSAVED_PROFILE_OK for a target that acts on a container that exists and
@@ -1700,16 +1706,18 @@ test:
 	@printf '\033[0;36m[TEST]\033[0m running pytest suite\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
+		case "$$tool" in timeout) command -v gtimeout > /dev/null 2>&1 && continue ;; esac; \
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
 			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
+			timeout) hint="$(TEST_INSTALL_HINT_timeout)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) tests
+	@$(PYTEST) -n $(PYTEST_WORKERS) tests
 
 # The CI test job's coverage step, local: the same command CI runs, guarded
 # by the same prerequisite tools `test` guards. The step's own
@@ -1719,16 +1727,18 @@ coverage:
 	@printf '\033[0;36m[TEST]\033[0m coverage gate over devcontainer_config and gd_kit\n'
 	@for tool in $(TEST_PREREQUISITE_TOOLS); do \
 		command -v "$$tool" > /dev/null 2>&1 && continue; \
+		case "$$tool" in timeout) command -v gtimeout > /dev/null 2>&1 && continue ;; esac; \
 		case "$$tool" in \
 			uv) hint="$(TEST_INSTALL_HINT_uv)" ;; \
 			zsh) hint="$(TEST_INSTALL_HINT_zsh)" ;; \
 			jq) hint="$(TEST_INSTALL_HINT_jq)" ;; \
+			timeout) hint="$(TEST_INSTALL_HINT_timeout)" ;; \
 		esac; \
 		printf '\033[0;31m[ERROR]\033[0m %s is not installed.\n' "$$tool" >&2; \
 		printf '        Install it: %s\n' "$$hint" >&2; \
 		exit 1; \
 	done
-	@$(PYTEST) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
+	@$(PYTEST) -n $(PYTEST_WORKERS) --cov=.claude/plugins/devcontainer/scripts/devcontainer_config --cov=packages/gd-kit/src/gd_kit --cov-fail-under=90
 
 lint-nested:
 	@printf '\033[0;36m[LINT]\033[0m no nested repos tracked\n'
@@ -1897,20 +1907,3 @@ hooks-check:
 hooks-uninstall:
 	@rm -f .git/hooks/pre-commit .git/hooks/pre-push
 	@printf '\033[0;32m[DONE]\033[0m removed pre-commit and pre-push hooks\n'
-
-# The skills surface (U3): thin delegations to the devcontainer_config.cli
-# subcommands of the same name, exactly like the instance-* layer. The
-# engine -- symlink creation, refusals, listing and the printed (never
-# executed) runtime incantations -- lives in
-# devcontainer_config.skills_install; this layer only passes the AGENT and
-# SCOPE selectors (defaulted above, validated with their accepted sets by
-# the cli's argparse choices=). Native-Mac operations: no devcontainer,
-# docker or AWS involvement anywhere under these targets.
-skills-install:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-install --agent "$(AGENT)" --scope "$(SCOPE)"
-
-skills-remove:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-remove --agent "$(AGENT)" --scope "$(SCOPE)"
-
-skills-list:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli skills-list --agent "$(AGENT)" --scope "$(SCOPE)"

@@ -10,7 +10,8 @@ The GitHub formats are those of GitHub itself: a user name is letters and digits
 hyphens between them, and an enterprise managed user's name ends in an underscore and a code, the
 whole name at most 39 characters; an organization name is the same without the underscore. The AWS
 formats are the ones the AWS CLI and SSO portal produce: a region such as `us-east-1`, a
-twelve-digit account id, and an IAM role name of at most 64 characters.
+twelve-digit account id, and an IAM role name of at most 64 characters. A `tool_ref` is a git ref
+name, and only its shape is checked: the characters git allows in a tag, a branch or a commit id.
 """
 
 from __future__ import annotations
@@ -39,6 +40,14 @@ _AWS_ROLE_NAME = re.compile(r"[A-Za-z0-9_+=,.@-]{1,64}")
 _SSO_START_URL = re.compile(
     r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?(?:/[\x21-\x7e]*)?"
 )
+
+# A git ref name as far as the text of the name goes: the characters a release tag, a branch and a
+# commit id use, parts between single slashes, the whole starting with a letter or digit so it can
+# never be read as an option, and no later part starting with a dot. The rest of git's rules for a
+# name are the checks in `tool_ref_problem`.
+TOOL_REF_MAX_LENGTH = 200
+_TOOL_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
+_LOCK_ENDING = ".lock"
 
 
 def github_username_problem(value: str) -> str | None:
@@ -119,5 +128,28 @@ def sso_start_url_problem(value: str) -> str | None:
         return (
             "is not an SSO start URL; it starts with https:// and has a host, with no space or "
             "line break"
+        )
+    return None
+
+
+def tool_ref_problem(value: str) -> str | None:
+    """Why `value` cannot be a git ref name, or None when it can; the shape only.
+
+    A tag, a branch and the 40 or 64 hex digits of a commit all pass. Whether the ref exists on
+    origin, which of the three it is and whether it is old enough needs origin, so none of that is
+    asked here, and a profile is checked with no network.
+    """
+    if (
+        len(value) > TOOL_REF_MAX_LENGTH
+        or _TOOL_REF.fullmatch(value) is None
+        or ".." in value
+        or value.endswith(".")
+        or any(part.endswith(_LOCK_ENDING) for part in value.split("/"))
+    ):
+        return (
+            "is not a git ref name: use letters, digits, '.', '_', '-' and '/', start with a "
+            f"letter or digit, use at most {TOOL_REF_MAX_LENGTH} characters, and do not use "
+            "'..', '//', a trailing '/' or '.', a part between slashes that starts with '.', or "
+            f"one that ends with '{_LOCK_ENDING}'"
         )
     return None

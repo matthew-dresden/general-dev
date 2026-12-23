@@ -6,17 +6,21 @@ directory instead of the real checkout. Something has to know how to find
 that root and how to derive paths beneath it in the first place; that is
 this module, which is why it was the first to land. `repo_slug` (below)
 reads `devcontainer_config.hostprobe.read_positive_seconds` for its
-env-configurable timeout, the same shared reader `transport.py` uses, which
-is this module's only intra-package dependency.
+env-configurable timeout, the same shared reader `transport.py` uses, and
+applies `devcontainer_config.tool_ref.parse_origin` to the URL of origin, the
+one rule that every reader of origin in Python is held to. Those two are this
+module's only intra-package dependencies.
 """
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
+from devcontainer_config import tool_ref
 from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 
 # The project name, pinned (decision D16): every container, volume and label is named for it, so a
@@ -129,21 +133,31 @@ def _git_remote_timeout_seconds() -> float:
         ) from exc
 
 
-def repo_slug(root: Path) -> str:
-    """The repository slug `remote-instances/root.hcl`'s `repo_slug` local also derives.
+def _path_of(url: str) -> str:
+    """The path of the URL of origin, which is where its repository name is.
 
-    Mirrors that local's own transform on every well-formed remote URL:
-    `git config --get remote.origin.url`, then the final `/`-delimited path
-    segment (which is what Terragrunt's `basename()` also gives for both the
-    HTTPS form `https://host/org/repo.git` and the SSH form
-    `git@host:org/repo.git`, per root.hcl's own comment), then a trailing
-    `.git` removed (Terragrunt's `trimsuffix(..., ".git")`). This
-    correspondence is a documented convention, not an enforced invariant:
-    an HCL `locals` block and a Python function cannot share one
-    declaration across languages, so keeping the two transforms in step
-    depends on updating both here and in root.hcl whenever either changes,
-    the same way `tests/test_repo.py::test_repo_slug_derives_from_git_remote`
-    pins this function's own behavior against root.hcl's documented forms.
+    A URL with a scheme has its authority, its query and its fragment taken off, so none of them
+    is ever part of a name. An scp-like address (`user@host:path`) has the text after its first
+    `:`, and a path is itself. The URL has been through `tool_ref.parse_origin`, which refuses
+    white space, so it holds none.
+    """
+    parts = urlsplit(url)
+    if parts.scheme:
+        return parts.path
+    address, colon, path = url.partition(":")
+    return path if colon and "/" not in address else url
+
+
+def repo_slug(root: Path) -> str:
+    """The name of the repository that origin names, which names every docker context.
+
+    `git config --get remote.origin.url`, then the final `/`-delimited segment of the path of the
+    URL, then a trailing `.git` removed: `https://host/org/repo.git`, `git@host:org/repo.git` and
+    `/srv/git/repo` all name `repo`. The URL is read as every command that reads origin reads it,
+    through `tool_ref.parse_origin`, so one that holds a password, white space or a control
+    character, or a port that is not a number, is refused with the message of that rule, which
+    names no part of the URL. The authority is no part of a path, so an origin with no path is
+    refused where the host and the user-info used to be the name.
 
     Derives the slug from the git remote only; there is no fallback to the
     checkout directory name and no default value on any path.
@@ -152,9 +166,9 @@ def repo_slug(root: Path) -> str:
         RepoError: if the `git` binary is not on PATH, if `GIT_REMOTE_TIMEOUT_ENV_VAR`
             is set to a value `hostprobe.read_positive_seconds` rejects, if
             the read does not answer within the resolved deadline, if no
-            `remote.origin.url` is configured for `root`, if the configured
-            URL has no final path segment, or if that final path segment is
-            only `.git` and therefore trims down to an empty slug.
+            `remote.origin.url` is configured for `root`, if the rule for the URL of origin
+            refuses it, if the configured URL has no final path segment, or if that final path
+            segment is only `.git` and therefore trims down to an empty slug.
     """
     timeout = _git_remote_timeout_seconds()
     try:
@@ -184,7 +198,7 @@ def repo_slug(root: Path) -> str:
             f"{GIT_REMOTE_TIMEOUT_ENV_VAR}."
         ) from exc
 
-    remote_url = completed.stdout.strip()
+    remote_url = completed.stdout.removesuffix("\n")
     if completed.returncode != 0 or not remote_url:
         raise RepoError(
             f"ERROR: no remote.origin.url is configured for {root}\n"
@@ -193,8 +207,14 @@ def repo_slug(root: Path) -> str:
             "Configure a remote named 'origin' on this checkout, or pass "
             "the repository root that has one."
         )
+    try:
+        tool_ref.parse_origin(remote_url)
+    except tool_ref.ToolRefError as exc:
+        # The message of the rule names the problem and no part of the URL. What it was raised
+        # from is left out of the traceback too, since urllib quotes the address in some errors.
+        raise RepoError(str(exc)) from None
 
-    last_segment = remote_url.rsplit("/", 1)[-1]
+    last_segment = _path_of(remote_url).rsplit("/", 1)[-1]
     if not last_segment:
         raise RepoError(
             f"ERROR: no final path segment in remote.origin.url configured "

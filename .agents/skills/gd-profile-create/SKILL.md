@@ -29,6 +29,15 @@ reference and Cross-field rules sections; the skill does not restate them,
 because `make profile-validate PROFILE=<name>` and `make profile-check` enforce
 them.
 
+Two optional keys choose what a container is built with: `bundles`, the sets of
+tools on top of the core, and `tool_ref`, the release of the tooling. A build
+applies them and a push cannot, so once the profile is merged and its container
+exists, `make profile-diff PROFILE=<name>` lists a change to either as needing
+`make rebuild PROFILE=<name>`, and a container built before bundles were
+recorded, which is one of any release before 2.0.0, shows
+`~ bundles (not recorded)` until it is rebuilt once. The skill leaves both keys
+as the source had them unless the operator asks for a change.
+
 ## Invocation map
 
 - Find the source

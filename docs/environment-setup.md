@@ -132,6 +132,13 @@ name and `make keybindings` all assume it.
   - Needed by: `make up PROFILE=<name>` and `make reopen PROFILE=<name>`,
     which read the workspace folder with it. A build does not need it.
   - Verify: `jq --version`
+- coreutils, for `timeout`
+  - Install: `brew install coreutils`, which on macOS installs it as `gtimeout`
+  - Needed by: a profile that sets `tool_ref` ([A pinned
+    `tool_ref`](devcontainer.md#a-pinned-tool_ref) says which runs and why), and
+    `make test` and `make coverage`, which run the tests of that build. Either
+    name satisfies them.
+  - Verify: `timeout --version` or `gtimeout --version`
 
 Two of those need one more step beyond installation:
 
@@ -243,7 +250,7 @@ make keybindings
 ```
 
 - Makes Shift+Enter insert a newline in every VS Code terminal, which Claude
-  Code and opencode prompts need.
+  Code prompts need.
 - It must run on the host because the VS Code window resolves keybindings where
   it runs, not inside the container; reload the window afterwards.
 - Running `/terminal-setup` from a container terminal writes the binding where
@@ -280,12 +287,18 @@ then a `next:` line that names the steps below.
 ## 7. Declare the secrets in the profile
 
 Edit the copy, `profiles/<name>/profile.json`: the accounts and their identities,
-the organizations, `gh`, the names of the secrets, the AWS profiles, the Claude
-provider and the opencode providers. Every section is in
+the organizations, `gh`, the names of the secrets, the AWS profiles and the
+Claude provider. Every section is in
 [profiles.md](profiles.md#schema-reference). This step covers the credentials:
 the `secrets` of the profile ([profiles.md](profiles.md#secrets)), and the
 session its `aws.export` names. The profile is a JSON file that names where each
 value lives.
+
+The copy also keeps what its source chose for the tools of the container, which
+this step leaves as it is unless the container needs other tools:
+[`bundles`](profiles.md#bundles) names the optional sets of tools the image
+installs, and [`tool_ref`](profiles.md#tool_ref) names the release of this
+repository its image is built from.
 
 - No value is ever written into the profile.
 - The profile names where each value lives, and the push resolves it.
@@ -333,20 +346,16 @@ A credential's name has a grammar and some names are refused:
 [Credential names and keychain
 items](environment-files.md#credential-names-and-keychain-items).
 
-The provider keys the committed configuration interpolates, both optional per
-provider: add a keychain secret for each provider the profile lists in
-`opencode.providers`, which the container sees as the `ZAI_ENABLED` /
-`OPENROUTER_ENABLED` toggles.
+The provider keys the Claude providers read, both optional per provider: add a
+keychain secret for the key of the provider `claude.provider` names.
 
-- `ZAI_API_KEY`: the `zai-max` provider block reads it through
-  `{env:ZAI_API_KEY}`.
-- `OPENROUTER_API_KEY`: the `openrouter` provider block reads it through
-  `{env:OPENROUTER_API_KEY}`.
-- An enabled provider whose key secret is absent leaves opencode in the
-  container authenticating with nothing; both keys and the toggle story are in
-  [opencode.md](opencode.md).
-- A Claude provider that reads a key needs its secret too, which
-  [profiles.md](profiles.md#cross-field-rules) lists.
+- `ZAI_API_KEY`: the `zai` provider's template runs `printenv ZAI_API_KEY` as
+  its `apiKeyHelper`.
+- `OPENROUTER_API_KEY`: the `openrouter` provider's template runs
+  `printenv OPENROUTER_API_KEY` as its `apiKeyHelper`.
+- A provider whose key secret is absent fails the request instead of falling
+  back; [profiles.md](profiles.md#cross-field-rules) lists which Claude
+  providers need a secret.
 
 The schema is [profiles.md](profiles.md#schema-reference), and no key has a
 default. The scanner that compares each keychain value with what is about to be
@@ -460,12 +469,17 @@ make build PROFILE=<name>
 - The profile's `engine` field picks the engine, so the same command builds on
   this machine's engine or on a remote instance's. A remote engine needs its
   forward open first (see "Remote engines").
-- The build clones this checkout into the volume `general-dev-<name>`, builds
-  the image, runs postCreate and pushes the profile into the container as its
-  last step. On this machine's engine the clone is made from this checkout, so
-  the commits reachable from the checked-out branch are in the container whether
-  or not they are pushed; a remote engine clones origin, so only what is pushed
-  is.
+- The build clones into the volume `general-dev-<name>`, builds the image, runs
+  postCreate and pushes the profile into the container as its last step. On this
+  machine's engine the clone is made from this checkout, so the commits
+  reachable from the checked-out branch are in the container whether or not they
+  are pushed; a remote engine clones origin, so only what is pushed is. A
+  profile that sets `tool_ref` is the exception: it clones origin at that ref on
+  every engine, and [A pinned `tool_ref`](devcontainer.md#a-pinned-tool_ref)
+  says what that build needs and changes.
+- The image installs the core and the [`bundles`](profiles.md#bundles) the
+  profile selects, and the container records the bundles and the ref, which is
+  what lets a later `make profile-diff PROFILE=<name>` find a difference.
 - The push is the one `make push-creds PROFILE=<name>` runs by hand. It resolves
   each value on this machine, writes one `<NAME>.env` fragment per secret into
   `~/.hostcreds/` inside the container, writes the git and `gh` accounts, the
@@ -540,10 +554,19 @@ line per check.
 - The checks: each file the push writes exists, is not empty and has its mode;
   a file that holds no secret is exactly what the profile renders; the git store
   answers for every account with no VS Code window attached; `gh` is signed in
-  as each account; and nothing is in the container that the profile does not
-  declare ([Verifying](profiles.md#verifying)).
+  as each account; the commands of each bundle the profile selects are found in
+  the container user's login shell, and none of a bundle it leaves out
+  (`PASS bundle <name>` and `PASS no bundle <name>`); and nothing is in the
+  container that the profile does not declare, nor any bundle or ref that
+  differs from what the container was built with
+  ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
-  non-zero.
+  non-zero. After the count of failures it prints the command that fixes each
+  group, `make push-creds PROFILE=<name>` for what a push writes and
+  `make rebuild PROFILE=<name>` for a bundle or the ref. A container
+  built before bundles were recorded fails `bundles (not recorded)` until it is
+  rebuilt once ([the upgrade
+  note](environment-setup.md#a-container-built-before-bundles-were-recorded)).
 - There is no check whose failure is silent, and a `PASS` has limits: it proves
   files, modes, text and git's answers, not that a shell exports a secret or
   that an AWS session is unexpired ([what each check
@@ -571,9 +594,9 @@ A shell that was open before the push keeps the environment it started with, so
 open a new one to see a change. A tmux session keeps its environment the same
 way.
 
-A change a push cannot make, such as an opencode toggle, is reported by the push
-as needing a rebuild ([Toggles that need a
-rebuild](profiles.md#toggles-that-need-a-rebuild)): run
+A change a push cannot make, such as `bundles` or `tool_ref`, is reported by
+the push as needing a rebuild ([Entries that need a
+rebuild](profiles.md#entries-that-need-a-rebuild)): run
 `make rebuild PROFILE=<name>`; the Claude login and history are kept
 ([why](devcontainer.md#one-container-for-each-profile)). Either way, commit the
 change to the profile through a pull request.
@@ -657,14 +680,67 @@ none of them needs more than these steps.
   give the secret the old `service` in the profile ([Credential names and
   keychain items](environment-files.md#credential-names-and-keychain-items)).
 
-## Upgrading from release 1.0.0
+## Upgrading from a release before 2.0.0
 
-On release 1.0.0, a push that dropped an account from a profile signed the
-account out of the container with `gh auth logout`, which revokes the account's
-token on GitHub. The container held a copy of the token that this machine holds
-for the account, so the sign-in of that account on this machine ended with it.
-Later releases sign out locally and revoke nothing ([Signing an account
-out](profiles.md#signing-an-account-out)).
+The releases before this one are 1.0.0 and 1.0.1. Release 2.0.0 is a breaking
+change. An upgrade asks four things of you before anything is rebuilt.
+
+- Delete the `opencode` section ([ADR 0005](adr/0005-remove-opencode.md#consequences))
+  from every profile, and move the profiles repository's pin of gd-kit to release
+  2.0.0 or later in the same change: an earlier gd-kit requires the section, and
+  this one refuses it.
+- Delete by hand the link that an earlier release made for the second agent. No
+  target removes it now, and [ADR 0005](adr/0005-remove-opencode.md#decision)
+  names it.
+- Delete by hand the link `~/.claude/skills/general-dev-skills`, if it is there.
+  Release 0.1.0 made it for Claude Code when its `skills-install` target ran at
+  its default scope, and no later release made it. No target removes it now, and
+  [ADR 0006](adr/0006-remove-the-skills-targets.md#consequences) says why.
+- A profile that leaves `bundles` out gets less than a container of those
+  releases held, and [`bundles`](profiles.md#bundles) says what is gone and which
+  bundle brings each part back. Those releases built on Ubuntu 24.04 with
+  Python 3.14 and Node 25, and a build takes the latest Ubuntu LTS, Python and
+  Node LTS ([Versions](devcontainer.md#versions)).
+
+A container built by either release records no bundles, which the first item
+below says how to end, and a push of release 1.0.0 revoked a token, which the
+second item says how to repair.
+
+### A container built before bundles were recorded
+
+A container built before bundles were recorded, which is a container of any
+release before 2.0.0 (1.0.0 and 1.0.1), records no bundles and no `tool_ref`,
+since those releases had neither. The records are
+[`DEVCONTAINER_BUNDLES` and `DEVCONTAINER_TOOL_REF`](devcontainer.md#creating-the-container),
+which a build of release 2.0.0 or a later one sets in every container.
+
+- What is seen: `make profile-diff PROFILE=<name>` prints `~ bundles (not
+  recorded) (needs a rebuild: make rebuild PROFILE=<name>, which records it)`,
+  and `make verify-container PROFILE=<name>` fails with `FAIL bundles (not
+  recorded): the container was built before bundles were recorded, and only a
+  rebuild records them`. [Entries that need a
+  rebuild](profiles.md#entries-that-need-a-rebuild) says what the two lines
+  mean.
+- What ends it: one rebuild, after a check of what it would remove.
+  - Run `make check PROFILE=<name>` first. It lists, in the container's
+    workspace, each change that is not committed, each branch with no upstream
+    and each commit that no remote holds.
+  - Then run `make rebuild PROFILE=<name>`. It removes the container and its
+    workspace volume, which holds the only copy of what the check listed, so it
+    refuses while the check finds work that is not pushed, and `FORCE=1` goes
+    past that guard and discards the work ([Guarding unpushed
+    work](devcontainer.md#guarding-unpushed-work)). The Claude state volume,
+    which holds the login and the history, is kept, and the new container
+    records the bundles of its profile and the record of them.
+
+### A token revoked by release 1.0.0
+
+Only release 1.0.0 did this. A push of that release that dropped an account from
+a profile signed the account out of the container with `gh auth logout`, which
+revokes the account's token on GitHub. The container held a copy of the token
+that this machine holds for the account, so the sign-in of that account on this
+machine ended with it. Release 1.0.1 and the later ones sign out locally and
+revoke nothing ([Signing an account out](profiles.md#signing-an-account-out)).
 
 - What is seen: `gh auth status` on this machine reports `Failed to log in` for
   the account that was dropped, and `gh api user` answers
@@ -1175,30 +1251,11 @@ ENGINE=acme make status
 - The roster, its families and its coverage guarantee are
   [skills.md](skills.md).
 
-Inside this checkout opencode already sees the roster, with nothing to install,
-because it reads `.agents/skills` natively. Claude Code gets the roster from the
-released plugin, described in [skills.md](skills.md)'s "Releasing the plugin"
-section, and can load this checkout for one session with `claude --plugin-dir`.
-
-To reach the roster from an opencode launched outside this checkout, wire it
-once on this Mac:
-
-```sh
-# opencode global scope; Claude Code reports the released plugin
-make skills-install
-# opencode only
-make skills-install AGENT=opencode
-# print the Claude Code one-session load
-make skills-install AGENT=claude SCOPE=runtime
-```
-
-- `SCOPE=global` (the default) creates one symlink named `general-dev-skills` in
-  opencode's user-level skill directory, pointing at this checkout.
-- `make skills-remove` deletes only a link resolving inside this repository, so
-  your personal skills are never touched.
-- `make skills-list` reports the state per agent and scope.
-- The project and runtime scopes are described with the full AGENT x SCOPE
-  matrix in [skills.md](skills.md)'s "Installing for agents" section.
+Claude Code gets the roster from the released plugin, described in
+[skills.md](skills.md)'s "Releasing the plugin" section, and can load this
+checkout for one session with `claude --plugin-dir`. Nothing is wired on this
+Mac, and [skills.md](skills.md)'s "Installing for agents" section says what
+that means.
 
 ## Troubleshooting
 

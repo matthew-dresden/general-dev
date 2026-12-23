@@ -584,8 +584,6 @@ def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_
 # prints, and then the file of each bundle the profile lists, from the `bundles` folder beside the
 # static file. These cases run against this repository's own files.
 
-REAL_CONFIG = {"CONFIG_DIR": str(REPO_CONFIG_DIR)}
-
 
 # A pinned release of the tooling, and a commit id of the shape a profile may pin on a developer's
 # machine; neither is read by the override, which only records the text.
@@ -685,7 +683,7 @@ def refused(
 
 
 def test_the_features_are_the_core_and_the_bundles_the_profile_lists(tmp_path: Path) -> None:
-    override = override_of(tmp_path, bundles=["terraform", "aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=["terraform", "aws"])
 
     features = features_of(override)
 
@@ -706,7 +704,7 @@ def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path
     local: dict[str, object] = {"ghcr.io/example/features/local:1": {"version": "1"}}
     base = base_configuration(features={**local, **core_features()})
 
-    override = override_of(tmp_path, base=base, bundles=["aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, base=base, bundles=["aws"])
 
     assert list(features_of(override)) == [*local, *core_features(), *bundle_features("aws")]
 
@@ -717,7 +715,7 @@ def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_de
     """The default is the four bundles `aws`, `azure`, `k8s` and `terraform`, so its features are
     the ones in their files, with the tools of the `aws` bundle installed by the Python feature of
     the core."""
-    override = override_of(tmp_path, values=REAL_CONFIG)
+    override = override_of(tmp_path)
 
     features = features_of(override)
 
@@ -735,7 +733,7 @@ def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_ca
     """Nothing reads the order of the keys, so it is pinned here as what it is: the core in the
     file's order and then the features of each default bundle, in the order of `BUNDLES`, each
     bundle's own in the order of its file."""
-    override = override_of(tmp_path, values=REAL_CONFIG)
+    override = override_of(tmp_path)
 
     expected = [
         *core_features(),
@@ -751,7 +749,7 @@ def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_ca
 
 
 def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path) -> None:
-    override = override_of(tmp_path, bundles=[], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=[])
 
     assert features_of(override) == core_features()
     assert list(features_of(override)) == list(core_features())
@@ -764,7 +762,7 @@ def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path
 def test_a_profile_that_lists_node_gets_its_two_features_after_the_others(
     tmp_path: Path,
 ) -> None:
-    override = override_of(tmp_path, bundles=["node", "aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=["node", "aws"])
 
     assert list(features_of(override)) == list(expected_features("aws", "node"))
     assert len(bundle_features("node")) == 2
@@ -785,7 +783,7 @@ def test_a_profile_that_lists_node_gets_its_two_features_after_the_others(
 def test_the_container_is_told_its_bundles_and_its_tool_ref(
     tmp_path: Path, listed: list[str] | None, tool_ref: str | None
 ) -> None:
-    override = override_of(tmp_path, bundles=listed, tool_ref=tool_ref, values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=listed, tool_ref=tool_ref)
 
     environment = container_env_of(override)
 
@@ -808,7 +806,6 @@ def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
         bundles=bundles,
         kind="ec2",
         DEVCONTAINER_SSM_PREFIX=SSM_PREFIX,
-        CONFIG_DIR=str(REPO_CONFIG_DIR),
     )
 
     assert "ec2" in stderr and "aws" in stderr, stderr
@@ -819,9 +816,7 @@ def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
 def test_an_ec2_engine_whose_profile_installs_aws_is_built(
     tmp_path: Path, bundles: list[str] | None
 ) -> None:
-    override = override_of(
-        tmp_path, kind="ec2", bundles=bundles, values={**ENGINE_VALUES, **REAL_CONFIG}
-    )
+    override = override_of(tmp_path, kind="ec2", bundles=bundles, values=ENGINE_VALUES)
 
     assert set(bundle_features("aws")) <= set(features_of(override))
 
@@ -830,9 +825,7 @@ def test_an_ec2_engine_whose_profile_installs_aws_is_built(
 def test_an_engine_that_is_not_ec2_is_built_whether_or_not_the_profile_installs_aws(
     tmp_path: Path, kind: str
 ) -> None:
-    override = override_of(
-        tmp_path, kind=kind, bundles=["terraform"], values={**ENGINE_VALUES, **REAL_CONFIG}
-    )
+    override = override_of(tmp_path, kind=kind, bundles=["terraform"], values=ENGINE_VALUES)
 
     assert not set(bundle_features("aws")) & set(features_of(override))
 
@@ -988,7 +981,7 @@ def core_settings() -> dict[str, object]:
 def test_the_python_feature_installs_the_sorted_union_of_the_pipx_tools_of_the_bundles(
     tmp_path: Path, listed: list[str] | None, tools: str | None
 ) -> None:
-    override = override_of(tmp_path, bundles=listed, values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=listed)
 
     options = python_options_of(override)
 
@@ -1006,7 +999,7 @@ def test_the_python_feature_installs_the_sorted_union_of_the_pipx_tools_of_the_b
 def test_the_extensions_are_the_cores_and_then_each_listed_bundles_in_the_canonical_order(
     tmp_path: Path,
 ) -> None:
-    override = override_of(tmp_path, bundles=["terraform", "aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=["terraform", "aws"])
 
     assert extensions_of(override) == [
         *core_extensions(),
@@ -1019,8 +1012,8 @@ def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: 
     claimed = "dbaeumer.vscode-eslint"
     assert f"-{claimed}" in core_extensions(), "the core excludes what the node feature adds"
 
-    with_node = extensions_of(override_of(tmp_path / "with", bundles=["node"], values=REAL_CONFIG))
-    without = extensions_of(override_of(tmp_path / "without", bundles=["aws"], values=REAL_CONFIG))
+    with_node = extensions_of(override_of(tmp_path / "with", bundles=["node"]))
+    without = extensions_of(override_of(tmp_path / "without", bundles=["aws"]))
 
     assert with_node.count(claimed) == 1 and f"-{claimed}" not in with_node
     assert f"-{claimed}" in without and claimed not in without
@@ -1031,13 +1024,13 @@ def test_an_exclusion_a_bundle_makes_reaches_the_override_unless_something_lists
 ) -> None:
     toolkit = "-AmazonWebServices.aws-toolkit-vscode"
 
-    assert toolkit in extensions_of(override_of(tmp_path, bundles=["aws"], values=REAL_CONFIG))
+    assert toolkit in extensions_of(override_of(tmp_path, bundles=["aws"]))
 
 
 def test_a_container_of_the_core_only_has_the_cores_extensions_and_settings_and_no_other(
     tmp_path: Path,
 ) -> None:
-    override = override_of(tmp_path, bundles=[], values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=[])
 
     assert extensions_of(override) == core_extensions()
     assert settings_of(override) == core_settings()
@@ -1047,8 +1040,8 @@ def test_a_container_of_the_core_only_has_the_cores_extensions_and_settings_and_
 def test_a_bundles_settings_are_in_the_override_when_the_bundle_is_listed_and_not_otherwise(
     tmp_path: Path, name: str
 ) -> None:
-    listed = settings_of(override_of(tmp_path / "on", bundles=[name], values=REAL_CONFIG))
-    left_out = settings_of(override_of(tmp_path / "off", bundles=[], values=REAL_CONFIG))
+    listed = settings_of(override_of(tmp_path / "on", bundles=[name]))
+    left_out = settings_of(override_of(tmp_path / "off", bundles=[]))
 
     assert listed == {**core_settings(), **bundle_settings(name)}
     assert not set(bundle_settings(name)) & set(left_out)
@@ -1057,7 +1050,7 @@ def test_a_bundles_settings_are_in_the_override_when_the_bundle_is_listed_and_no
 def test_every_bundle_listed_adds_its_extensions_and_settings_to_the_core(
     tmp_path: Path,
 ) -> None:
-    override = override_of(tmp_path, bundles=list(BUNDLES), values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=list(BUNDLES))
 
     claimed = "dbaeumer.vscode-eslint"
     expected = [
@@ -1080,7 +1073,7 @@ def test_what_else_the_base_holds_in_its_customizations_is_kept(tmp_path: Path) 
         }
     )
 
-    override = override_of(tmp_path, base=base, bundles=["node"], values=REAL_CONFIG)
+    override = override_of(tmp_path, base=base, bundles=["node"])
 
     customizations = mapping(override["customizations"])
     assert customizations["another-tool"] == {"setting": True}
@@ -1098,7 +1091,6 @@ def test_a_base_with_no_customizations_gets_those_of_the_bundles(tmp_path: Path)
         tmp_path,
         base={**base, "configuration": configuration},
         bundles=["node"],
-        values=REAL_CONFIG,
     )
 
     assert extensions_of(override) == bundle_extensions("node")
@@ -1116,7 +1108,6 @@ def test_a_base_and_bundles_with_no_customizations_give_none_and_no_empty_key(
         tmp_path,
         base={**base, "configuration": configuration},
         bundles=["k8s"],
-        values=REAL_CONFIG,
     )
 
     assert not bundle_extensions("k8s") and not bundle_settings("k8s"), "k8s adds no customization"
@@ -1139,7 +1130,7 @@ def test_a_part_of_the_customizations_the_base_lacks_and_no_bundle_fills_is_not_
     hold and that the bundles add nothing to stays out."""
     base = base_configuration(customizations=held)
 
-    override = override_of(tmp_path, base=base, bundles=["k8s"], values=REAL_CONFIG)
+    override = override_of(tmp_path, base=base, bundles=["k8s"])
 
     assert override["customizations"] == held
 
@@ -1206,7 +1197,6 @@ def test_a_base_whose_customizations_are_of_the_wrong_shape_is_refused_at_the_fi
         tmp_path,
         base=base_configuration(customizations=customizations),
         bundles=["node"],
-        CONFIG_DIR=str(REPO_CONFIG_DIR),
     )
 
     assert f"`{field}`" in stderr, stderr
@@ -1225,7 +1215,6 @@ def test_pipx_tools_with_no_python_feature_in_the_core_are_refused_naming_the_fe
         tmp_path,
         base=base_configuration(features=without_python),
         bundles=["python"],
-        CONFIG_DIR=str(REPO_CONFIG_DIR),
     )
 
     assert "python" in stderr and "ruff" in stderr, stderr
@@ -1270,7 +1259,7 @@ def build_args_of(override: Mapping[str, object]) -> dict[str, object]:
 def test_the_build_argument_lists_the_bundles_of_the_profile_in_the_canonical_order(
     tmp_path: Path, listed: list[str] | None, argument: str
 ) -> None:
-    override = override_of(tmp_path, bundles=listed, values=REAL_CONFIG)
+    override = override_of(tmp_path, bundles=listed)
 
     assert build_args_of(override)[BUILD_ARG] == argument
     assert container_env_of(override)[BUNDLES_ENV] == argument, "the record says the same"
@@ -1285,7 +1274,7 @@ def test_the_build_keeps_the_arguments_the_base_holds_and_sets_the_bundles(tmp_p
         }
     )
 
-    override = override_of(tmp_path, base=base, bundles=["aws"], values=REAL_CONFIG)
+    override = override_of(tmp_path, base=base, bundles=["aws"])
 
     assert build_args_of(override) == {"KEPT": "yes", BUILD_ARG: "aws"}
     build = mapping(override["build"])
@@ -1300,7 +1289,6 @@ def test_a_base_whose_build_arguments_are_not_an_object_is_refused_at_the_field(
         tmp_path,
         base=base_configuration(build={"dockerfile": "Dockerfile", "args": ["A=1"]}),
         bundles=["aws"],
-        CONFIG_DIR=str(REPO_CONFIG_DIR),
     )
 
     assert "`build.args`" in stderr, stderr
@@ -1351,7 +1339,7 @@ def test_a_base_that_builds_no_dockerfile_is_refused_for_a_bundle_that_claims_a_
 ) -> None:
     base = base_configuration(build={})
 
-    stderr = refused(tmp_path, base=base, bundles=["aws", "gcp"], CONFIG_DIR=str(REPO_CONFIG_DIR))
+    stderr = refused(tmp_path, base=base, bundles=["aws", "gcp"])
 
     assert "Dockerfile" in stderr and "aws, gcp" in stderr, stderr
 
@@ -1361,6 +1349,6 @@ def test_a_base_that_builds_no_dockerfile_gets_no_build_argument_for_other_bundl
 ) -> None:
     base = base_configuration(build={})
 
-    override = override_of(tmp_path, base=base, bundles=["terraform"], values=REAL_CONFIG)
+    override = override_of(tmp_path, base=base, bundles=["terraform"])
 
     assert override["build"] == {}

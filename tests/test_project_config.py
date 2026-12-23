@@ -14,18 +14,39 @@ splitting the same concern across two files. This module no longer runs
 with `tests/test_gitignore_allowlist.py`, through `tests/gitignore_check.py`'s
 `repo_root()`, so neither module keeps an independent copy of how the
 checkout root is found.
+
+The files that declare the development environment are pinned here too: `uv.lock` is tracked and
+records exactly what `pyproject.toml` declares. Both are read as files, so the check needs no
+network and no interpreter other than the one running the suite; `uv`'s own `--locked` check,
+which the Makefile turns on, is the gate that runs against a real resolution.
 """
 
 from __future__ import annotations
 
+import re
 import tomllib
+from collections.abc import Iterable
 from typing import Any
 
+import pytest
+from docker_stub import command_timeout
+from gitfixtures import tracked_files
 from gitignore_check import repo_root
+
+_LOCK_RELATIVE_PATH = "uv.lock"
+
+# The files that declare the development environment, each of which a fresh clone needs.
+_TRACKED_ENVIRONMENT_FILES = (_LOCK_RELATIVE_PATH,)
 
 
 def _load_pyproject() -> dict[str, Any]:
     return tomllib.loads((repo_root() / "pyproject.toml").read_text())
+
+
+def _load_lock() -> dict[str, Any]:
+    path = repo_root() / _LOCK_RELATIVE_PATH
+    assert path.is_file(), f"{_LOCK_RELATIVE_PATH} is missing: run `uv lock` and commit it"
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def test_coverage_fail_under_is_90() -> None:
@@ -73,3 +94,203 @@ def test_the_root_project_stays_an_unbuilt_script_project_that_uv_never_installs
 def test_requires_python_floor_is_311() -> None:
     data = _load_pyproject()
     assert data["project"]["requires-python"] == ">=3.11"
+
+
+# ---------------------------------------------------------------------------
+# The lock is tracked and records what pyproject.toml declares
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", _TRACKED_ENVIRONMENT_FILES)
+def test_the_file_that_declares_the_environment_is_tracked(name: str) -> None:
+    tracked = tracked_files(repo_root(), name, timeout=command_timeout())
+    assert tracked == [name], (
+        f"{name} is not tracked by git, so a fresh clone and CI resolve their own versions; "
+        "re-include it in .gitignore and commit it"
+    )
+
+
+def _canonical(name: str) -> str:
+    """The name as `uv` writes it in the lock: lower case, runs of `-`, `_` and `.` as one `-`."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+_REQUIREMENT = re.compile(
+    r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)\s*(?P<specifier>[<>=!~][^;@\[(]*)?"
+)
+
+
+def _specifiers(text: str | None) -> frozenset[str]:
+    return frozenset(part for part in (text or "").replace(" ", "").split(",") if part)
+
+
+def _declared(requirements: Iterable[object]) -> dict[str, frozenset[str]]:
+    """Name to version specifiers of requirement strings, refusing a shape this reader skips."""
+    found: dict[str, frozenset[str]] = {}
+    for requirement in requirements:
+        match = (
+            _REQUIREMENT.fullmatch(requirement.strip()) if isinstance(requirement, str) else None
+        )
+        assert match is not None, (
+            f"requirement {requirement!r} has a form this test does not read (a marker, an "
+            "extra, a URL or an included group): teach the reader that form"
+        )
+        found[_canonical(match.group("name"))] = _specifiers(match.group("specifier"))
+    return found
+
+
+def _recorded(entries: Iterable[object]) -> dict[str, frozenset[str]]:
+    """Name to version specifiers of the entries the lock records for one requirement list."""
+    found: dict[str, frozenset[str]] = {}
+    for entry in entries:
+        assert isinstance(entry, dict) and set(entry) <= {"name", "specifier"}, (
+            f"lock entry {entry!r} has a key this test does not read (a marker, an extra, a "
+            "source): teach the reader that key"
+        )
+        found[_canonical(entry["name"])] = _specifiers(entry.get("specifier"))
+    return found
+
+
+def _differences(
+    label: str, declared: dict[str, frozenset[str]], recorded: dict[str, frozenset[str]]
+) -> list[str]:
+    problems = [
+        f"{label}: {name} is declared in pyproject.toml and absent from the lock"
+        for name in sorted(declared.keys() - recorded.keys())
+    ]
+    problems += [
+        f"{label}: {name} is in the lock and no longer declared in pyproject.toml"
+        for name in sorted(recorded.keys() - declared.keys())
+    ]
+    problems += [
+        f"{label}: {name} is declared with specifier {sorted(declared[name])} and locked with "
+        f"{sorted(recorded[name])}"
+        for name in sorted(declared.keys() & recorded.keys())
+        if declared[name] != recorded[name]
+    ]
+    return problems
+
+
+def _lock_drift(pyproject: dict[str, Any], lock: dict[str, Any]) -> list[str]:
+    """Each way `lock` records something other than `pyproject` declares; empty when they agree.
+
+    It compares what the lock stores about the root project, which `uv` writes from
+    `pyproject.toml` and checks before it installs: the interpreter floor, the project's own name
+    and version, its dependencies and every dependency group.
+    """
+    project = pyproject["project"]
+    problems: list[str] = []
+    if lock.get("requires-python") != project["requires-python"]:
+        problems.append(
+            f"requires-python: pyproject.toml says {project['requires-python']!r}, "
+            f"the lock says {lock.get('requires-python')!r}"
+        )
+    roots = [entry for entry in lock.get("package", []) if entry.get("source") == {"virtual": "."}]
+    if len(roots) != 1:
+        return [*problems, f"the lock has {len(roots)} entries for the root project, expected 1"]
+    root = roots[0]
+    if (root.get("name"), root.get("version")) != (_canonical(project["name"]), project["version"]):
+        problems.append(
+            f"project: pyproject.toml says {project['name']} {project['version']}, "
+            f"the lock says {root.get('name')} {root.get('version')}"
+        )
+    metadata = root.get("metadata", {})
+    groups = pyproject.get("dependency-groups", {})
+    recorded = metadata.get("requires-dev", {})
+    for group in sorted(groups.keys() | recorded.keys()):
+        problems += _differences(
+            f"dependency group {group!r}",
+            _declared(groups.get(group, [])),
+            _recorded(recorded.get(group, [])),
+        )
+    problems += _differences(
+        "dependencies",
+        _declared(project.get("dependencies", [])),
+        _recorded(metadata.get("requires-dist", [])),
+    )
+    return problems
+
+
+def test_the_lock_records_what_pyproject_declares() -> None:
+    drift = _lock_drift(_load_pyproject(), _load_lock())
+    assert drift == [], "uv.lock is stale against pyproject.toml; run `uv lock`:\n" + "\n".join(
+        drift
+    )
+
+
+def _pyproject_of(dev: list[str], *, requires_python: str = ">=3.11") -> dict[str, Any]:
+    return {
+        "project": {
+            "name": "Sample_Project",
+            "version": "1.2.3",
+            "requires-python": requires_python,
+        },
+        "dependency-groups": {"dev": dev},
+    }
+
+
+def _lock_of(
+    dev: list[dict[str, str]],
+    *,
+    requires_python: str = ">=3.11",
+    source: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "requires-python": requires_python,
+        "package": [
+            {
+                "name": "sample-project",
+                "version": "1.2.3",
+                "source": source or {"virtual": "."},
+                "metadata": {"requires-dev": {"dev": dev}},
+            },
+            {"name": "pytest", "version": "9.0.0", "source": {"registry": "https://example.test"}},
+        ],
+    }
+
+
+def test_a_lock_that_records_the_declared_requirements_reports_no_drift() -> None:
+    pyproject = _pyproject_of(["pytest>=8, <10", "Types_PyYAML"])
+    lock = _lock_of(
+        [{"name": "pytest", "specifier": "<10,>=8"}, {"name": "types-pyyaml"}],
+    )
+    assert _lock_drift(pyproject, lock) == []
+
+
+@pytest.mark.parametrize(
+    ("pyproject_dev", "lock_dev", "named"),
+    [
+        pytest.param(["pytest", "ruff"], [{"name": "pytest"}], "ruff is declared", id="added"),
+        pytest.param(
+            ["pytest"],
+            [{"name": "pytest"}, {"name": "ruff"}],
+            "ruff is in the lock",
+            id="removed",
+        ),
+        pytest.param(
+            ["pytest>=9"],
+            [{"name": "pytest", "specifier": ">=8"}],
+            "pytest is declared with specifier",
+            id="specifier-changed",
+        ),
+    ],
+)
+def test_a_dependency_changed_in_pyproject_only_is_reported(
+    pyproject_dev: list[str], lock_dev: list[dict[str, str]], named: str
+) -> None:
+    drift = _lock_drift(_pyproject_of(pyproject_dev), _lock_of(lock_dev))
+    assert len(drift) == 1 and named in drift[0], drift
+
+
+def test_a_changed_interpreter_floor_is_reported() -> None:
+    drift = _lock_drift(
+        _pyproject_of(["pytest"], requires_python=">=3.12"), _lock_of([{"name": "pytest"}])
+    )
+    assert len(drift) == 1 and drift[0].startswith("requires-python"), drift
+
+
+def test_a_lock_without_the_root_project_is_reported() -> None:
+    drift = _lock_drift(
+        _pyproject_of(["pytest"]), _lock_of([{"name": "pytest"}], source={"registry": "x"})
+    )
+    assert drift == ["the lock has 0 entries for the root project, expected 1"]

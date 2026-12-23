@@ -415,7 +415,7 @@ def test_an_unknown_key_is_a_problem_wherever_it_sits(
     assert mentioning(problems, where, "unknown key", "'surprise'")
 
 
-def test_a_section_the_schema_does_not_know_is_one_unknown_key_problem_whose_content_is_unread(
+def test_a_section_the_schema_does_not_know_is_one_unknown_key_problem_whatever_it_holds(
     tmp_path: Path,
 ) -> None:
     """The top level has one message for a key the schema does not know, whatever the key holds."""

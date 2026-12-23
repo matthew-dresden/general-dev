@@ -164,12 +164,6 @@ both.
 - `secrets`: The names of the credentials the container receives, below.
 - `aws`: The AWS profiles written into the container, below.
 - `claude`: The provider Claude Code calls, below.
-- Removed: the `opencode` section, which configured an agent the container no
-  longer installs. A profile that still has it is refused, with the other
-  problems of the file, as `profile: the key 'opencode' was removed, because the
-  container no longer installs opencode; delete the 'opencode' section from the
-  profile`. To migrate, delete the `opencode` section. [ADR
-  0005](adr/0005-remove-opencode.md) records the removal.
 - `bundles`: Optional. The bundles installed on top of the core, below. A
   profile that leaves it out gets the default bundles.
 - `tool_ref`: Optional. The git ref the container's tooling comes from, below. A

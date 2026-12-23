@@ -7,9 +7,7 @@ file in one pass. The rules are those of schema version 1:
 - every field is required, and none has a default, except that `aws.output` may be left out while
   there are no AWS profiles, `claude.bedrock` belongs to the Bedrock provider alone, `tool_ref` may
   be left out, and a profile without `bundles` gets `gd_kit.profile.bundles.DEFAULT_BUNDLES`;
-- a key the schema does not know is a problem wherever it sits, and so is a key written twice. A
-  key the schema once had and removed (`REMOVED_TOP_LEVEL_KEYS`) is the one problem that says so
-  and says to delete it, and its content is not read;
+- a key the schema does not know is a problem wherever it sits, and so is a key written twice;
 - every value has the kind and format its field names (`gd_kit.profile.fields`), and a name a
   person chooses follows its grammar (`gd_kit.semver.NAME_GRAMMAR` for the profile and an engine
   instance, `gd_kit.profile.secret_entry` for a secret), and a profile's name does not end in
@@ -35,8 +33,7 @@ wherever it sits, reported as the kind of credential it looks like and never as 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from types import MappingProxyType
+from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import Any
 
 from gd_kit.nesting import TOO_DEEP, nests_too_deeply
@@ -75,14 +72,6 @@ TOP_LEVEL_KEYS = ("schema", "engine", "github", "secrets", "aws", "claude")
 # Both are additive, so schema 1 holds them without a new number: a profile without them is what it
 # was before they existed.
 OPTIONAL_TOP_LEVEL_KEYS = ("bundles", "tool_ref")
-
-# The keys of the top level that release 1 read and this release refuses, each with why it went. A
-# profile that still has one is told once, in these words, that the key was removed and to delete
-# it, and what is under the key is not read, since it is no longer a schema: a section that was
-# valid for release 1 and one that was never valid are told the same thing.
-REMOVED_TOP_LEVEL_KEYS: Mapping[str, str] = MappingProxyType(
-    {"opencode": "the container no longer installs opencode"}
-)
 
 _ROOT = ""
 _ROOT_LABEL = "profile"
@@ -181,26 +170,15 @@ class _Reader:
         *,
         required: Sequence[str],
         optional: Sequence[str] = (),
-        removed: Mapping[str, str] = MappingProxyType({}),
         kind: str = "an object",
     ) -> dict[str, Any] | None:
-        """`value` as an object with exactly these keys, or None when it is not an object.
-
-        A key in `removed`, which maps it to why it went, is one problem that says it was removed
-        and to delete it, and is not an unknown key.
-        """
+        """`value` as an object with exactly these keys, or None when it is not an object."""
         found = self.mapping(value, where, kind=kind)
         if found is None:
             return None
         allowed = (*required, *optional)
         for key in found:
-            if key in removed:
-                self.add(
-                    where,
-                    f"the key {quoted(key)} was removed, because {removed[key]}; "
-                    f"delete the {quoted(key)} section from the profile",
-                )
-            elif key not in allowed:
+            if key not in allowed:
                 self.add(where, f"unknown key {quoted(key)}; the keys are {_listed(allowed)}")
         for key in required:
             if key not in found:
@@ -735,7 +713,6 @@ def parse_profile(document: object, *, name: str, source: str | None = None) -> 
         _ROOT,
         required=TOP_LEVEL_KEYS,
         optional=OPTIONAL_TOP_LEVEL_KEYS,
-        removed=REMOVED_TOP_LEVEL_KEYS,
         kind="a JSON object",
     )
     if found is None:

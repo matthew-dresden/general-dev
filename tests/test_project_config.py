@@ -372,13 +372,29 @@ def test_every_uv_call_a_recipe_makes_requires_the_lock(
     )
 
 
-# The uv subcommands `uv` itself documents. UV_LOCKED governs `run` and `sync` only, so any other
-# one in the Makefile would install or run outside the lock and needs its own guard.
+# The subcommands `uv --help` lists in uv 0.13.12. Its `uv <subcommand> --help` gives UV_LOCKED as
+# the environment variable of `--locked` for `run`, `sync`, `add`, `remove`, `version`, `export`,
+# `tree`, `check` and `audit`, and for none of the others (`lock`, `pip`, `venv`, `tool`, `python`,
+# `build`, `publish`, `init`, `cache`, `self`, `format`, `auth`, `workspace`, `help`). The Makefile
+# installs and runs through `run` and `sync`, so any other subcommand in it is a command the one
+# export does not tie to the lock, or one nobody has reviewed for it.
 _UV_SUBCOMMANDS = (
     *("run", "sync", "lock", "add", "remove", "pip", "venv", "tool", "python", "export"),
-    *("tree", "build", "publish", "init", "version", "cache", "self"),
+    *("tree", "build", "publish", "init", "version", "cache", "self", "format", "check"),
+    *("audit", "auth", "workspace", "help"),
 )
-_UV_COMMAND = re.compile(rf"(?:^|[=;&|(@\s])uv\s+(?P<subcommand>{'|'.join(_UV_SUBCOMMANDS)})\b")
+
+# The options `uv --help` lists before a subcommand and that take a value, which the scan steps
+# over with the value; every other option starting with `-` stands alone (`--offline`, `--quiet`,
+# `-n`), and `--option=value` is one word.
+_UV_OPTIONS_WITH_A_VALUE = (
+    *("--cache-dir", "--color", "--allow-insecure-host", "--directory", "--project"),
+    "--config-file",
+)
+_UV_OPTION = rf"(?:(?:{'|'.join(_UV_OPTIONS_WITH_A_VALUE)})(?:=\S+|\s+\S+)|-\S*)"
+_UV_COMMAND = re.compile(
+    rf"(?:^|[=;&|(@\s])uv(?:\s+{_UV_OPTION})*\s+(?P<subcommand>{'|'.join(_UV_SUBCOMMANDS)})\b"
+)
 
 
 def _uv_subcommands(makefile: str) -> set[str]:
@@ -395,8 +411,9 @@ def test_the_makefile_starts_uv_only_with_subcommands_the_lock_setting_governs()
     found = _uv_subcommands(_makefile_text())
     assert found, "the Makefile starts no uv command, so this check would pass for nothing"
     assert found <= {"run", "sync"}, (
-        f"the Makefile starts uv {sorted(found - {'run', 'sync'})}, which UV_LOCKED does not "
-        "govern: install from the lock with `uv sync` or `uv run`"
+        f"the Makefile starts uv {sorted(found - {'run', 'sync'})}, which is not one of the "
+        "subcommands the lock setting is shown to govern here: install from the lock with "
+        "`uv sync` or `uv run`"
     )
 
 

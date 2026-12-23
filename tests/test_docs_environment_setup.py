@@ -918,3 +918,30 @@ def test_profile_validate_lines_quoted_in_the_runbook_are_what_it_prints() -> No
             f"{_RUNBOOK_RELATIVE_PATH}'s {_VALIDATE_SECTION_HEADING!r} section no longer names "
             f"the fix {documented!r}."
         )
+
+
+_PREREQUISITES_SECTION_HEADING = "## Prerequisites"
+_PYTHON_VERSION_RELATIVE_PATH = ".python-version"
+
+
+def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kept() -> None:
+    """The prerequisites name the interpreter file, the version it holds, and the lock step.
+
+    The version is read from `.python-version` itself, so the runbook cannot go on saying 3.14
+    after the file moves on; the lock is tracked and every make target installs from it, so the
+    one command a reader needs after editing `pyproject.toml` is `uv lock`.
+    """
+    section = _section_text_normalized(_PREREQUISITES_SECTION_HEADING)
+    requested = _read_repo_text(_PYTHON_VERSION_RELATIVE_PATH).strip()
+    for claim in (
+        f"`{_PYTHON_VERSION_RELATIVE_PATH}`",
+        f"`{requested}`",
+        "`uv.lock`",
+        "`pyproject.toml`",
+        "`uv lock`",
+    ):
+        assert claim in section, (
+            f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section does not say "
+            f"{claim}: it must name the interpreter file with the version it requests, the "
+            "tracked lock, and the `uv lock` step after an edit of the dependencies."
+        )

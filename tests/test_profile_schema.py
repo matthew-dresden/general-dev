@@ -15,6 +15,7 @@ The cases read the expected values from the document they changed, so no value i
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import sys
 from collections.abc import Iterator
@@ -412,6 +413,28 @@ def test_an_unknown_key_is_a_problem_wherever_it_sits(
     problems = problems_of(tmp_path, document)
 
     assert mentioning(problems, where, "unknown key", "'surprise'")
+
+
+def test_a_section_the_schema_does_not_know_is_one_unknown_key_problem_whose_content_is_unread(
+    tmp_path: Path,
+) -> None:
+    """The top level has one message for a key the schema does not know, whatever the key holds."""
+    document = changed(fixture_document(), (("no_such_section",), {"anything": [1, {"deep": 2}]}))
+
+    problems = problems_of(tmp_path, document)
+
+    assert problems == (
+        "profile: unknown key 'no_such_section'; the keys are schema, engine, github, secrets, "
+        "aws, claude, bundles, tool_ref",
+    )
+
+
+def test_the_validator_keeps_no_table_of_keys_the_schema_once_had() -> None:
+    """A key that is not in the schema is unknown, so no key has a message of its own."""
+    validate = profile_module("validate")
+
+    assert [name for name in vars(validate) if "REMOVED" in name] == []
+    assert "removed" not in inspect.signature(validate._Reader.record).parameters
 
 
 _MISSING_KEY_SITES = [

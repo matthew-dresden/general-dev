@@ -376,7 +376,7 @@ def test_the_makefile_starts_uv_only_with_subcommands_the_lock_setting_governs()
         ("\t@uv sync --group dev", {"sync"}),
         ("\t@uv pip install -r requirements.txt", {"pip"}),
         ("UVX ?= uvx", set()),
-        ("# `uv run` is described here", set()),
+        ("# every uv run below installs from the lock", set()),
         ('\t@printf "%s" "uv                    brew install uv"', set()),
         ("TEST_PREREQUISITE_TOOLS := uv zsh jq timeout", set()),
     ],

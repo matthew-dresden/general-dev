@@ -345,6 +345,22 @@ def test_the_layout_a_container_records_is_read_back_and_only_that_name_of_it_co
     assert state.legacy_layout is expected
 
 
+def test_the_collector_is_given_four_words_and_reads_only_the_two_records_of_a_build(
+    tmp_path: Path,
+) -> None:
+    """The managed settings path, the prefix of the AWS exports and the two variable names. The
+    answer of its script has no line for anything else the container's environment holds."""
+    _, values = a_mac()
+    container = a_container(tmp_path, values)
+
+    _collected(profile_of(), container)
+
+    collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
+    assert len(collector.argv[3:]) == 4, f"the collector takes four words: {collector.argv[3:]}"
+    assert collector.argv[-2:] == (BUNDLES_ENV, TOOL_REF_ENV)
+    assert (collector.stdin or "").count("printenv") == 2
+
+
 def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:
     """The record is read out of the container like every name, so a name that is no bundle is
     held as `(unrecognized)`: what a state holds can be printed, and a value there may be a

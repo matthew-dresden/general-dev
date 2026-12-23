@@ -190,6 +190,22 @@ def test_a_bundle_with_a_dockerfile_step_names_the_command_the_step_puts_on_the_
         )
 
 
+def test_the_vocabulary_holds_the_names_a_build_and_a_check_read_and_no_other() -> None:
+    """A name here has a reader: the validator, the override or a check of a built container. A
+    name nothing reads is dead, so the set is pinned and a name is added with its reader."""
+    names = {name for name in vars(_vocabulary()) if name.isupper() and not name.startswith("_")}
+
+    assert names == {
+        "CORE",
+        "BUNDLES",
+        "DEFAULT_BUNDLES",
+        "BUNDLE_COMMANDS",
+        "DOCKERFILE_STEPS",
+        "BUNDLES_ENV",
+        "TOOL_REF_ENV",
+    }
+
+
 def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
     vocabulary = _vocabulary()
 

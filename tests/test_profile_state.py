@@ -91,6 +91,24 @@ def test_the_state_is_made_of_names_only() -> None:
         assert value not in text, value
 
 
+def test_a_state_holds_what_a_push_compares_and_nothing_about_the_image() -> None:
+    """Every field is a set of names, or a provider or a ref, that `diff` compares. A container's
+    image is no part of a state: a push cannot change it, so no field records it."""
+    names = [field.name for field in dataclasses.fields(profile_module().State)]
+
+    assert names == [
+        "secrets",
+        "aws_export",
+        "gh_accounts",
+        "git_accounts",
+        "identity",
+        "provider",
+        "bundles",
+        "tool",
+        "files",
+    ]
+
+
 def test_the_state_is_frozen_and_needs_every_field() -> None:
     module = profile_module()
     state = module.desired_state(_profile())

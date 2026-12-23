@@ -54,6 +54,7 @@ from gd_kit.profile.bundles import (
     LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
+from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from markdown_blocks import collapse
 from profile_select_support import child_environment
 from profile_support import changed, fixture_document, write_profile
@@ -1110,6 +1111,41 @@ def test_a_pinned_tool_ref_with_no_bundles_folder_and_only_the_core_is_refused_n
     )
 
     assert "tool_ref 'devcontainer--v1.0.0' has no bundles folder" in stderr, stderr
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [None, [], ["aws"], list(DEFAULT_BUNDLES)],
+    ids=["no bundles key", "the core only", "one bundle", "the default four"],
+)
+@pytest.mark.parametrize("held", ["the core", "every feature"])
+def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and_the_floor(
+    tmp_path: Path, listed: list[str] | None, held: str
+) -> None:
+    """Every build reads the bundle files of its config, so a folder without them is refused
+    whatever the profile selects and whatever its `devcontainer.json` holds."""
+    config = a_config_folder_before_bundles(tmp_path)
+    base = base_configuration() if held == "the core" else before_bundles()
+
+    stderr = refused(tmp_path, base=base, bundles=listed, CONFIG_DIR=str(config))
+
+    assert f"the config folder {config} has no bundles folder" in stderr, stderr
+    assert f"a tool_ref must be {TOOL_REF_FLOOR[SCHEMA_VERSION]} or later" in stderr, stderr
+
+
+def test_the_tool_ref_of_the_profile_is_named_when_its_config_folder_has_no_bundles_folder(
+    tmp_path: Path,
+) -> None:
+    config = a_config_folder_before_bundles(tmp_path)
+
+    stderr = refused(
+        tmp_path,
+        base=before_bundles(),
+        tool_ref="devcontainer--v1.0.1",
+        CONFIG_DIR=str(config),
+    )
+
+    assert "this profile's tool_ref is 'devcontainer--v1.0.1'" in stderr, stderr
 
 
 def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> None:

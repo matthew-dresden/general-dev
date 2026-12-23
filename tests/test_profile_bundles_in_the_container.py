@@ -20,6 +20,7 @@ machine running the suite can make a bundle look present.
 
 from __future__ import annotations
 
+import inspect
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -742,6 +743,14 @@ def test_a_probe_that_ends_in_another_way_says_how() -> None:
     problems = {check.run(_runner(5)) for check in checks}
 
     assert problems == {"could not be checked (the check exited 5)"}
+
+
+def test_the_probe_of_the_bundles_is_made_from_the_profile_alone() -> None:
+    """What a container holds is found in the container, and a container has no state that the
+    probe reads: it asks for every bundle whole, the selected ones present and the rest absent."""
+    parameters = inspect.signature(module("profile_checks").bundle_checks).parameters
+
+    assert list(parameters) == ["profile"]
 
 
 def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:

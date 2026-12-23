@@ -37,8 +37,8 @@ _HEADROOM = 4
 # What the documentation says the deepest valid profile and the declared GitHub settings reach,
 # with the word the page writes for each.
 _PROFILE_LEVELS = 4
-_SETTINGS_LEVELS = 7
-_WORDS = {_PROFILE_LEVELS: "four", _SETTINGS_LEVELS: "seven"}
+_SETTINGS_LEVELS = 8
+_WORDS = {_PROFILE_LEVELS: "four", _SETTINGS_LEVELS: "eight"}
 
 # Levels of the document that shares its parts: few enough that a walk for every path, which is
 # 2**levels of them, would still end, so a check without the pruning fails an assertion and does

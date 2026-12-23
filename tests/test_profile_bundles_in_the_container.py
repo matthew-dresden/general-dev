@@ -589,12 +589,27 @@ def test_every_bundle_is_asked_for_whole_the_selected_ones_present_and_the_rest_
     }
 
 
-def test_the_probe_of_the_bundles_is_made_from_the_profile_alone() -> None:
-    """What a container holds is found in the container, and a container has no state that the
-    probe reads: it asks for every bundle whole, the selected ones present and the rest absent."""
-    parameters = inspect.signature(module("profile_checks").bundle_checks).parameters
+def test_the_probe_of_the_bundles_is_made_from_the_profile_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What a container holds is found in the container, and the probe reads no state of the
+    process either: it asks for every bundle whole, the selected ones present and the rest absent,
+    whatever the environment says the container was built with."""
+    profile = profile_of((("bundles",), ["aws"]), name=NAME)
+    checks = module("profile_checks").bundle_checks
 
-    assert list(parameters) == ["profile"]
+    def asked() -> dict[str, tuple[str, ...]]:
+        return {check.item: tuple(check.commands) for check in checks(profile)}
+
+    before = asked()
+    monkeypatch.setenv(BUNDLES_ENV, ",".join(name for name in BUNDLES if name != "aws"))
+    monkeypatch.setenv(TOOL_REF_ENV, "devcontainer--v9.9.9")
+    monkeypatch.chdir(tmp_path)
+
+    assert asked() == before
+    assert before["bundle aws"] == BUNDLE_COMMANDS["aws"]
+    assert [item for item in before if not item.startswith("no bundle ")] == ["bundle aws"]
+    assert list(inspect.signature(checks).parameters) == ["profile"]
 
 
 def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:

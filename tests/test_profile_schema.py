@@ -415,11 +415,16 @@ def test_an_unknown_key_is_a_problem_wherever_it_sits(
     assert mentioning(problems, where, "unknown key", "'surprise'")
 
 
+@pytest.mark.parametrize(
+    "content",
+    [None, 7, "text", [], {}, {"anything": [1, {"deep": {"deeper": [2]}}]}],
+    ids=["null", "a number", "text", "an empty list", "an empty object", "a nested object"],
+)
 def test_a_section_the_schema_does_not_know_is_one_unknown_key_problem_whatever_it_holds(
-    tmp_path: Path,
+    tmp_path: Path, content: object
 ) -> None:
     """The top level has one message for a key the schema does not know, whatever the key holds."""
-    document = changed(fixture_document(), (("no_such_section",), {"anything": [1, {"deep": 2}]}))
+    document = changed(fixture_document(), (("no_such_section",), content))
 
     problems = problems_of(tmp_path, document)
 

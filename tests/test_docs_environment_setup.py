@@ -928,8 +928,9 @@ def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kep
     """The prerequisites name the interpreter file, the version it holds, and the lock step.
 
     The version is read from `.python-version` itself, so the runbook cannot go on saying 3.14
-    after the file moves on; the lock is tracked and every make target installs from it, so the
-    one command a reader needs after editing `pyproject.toml` is `uv lock`.
+    after the file moves on. The file and the lock reach only the targets that run through
+    `uv run`, so the section names that scope instead of every target of the Makefile; the lock is
+    tracked, so the one command a reader needs after editing `pyproject.toml` is `uv lock`.
     """
     section = _section_text_normalized(_PREREQUISITES_SECTION_HEADING)
     requested = _read_repo_text(_PYTHON_VERSION_RELATIVE_PATH).strip()
@@ -939,9 +940,17 @@ def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kep
         "`uv.lock`",
         "`pyproject.toml`",
         "`uv lock`",
+        "`uv run`",
+        "install the dependencies from the lock",
     ):
         assert claim in section, (
             f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section does not say "
             f"{claim}: it must name the interpreter file with the version it requests, the "
-            "tracked lock, and the `uv lock` step after an edit of the dependencies."
+            "tracked lock, the targets that run through `uv run`, and the `uv lock` step after an "
+            "edit of the dependencies."
         )
+    assert "the Makefile's targets" not in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section says the "
+        "Makefile's targets read the interpreter file, but only the targets that run through "
+        "`uv run` do: the `uvx` lint targets ignore it and others run the host python3."
+    )

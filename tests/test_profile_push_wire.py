@@ -253,7 +253,7 @@ def test_profile_diff_prints_sections_and_names_over_a_stand_in_for_the_collecto
         "sh",
         "-s",
         stdout=(
-            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\ntool devcontainer--v1.0.0\n"
+            f"secret OLD_SECRET\nbundles {','.join(DEFAULT_BUNDLES)}\ntool devcontainer--v2.0.0\n"
         ),
     )
 

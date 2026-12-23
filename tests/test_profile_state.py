@@ -315,7 +315,7 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
         bundles=desired.bundles | {"node"},
-        tool={"ref": "devcontainer--v1.0.0"},
+        tool={"ref": "devcontainer--v2.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
     )
 
@@ -352,11 +352,11 @@ def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
 
 def test_a_different_provider_and_a_different_ref_are_changes() -> None:
     module = profile_module()
-    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
+    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.1")))
     drifted = dataclasses.replace(
         desired,
         provider="zai",
-        tool={"ref": "devcontainer--v1.0.0"},
+        tool={"ref": "devcontainer--v2.0.0"},
     )
 
     found = module.diff(desired, drifted)

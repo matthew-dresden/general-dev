@@ -341,7 +341,16 @@ def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_ea
     assert "by hand" in claude_link
     assert f"({skills_record}#consequences)" in claude_link
     assert "(profiles.md#bundles)" in fewer_tools
+    assert "built on Ubuntu 24.04 with Python 3.14 and Node 25" in collapse(fewer_tools)
+    assert "(devcontainer.md#versions)" in fewer_tools
+    held_by_a_bundle = {
+        command for commands in kit.BUNDLE_COMMANDS.values() for command in commands
+    }
+    for gone in ("black", "flake8", "yapf", "pydocstyle", "pycodestyle", "pylint"):
+        assert f"`{gone}`" in fewer_tools, f"the note does not say {gone} went"
+        assert gone not in held_by_a_bundle, f"{gone} is in a bundle, so it did not go"
     assert {"bundles", "schema-reference"} <= _anchors(_PROFILES), "the page has no heading to link"
+    assert "versions" in _anchors(_CONTAINER_PAGE), "the page has no heading to link"
     assert "consequences" in _anchors(_SKILLS_REMOVAL_ADR), "the record has no heading to link to"
     restated = [
         command
@@ -362,18 +371,54 @@ def test_the_floor_upgrade_note_names_the_floor_and_quotes_the_refusal_the_build
 
     assert floor == f"{tool_ref.RELEASE_PREFIX}{_RELEASE}", "the floor is the release of the notes"
     assert f"Release {_FLOOR_RELEASE} is a breaking change" in flat
-    assert len(asks) == 2, f"the note opens with {len(asks)} things it asks, not two"
-    pin, unknown = asks
+    assert "asks four things of you" in flat
+    assert len(asks) == 4, f"the note opens with {len(asks)} things it asks, not four"
+    pin, unknown, container, plugin_range = asks
     assert f"`{floor}`" in pin
     for refused in ("1.0.0", "1.0.1"):
         assert f"`{tool_ref.RELEASE_PREFIX}{refused}`" in pin
     assert f"`{refusal}`" in collapse(pin), "the note does not quote the refusal of a build"
     assert "(profiles.md#tool_ref)" in pin
+    assert "(profiles.md#cross-field-rules)" in pin, "the rule is linked and not restated"
+    assert "bundle files" not in pin, "the rule has its home in the profile reference"
     assert "unknown key" in unknown
     assert "(profiles.md#schema-reference)" in unknown
-    assert {"tool_ref", "schema-reference"} <= _anchors(_PROFILES), (
+    assert "gd-kit before 2.0.0" in collapse(unknown), "the note says which pin must move"
+    assert "same change" in unknown
+    assert {"tool_ref", "schema-reference", "cross-field-rules"} <= _anchors(_PROFILES), (
         "the page has no heading to link"
     )
+
+
+def test_the_floor_upgrade_note_says_what_happens_to_a_container_built_from_an_older_ref() -> None:
+    """The four targets that resolve the ref refuse it, and verify-container fails the bundles."""
+    note = _section(_RUNBOOK, _FLOOR_UPGRADE)
+    container = collapse([b for b in blocks(note) if b.startswith("- ")][2])
+    resolving = collapse(_text("tests/data/make-help.txt"))
+    verify_line = f"FAIL {BundleCheck('<name>', (), False).item}"
+
+    assert "build, rebuild, up and reopen each resolve the ref" in resolving
+    for target in ("up", "reopen", "build", "rebuild"):
+        assert f"`make {target}`" in container, f"the note does not name make {target}"
+    assert "`make verify-container` does not resolve the ref" in container
+    assert f"`{verify_line}`" in container
+    assert container.index("`make check PROFILE=<name>`") < container.index(
+        "`make rebuild PROFILE=<name>`"
+    ), "the check comes before the rebuild"
+    assert "(#a-container-built-before-bundles-were-recorded)" in container
+    assert _anchor_of(_NOT_RECORDED) in _anchors(_RUNBOOK), "the runbook has no heading to link"
+
+
+def test_the_floor_upgrade_note_tells_a_consumer_to_raise_the_range_and_links_the_rule() -> None:
+    """The one place that says a new major does not arrive through a range is the skills page."""
+    note = _section(_RUNBOOK, _FLOOR_UPGRADE)
+    plugin_range = collapse([b for b in blocks(note) if b.startswith("- ")][3])
+    major = f"{_FLOOR_RELEASE.split('.')[0]}.x"
+
+    assert f"must raise the range to include {major}" in plugin_range
+    assert "(skills.md#releasing-the-plugin)" in plugin_range
+    assert "releasing-the-plugin" in _anchors("docs/skills.md")
+    assert "a new major does not" in _flat("docs/skills.md"), "the page no longer says it"
 
 
 # Each sentence that says which release a fact is about, by the file and a phrase of the sentence
@@ -694,7 +739,7 @@ def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:
     assert "(adr/0004-bundles-and-tool-ref.md)" in flat
 
 
-# Four facts each have one home, and every other page points at it. A page that states one in full
+# Each fact below has one home, and every other page points at it. A page that states one in full
 # again is a second place to keep true, and the copies of it had drifted before this was a rule.
 _PAGES = (
     [_README, _REMOTE_DOCKER_README]
@@ -712,6 +757,10 @@ _ONE_HOME = {
     "what a profile that leaves the bundles out does not get": (
         "none of the tools of the `python` bundle, no TypeScript and no ESLint",
         {_PROFILES},
+    ),
+    "what release 1.0.x built on": (
+        "built on Ubuntu 24.04 with Python 3.14 and Node 25",
+        {_RUNBOOK},
     ),
     "what a plain devcontainer up installs": (
         "`devcontainer up` with no override installs neither",
@@ -868,7 +917,8 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
     """Each decision the record carries, with the words that show it is there.
 
     The words that name a value are read from the code, so a record that goes stale against it fails
-    here: the names of the environment variables and the first release.
+    here: the names of the environment variables and `TOOL_REF_FLOOR`, the oldest release this
+    tool builds from.
     """
     return [
         ("the override replaces the file", ("does not merge", "`features`")),

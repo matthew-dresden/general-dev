@@ -693,9 +693,13 @@ change. An upgrade asks three things of you before anything is rebuilt.
   its default scope, and no later release made it. No target removes it now, and
   [ADR 0006](adr/0006-remove-the-skills-targets.md#consequences) says why.
 - A profile that leaves `bundles` out gets less than a container of those
-  releases held, such as the tools of the `gcp` and `python` bundles, and
-  [`bundles`](profiles.md#bundles) says what is gone and which bundle brings
-  each part back.
+  releases held: the Google Cloud CLI is in the `gcp` bundle, the Python tools
+  are in the `python` bundle, and `black`, `flake8`, `yapf`, `pydocstyle`,
+  `pycodestyle` and `pylint`, which those releases installed in every
+  container, are in no bundle, since Ruff replaces them.
+  [`bundles`](profiles.md#bundles) says what each bundle holds. Those releases
+  built on Ubuntu 24.04 with Python 3.14 and Node 25, and a build takes the
+  latest Ubuntu LTS, Python and Node LTS ([Versions](devcontainer.md#versions)).
 
 A container built by either release records no bundles, which the first item
 below says how to end, and a push of release 1.0.0 revoked a token, which the
@@ -749,18 +753,37 @@ revoke nothing ([Signing an account out](profiles.md#signing-an-account-out)).
 ## Upgrading from a release before 3.0.0
 
 The releases before 3.0.0 are 1.0.0, 1.0.1 and 2.0.0. Release 3.0.0 is a
-breaking change. An upgrade asks two things of you before anything is rebuilt.
+breaking change. An upgrade asks four things of you, each of what it names
+only, so a profile and a container of release 2.0.0 that none of them names
+need nothing.
 
 - A profile whose `tool_ref` is older than `devcontainer--v2.0.0` must pin
   `devcontainer--v2.0.0` or a later release instead, which is every profile that
   pins `devcontainer--v1.0.0` or `devcontainer--v1.0.1`. A build refuses the
   older ref with `tool_ref '<ref>' is older than devcontainer--v2.0.0, the
-  oldest release this tool builds from`, since a config of those releases has no
-  `bundles` folder and every build reads the bundle files of its config
-  ([`tool_ref`](profiles.md#tool_ref)).
-- A profile that holds a section the schema does not know fails as an unknown
-  key, listed with the other problems of the file. Delete the section ([Schema
+  oldest release this tool builds from`, since the config of those releases has
+  no `bundles` folder and [no build accepts such a
+  config](profiles.md#cross-field-rules) ([`tool_ref`](profiles.md#tool_ref)).
+- A profile that holds the section for the second agent, which a gd-kit before
+  2.0.0 requires, fails as an unknown key, listed with the other problems of the
+  file. Delete the section, and when the profiles repository pins a gd-kit
+  before 2.0.0, move that pin to 2.0.0 or later in the same change, since the
+  older gd-kit requires the section and 2.0.0 and later refuse it ([Schema
   reference](profiles.md#schema-reference)).
+- A container that a 2.0.x release built from a `tool_ref` older than
+  `devcontainer--v2.0.0` cannot be started or rebuilt: `make up`, `make reopen`,
+  `make build` and `make rebuild` each resolve the ref and refuse it as the
+  first item says. `make verify-container` does not resolve the ref, and now
+  fails that container with a `FAIL no bundle <name>` line for each bundle the
+  profile leaves out whose commands the container holds, such as `gcp` and
+  `python`, since the probe no longer excuses the commands that those configs
+  installed in every container. To end it, pin `devcontainer--v2.0.0` or a
+  later release in the profile, then run `make check PROFILE=<name>` and
+  `make rebuild PROFILE=<name>`, as [A container built before bundles were
+  recorded](#a-container-built-before-bundles-were-recorded) describes.
+- A consumer that pins the plugin by a semver range must raise the range to
+  include 3.x, since a new major does not arrive through a range ([Releasing the
+  plugin](skills.md#releasing-the-plugin)).
 
 ## Remote engines
 

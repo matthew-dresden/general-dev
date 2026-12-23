@@ -467,6 +467,11 @@ REQUIRED: list[tuple[str, str, tuple[str, ...]]] = [
         "Upgrading from a release before 2.0.0",
         ("README.md",),
     ),
+    (
+        "docs/environment-setup.md",
+        "Upgrading from a release before 3.0.0",
+        ("README.md",),
+    ),
 ]
 
 
@@ -599,7 +604,17 @@ SAYS: list[tuple[str, str]] = [
     ),
     (
         "docs/environment-setup.md",
-        r"A profile that holds a section the schema does not know fails as an unknown key",
+        r"A profile that holds the section for the second agent, which a gd-kit before 2\.0\.0 "
+        r"requires, fails as an unknown key",
+    ),
+    (
+        "docs/environment-setup.md",
+        r"`make verify-container` does not resolve the ref, and now fails that container with a "
+        r"`FAIL no bundle <name>` line",
+    ),
+    (
+        "docs/environment-setup.md",
+        r"must raise the range to include 3\.x, since a new major does not arrive through a range",
     ),
 ]
 

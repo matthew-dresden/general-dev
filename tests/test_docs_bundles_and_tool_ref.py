@@ -33,7 +33,7 @@ from devcontainer_config import tool_ref
 from devcontainer_config.profile_checks import BundleCheck
 from devcontainer_config.repo import find_root
 from gd_kit.profile import bundles as kit
-from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
+from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from markdown_blocks import blocks, collapse
 from profile_support import changed, fixture_document, problems_of
 from test_build_tools import _commands_a_pinned_reopen_asks_for
@@ -949,7 +949,7 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         (
             "the default is what release 1.0.0 installed",
             (
-                f"release `{tool_ref.FLOOR}` installed in every container",
+                "release `devcontainer--v1.0.0` installed in every container",
                 "other bundles are opt-in",
             ),
         ),
@@ -978,7 +978,7 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
             ),
         ),
         ("the export and ambiguity refusals", ("symlink", "submodule", "both a tag and a branch")),
-        ("the floor", (f"`{SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]}`", "`SCHEMA_FIRST_RELEASE`")),
+        ("the floor", (f"`{TOOL_REF_FLOOR[SCHEMA_VERSION]}`", "`TOOL_REF_FLOOR`")),
         ("an ec2 engine needs aws", ("EC2", "`aws`", "never added")),
         (
             "the order of features",
@@ -1028,7 +1028,7 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
             "ci-pinned is frozen",
             (
                 "`ci-pinned`",
-                "frozen content of release 1.0.0",
+                "frozen content of release 2.0.0",
                 f"origin has no tag {tool_ref.FLOOR}",
             ),
         ),
@@ -1177,7 +1177,6 @@ def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_c
     assert "the ids without their version tags" in rules
     assert "frozen content of that release" in ci_pinned
     assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
-    assert "(#cross-field-rules)" in ci_pinned
 
 
 def test_the_record_links_the_documents_that_hold_the_detail_and_each_link_resolves() -> None:

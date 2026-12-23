@@ -209,12 +209,12 @@ def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
 def test_the_oldest_release_the_tool_builds_a_profile_of_the_current_schema_from_is_2_0_0() -> None:
     model = profile_module("model")
 
-    assert model.SCHEMA_FIRST_RELEASE[model.SCHEMA_VERSION] == _FLOOR
+    assert model.TOOL_REF_FLOOR[model.SCHEMA_VERSION] == _FLOOR
 
 
 def test_the_floor_table_cannot_be_changed_by_a_caller() -> None:
     with pytest.raises(TypeError):
-        profile_module("model").SCHEMA_FIRST_RELEASE[2] = "devcontainer--v9.9.9"
+        profile_module("model").TOOL_REF_FLOOR[2] = "devcontainer--v9.9.9"
 
 
 # ---------------------------------------------------------------------------

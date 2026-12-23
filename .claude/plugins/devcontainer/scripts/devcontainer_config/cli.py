@@ -138,8 +138,8 @@ whatever the container was built with, and it ends with the status the guard end
 `tool-resolve` is the `tool_ref` of a profile made usable by a build, a thin handler over
 `devcontainer_config.tool_ref`. It reads the URL of origin from standard input (a password in it is
 refused, and what is left of its user-info is never an argument of any process), takes `--ref`,
-`--cache-dir` and `--dev`, resolves the ref against origin, checks that it contains the first
-release that reads profiles and exports its `.devcontainer/` folder into a cache folder named for
+`--cache-dir` and `--dev`, resolves the ref against origin, checks that it contains the oldest
+release this tool builds from and exports its `.devcontainer/` folder into a cache folder named for
 the commit. It prints `TOOL_REF`, `TOOL_KIND`,
 `TOOL_COMMIT` and `TOOL_CONFIG_ROOT` as `KEY=VALUE` lines; it prints nothing to stdout and exits 1
 on any refusal. SIGTERM, which `timeout` sends, unwinds it like a refusal, so what it made in a
@@ -323,8 +323,8 @@ _TOOL_RESOLVE_DESCRIPTION = (
     "the checkout's own. The URL of origin is read from standard input, as `git remote "
     "get-url origin` prints it, so that its user-info is never an argument of any "
     "process; a password in it is refused. A tag is accepted; a branch or a commit only "
-    "with --dev. The ref must be on origin and must contain the first release that reads "
-    "profiles. Prints TOOL_REF, "
+    "with --dev. The ref must be on origin and must contain the oldest release this tool "
+    "builds from. Prints TOOL_REF, "
     "TOOL_KIND, TOOL_COMMIT and TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to "
     "stdout and exits 1 on any refusal."
 )

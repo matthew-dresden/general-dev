@@ -1554,9 +1554,9 @@ machine. The decision record says why those keys are not refused.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. [The profile
   reference](profiles.md#tool_ref) says which refs it lets through. A ref that
-  does not contain `devcontainer--v1.0.0`, the first release that reads a
-  profile, is refused either way, and so is an origin that holds no tag of that
-  name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged
+  does not contain `devcontainer--v2.0.0`, the oldest release this tool builds
+  from, is refused either way, and so is an origin that holds no tag of that
+  name (`origin has no tag devcontainer--v2.0.0`), since nothing can be judged
   without it. An inherited `DEV=1` widens the gate for every build of that
   shell, so unset it unless you mean it. The refusal of a branch, a commit or a
   tag that is not a release says to run the same command with `DEV=1`, and a

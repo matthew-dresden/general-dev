@@ -307,10 +307,9 @@ jobs:
   #               step and every other bundle is built, the verification finds
   #               the default bundles absent and finds the commands of these in
   #               a login shell;
-  #   ci-pinned   pins the first release that reads profiles, so the build reads
-  #               its .devcontainer from origin at that tag and clones origin at
-  #               it, and the four bundles of that release are the only ones its
-  #               layout accepts.
+  #   ci-pinned   pins the oldest release this tool builds from, so the build
+  #               reads its .devcontainer from origin at that tag and clones
+  #               origin at it, with the four default bundles listed.
   #
   # The job has a timeout of its own, since the ssh job's is sized for a
   # lifecycle probe and not for an image build. Three builds in one job have not
@@ -415,11 +414,11 @@ jobs:
         shell: bash
         run: make clean PROFILE=ci-bundles CONFIRM=destroy FORCE=1
 
-      # A profile pinned to the first release that reads profiles, which holds no
-      # bundle files: the build resolves the tag on origin, reads the
-      # .devcontainer of that tag, and clones origin at the tag, with the
-      # credential the sign-in above wrote. It is built after the others so a
-      # failure of the pinned path leaves the builds of this checkout reported.
+      # A profile pinned to the oldest release this tool builds from: the build
+      # resolves the tag on origin, reads the .devcontainer of that tag, and
+      # clones origin at the tag, with the credential the sign-in above wrote.
+      # It is built after the others so a failure of the pinned path leaves the
+      # builds of this checkout reported.
       - name: Build the container of the profile pinned to a release
         shell: bash
         run: make build PROFILE=ci-pinned FORCE=1

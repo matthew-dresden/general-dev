@@ -167,10 +167,10 @@ name and carry no value.
   both a tag and a branch on origin is refused, since a profile cannot say which
   it means. [The tool cache](../environment-files.md#the-tool-cache) holds the
   layout.
-- The floor is `devcontainer--v1.0.0`, the first release that reads profiles,
-  held for each schema version in `SCHEMA_FIRST_RELEASE`. A ref that does not
-  contain it is refused. The resolver checks it, since that needs origin, and
-  the schema checks only the shape of the text, so a profile is valid offline.
+- The floor is `devcontainer--v2.0.0`, the oldest release this tool builds from,
+  held for each schema version in `TOOL_REF_FLOOR`. A ref that does not contain
+  it is refused. The resolver checks it, since that needs origin, and the schema
+  checks only the shape of the text, so a profile is valid offline.
 - An EC2 engine needs the `aws` bundle. The postCreate of the container reads
   the store of its configuration with the AWS CLI. A profile on that engine that
   leaves the bundle out is refused with a message that names the fix, and `aws`
@@ -220,11 +220,10 @@ name and carry no value.
   whose steps are not gated is refused for a profile that lists `aws` or `gcp`,
   naming the Dockerfile and the bundle. No release is such a config, so that
   refusal is for a ref pinned with `DEV=1`.
-- `ci-pinned` ties a required check to the frozen content of release 1.0.0,
+- `ci-pinned` ties a required check to the frozen content of release 2.0.0,
   whose Dockerfile downloads the session manager plugin from a path that moves
-  and whose features are major tags and `latest`. A release cannot be patched, so
-  when that content stops building, the profile is re-pointed at the first
-  release of a later schema, which `SCHEMA_FIRST_RELEASE` holds for each schema
-  version. A repository or fork whose origin has no `devcontainer--v1.0.0` tag
-  sees the resolver's refusal, `origin has no tag devcontainer--v1.0.0`, and not
-  a build.
+  and whose features are at `latest`. A release cannot be patched, so when that
+  content stops building, the profile is re-pointed at the floor of a later
+  schema, which `TOOL_REF_FLOOR` holds for each schema version. A repository or
+  fork whose origin has no `devcontainer--v2.0.0` tag sees the resolver's
+  refusal, `origin has no tag devcontainer--v2.0.0`, and not a build.

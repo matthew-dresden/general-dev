@@ -328,8 +328,8 @@ and `/`, starts with a letter or digit, and has no `..`, no `//`, no trailing
 `/` or `.`, no part between slashes that starts with `.`, and no part that ends
 with `.lock`. Whether the ref exists on origin, whether it is a tag, a branch or
 a commit, whether `DEV=1` is needed, and whether it is no older than
-`devcontainer--v1.0.0`, the first release that reads a profile, needs origin and
-is not a schema rule. `gd_kit.profile.model.SCHEMA_FIRST_RELEASE` holds that
+`devcontainer--v2.0.0`, the oldest release this tool builds from, needs origin
+and is not a schema rule. `gd_kit.profile.model.TOOL_REF_FLOOR` holds that
 release for each schema version. [A pinned
 `tool_ref`](devcontainer.md#a-pinned-tool_ref) says how `DEV=1` is given and
 what a pinned build needs.
@@ -1177,14 +1177,14 @@ can build.
   expect absent and has the commands of these four to find in a login shell.
   `ci-local` builds the four default bundles, which are the `aws` step of the
   Dockerfile among them.
-- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v1.0.0"` and
+- `ci-pinned` is `ci-local` with `"tool_ref": "devcontainer--v2.0.0"` and
   `"bundles": ["aws", "azure", "k8s", "terraform"]`. It is built from the
   `.devcontainer` of that tag on origin and clones origin at it
-  ([`tool_ref`](#tool_ref)). The release holds no bundle files, so the profile
-  lists the four bundles it installed instead of leaving the choice to the
-  default ([the rule](#cross-field-rules)). It ties a required check to the
-  frozen content of that release, and [what to do when that content stops
-  building, and what a fork without the tag
+  ([`tool_ref`](#tool_ref)). The profile lists the four bundles instead of
+  leaving the choice to the default, which is this checkout's and may move to a
+  bundle that release has no file for. It ties a required check to the frozen
+  content of that release, and [what to do when that content stops building, and
+  what a fork without the tag
   sees](adr/0004-bundles-and-tool-ref.md#consequences), is in the decision
   record.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
@@ -1235,7 +1235,7 @@ another, before the next profile starts:
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
   to be absent and where the commands of its four bundles are found in a login
-  shell, and for `ci-pinned` it checks a container built from the 1.0.0 content
+  shell, and for `ci-pinned` it checks a container built from the 2.0.0 content
   against the verification of this checkout.
 - `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.

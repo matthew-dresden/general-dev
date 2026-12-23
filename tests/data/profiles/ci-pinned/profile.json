@@ -21,5 +21,5 @@
     "provider": "anthropic-oauth"
   },
   "bundles": ["aws", "azure", "k8s", "terraform"],
-  "tool_ref": "devcontainer--v1.0.0"
+  "tool_ref": "devcontainer--v2.0.0"
 }

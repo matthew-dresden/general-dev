@@ -10,7 +10,7 @@ repository's own targets:
 - it is `make` and nothing else, in order: the install of the devcontainer CLI at the version the
   Makefile pins, the private files, the git sign-in, and then for each profile the build, the
   verification, the check and the removal, for the profile of this checkout, for a profile that
-  selects some bundles and for a profile pinned to the first release;
+  selects some bundles and for a profile pinned to the oldest release the tool builds from;
 - the git sign-in is made once. The target never replaces a credential file, so a second one would
   fail, and the credential a pinned build reads for origin is this machine's for the host of origin,
   which the one sign-in wrote, whichever profile asks;
@@ -57,8 +57,8 @@ CLI_INSTALL_TARGET = "devcontainer-cli"
 NO_PROFILE_TARGETS = (CLI_INSTALL_TARGET, "init")
 
 # The profiles the job builds, in the order it builds them: the profile of this checkout, a profile
-# that selects some of the bundles, and a profile pinned to the first release. What each proves is
-# `tests/test_ci_profiles.py`'s.
+# that selects some of the bundles, and a profile pinned to the oldest release the tool builds from.
+# What each proves is `tests/test_ci_profiles.py`'s.
 BUILT_PROFILES = ("ci-local", "ci-bundles", "ci-pinned")
 
 # What the job runs for each profile, in this order, after the one sign-in.

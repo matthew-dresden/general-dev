@@ -16,11 +16,12 @@ from types import MappingProxyType
 
 SCHEMA_VERSION = 1
 
-# The release that first read each schema version, by version: the oldest `tool_ref` a profile of
-# that schema may name. A later schema adds its own entry. The version is written out here and
-# never taken from `SCHEMA_VERSION`, so a new version with no entry fails at once on the lookup
-# instead of inheriting the floor of the one before it.
-SCHEMA_FIRST_RELEASE: Mapping[int, str] = MappingProxyType({1: "devcontainer--v1.0.0"})
+# The oldest release this tool builds a container from, by schema version: the oldest `tool_ref` a
+# profile of that schema may name, which is its floor. For schema 1 it is the first release whose
+# `.devcontainer` has a `bundles` folder, which every build reads. A later schema adds its own
+# entry. The version is written out here and never taken from `SCHEMA_VERSION`, so a new version
+# with no entry fails at once on the lookup instead of inheriting the floor of the one before it.
+TOOL_REF_FLOOR: Mapping[int, str] = MappingProxyType({1: "devcontainer--v2.0.0"})
 
 ENGINE_LOCAL = "local"
 

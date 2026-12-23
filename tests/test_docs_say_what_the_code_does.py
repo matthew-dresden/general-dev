@@ -323,11 +323,6 @@ STALE: list[tuple[str, str, str]] = [
     ("docs/adr/0004-bundles-and-tool-ref.md", "asks for what it always got", DEFAULT_WHY),
     ("docs/environment-setup.md", "gets what those releases installed", DEFAULT_WHY),
     (
-        "docs/adr/0005-remove-opencode.md",
-        "The image keeps `gcloud` and the Session Manager plugin",
-        "gcloud is the gcp bundle's, so a profile that leaves bundles out has none",
-    ),
-    (
         "packages/gd-kit/src/gd_kit/profile/bundles.py",
         "builds the image it always did",
         DEFAULT_WHY,
@@ -596,6 +591,15 @@ SAYS: list[tuple[str, str]] = [
         "docs/devcontainer.md",
         r"A config folder with no `bundles` folder cannot be built, because every build reads the "
         r"bundle files of its config",
+    ),
+    (
+        "docs/environment-setup.md",
+        r"A build refuses the older ref with `tool_ref '<ref>' is older than "
+        r"devcontainer--v2\.0\.0, the oldest release this tool builds from`",
+    ),
+    (
+        "docs/environment-setup.md",
+        r"A profile that holds a section the schema does not know fails as an unknown key",
     ),
 ]
 

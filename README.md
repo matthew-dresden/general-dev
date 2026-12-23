@@ -102,6 +102,8 @@ make reopen PROFILE=<name>
   profiles](docs/environment-setup.md#upgrading-from-before-profiles).
 - Coming from a release before 2.0.0: [Upgrading from a release before
   2.0.0](docs/environment-setup.md#upgrading-from-a-release-before-200).
+- Coming from a release before 3.0.0: [Upgrading from a release before
+  3.0.0](docs/environment-setup.md#upgrading-from-a-release-before-300).
 - Containers built before bundles were recorded, by any release before 2.0.0,
   need one rebuild: [A container built before bundles were
   recorded](docs/environment-setup.md#a-container-built-before-bundles-were-recorded).
@@ -483,8 +485,7 @@ clones under clones visible: the Definition section of
   ([0001](docs/adr/0001-shared-gd-kit.md)), autonomous merge
   ([0002](docs/adr/0002-autonomous-merge.md)), profiles
   ([0003](docs/adr/0003-profiles.md)), bundles and the pinned tool ref
-  ([0004](docs/adr/0004-bundles-and-tool-ref.md)), the removal of the second
-  agent ([0005](docs/adr/0005-remove-opencode.md)) and the removal of the skills
+  ([0004](docs/adr/0004-bundles-and-tool-ref.md)) and the removal of the skills
   targets ([0006](docs/adr/0006-remove-the-skills-targets.md))
 - `CLAUDE.md`: Engineering standards for AI-assisted work in this repo
   (`AGENTS.md` is a symlink to it, for the agents that read that name)

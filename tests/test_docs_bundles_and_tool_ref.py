@@ -49,7 +49,6 @@ _REMOTE_DOCKER_README = ".devcontainer/remote-docker/README.md"
 _ADR_DIRECTORY = "docs/adr"
 _ADR = f"{_ADR_DIRECTORY}/0004-bundles-and-tool-ref.md"
 _PROFILE_ADR = f"{_ADR_DIRECTORY}/0003-profiles.md"
-_REMOVAL_ADR = f"{_ADR_DIRECTORY}/0005-remove-opencode.md"
 _SKILLS_REMOVAL_ADR = f"{_ADR_DIRECTORY}/0006-remove-the-skills-targets.md"
 _SKILLS = ".agents/skills"
 _LOCAL = f"{_SKILLS}/gd-container-local/SKILL.md"
@@ -62,11 +61,14 @@ _BUNDLE_FILES = ".devcontainer/bundles"
 
 _ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
 
-# The release that records bundles and removes the second agent, which the documents name where
-# they say what a release before it did. It is written once here, so a sentence that names another
-# number fails against it, and renumbering the release moves one line of this file and shows every
-# sentence to reword.
+# The release that records bundles, which the documents name where they say what a release before
+# it did. It is written once here, so a sentence that names another number fails against it, and
+# renumbering the release moves one line of this file and shows every sentence to reword.
 _RELEASE = "2.0.0"
+
+# The release that raised the floor of `tool_ref` to `_RELEASE`, so a config of an earlier release
+# is refused. The upgrade note of the floor names it, and the README links that note.
+_FLOOR_RELEASE = "3.0.0"
 
 # The one release whose `skills-install` made the link in the skill folder of Claude Code. Every
 # release from 0.2.0 on prints that Claude Code installs the roster from the plugin and makes
@@ -124,14 +126,15 @@ def _section(relative: str, heading: str) -> str:
     return text[start:end]
 
 
+def _anchor_of(heading: str) -> str:
+    """The anchor GitHub gives `heading`, a line that starts with `#`."""
+    title = heading.lstrip("#").strip().replace("`", "").lower()
+    return re.sub(r"\s", "-", re.sub(r"[^a-z0-9 _-]", "", title))
+
+
 def _anchors(relative: str) -> set[str]:
     """The anchor GitHub gives each heading of the document."""
-    anchors: set[str] = set()
-    for line in _text(relative).splitlines():
-        if line.startswith("#"):
-            title = line.lstrip("#").strip().replace("`", "").lower()
-            anchors.add(re.sub(r"\s", "-", re.sub(r"[^a-z0-9 _-]", "", title)))
-    return anchors
+    return {_anchor_of(line) for line in _text(relative).splitlines() if line.startswith("#")}
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +192,7 @@ def test_the_readme_leaves_what_a_bundle_holds_to_the_profile_reference() -> Non
 
 
 _UPGRADE = f"## Upgrading from a release before {_RELEASE}"
+_FLOOR_UPGRADE = f"## Upgrading from a release before {_FLOOR_RELEASE}"
 _NOT_RECORDED = "### A container built before bundles were recorded"
 
 
@@ -314,31 +318,30 @@ def test_every_link_to_the_upgrade_note_lands_on_a_heading_of_the_runbook() -> N
         for target in re.findall(r"\]\(([^)\s]*environment-setup\.md#[^)\s]*)\)", _text(relative))
     }
 
-    assert {"a-container-built-before-bundles-were-recorded", "a-token-revoked-by-release-100"} <= (
-        linked
-    ), "no document links either part of the upgrade note"
+    assert {
+        "a-container-built-before-bundles-were-recorded",
+        "a-token-revoked-by-release-100",
+        _anchor_of(_FLOOR_UPGRADE),
+    } <= linked, "no document links each part of the upgrade notes"
     assert linked <= anchors, f"the runbook has no heading for {sorted(linked - anchors)}"
 
 
 def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_each_home() -> None:
-    """Four things break an upgrade that nobody was told of, and each is said where it is held."""
+    """Three things break an upgrade that nobody was told of, and each is said where it is held."""
     note = _section(_RUNBOOK, _UPGRADE)
     asks = [b for b in blocks(note.split("\n### ", 1)[0]) if b.startswith("- ")]
-    record = f"adr/{Path(_REMOVAL_ADR).name}"
     skills_record = f"adr/{Path(_SKILLS_REMOVAL_ADR).name}"
 
-    assert len(asks) == 4, f"the note opens with {len(asks)} things it asks, not four"
-    removed_section, old_link, claude_link, fewer_tools = asks
-    assert f"({record}#consequences)" in removed_section
-    assert "pin of gd-kit" in removed_section, "the pin moves in the same change as the edit"
-    assert f"({record}#decision)" in old_link
-    assert "by hand" in old_link
+    assert f"Release {_RELEASE} is a breaking change" in collapse(note)
+    assert len(asks) == 3, f"the note opens with {len(asks)} things it asks, not three"
+    pin, claude_link, fewer_tools = asks
+    assert "pin of gd-kit" in pin, "the pin moves before a profile holds the two optional keys"
+    assert "(profiles.md#schema-reference)" in pin
     assert "`~/.claude/skills/general-dev-skills`" in claude_link
     assert "by hand" in claude_link
     assert f"({skills_record}#consequences)" in claude_link
     assert "(profiles.md#bundles)" in fewer_tools
-    anchors = _anchors(_REMOVAL_ADR)
-    assert {"consequences", "decision"} <= anchors, "the record has no heading to link to"
+    assert {"bundles", "schema-reference"} <= _anchors(_PROFILES), "the page has no heading to link"
     assert "consequences" in _anchors(_SKILLS_REMOVAL_ADR), "the record has no heading to link to"
     restated = [
         command
@@ -347,6 +350,30 @@ def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_ea
         if f"`{command}`" in "\n".join(asks)
     ]
     assert restated == [], f"the note names {restated}, which the profile reference holds"
+
+
+def test_the_floor_upgrade_note_names_the_floor_and_quotes_the_refusal_the_build_prints() -> None:
+    """A profile below the floor is told what to pin and what a build says, as the code does."""
+    note = _section(_RUNBOOK, _FLOOR_UPGRADE)
+    flat = collapse(note)
+    asks = [b for b in blocks(note) if b.startswith("- ")]
+    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
+    refusal = str(tool_ref._older_than_the_floor("<ref>")).splitlines()[0].removeprefix("ERROR: ")
+
+    assert floor == f"{tool_ref.RELEASE_PREFIX}{_RELEASE}", "the floor is the release of the notes"
+    assert f"Release {_FLOOR_RELEASE} is a breaking change" in flat
+    assert len(asks) == 2, f"the note opens with {len(asks)} things it asks, not two"
+    pin, unknown = asks
+    assert f"`{floor}`" in pin
+    for refused in ("1.0.0", "1.0.1"):
+        assert f"`{tool_ref.RELEASE_PREFIX}{refused}`" in pin
+    assert f"`{refusal}`" in collapse(pin), "the note does not quote the refusal of a build"
+    assert "(profiles.md#tool_ref)" in pin
+    assert "unknown key" in unknown
+    assert "(profiles.md#schema-reference)" in unknown
+    assert {"tool_ref", "schema-reference"} <= _anchors(_PROFILES), (
+        "the page has no heading to link"
+    )
 
 
 # Each sentence that says which release a fact is about, by the file and a phrase of the sentence
@@ -358,14 +385,11 @@ _SENTENCES_THAT_NAME_THE_RELEASE = [
     (_README, "need one rebuild"),
     (_PROFILES, "both mean no ref"),
     (_PROFILES, "Not recorded: the variable is not there"),
-    (_RUNBOOK, "is a breaking change"),
     (_RUNBOOK, "pin of gd-kit"),
     (_RUNBOOK, "records no bundles and no `tool_ref`"),
     (_RUNBOOK, "or a later one sets in every container"),
     (_CONTAINER_PAGE, "has neither variable"),
     (_ADR, "(1.0.0 and 1.0.1), records no bundles"),
-    (_REMOVAL_ADR, "every container held two coding agents"),
-    (_REMOVAL_ADR, "This is a breaking change, released as"),
     (_SKILLS_REMOVAL_ADR, "This is a breaking change, released as"),
     (_SKILLS_REMOVAL_ADR, "three make targets"),
     (_LIFECYCLE, "records no bundles and prints"),
@@ -688,10 +712,6 @@ _ONE_HOME = {
     "what a profile that leaves the bundles out does not get": (
         "none of the tools of the `python` bundle, no TypeScript and no ESLint",
         {_PROFILES},
-    ),
-    "what release 1.0.x built on": (
-        "built on Ubuntu 24.04 with Python 3.14 and Node 25",
-        {_RUNBOOK},
     ),
     "what a plain devcontainer up installs": (
         "`devcontainer up` with no override installs neither",

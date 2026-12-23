@@ -186,12 +186,14 @@ def _lock_drift(pyproject: dict[str, Any], lock: dict[str, Any]) -> list[str]:
     """Each way `lock` records something other than `pyproject` declares; empty when they agree.
 
     It compares what the lock stores about the root project, which `uv` writes from
-    `pyproject.toml` and checks before it installs: the interpreter floor, the project's own name
-    and version, its dependencies and every dependency group.
+    `pyproject.toml` and checks before it installs: the interpreter requirement and every
+    dependency specifier, each as a set of clauses so that spacing and order, which `uv` rewrites,
+    are not drift, and the project's own name and version, its dependencies and every dependency
+    group.
     """
     project = pyproject["project"]
     problems: list[str] = []
-    if lock.get("requires-python") != project["requires-python"]:
+    if _specifiers(lock.get("requires-python")) != _specifiers(project["requires-python"]):
         problems.append(
             f"requires-python: pyproject.toml says {project['requires-python']!r}, "
             f"the lock says {lock.get('requires-python')!r}"
@@ -223,6 +225,8 @@ def _lock_drift(pyproject: dict[str, Any], lock: dict[str, Any]) -> list[str]:
 
 
 def test_the_lock_records_what_pyproject_declares() -> None:
+    """`[tool.uv]` settings such as `exclude-newer` are not compared, since `UV_LOCKED` is the gate
+    that checks them against a real resolution."""
     drift = _lock_drift(_load_pyproject(), _load_lock())
     assert drift == [], "uv.lock is stale against pyproject.toml; run `uv lock`:\n" + "\n".join(
         drift

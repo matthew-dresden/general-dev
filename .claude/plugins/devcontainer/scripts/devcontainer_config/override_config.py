@@ -57,10 +57,10 @@ from gd_kit.profile.bundles import (
     DEFAULT_BUNDLES,
     TOOL_REF_ENV,
 )
-from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 
 from devcontainer_config import bundle_merge, containers, dockerfile_steps, repo
 from devcontainer_config import bundles as bundle_files
+from devcontainer_config.tool_ref import FLOOR
 
 JsonObject = dict[str, object]
 
@@ -433,13 +433,23 @@ def _customizations(
 
 
 def _no_bundles_folder(config_dir: str, tool_ref: str | None) -> str:
-    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
-    pinned = f"; this profile's tool_ref is '{tool_ref}'" if tool_ref else ""
+    """The refusal of a config with no `bundles` folder, worded by whether the profile pins a ref.
+
+    A profile that pins nothing builds from a checkout, which must hold the bundle files and names
+    no `tool_ref`. A profile that pins one is told the ref it pinned and what a ref must be: the
+    floor, a release after it, or a branch or commit that contains it.
+    """
+    if tool_ref:
+        needs = (
+            f"this profile's tool_ref is '{tool_ref}', and a tool_ref must be {FLOOR}, a later "
+            f"release, or a branch or commit that contains {FLOOR}"
+        )
+    else:
+        needs = f"a checkout must hold .devcontainer/bundles, which {FLOOR} and later releases do"
     return (
         f"ERROR: the config folder {config_dir} has no bundles folder\n"
-        "Every build reads the bundle files of its config, so a config without them cannot be "
-        f"built: a tool_ref must be {floor} or later, and a checkout must hold "
-        f".devcontainer/bundles{pinned}."
+        f"Every build reads the bundle files of its config, so a config without them cannot be "
+        f"built: {needs}."
     )
 
 

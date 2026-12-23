@@ -359,10 +359,11 @@ field it depends on does not hide a problem in this one.
     that leaves it out is refused, and `aws` is never added for it.
   - A config with no `bundles` folder cannot be built, whatever the profile
     selects: every build reads the bundle files of its config. The build is
-    refused with a message that names the config folder and says that a
-    `tool_ref` must be `devcontainer--v2.0.0` or later and that a checkout must
-    hold `.devcontainer/bundles`. When the profile pins a `tool_ref`, the
-    message names it.
+    refused with a message that names the config folder. A profile that pins
+    nothing is told that a checkout must hold `.devcontainer/bundles`, and one
+    that pins a `tool_ref` is told which ref it pinned and that a `tool_ref`
+    must be `devcontainer--v2.0.0`, a later release, or a branch or commit that
+    contains it.
 
 When a section is the wrong kind, such as a list where an object belongs, it is
 reported once and the checks that depend on it are skipped, so one mistake is

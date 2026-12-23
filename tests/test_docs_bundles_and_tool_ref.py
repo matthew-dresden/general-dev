@@ -29,7 +29,7 @@ import re
 from pathlib import Path
 
 import pytest
-from devcontainer_config import tool_ref
+from devcontainer_config import override_config, tool_ref
 from devcontainer_config.profile_checks import BundleCheck
 from devcontainer_config.repo import find_root
 from gd_kit.profile import bundles as kit
@@ -1153,6 +1153,29 @@ def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_c
     assert "A config with no `bundles` folder cannot be built" in rules
     assert "frozen content of that release" in ci_pinned
     assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
+
+
+def test_the_profile_reference_says_what_each_wording_of_the_no_bundles_folder_refusal_asks() -> (
+    None
+):
+    """The refusal asks a checkout of a profile that pins nothing, and names the ref and what a ref
+    must be for one that pins a `tool_ref`; the page says each, as the code words it."""
+    rules = collapse(_section(_PROFILES, "## Cross-field rules"))
+    unpinned = override_config._no_bundles_folder("<folder>", None)
+    pinned = override_config._no_bundles_folder("<folder>", "<ref>")
+    floor = tool_ref.FLOOR
+
+    assert "a checkout must hold .devcontainer/bundles" in unpinned
+    assert "a checkout must hold `.devcontainer/bundles`" in rules
+    assert "tool_ref" not in unpinned
+    assert (
+        f"this profile's tool_ref is '<ref>', and a tool_ref must be {floor}, a later release"
+        in (pinned)
+    )
+    assert (
+        f"a `tool_ref` must be `{floor}`, a later release, or a branch or commit that contains"
+        in (rules)
+    )
 
 
 def test_the_record_links_the_documents_that_hold_the_detail_and_each_link_resolves() -> None:

@@ -173,20 +173,6 @@ def test_no_section_of_a_state_is_for_the_removed_agent() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_collector_is_given_five_words_and_no_toggle_name(tmp_path: Path) -> None:
-    """The managed settings path, the prefix of the AWS exports and three variable names."""
-    profile = profile_of()
-    _, values = a_mac()
-    container = a_container(tmp_path, values)
-
-    module("profile_state").collect(profile, container, "{}")
-
-    (call,) = container.calls
-    assert call.argv[:3] == ("sh", "-s", "--")
-    assert len(call.argv[3:]) == 5, f"the collector takes five words: {call.argv[3:]}"
-    assert "shift" not in (call.stdin or "")
-
-
 def test_a_container_that_sets_the_old_provider_variables_differs_in_nothing_for_them(
     tmp_path: Path,
 ) -> None:

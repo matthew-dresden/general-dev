@@ -15,9 +15,8 @@ the one that built a container that records none.
 Six scans over what `git ls-files` lists keep that true:
 
 - no document or skill says that `devcontainer.json` holds every feature, or lists its features
-  without saying they are the core. A sentence about the layout of release 1.0.0, which did hold
-  every feature in that file, says so by naming the release, and a sentence that says where the
-  rest is says bundle or override;
+  without saying they are the core, and a sentence that says where the rest is says bundle or
+  override;
 - no tracked file outside the tests says that `terraform` is in `devcontainer.json`: the terraform
   feature is the file `.devcontainer/bundles/terraform.json`, and a sentence that names both says
   bundle;
@@ -115,14 +114,14 @@ def sentences(text: str) -> list[str]:
 _WHOLE_LIST = re.compile(
     r"\b(?:every|all)(?: of)?(?: the)? features?\b|\bfeature (?:list|set)\b", re.IGNORECASE
 )
-_WHERE_THE_REST_IS = re.compile(r"\b(?:core|bundles?|override|1\.0\.0)\b", re.IGNORECASE)
+_WHERE_THE_REST_IS = re.compile(r"\b(?:core|bundles?|override)\b", re.IGNORECASE)
 _BUNDLE = re.compile(r"\bbundles?\b", re.IGNORECASE)
 _STATIC_FILE = "devcontainer.json"
 
 
 def says_the_file_holds_every_feature(text: str) -> list[str]:
     """Each sentence that names devcontainer.json and its whole list of features, and does not say
-    that list is the core, where the rest is, or that it is the list of release 1.0.0."""
+    that list is the core or where the rest is."""
     return [
         sentence
         for sentence in sentences(text)
@@ -172,11 +171,6 @@ def test_the_scan_finds_a_sentence_that_says_the_file_holds_every_feature(text: 
     [
         pytest.param("`devcontainer.json` holds the core features.", id="core"),
         pytest.param("devcontainer.json lists every feature of the core.", id="every-of-core"),
-        pytest.param(
-            "A folder with no bundles folder, release 1.0.0's, holds every feature in"
-            " `devcontainer.json`.",
-            id="legacy-layout",
-        ),
         pytest.param(
             "The override sets every feature, and devcontainer.json holds none of them.",
             id="override",

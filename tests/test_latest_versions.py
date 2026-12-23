@@ -14,8 +14,6 @@ the exception is pinned here as `npmVersion: "none"` so it cannot drift either w
   features made for the case, so that each way to pin is seen to fail.
 - `tests/data/core-features.json` is the committed copy of the `features` block of the core, ids
   and options, so a change to what every container installs shows in a diff of that file.
-  Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, documents the legacy ids
-  and is not a pin of this content.
 """
 
 from __future__ import annotations

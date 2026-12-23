@@ -112,9 +112,6 @@ CLAUDE_LINK_WHY = (
     "only release 0.1.0 made the link in the skill folder of Claude Code, and the releases from "
     "0.2.0 on print that Claude Code installs the roster from the plugin"
 )
-PROBE_WHY = (
-    "the probe reads DEVCONTAINER_LAYOUT, so it is separate from the records of bundles and ref"
-)
 HISTORY_WHY = "a reference page says what is, and a release's past or a `now` is history"
 
 # (file, the sentence as it read, why it is false now)
@@ -336,17 +333,6 @@ STALE: list[tuple[str, str, str]] = [
         DEFAULT_WHY,
     ),
     (
-        "docs/adr/0004-bundles-and-tool-ref.md",
-        "cannot be built with those two bundles",
-        "a config from before bundles builds with aws among the four, and its Dockerfile has no "
-        "gate to refuse for",
-    ),
-    (
-        "docs/adr/0004-bundles-and-tool-ref.md",
-        "such a config must also hold the features of that default",
-        "the profile reference holds the rule, and the record keeps the reason",
-    ),
-    (
         "docs/devcontainer.md",
         "`none` marks an option that means what the runtime ships",
         "the minikube option of the k8s bundle is none and means do not install",
@@ -404,8 +390,6 @@ STALE: list[tuple[str, str, str]] = [
         "which the releases before 2.0.0 made for Claude Code",
         CLAUDE_LINK_WHY,
     ),
-    ("docs/profiles.md", "The probe is separate from the record, so it answers", PROBE_WHY),
-    ("docs/profiles.md", "which does not read the record", PROBE_WHY),
     ("docs/profiles.md", "gcp` bundle's now", HISTORY_WHY),
     ("docs/profiles.md", "a build now takes", HISTORY_WHY),
     ("docs/profiles.md", "releases 1.0.0 and 1.0.1 built on", HISTORY_WHY),
@@ -526,7 +510,6 @@ NOT_FLAGGED = r"only on (?:this|the) Mac is not in the container,? (?:and|so)[^.
 LOGIN = r"Claude(?: Code)?'s login and (?:its )?history"
 BARE = r"look at it by hand"
 FORCE_GUARD = r"`FORCE=1` skips the guard"
-LAYOUT_EXCEPTION = r"except the commands that a container built from a config from before bundles"
 
 # (file, a regex that finds the sentence in the file read with its line breaks collapsed)
 SAYS: list[tuple[str, str]] = [
@@ -606,11 +589,14 @@ SAYS: list[tuple[str, str]] = [
     ("docs/profiles.md", r"The probe is separate from the records of the bundles and the ref"),
     (
         "docs/profiles.md",
-        r"The bundle probe proves[^.]*leaves out, except[^.]*layout from before bundles",
+        r"A config with no `bundles` folder cannot be built, whatever the profile selects: every "
+        r"build reads the bundle files of its config",
     ),
-    ("docs/profiles.md", r"`legacy_layout` is a boolean and no name"),
-    (".agents/skills/gd-profile-apply/SKILL.md", LAYOUT_EXCEPTION),
-    (".agents/skills/gd-profile-doctor/SKILL.md", LAYOUT_EXCEPTION),
+    (
+        "docs/devcontainer.md",
+        r"A config folder with no `bundles` folder cannot be built, because every build reads the "
+        r"bundle files of its config",
+    ),
 ]
 
 
@@ -654,11 +640,6 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         r"(?i)`FORCE=1`\s+removes\s+it|removes\s+it\s+without\s+asking|goes\s+without\s+asking"
         r"|workspace\s+volume[^.]{0,120}(?:needs|requires)\s+`?FORCE=1",
         ("docs/devcontainer.md",),
-    ),
-    (
-        "what releases 1.0.0 and 1.0.1 installed that the default bundles do not",
-        r"`flake8`",
-        ("docs/profiles.md",),
     ),
     (
         "how the seed clones a pinned ref and detaches it at the commit the resolver found",

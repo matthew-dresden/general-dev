@@ -58,6 +58,7 @@ _REMOTE = f"{_SKILLS}/gd-container-remote/SKILL.md"
 _HELP = f"{_SKILLS}/gd-help/SKILL.md"
 _HELP_SNAPSHOT = "tests/data/make-help.txt"
 _CODE = ".claude/plugins/devcontainer/scripts/devcontainer_config"
+_BUNDLE_FILES = ".devcontainer/bundles"
 
 _ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
 
@@ -147,8 +148,6 @@ def test_the_kit_page_names_the_bundles_module_and_everything_it_exports() -> No
     for constant in (
         "CORE",
         "BUNDLES",
-        "LEGACY_BUNDLES",
-        "LEGACY_FEATURE_IDS",
         "DEFAULT_BUNDLES",
         "BUNDLE_COMMANDS",
         "DOCKERFILE_STEPS",
@@ -357,7 +356,6 @@ def test_the_upgrade_note_says_what_the_release_asks_of_an_upgrader_and_links_ea
 # heading of the upgrade note is pinned by `_UPGRADE`.
 _SENTENCES_THAT_NAME_THE_RELEASE = [
     (_README, "need one rebuild"),
-    (_PROFILES, "a `tool_ref` older than release"),
     (_PROFILES, "both mean no ref"),
     (_PROFILES, "Not recorded: the variable is not there"),
     (_RUNBOOK, "is a breaking change"),
@@ -375,7 +373,6 @@ _SENTENCES_THAT_NAME_THE_RELEASE = [
     (f"{_SKILLS}/gd-profile-create/SKILL.md", "which is one of any release"),
     (f"{_SKILLS}/gd-profile-doctor/SKILL.md", "A container that records no bundles"),
     (f"{_SKILLS}/gd-profile-doctor/SKILL.md", "or a line such as `FAIL no bundle azure"),
-    (f"{_CODE}/profile_state.py", "which the state holds as None"),
     (f"{_CODE}/profile_verify.py", "is told the same, since only a rebuild records them"),
 ]
 
@@ -428,92 +425,6 @@ def test_the_sentence_finder_tells_a_sentence_of_this_release_from_one_of_anothe
 
     assert _RELEASE in found and _RELEASE not in other
     assert _sentences_that_hold(right, "no such phrase") == []
-
-
-# ---------------------------------------------------------------------------
-# docs/profiles.md: what the default leaves out of what release 1.0.x installed
-# ---------------------------------------------------------------------------
-
-_RELEASE_1_FEATURES = "tests/data/devcontainer-v1.0.0-features.json"
-_BUNDLE_FILES = ".devcontainer/bundles"
-
-
-def _release_1_options(feature: str) -> dict[str, object]:
-    """The options release 1.0.0 gave the feature `feature`, named without its tag."""
-    golden: object = json.loads(_text(_RELEASE_1_FEATURES))
-    assert isinstance(golden, dict)
-    found = [value for key, value in golden.items() if key.rpartition(":")[0] == feature]
-    assert len(found) == 1, f"release 1.0.0 holds {len(found)} features named {feature}"
-    assert isinstance(found[0], dict)
-    return found[0]
-
-
-def _bundled_pipx_tools() -> set[str]:
-    tools: set[str] = set()
-    for path in sorted((_ROOT / _BUNDLE_FILES).glob("*.json")):
-        pipx = json.loads(path.read_text(encoding="utf-8")).get("pipx", [])
-        tools.update(str(tool) for tool in pipx)
-    return tools
-
-
-def test_the_profile_reference_says_what_the_default_does_not_carry_over() -> None:
-    """The default is the four bundles of release 1.0.0, which is not all that release installed.
-
-    The tools and the versions are read from the golden of that release, and from the bundle files
-    for the bundles they went to, so a tool that moves, or a bundle that gains one, fails here."""
-    flat = collapse(_section(_PROFILES, "### `bundles`"))
-    python = _release_1_options("ghcr.io/devcontainers/features/python")
-    node = _release_1_options("ghcr.io/devcontainers/features/node")
-    installed = str(python["toolsToInstall"]).split(",")
-    bundled = _bundled_pipx_tools()
-    replaced = [tool for tool in installed if tool not in bundled]
-    carried = [tool for tool in installed if tool in bundled]
-
-    assert kit.BUNDLE_COMMANDS["gcp"] == ("gcloud",), "the carried tool is the one the bundle holds"
-    assert "That release and 1.0.1 installed more in every container: `gcloud`" in flat
-    assert "`gcloud` is in the `gcp` bundle." in flat
-    for tool in installed:
-        assert f"`{tool}`" in flat, f"the reference does not name {tool}, which release 1.0.0 held"
-    assert "ruff" in bundled and "adds `ruff`, which replaces" in flat
-    after = flat.split("which replaces", 1)[1].split(". ", 1)[0]
-    assert all(f"`{tool}`" in after for tool in replaced), f"{replaced} are in no bundle now"
-    assert not any(f"`{tool}`" in after for tool in carried), f"{carried} are in a bundle"
-    assert f"Python {python['version']}" not in flat, (
-        "the reference page leaves history to the note"
-    )
-    upgrade = collapse(_section(_RUNBOOK, _UPGRADE))
-    assert f"Python {python['version']}" in upgrade and f"Node {node['version']}" in upgrade
-
-
-def _tools_the_kit_records_for_release_1() -> set[str]:
-    """The tools that the comment above `LEGACY_LAYOUT_COMMANDS` in `gd_kit.profile.bundles` says
-    the Python feature of release 1.0.0 installs in every container, as `installs <list> in every
-    container`."""
-    lines = Path(kit.__file__).read_text(encoding="utf-8").splitlines()
-    end = next(i for i, line in enumerate(lines) if line.startswith("LEGACY_LAYOUT_COMMANDS"))
-    start = end
-    while start > 0 and lines[start - 1].startswith("#"):
-        start -= 1
-    comment = collapse(" ".join(line.lstrip("#") for line in lines[start:end]))
-    found = re.search(r"Python feature installs (.+?) in every container", comment)
-    assert found is not None, f"the comment above LEGACY_LAYOUT_COMMANDS says {comment!r}"
-    return set(re.split(r", | and ", found.group(1)))
-
-
-def test_the_tools_the_profile_reference_names_for_release_1_are_the_ones_it_installed() -> None:
-    """The sentence names the tools by backticks, each of which a mutation can drop without any
-    other sentence of the section noticing, since the `python` bundle names several of them too.
-    They are read against the golden of release 1.0.0 and against the list the kit records."""
-    python = _release_1_options("ghcr.io/devcontainers/features/python")
-    installed = set(str(python["toolsToInstall"]).split(","))
-    sentence = _sentence_that_holds(_PROFILES, "installed more in every container")
-
-    assert set(re.findall(r"`([^`]+)`", sentence)) == {"gcloud", *installed}
-    assert _tools_the_kit_records_for_release_1() == installed
-
-
-def test_the_comment_of_the_kit_is_read_for_the_tools_it_records() -> None:
-    assert {"flake8", "pylint", "aws-sso-util"} <= _tools_the_kit_records_for_release_1()
 
 
 # ---------------------------------------------------------------------------
@@ -755,7 +666,7 @@ def test_the_profile_reference_says_the_two_rules_only_a_build_checks() -> None:
     flat = collapse(rules)
 
     assert "needs the `aws` bundle" in flat
-    assert "predates bundles" in flat or "no bundle files" in flat
+    assert "A config with no `bundles` folder cannot be built" in flat
     assert "(adr/0004-bundles-and-tool-ref.md)" in flat
 
 
@@ -778,10 +689,6 @@ _ONE_HOME = {
         "none of the tools of the `python` bundle, no TypeScript and no ESLint",
         {_PROFILES},
     ),
-    "what the default does not carry over from release 1.0.x": (
-        "adds `ruff`, which replaces",
-        {_PROFILES},
-    ),
     "what release 1.0.x built on": (
         "built on Ubuntu 24.04 with Python 3.14 and Node 25",
         {_RUNBOOK},
@@ -791,7 +698,7 @@ _ONE_HOME = {
         {_CONTAINER_PAGE},
     ),
     "the rule for a config with no bundles folder": (
-        "lacks a feature that",
+        "a checkout must hold `.devcontainer/bundles`",
         {_PROFILES},
     ),
     "the rule for an EC2 engine": (
@@ -947,13 +854,13 @@ def _decisions() -> list[tuple[str, tuple[str, ...]]]:
         ("the override replaces the file", ("does not merge", "`features`")),
         ("core and bundle files", ("`.devcontainer/bundles/<name>.json`", "core")),
         (
-            "the default is what release 1.0.0 installed",
-            (
-                "release `devcontainer--v1.0.0` installed in every container",
-                "other bundles are opt-in",
-            ),
+            "the default and what is opt-in",
+            ("leaves `bundles` out gets", "other bundles are opt-in"),
         ),
-        ("the legacy layout", ("no `bundles` folder", "not by the name of a release")),
+        (
+            "a config with no bundles folder is refused",
+            ("A config with no `bundles` folder is refused", "reads the bundle files"),
+        ),
         ("schema stays", (f"`schema` stays `{SCHEMA_VERSION}`", "optional")),
         ("environment variables", (f"`{kit.BUNDLES_ENV}`", f"`{kit.TOOL_REF_ENV}`")),
         ("the selection key", ("`TOOL_REF`", "`PROFILE_REF`")),
@@ -1146,13 +1053,13 @@ def test_the_feature_contents_golden_records_only_extensions_that_a_source_exclu
     assert "the extensions it adds that a source excludes" in _flat(_CONTAINER_PAGE)
 
 
-def test_the_record_says_what_a_config_from_before_bundles_builds_and_what_it_refuses() -> None:
+def test_the_record_says_what_a_config_with_no_bundles_folder_is_refused_for_and_a_gate_needs() -> (
+    None
+):
     flat = collapse(_section(_ADR, "## Consequences"))
 
-    assert "A config from before bundles, which is that of release 1.0.0 or 1.0.1" in flat
-    assert "has no bundle files and no gated step" in flat
-    assert "(../profiles.md#bundles)" in flat, "what those releases installed is said there"
-    assert "refuses every other selection, `aws` alone, `gcp` alone and `[]` included" in flat
+    assert "A config with no `bundles` folder is refused whatever the profile lists" in flat
+    assert "naming the config folder" in flat
     assert "No release is such a config" in flat, "a bundles folder with an ungated Dockerfile"
 
 
@@ -1173,8 +1080,7 @@ def test_the_profile_reference_splits_the_two_build_rules_and_links_the_frozen_c
     ci_pinned = collapse(_item_starting(_PROFILES, "- `ci-pinned`", "## Building a profile in CI"))
 
     assert "A container on an EC2 engine needs the `aws` bundle" in rules
-    assert "A config with no `bundles` folder predates bundles" in rules
-    assert "the ids without their version tags" in rules
+    assert "A config with no `bundles` folder cannot be built" in rules
     assert "frozen content of that release" in ci_pinned
     assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
 

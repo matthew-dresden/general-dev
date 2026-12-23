@@ -36,7 +36,6 @@ def _empty_state() -> Any:
         bundles=frozenset(),
         tool={},
         files=frozenset(),
-        legacy_layout=False,
     )
 
 
@@ -507,19 +506,6 @@ def test_the_difference_in_one_direction_is_the_other_directions_opposite() -> N
     assert forward.added == backward.removed
     assert forward.removed == backward.added
     assert forward.changed == backward.changed
-
-
-def test_the_layout_from_before_bundles_is_a_fact_of_the_image_and_no_difference() -> None:
-    """Only a container can be of that layout, so a profile never declares it: the desired state
-    holds `False`, and `diff` does not compare the flag in either direction, since a push cannot
-    change an image."""
-    module = profile_module()
-    desired = module.desired_state(_profile())
-    legacy = dataclasses.replace(desired, legacy_layout=True)
-
-    assert desired.legacy_layout is False
-    assert module.diff(desired, legacy).is_empty
-    assert module.diff(legacy, desired).is_empty
 
 
 def test_every_entry_belongs_to_a_known_section() -> None:

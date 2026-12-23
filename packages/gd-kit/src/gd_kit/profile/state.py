@@ -78,11 +78,7 @@ class State:
     """Names only: what a container holds, or what a profile says it should.
 
     `bundles` is a set of bundle names, which is empty for none, or None for a container that
-    records no bundles. `tool` is `{"ref": text}` for a ref and empty for none. `legacy_layout` is
-    True for a container whose environment records that its image came from a config folder from
-    before bundles (`gd_kit.profile.bundles.LAYOUT_ENV`). Only a container can be, so a profile's
-    desired state holds False and `diff` does not compare it: it is a fact about the image, which
-    the checks of what a container holds read.
+    records no bundles. `tool` is `{"ref": text}` for a ref and empty for none.
     """
 
     secrets: frozenset[str]
@@ -94,7 +90,6 @@ class State:
     bundles: frozenset[str] | None
     tool: Mapping[str, str]
     files: frozenset[str]
-    legacy_layout: bool
 
 
 @dataclass(frozen=True)
@@ -153,7 +148,6 @@ def desired_state(profile: Profile) -> State:
         bundles=frozenset(profile.bundles),
         tool=MappingProxyType({} if profile.tool_ref is None else {TOOL_ENTRY: profile.tool_ref}),
         files=frozenset(files),
-        legacy_layout=False,
     )
 
 

@@ -92,11 +92,8 @@ _ADR = f"docs/adr/0005-remove-{_AGENT}.md"
 # what was removed.
 _MAY_NAME_THE_AGENT = {
     _ADR: "the record of the removal",
-    "docs/profiles.md": "the refusal of the removed section and the one rule for older roots",
+    "docs/profiles.md": "the refusal of the removed section",
     "packages/gd-kit/src/gd_kit/profile/validate.py": "the message that refuses the section",
-    ".claude/plugins/devcontainer/scripts/devcontainer_config/override_config.py": (
-        "the one rule for a config root from before the removal"
-    ),
     "tests/data/superseded-references.txt": (
         "the comments that say why two variables of the agent may not come back"
     ),

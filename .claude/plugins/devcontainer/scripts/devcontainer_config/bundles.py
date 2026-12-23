@@ -19,9 +19,8 @@ This module reads those files into `Bundle` values. The rules that merge them in
 `devcontainer_config.bundle_merge`, the names of the bundles belong to `gd_kit.profile.bundles`, and
 what a profile's selection does to a build is `override_config`'s.
 
-A config folder with no `bundles` folder is one from before bundles, release 1.0.0's, whose
-`devcontainer.json` holds every feature. `folder_of` tells the two layouts apart by that folder and
-not by the name of a release, because the name of a tag is no proof of what it holds.
+`folder_of` finds that folder in a config by its name and not by the name of a release, because the
+name of a tag is no proof of what it holds, and a build refuses a config that has none.
 
 A refusal is a `BundleError` that names the file at fault, or the name that is not a bundle's. Only
 the files of the bundles a profile lists are read, so a file of a bundle it does not list cannot
@@ -75,7 +74,7 @@ class Bundle:
 
 
 def folder_of(config_dir: Path) -> Path | None:
-    """The folder of bundle files in `config_dir`, or None when it has none, as release 1.0.0."""
+    """The folder of bundle files in `config_dir`, or None when it has none."""
     folder = config_dir / FOLDER_NAME
     return folder if folder.is_dir() else None
 

@@ -11,22 +11,17 @@ for one profile knows:
   `devcontainer.profile` and `devcontainer.profile.ref`, which every selecting target reads;
 - the environment names where Claude keeps its state, `CLAUDE_CONFIG_DIR`, which is the mount point
   of the profile's `-claude` volume (decision D17), records the profile's bundles and `tool_ref`
-  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes), records the
-  layout of a config root from before bundles (`layout_record`), carries what the engine kind's
-  postCreate bootstrap reads, and, for a config root from before the container dropped opencode,
-  sets that root's two provider variables to `0` (`legacy_toggles`);
+  (under the names `gd_kit.profile.bundles` gives, which only a rebuild changes) and carries what
+  the engine kind's postCreate bootstrap reads;
 - the features are the core, which the base holds, and the bundles the profile lists, from the
   files of the `bundles` folder of the config. The Dev Containers CLI reads the override in place of
   `devcontainer.json`, it does not merge the two, so this replaces the base's `features` and a
   bundle left out is not installed. The pipx tools of the bundles are installed by the Python
   feature of the core, whose options the override sets, and the extensions and settings the bundles
   own are merged into the base's `customizations.vscode` (the rules are `bundle_merge`'s). A config
-  folder with no `bundles` folder is from before bundles and installs the four of release 1.0.0
-  whatever the profile says, with gcloud and the Python tools besides, so it accepts only those
-  four and its features and customizations are carried unchanged, once the features are known to be
-  there: the absent folder is the only sign of the layout, so a `devcontainer.json` that lacks one
-  of `LEGACY_FEATURE_IDS` is refused, naming the ids. An `ec2` engine needs the `aws` bundle,
-  because the bootstrap that reads its store runs the AWS CLI;
+  folder with no `bundles` folder is refused, naming the folder, since every build reads the bundle
+  files of its config. An `ec2` engine needs the `aws` bundle, because the bootstrap that reads its
+  store runs the AWS CLI;
 - the Dockerfile and its context are made absolute, since the override is read from a temporary
   file and not from the folder the paths in the base are relative to. The bundles of the profile
   are also passed to the image build as the build argument `GD_BUNDLES`, which gates the steps of
@@ -60,12 +55,9 @@ from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
-    LAYOUT_ENV,
-    LEGACY_BUNDLES,
-    LEGACY_FEATURE_IDS,
-    LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
+from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 
 from devcontainer_config import bundle_merge, containers, dockerfile_steps, repo
 from devcontainer_config import bundles as bundle_files
@@ -118,20 +110,10 @@ _ENGINE_VALUES = (
 
 CLAUDE_CONFIG_DIR_VARIABLE = "CLAUDE_CONFIG_DIR"
 
-# The one rule left of the section a profile used to hold for opencode. A config root from before
-# the container dropped opencode has the file that configures it, and its postCreate refused to
-# provision unless both provider variables were set. A profile no longer says which providers
-# opencode may call, so a build of such a root turns both off. A root without the file reads
-# neither variable and gets neither (docs/adr/0005 states the rule).
-LEGACY_CONFIG_FILE = "opencode.json"
-LEGACY_TOGGLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
-LEGACY_TOGGLE_OFF = "0"
-
 # What the container records of its profile's selection, which only a rebuild changes, is
 # `BUNDLES_ENV` and `TOOL_REF_ENV`. Both are set on every build, empty when there is nothing to say
 # (no bundles, no `tool_ref`), so a container that has the variable empty differs from one built
-# before the record, which has no variable. `LAYOUT_ENV` records something about the image and not
-# about the selection, and only for a config folder from before bundles (`layout_record`).
+# before the record, which has no variable.
 
 # The bundle that puts the AWS CLI on the path, found by the command and not by its name, which is
 # gd-kit's to say. An `ec2` engine's bootstrap reads its store with `aws`, so a profile on that
@@ -394,20 +376,14 @@ def _bundled(
     That is the `features` of the core and the bundles, whose Python feature installs their pipx
     tools, and the `customizations` with their extensions and settings merged in.
 
-    A config folder with no `bundles` folder is from before bundles, so its `configuration` holds
-    every feature and customization and they are carried unchanged, which is right only for the
-    selection that folder's container always had: the four bundles of release 1.0.0 (and gcloud and
-    the Python tools, which `layout_record` has the container record). The absent folder is all
-    that says so, which is why the features that folder holds are checked against
-    `LEGACY_FEATURE_IDS`. Nothing is set for it.
+    Raises:
+        OverrideConfigError: `config_dir` has no `bundles` folder, a bundle file cannot be used, or
+            the base and a bundle cannot be merged.
     """
     core = _object_of(configuration, "features")
     folder = bundle_files.folder_of(Path(config_dir))
     if folder is None:
-        if tuple(bundles) != LEGACY_BUNDLES:
-            raise OverrideConfigError(_before_bundles_refusal(config_dir, bundles, tool_ref))
-        _require_the_legacy_features(core, config_dir=config_dir, tool_ref=tool_ref)
-        return {}
+        raise OverrideConfigError(_no_bundles_folder(config_dir, tool_ref))
     try:
         selected = bundle_files.read_bundles(folder, bundles)
         features = bundle_merge.with_pipx_tools(
@@ -456,45 +432,14 @@ def _customizations(
     return {"customizations": customizations} if customizations else {}
 
 
-def _subject_of(config_dir: str, tool_ref: str | None) -> str:
-    return f"tool_ref {tool_ref!r}" if tool_ref else f"the container definition in {config_dir}"
-
-
-def _before_bundles_refusal(config_dir: str, bundles: Sequence[str], tool_ref: str | None) -> str:
+def _no_bundles_folder(config_dir: str, tool_ref: str | None) -> str:
+    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
+    pinned = f"; this profile's tool_ref is '{tool_ref}'" if tool_ref else ""
     return (
-        f"ERROR: {_subject_of(config_dir, tool_ref)} predates bundles, so it builds its container "
-        f"with {', '.join(LEGACY_BUNDLES)} whatever the profile selects, and this profile's "
-        f"bundles are {', '.join(bundles) or 'none'}\n"
-        'Set "bundles" to exactly those four, or leave it out, or move tool_ref to a release that '
-        "has .devcontainer/bundles."
-    )
-
-
-def _require_the_legacy_features(
-    core: Mapping[str, object], *, config_dir: str, tool_ref: str | None
-) -> None:
-    """A config with no `bundles` folder holds the features of the four bundles of release 1.0.0.
-
-    The folder being absent is the only sign of the layout from before bundles, so a folder that
-    lost its `bundles` and holds the core alone would build a container with none of the four and
-    say nothing. The ids are `LEGACY_FEATURE_IDS`, which a test holds to the features block of
-    release 1.0.0, so no second list of them exists here. A version tag is not compared: a release
-    keeps the versions it shipped, and a later bump of the ones this checkout installs must not
-    make that release refuse to build.
-
-    Raises:
-        OverrideConfigError: `core` lacks a feature of the four.
-    """
-    held = {bundle_merge.untagged(feature_id) for feature_id in core}
-    missing = [feature_id for feature_id in LEGACY_FEATURE_IDS if feature_id not in held]
-    if not missing:
-        return
-    raise OverrideConfigError(
-        f"ERROR: {_subject_of(config_dir, tool_ref)} has no bundles folder, so it is read as one "
-        f"from before bundles, whose devcontainer.json holds the features of "
-        f"{', '.join(LEGACY_BUNDLES)}, and this one lacks: {', '.join(missing)}\n"
-        "Restore the bundles folder, or hold those features in devcontainer.json"
-        + (", or move tool_ref to a release that has .devcontainer/bundles." if tool_ref else ".")
+        f"ERROR: the config folder {config_dir} has no bundles folder\n"
+        "Every build reads the bundle files of its config, so a config without them cannot be "
+        f"built: a tool_ref must be {floor} or later, and a checkout must hold "
+        f".devcontainer/bundles{pinned}."
     )
 
 
@@ -509,30 +454,6 @@ def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> N
         f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, which installs '
         f"{', '.join(DEFAULT_BUNDLES)}."
     )
-
-
-def legacy_toggles(config_dir: str) -> dict[str, str]:
-    """Both provider variables set to `0` when the config root has the legacy file, else none.
-
-    `config_dir` is the `.devcontainer` folder the build reads, so the file is beside its
-    `devcontainer.json`. Only a regular file counts, as the file does.
-    """
-    if not (Path(config_dir) / LEGACY_CONFIG_FILE).is_file():
-        return {}
-    return {name: LEGACY_TOGGLE_OFF for name in LEGACY_TOGGLES}
-
-
-def layout_record(config_dir: str) -> dict[str, str]:
-    """`LAYOUT_ENV` set to `LEGACY_LAYOUT` when the config folder is from before bundles, else none.
-
-    Such a folder has no `bundles` folder, and the image it builds holds more than its bundles
-    name, since release 1.0.0 and 1.0.1 gate nothing: gcloud and the Python tools are in every
-    container. The record is how a check of what the container holds knows to expect that
-    (`gd_kit.profile.bundles.LEGACY_LAYOUT_COMMANDS`); a layout with bundles records nothing.
-    """
-    if bundle_files.folder_of(Path(config_dir)) is not None:
-        return {}
-    return {LAYOUT_ENV: LEGACY_LAYOUT}
 
 
 def build_override(
@@ -558,8 +479,7 @@ def build_override(
     Raises:
         OverrideConfigError: `configuration` holds a value of the wrong shape, `engine` needs a
             value it was not given or a bundle the profile leaves out, a bundle file cannot be
-            used, or the config folder is from before bundles and the profile asks for others or
-            the config lacks the features of the four.
+            used, or the config folder has no `bundles` folder.
     """
     _require_aws_for_ec2(engine, bundles)
     override: JsonObject = {
@@ -576,10 +496,8 @@ def build_override(
     override["containerEnv"] = {
         **_object_of(configuration, "containerEnv"),
         CLAUDE_CONFIG_DIR_VARIABLE: repo.CLAUDE_STATE_DIR,
-        **legacy_toggles(config_dir),
         BUNDLES_ENV: ",".join(bundles),
         TOOL_REF_ENV: tool_ref or "",
-        **layout_record(config_dir),
         **engine_patch(engine),
     }
     override["runArgs"] = [
@@ -612,11 +530,10 @@ def _build_of(
     """The `build` of the container with its Dockerfile and context made absolute, or None when
     the base builds no Dockerfile and so has nothing to change.
 
-    A config folder that has bundles gates the steps of its Dockerfile by bundle, so its build is
-    given the bundles of the profile as the build argument `GD_BUNDLES`, which the Dev Containers
-    CLI hands to the image build, and the Dockerfile is checked to gate its steps as it must and to
-    hold one for each bundle that claims a step (`dockerfile_steps`). The arguments the base holds
-    are kept. A folder from before bundles has no gated step, so it is given no argument.
+    A config folder gates the steps of its Dockerfile by bundle, so its build is given the bundles
+    of the profile as the build argument `GD_BUNDLES`, which the Dev Containers CLI hands to the
+    image build, and the Dockerfile is checked to gate its steps as it must and to hold one for
+    each bundle that claims a step (`dockerfile_steps`). The arguments the base holds are kept.
 
     Raises:
         OverrideConfigError: `build` or its `args` is not an object, the Dockerfile cannot be used
@@ -624,25 +541,22 @@ def _build_of(
     """
     build = _object_of(configuration, "build")
     dockerfile = build.get("dockerfile")
-    gated = bundle_files.folder_of(Path(config_dir)) is not None
-    if gated:
-        _require_the_steps(config_dir, dockerfile, bundles)
+    _require_the_steps(config_dir, dockerfile, bundles)
     if not dockerfile:
         return None
-    if gated:
-        build["args"] = {
-            **_object_of(build, "args", "build.args"),
-            dockerfile_steps.BUILD_ARG: ",".join(bundles),
-        }
+    build["args"] = {
+        **_object_of(build, "args", "build.args"),
+        dockerfile_steps.BUILD_ARG: ",".join(bundles),
+    }
     build["dockerfile"] = f"{config_dir}/{dockerfile}"
     build["context"] = f"{config_dir}/{build['context']}" if build.get("context") else config_dir
     return build
 
 
 def _require_the_steps(config_dir: str, dockerfile: object, bundles: Sequence[str]) -> None:
-    """The Dockerfile of a config folder that has bundles gates its steps, and holds one for each
-    bundle of `bundles` that claims a step; a build with no Dockerfile holds none, so it is
-    refused for such a bundle."""
+    """The Dockerfile of a config folder gates its steps, and holds one for each bundle of
+    `bundles` that claims a step; a build with no Dockerfile holds none, so it is refused for such
+    a bundle."""
     try:
         if dockerfile:
             dockerfile_steps.require_steps(Path(config_dir) / str(dockerfile), bundles)

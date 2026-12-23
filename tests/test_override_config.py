@@ -27,11 +27,11 @@ import pytest
 from build_support import (
     CHECKOUT,
     CLAUDE_STATE_DIR,
-    CONFIG_DIR,
     PROJECT,
     REPO_CONFIG_DIR,
     SERVER_VOLUMES,
     WORKSPACES_ROOT,
+    a_checkout_config,
     base_configuration,
     bundle_extensions,
     bundle_features,
@@ -40,7 +40,6 @@ from build_support import (
     core_customizations,
     core_features,
     feature_basename,
-    golden_features,
 )
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile.bundles import (
@@ -48,10 +47,6 @@ from gd_kit.profile.bundles import (
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
     DOCKERFILE_STEPS,
-    LAYOUT_ENV,
-    LEGACY_BUNDLES,
-    LEGACY_FEATURE_IDS,
-    LEGACY_LAYOUT,
     TOOL_REF_ENV,
 )
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
@@ -110,21 +105,10 @@ def settings_for(profile_file: Path, kind: str = "local", **extra: str) -> dict[
         "PROFILE_FILE": str(profile_file),
         "PROFILE_REF": REF,
         "ENGINE_KIND": kind,
-        "CONFIG_DIR": CONFIG_DIR,
+        "CONFIG_DIR": str(REPO_CONFIG_DIR),
         "CONTAINER_WORKSPACES_ROOT": WORKSPACES_ROOT,
         **extra,
     }
-
-
-def default_base(settings: Mapping[str, str]) -> dict[str, object]:
-    """What `read-configuration` prints for the config folder `settings` names.
-
-    A folder with a `bundles` folder holds the core, and one without it is from before bundles and
-    holds every feature of release 1.0.0, which is what such a config is refused without.
-    """
-    if (Path(settings["CONFIG_DIR"]) / "bundles").is_dir():
-        return base_configuration()
-    return before_bundles()
 
 
 def run_override(
@@ -157,7 +141,7 @@ def override_of(
     profile_file = a_profile(tmp_path, profile, bundles=bundles, tool_ref=tool_ref)
     settings = settings_for(profile_file, kind, **(values or {}))
     done = run_override(
-        json.dumps(default_base(settings) if base is None else base),
+        json.dumps(base_configuration() if base is None else base),
         settings,
     )
     assert done.returncode == 0, f"profile-override failed: {done.stderr[-600:]!r}"
@@ -222,7 +206,7 @@ def volume_mounts_of(override: Mapping[str, object]) -> dict[str, str]:
 def test_container_name_is_general_dev_dash_profile(
     tmp_path: Path, base_run_args: list[str]
 ) -> None:
-    override = override_of(tmp_path, base=before_bundles(runArgs=base_run_args))
+    override = override_of(tmp_path, base=base_configuration(runArgs=base_run_args))
 
     words = run_args_of(override)
 
@@ -240,7 +224,7 @@ def test_container_name_is_general_dev_dash_profile(
 def test_labels_carry_project_profile_and_ref(tmp_path: Path) -> None:
     override = override_of(
         tmp_path,
-        base=before_bundles(
+        base=base_configuration(
             runArgs=[
                 "--label",
                 f"devcontainer.project={CHECKOUT}",
@@ -274,8 +258,11 @@ def test_workspace_mount_is_the_profile_volume_at_the_workspaces_root(tmp_path: 
 
 
 def test_workspace_folder_does_not_depend_on_the_mac_folder_name(tmp_path: Path) -> None:
-    override = override_of(tmp_path)
+    config = a_checkout_config(tmp_path)
 
+    override = override_of(tmp_path, values={"CONFIG_DIR": str(config)})
+
+    assert CHECKOUT in str(config), "the checkout of this case is in a folder not called for it"
     assert override["workspaceFolder"] == f"{WORKSPACES_ROOT}/{PROJECT}", (
         "the base resolved it to the checkout's folder, and the override replaces that"
     )
@@ -301,109 +288,6 @@ def test_claude_config_dir_matches_the_claude_volume_mount_target(tmp_path: Path
         "Claude reads its state from where the volume is mounted, so the two are one path"
     )
     assert mounted[claude_volume] == CLAUDE_STATE_DIR
-
-
-# The one rule that survives the removal of the agent the profile used to configure. A config root
-# from before the removal holds the file that configures that agent, and its postCreate refused to
-# provision unless both provider variables were set, so a build of such a root sets both to `0`: a
-# profile no longer says which providers the agent may call, and a root without the file reads
-# neither variable and gets neither. The agent's name is written in two parts, so this file does
-# not name it.
-_AGENT = "open" + "code"
-_LEGACY_FILE = f"{_AGENT}.json"
-_LEGACY_VARIABLES = ("ZAI_ENABLED", "OPENROUTER_ENABLED")
-
-
-def a_config_folder_with_the_legacy_file(tmp_path: Path) -> Path:
-    """A config folder from before bundles, holding the file that configured the removed agent."""
-    config = a_config_folder_before_bundles(tmp_path)
-    (config / _LEGACY_FILE).write_text("{}", encoding="utf-8")
-    return config
-
-
-def test_a_config_root_with_the_legacy_file_gets_both_provider_variables_set_to_zero(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_with_the_legacy_file(tmp_path)
-
-    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
-
-    environment = container_env_of(override)
-    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
-
-
-def test_the_legacy_rule_sets_both_to_zero_whatever_the_base_said_and_keeps_the_rest(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_with_the_legacy_file(tmp_path)
-    both_on = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1", "KEPT": "from the base"}
-
-    override = override_of(
-        tmp_path,
-        base=before_bundles(containerEnv=both_on),
-        values={"CONFIG_DIR": str(config)},
-    )
-
-    environment = container_env_of(override)
-    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
-    assert environment["KEPT"] == "from the base", "the rest of the base's environment is kept"
-
-
-def test_a_config_root_without_the_legacy_file_gets_neither_variable(tmp_path: Path) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
-
-    environment = container_env_of(override)
-    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
-
-
-def test_a_config_root_without_the_legacy_file_carries_the_base_environment_unchanged(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-    from_the_base = {"ZAI_ENABLED": "1", "OPENROUTER_ENABLED": "1"}
-
-    override = override_of(
-        tmp_path,
-        base=before_bundles(containerEnv=from_the_base),
-        values={"CONFIG_DIR": str(config)},
-    )
-
-    environment = container_env_of(override)
-    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["1", "1"], (
-        "the rule sets nothing for a root without the file, so what the base said stands"
-    )
-
-
-def test_a_folder_that_has_the_legacy_file_name_is_not_the_legacy_file(tmp_path: Path) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-    (config / _LEGACY_FILE).mkdir()
-
-    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
-
-    environment = container_env_of(override)
-    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
-
-
-def test_the_config_of_this_repository_gets_neither_variable(tmp_path: Path) -> None:
-    override = override_of(tmp_path, values=REAL_CONFIG)
-
-    environment = container_env_of(override)
-    assert [name for name in _LEGACY_VARIABLES if name in environment] == []
-
-
-def test_the_legacy_rule_does_not_depend_on_the_profile(tmp_path: Path) -> None:
-    config = a_config_folder_with_the_legacy_file(tmp_path)
-    document = changed(fixture_document(), (("claude", "provider"), "anthropic-oauth"))
-    profile_file = write_profile(tmp_path / "other", document, "another")
-    settings = settings_for(profile_file, CONFIG_DIR=str(config))
-
-    done = run_override(json.dumps(before_bundles()), settings)
-
-    assert done.returncode == 0, done.stderr
-    environment = container_env_of(mapping(json.loads(done.stdout)))
-    assert [environment.get(name) for name in _LEGACY_VARIABLES] == ["0", "0"]
 
 
 # ---------------------------------------------------------------------------
@@ -460,9 +344,6 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         "CLAUDE_CONFIG_DIR": CLAUDE_STATE_DIR,
         BUNDLES_ENV: ",".join(DEFAULT_BUNDLES),
         TOOL_REF_ENV: "",
-        # The config folder of these cases has no `bundles` folder, so it is from before bundles
-        # and the build records that layout beside the selection.
-        LAYOUT_ENV: LEGACY_LAYOUT,
         **ENGINE_PATCHES[kind],
     }
     assert added == expected, (
@@ -510,20 +391,26 @@ def test_a_base_configuration_without_configuration_fails(tmp_path: Path, stdin:
 def test_the_dockerfile_and_context_are_made_absolute_and_the_config_path_is_dropped(
     tmp_path: Path,
 ) -> None:
+    config = a_checkout_config(tmp_path)
+    given = {"CONFIG_DIR": str(config)}
     with_context = override_of(
         tmp_path / "with",
-        base=before_bundles(build={"dockerfile": "Dockerfile", "context": ".."}),
+        base=base_configuration(build={"dockerfile": "Dockerfile", "context": ".."}),
+        values=given,
     )
-    without_context = override_of(tmp_path / "without")
+    without_context = override_of(tmp_path / "without", values=given)
+    gated = {"args": {BUILD_ARG: ",".join(DEFAULT_BUNDLES)}}
 
     assert "configFilePath" not in with_context
     assert mapping(with_context["build"]) == {
-        "dockerfile": f"{CONFIG_DIR}/Dockerfile",
-        "context": f"{CONFIG_DIR}/..",
+        "dockerfile": f"{config}/Dockerfile",
+        "context": f"{config}/..",
+        **gated,
     }
     assert mapping(without_context["build"]) == {
-        "dockerfile": f"{CONFIG_DIR}/Dockerfile",
-        "context": CONFIG_DIR,
+        "dockerfile": f"{config}/Dockerfile",
+        "context": str(config),
+        **gated,
     }, "a build with no context is built from the folder the config is in"
 
 
@@ -551,7 +438,9 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
     its own script. Whatever the host and whatever the base says, the override says false."""
     said: dict[str, object] = {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
 
-    override = override_of(tmp_path, base=before_bundles(**said), kind=kind, values=ENGINE_VALUES)
+    override = override_of(
+        tmp_path, base=base_configuration(**said), kind=kind, values=ENGINE_VALUES
+    )
 
     assert override["updateRemoteUserUID"] is False, (
         "the host's uid must not matter to a container whose files a named volume holds"
@@ -574,7 +463,7 @@ def test_a_cloud_engine_without_a_value_it_needs_fails_naming_it(
     values = {key: value for key, value in ENGINE_VALUES.items() if key != missing}
 
     done = run_override(
-        json.dumps(before_bundles()), settings_for(a_profile(tmp_path), kind, **values)
+        json.dumps(base_configuration()), settings_for(a_profile(tmp_path), kind, **values)
     )
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
@@ -597,7 +486,7 @@ def test_a_setting_that_cannot_be_used_fails_naming_it(
 ) -> None:
     settings = {**settings_for(a_profile(tmp_path)), **change}
 
-    done = run_override(json.dumps(before_bundles()), settings)
+    done = run_override(json.dumps(base_configuration()), settings)
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
@@ -622,7 +511,7 @@ def test_the_arguments_are_checked_before_anything_is_read(
         key: value for key, value in settings_for(a_profile(tmp_path)).items() if key != drop
     }
 
-    done = run_override(json.dumps(before_bundles()), settings, *words)
+    done = run_override(json.dumps(base_configuration()), settings, *words)
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == ""
@@ -666,7 +555,7 @@ def test_a_workspaces_root_that_is_not_one_absolute_path_is_refused(
     quote. Refusing it where it is read keeps a value from adding an option the build never set."""
     settings = {**settings_for(a_profile(tmp_path)), _ROOT_VARIABLE: root}
 
-    done = run_override(json.dumps(before_bundles()), settings)
+    done = run_override(json.dumps(base_configuration()), settings)
 
     assert done.returncode == 1, (done.returncode, done.stdout[:300])
     assert done.stdout == "", "no override is printed for a root that cannot be used"
@@ -766,9 +655,9 @@ def a_config_folder(
     return config
 
 
-def a_config_folder_before_bundles(tmp_path: Path) -> Path:
-    """A config folder with no `bundles` folder, which is what release 1.0.0 had."""
-    config = tmp_path / "config-before-bundles"
+def a_config_folder_without_bundles(tmp_path: Path) -> Path:
+    """A config folder with no `bundles` folder, which no build can read its bundles from."""
+    config = tmp_path / "config-without-bundles"
     config.mkdir()
     return config
 
@@ -825,15 +714,14 @@ def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path
 def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_default_bundles(
     tmp_path: Path,
 ) -> None:
-    """The default is the four bundles of release 1.0.0, so its features are the ones in their
-    files, with the tools of the `aws` bundle installed by the Python feature of the core. The
-    ids and the options of those four files are release 1.0.0's, which `tests/test_bundles.py`
-    pins against the golden, so this is the image the profile always had."""
+    """The default is the four bundles `aws`, `azure`, `k8s` and `terraform`, so its features are
+    the ones in their files, with the tools of the `aws` bundle installed by the Python feature of
+    the core."""
     override = override_of(tmp_path, values=REAL_CONFIG)
 
     features = features_of(override)
 
-    assert set(DEFAULT_BUNDLES) == set(LEGACY_BUNDLES)
+    assert DEFAULT_BUNDLES == ("aws", "azure", "k8s", "terraform")
     assert features == expected_features(*DEFAULT_BUNDLES)
     for later in sorted(set(BUNDLES) - set(DEFAULT_BUNDLES)):
         assert not set(features) & set(bundle_features(later)), (
@@ -844,9 +732,9 @@ def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_de
 def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_canonical_order(
     tmp_path: Path,
 ) -> None:
-    """The order of the keys is not release 1.0.0's, and nothing reads it, so it is pinned here as
-    what it is: the core in the file's order and then the features of each default bundle, in the
-    order of `BUNDLES`, each bundle's own in the order of its file."""
+    """Nothing reads the order of the keys, so it is pinned here as what it is: the core in the
+    file's order and then the features of each default bundle, in the order of `BUNDLES`, each
+    bundle's own in the order of its file."""
     override = override_of(tmp_path, values=REAL_CONFIG)
 
     expected = [
@@ -999,135 +887,19 @@ def test_a_bundle_that_repeats_a_feature_of_another_bundle_is_refused_naming_bot
     assert repeated in stderr
 
 
-# What a config folder from before bundles holds: every feature in its `devcontainer.json`, which
-# `read-configuration` prints under `configuration`, and no `bundles` folder.
-def before_bundles(**extra: object) -> dict[str, object]:
-    return base_configuration(features=golden_features(), **extra)
-
-
-@pytest.mark.parametrize(
-    "listed",
-    [None, list(LEGACY_BUNDLES), list(reversed(LEGACY_BUNDLES))],
-    ids=["no bundles key", "the four", "the four, in another order"],
-)
-def test_a_config_folder_before_bundles_carries_its_features_unchanged_for_the_four(
-    tmp_path: Path, listed: list[str] | None
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    override = override_of(
-        tmp_path, base=before_bundles(), bundles=listed, values={"CONFIG_DIR": str(config)}
-    )
-
-    assert list(features_of(override)) == list(golden_features()), (
-        "the features are the file's own, in the file's own order, and are not rebuilt"
-    )
-    assert features_of(override) == golden_features()
-    assert container_env_of(override).get(BUNDLES_ENV) == ",".join(LEGACY_BUNDLES)
-
-
-@pytest.mark.parametrize(
-    "listed",
-    [
-        ["aws", "terraform"],
-        [],
-        ["node"],
-        [*LEGACY_BUNDLES, "node"],
-    ],
-    ids=["two of the four", "none", "only node", "the four and node"],
-)
-def test_a_config_folder_before_bundles_refuses_any_other_selection_naming_the_four(
-    tmp_path: Path, listed: list[str]
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    stderr = refused(tmp_path, base=before_bundles(), bundles=listed, CONFIG_DIR=str(config))
-
-    assert ", ".join(LEGACY_BUNDLES) in stderr, f"the message names the four: {stderr!r}"
-    assert '"bundles"' in stderr, f"and the key to change: {stderr!r}"
-
-
-def test_a_pinned_tool_ref_is_named_when_its_config_folder_is_before_bundles(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    stderr = refused(
-        tmp_path,
-        base=before_bundles(),
-        bundles=["aws"],
-        tool_ref="devcontainer--v1.0.0",
-        CONFIG_DIR=str(config),
-    )
-
-    assert "devcontainer--v1.0.0" in stderr, stderr
-    assert ", ".join(LEGACY_BUNDLES) in stderr, stderr
-
-
-def test_a_config_folder_with_no_bundles_folder_and_only_the_core_is_refused_naming_the_four(
-    tmp_path: Path,
-) -> None:
-    """The layout from before bundles is told by the absent folder alone, so a folder that lost
-    its `bundles` and holds the core is not one: building it would install none of the four. The
-    features it must hold are `LEGACY_FEATURE_IDS`, without their tags."""
-    config = a_config_folder_before_bundles(tmp_path)
-
-    stderr = refused(tmp_path, base=base_configuration(), CONFIG_DIR=str(config))
-
-    assert f"the container definition in {config} has no bundles folder" in stderr, stderr
-    for feature_id in LEGACY_FEATURE_IDS:
-        assert feature_id in stderr, f"the message does not name {feature_id}"
-    assert "Restore the bundles folder" in stderr, f"and what to do: {stderr!r}"
-
-
-def test_a_config_folder_before_bundles_that_lacks_one_bundles_features_names_only_those(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-    (missing,) = [
-        feature_id for feature_id in LEGACY_FEATURE_IDS if feature_id.endswith("terraform")
-    ]
-    features = {
-        key: value for key, value in golden_features().items() if not key.startswith(f"{missing}:")
-    }
-
-    stderr = refused(tmp_path, base=base_configuration(features=features), CONFIG_DIR=str(config))
-
-    assert f"lacks: {missing}\n" in stderr, stderr
-    for feature_id in set(LEGACY_FEATURE_IDS) - {missing}:
-        assert feature_id not in stderr, f"{feature_id} is there and is named as missing"
-
-
-def test_a_pinned_tool_ref_with_no_bundles_folder_and_only_the_core_is_refused_naming_it(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    stderr = refused(
-        tmp_path,
-        base=base_configuration(),
-        tool_ref="devcontainer--v1.0.0",
-        CONFIG_DIR=str(config),
-    )
-
-    assert "tool_ref 'devcontainer--v1.0.0' has no bundles folder" in stderr, stderr
-
-
 @pytest.mark.parametrize(
     "listed",
     [None, [], ["aws"], list(DEFAULT_BUNDLES)],
     ids=["no bundles key", "the core only", "one bundle", "the default four"],
 )
-@pytest.mark.parametrize("held", ["the core", "every feature"])
 def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and_the_floor(
-    tmp_path: Path, listed: list[str] | None, held: str
+    tmp_path: Path, listed: list[str] | None
 ) -> None:
     """Every build reads the bundle files of its config, so a folder without them is refused
-    whatever the profile selects and whatever its `devcontainer.json` holds."""
-    config = a_config_folder_before_bundles(tmp_path)
-    base = base_configuration() if held == "the core" else before_bundles()
+    whatever the profile selects."""
+    config = a_config_folder_without_bundles(tmp_path)
 
-    stderr = refused(tmp_path, base=base, bundles=listed, CONFIG_DIR=str(config))
+    stderr = refused(tmp_path, bundles=listed, CONFIG_DIR=str(config))
 
     assert f"the config folder {config} has no bundles folder" in stderr, stderr
     assert f"a tool_ref must be {TOOL_REF_FLOOR[SCHEMA_VERSION]} or later" in stderr, stderr
@@ -1136,14 +908,9 @@ def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and
 def test_the_tool_ref_of_the_profile_is_named_when_its_config_folder_has_no_bundles_folder(
     tmp_path: Path,
 ) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
+    config = a_config_folder_without_bundles(tmp_path)
 
-    stderr = refused(
-        tmp_path,
-        base=before_bundles(),
-        tool_ref="devcontainer--v1.0.1",
-        CONFIG_DIR=str(config),
-    )
+    stderr = refused(tmp_path, tool_ref="devcontainer--v1.0.1", CONFIG_DIR=str(config))
 
     assert "this profile's tool_ref is 'devcontainer--v1.0.1'" in stderr, stderr
 
@@ -1464,21 +1231,6 @@ def test_pipx_tools_with_no_python_feature_in_the_core_are_refused_naming_the_fe
     assert "python" in stderr and "ruff" in stderr, stderr
 
 
-def test_a_config_folder_before_bundles_carries_its_features_and_customizations_unchanged(
-    tmp_path: Path,
-) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-    customizations = {"vscode": {"extensions": ["old.one"], "settings": {"old.key": True}}}
-    base = before_bundles(customizations=customizations)
-
-    override = override_of(tmp_path, base=base, values={"CONFIG_DIR": str(config)})
-
-    assert override["customizations"] == customizations
-    assert python_options_of(override) == python_options_of({"features": golden_features()}), (
-        "release 1.0.0 lists its own tools, and the override does not install any for it"
-    )
-
-
 # ---------------------------------------------------------------------------
 # 13: the build argument that gates the steps of the Dockerfile
 # ---------------------------------------------------------------------------
@@ -1552,16 +1304,6 @@ def test_a_base_whose_build_arguments_are_not_an_object_is_refused_at_the_field(
     )
 
     assert "`build.args`" in stderr, stderr
-
-
-def test_a_config_folder_before_bundles_gets_no_build_argument(tmp_path: Path) -> None:
-    config = a_config_folder_before_bundles(tmp_path)
-
-    override = override_of(tmp_path, base=before_bundles(), values={"CONFIG_DIR": str(config)})
-
-    assert "args" not in mapping(override["build"]), (
-        "release 1.0.0 has no gated step, so it is given nothing to gate"
-    )
 
 
 def test_a_bundle_that_claims_a_step_the_dockerfile_lacks_is_refused_naming_the_file_and_it(

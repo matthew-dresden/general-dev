@@ -110,15 +110,6 @@ def test_the_profile_reference_says_the_section_was_removed_and_links_the_record
     assert f"delete the `{_AGENT}` section" in block
 
 
-def test_the_profile_reference_states_the_one_rule_once() -> None:
-    (block,) = _blocks_naming(_PROFILES, f"`{_LEGACY_FILE}`")
-
-    for variable in _LEGACY_VARIABLES:
-        assert variable in block
-    assert "only when" in block
-    assert f"({_ADR_LINK_FROM_DOCS})" in block
-
-
 def test_the_profile_reference_has_no_heading_and_no_list_item_for_the_section() -> None:
     text = _text(_PROFILES)
 

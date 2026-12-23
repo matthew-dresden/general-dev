@@ -27,10 +27,9 @@
 #       each, so it is split the same way. tests/test_superseded_references.py fails on
 #       an entry that breaks this.
 #
-# A word that is also in use by what stayed has no entry of its own. ZAI_ENABLED and
-# OPENROUTER_ENABLED are the provider toggles of a profile, aws_profiles is the schema
-# of a profile, and git_user is a local variable of the clone credential, so each has a
-# pattern tied to the one superseded form of it.
+# A word that is also in use by what stayed has no entry of its own. aws_profiles is the
+# schema of a profile, and git_user is a local variable of the clone credential, so each
+# has a pattern tied to the one superseded form of it.
 
 # The selectors and names a container was addressed by before a profile named it.
 pattern	container-selector	(?<![A-Za-z0-9_])CONTAINER=	make clean CONTAINER=<name>	CONTAINER_SHELL=/bin/bash make exec PROFILE=<name>
@@ -128,12 +127,6 @@ identifier	WHEN_AWS
 identifier	configure_aws_profiles
 pattern	aws-profiles-answer-double	"aws_profiles"	"aws_profiles"	the aws.profiles of the profile
 pattern	aws-profiles-answer-single	'aws_profiles'	'aws_profiles'	the aws.profiles of the profile
-
-# ZAI_ENABLED and OPENROUTER_ENABLED came from the environment before a profile set them.
-pattern	zai-toggle-default-from-the-host	\$\{localEnv:ZAI_ENABLED	"ZAI_ENABLED": "${localEnv:ZAI_ENABLED:1}",	"ZAI_ENABLED": "1"
-pattern	openrouter-toggle-default-from-the-host	\$\{localEnv:OPENROUTER_ENABLED	"OPENROUTER_ENABLED": "${localEnv:OPENROUTER_ENABLED:1}",	"OPENROUTER_ENABLED": "1"
-pattern	zai-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?ZAI_ENABLED=	export ZAI_ENABLED=1	the profile sets ZAI_ENABLED=1 in the container
-pattern	openrouter-toggle-in-shell-env	(?m)^[ \t]*(?:export[ \t]+)?OPENROUTER_ENABLED=	OPENROUTER_ENABLED=0	the profile sets OPENROUTER_ENABLED=0 in the container
 
 # Counts that were true before a profile held the identity and the AWS profiles.
 pattern	six-secrets	(?i)\bsix secrets	the six secrets of a gcp instance	the five secrets of a gcp instance

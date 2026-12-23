@@ -162,7 +162,8 @@ def _settings_section() -> str:
 
 def _required_contexts() -> list[str]:
     declared = json.loads(_text(Path("config") / "github-settings.json"))
-    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
+    (branch,) = [r for r in declared["rulesets"] if r["target"] == "branch"]
+    (rule,) = [r for r in branch["rules"] if r["type"] == "required_status_checks"]
     return [check["context"] for check in rule["parameters"]["required_status_checks"]]
 
 
@@ -181,7 +182,9 @@ def test_the_page_lists_every_merge_setting_and_every_required_check_once() -> N
         assert f"`{context}`" in section, f"the settings section does not list the check {context}"
     for fact in ("squash", "auto-merge", "pull request title", "blank", "deleted"):
         assert fact in section, f"the settings section does not state: {fact}"
-    assert declared["ruleset"]["name"] in section
+    for ruleset in declared["rulesets"]:
+        name = ruleset["name"]
+        assert f"`{name}`" in section, f"the settings section does not list the ruleset {name}"
 
 
 def test_no_other_document_lists_the_required_checks() -> None:
@@ -203,6 +206,69 @@ def test_a_document_that_names_the_settings_file_links_the_one_list(relative: Pa
     assert named, f"{relative} no longer names config/github-settings.json"
     for block in named:
         assert "gd-kit.md#github-settings" in block, f"{relative}: {block[:100]}"
+
+
+def test_the_page_says_what_a_ruleset_target_is_and_lists_each_tag_ruleset_with_its_tags() -> None:
+    section = collapse(_settings_section())
+    declared = json.loads(_text(Path("config") / "github-settings.json"))
+    tags = [r for r in declared.get("rulesets", []) if r["target"] == "tag"]
+
+    assert tags, "config/github-settings.json declares no tag ruleset"
+    assert "Exactly one ruleset targets a branch" in section
+    assert "any number may target tags" in section
+    for ruleset in tags:
+        assert f"`{ruleset['name']}`" in section
+        for pattern in ruleset["conditions"]["ref_name"]["include"]:
+            assert f"`{pattern}`" in section
+
+
+def test_the_release_tags_bullet_says_how_a_tag_pushed_in_error_is_moved_or_deleted() -> None:
+    (bullet,) = [
+        block
+        for block in blocks(_settings_section())
+        if block.startswith("- The `release-tags` ruleset")
+    ]
+    text = collapse(bullet)
+
+    assert (
+        "It has no bypass actor, so a release tag pushed in error can be moved or deleted only "
+        "after the declaration sets this ruleset's enforcement to `disabled` and "
+        "`make github-apply` is run, and the ruleset is set back to `active` and applied again "
+        "afterwards."
+    ) in text
+    assert text.count("bypass actor") == 1
+
+
+def test_the_page_says_what_every_ruleset_declares_and_that_a_file_without_it_is_refused() -> None:
+    section = collapse(_settings_section())
+
+    assert (
+        "Every ruleset also declares its `enforcement` (`active`, `evaluate` or `disabled`), "
+        "`conditions.ref_name.include` as a non-empty list of refs, "
+        "`conditions.ref_name.exclude` as a list of refs and `bypass_actors` as a list, and its "
+        "name has no leading or trailing white space; a file that does not is refused before "
+        "anything is read or written."
+    ) in section
+
+
+def test_the_skills_page_names_the_branch_ruleset_by_the_name_the_file_gives_it() -> None:
+    declared = json.loads(_text(Path("config") / "github-settings.json"))
+    (branch,) = [r for r in declared["rulesets"] if r["target"] == "branch"]
+    skills = collapse(_text(Path("docs") / "skills.md"))
+
+    assert f"the `{branch['name']}` ruleset requires that check to pass before a merge" in skills
+    assert "the `main` ruleset" not in skills
+
+
+def test_the_verify_bullet_says_each_difference_names_its_ruleset_and_what_is_not_one() -> None:
+    (bullet,) = [
+        block for block in blocks(_settings_section()) if block.startswith("- `make github-verify`")
+    ]
+    text = collapse(bullet)
+
+    assert "each naming its ruleset" in text
+    assert "A declared ruleset that does not exist live is one difference" in text
+    assert "A live ruleset the file does not declare is not one" in text
 
 
 def test_the_page_does_not_say_the_make_target_exits_one() -> None:
@@ -256,10 +322,11 @@ def test_the_package_docstring_lists_every_module_group_including_the_profile_pa
     assert "- `nesting`:" in gd_kit.__doc__
 
 
-def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_ruleset() -> None:
+def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_rulesets() -> None:
     text = collapse(_text(_ADR_MERGE))
 
-    assert "the backup of the live repository settings and ruleset" in text
+    assert "the backup of the live repository settings and rulesets" in text
+    assert "the backup of the live repository settings and ruleset " not in text
     assert "the backup of the live ruleset" not in text
 
 
@@ -354,9 +421,19 @@ def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> No
     bullet = _github_apply_bullet()
 
     assert (
-        "refuses to turn auto-merge on unless the declared ruleset is active, targets branches, "
+        "refuses to turn auto-merge on unless the declared branch ruleset is active, "
         "includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check"
     ) in bullet
+
+
+def test_the_apply_bullet_says_what_the_backup_holds_and_the_order_of_the_writes() -> None:
+    bullet = collapse(_github_apply_bullet())
+
+    assert "the live state of every declared ruleset" in bullet
+    assert "a ruleset that does not exist yet is saved as `null`" in bullet
+    assert "writes the rulesets in the order the file lists them" in bullet
+    assert "the repository settings after them when auto-merge is on" in bullet
+    assert "says so when nothing differs" in bullet
 
 
 def test_the_apply_bullet_says_what_a_failed_write_reports_and_what_to_run() -> None:
@@ -370,10 +447,11 @@ def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> Non
     makefile = _makefile_text()
 
     assert (
-        "The live repository settings and ruleset are saved there before anything is written."
+        "The live repository settings and rulesets are saved there before anything is written."
         in makefile
     )
     assert "The live ruleset is saved there" not in makefile
+    assert "The live repository settings and ruleset are saved there" not in makefile
 
 
 # ---------------------------------------------------------------------------

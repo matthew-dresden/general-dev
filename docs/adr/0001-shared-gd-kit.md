@@ -38,7 +38,9 @@ what it knows to the kit.
   `devcontainer--v<semver>`. The kit has no tag of its own, so its version is
   the tag of the commit that holds it. The `version` in its `pyproject.toml` is
   a placeholder for the same reason the plugin manifest carries none: a second
-  number goes stale.
+  number goes stale. A ruleset forbids updating or deleting a tag of that class,
+  so a release tag cannot be moved; [GitHub settings](../gd-kit.md#github-settings)
+  lists it.
 - A release is parameterized by a tag prefix and a release name, and narrowed by
   an optional path filter, so one repository can release several series. The
   plugin-specific part stays here: the prefix is `<name>--v` with the name read

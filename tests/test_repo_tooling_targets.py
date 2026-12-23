@@ -6,7 +6,7 @@ runner; `make github-verify` and `make github-apply` compare and write the decla
 Each recipe only names a Python module: the decisions live in `devcontainer_config` and `gd_kit`,
 which their own suites test. What these cases pin is the wiring: the recipes put both source trees
 on `PYTHONPATH` through one variable, the title is read from the environment and never from the
-command line, `github-apply` refuses to run without a place to back the ruleset up, and the four
+command line, `github-apply` refuses to run without a place to back the rulesets up, and the four
 targets are advertised in `make help` as host targets.
 
 The behavior cases run the real recipes. `make pr-title` is hermetic, so it runs for real; the

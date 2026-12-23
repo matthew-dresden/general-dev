@@ -7,9 +7,14 @@ configuration, and configuration nobody wrote down drifts. A JSON file, such as
 - `repository`: the merge methods, the squash commit title and message, auto-merge, and deletion of
   the branch after a merge, each a key of the `PATCH repos/{owner}/{repo}` call;
 - `rulesets`: a list of rulesets, each in the shape of the rulesets API, with its rules. Each has a
-  `name`, unique in the list, and a `target`, `branch` or `tag`. Exactly one targets `branch`: it
-  protects the default branch and requires the status checks, and it is the one the auto-merge gate
-  reads. Any number target `tag`, such as one that stops a release tag from being moved or deleted.
+  `name`, unique in the list and with no white space at either end, and a `target`, `branch` or
+  `tag`. Exactly one targets `branch`: it protects the default branch and requires the status
+  checks, and it is the one the auto-merge gate reads. Any number target `tag`, such as one that
+  stops a release tag from being moved or deleted. Each also declares its `enforcement`,
+  `conditions.ref_name.include` as a non-empty list of strings, `conditions.ref_name.exclude` as a
+  list of strings and `bypass_actors` as a list. Nothing left out is read as a default, because
+  `verify` compares only what is declared, so an entry that left one out would agree with whatever
+  GitHub holds, and `apply` would send a body GitHub may refuse after earlier writes were made.
 
 `verify` reads the live settings through `gh api` and reports every difference of the repository and
 of every declared ruleset, each line naming its ruleset, so one run shows all the drift and not only
@@ -98,9 +103,13 @@ _BRANCH_TARGET = "branch"
 _TAG_TARGET = "tag"
 _TARGETS = (_BRANCH_TARGET, _TAG_TARGET)
 
+# What a ruleset may be enforced as: `active` holds back what it forbids, `evaluate` only records
+# it, and `disabled` does nothing. Every ruleset declares one of them.
+_ENFORCEMENT_ACTIVE = "active"
+_ENFORCEMENTS = (_ENFORCEMENT_ACTIVE, "evaluate", "disabled")
+
 # What the branch ruleset must say for auto-merge to be safe behind it: it is enforced, and it
 # covers the default branch of the repository, whatever that branch is called.
-_ENFORCEMENT_ACTIVE = "active"
 _DEFAULT_BRANCH_REF = "~DEFAULT_BRANCH"
 
 # The page size asked of the rulesets listing. The listing is not paged through: a full page is
@@ -220,24 +229,42 @@ def _label(index: int, ruleset: Any) -> str:
     return f"rulesets[{index}]{named}"
 
 
-def _validate_ruleset(path: Path, index: int, ruleset: Any) -> None:
-    where = _label(index, ruleset)
-    if not isinstance(ruleset, dict):
-        raise GitHubSettingsError(f"ERROR: {path} {where} must be an object")
-    name = ruleset.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise GitHubSettingsError(f"ERROR: {path} {where} must have a non-blank 'name'")
-    targets = ", ".join(_TARGETS)
-    if "target" not in ruleset:
+def _is_list_of_strings(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _validate_enforcement(path: Path, where: str, ruleset: Mapping[str, Any]) -> None:
+    choices = ", ".join(_ENFORCEMENTS)
+    if "enforcement" not in ruleset:
         raise GitHubSettingsError(
-            f"ERROR: {path} {where} has no 'target'; it must be one of {targets}"
+            f"ERROR: {path} {where} has no 'enforcement'; it must be one of {choices}"
         )
-    if ruleset["target"] not in _TARGETS:
+    if ruleset["enforcement"] not in _ENFORCEMENTS:
         raise GitHubSettingsError(
-            f"ERROR: {path} {where} has the target {ruleset['target']!r}; "
-            f"it must be one of {targets}"
+            f"ERROR: {path} {where} has the enforcement {ruleset['enforcement']!r}; "
+            f"it must be one of {choices}"
         )
-    rules = ruleset.get("rules")
+
+
+def _validate_conditions(path: Path, where: str, ruleset: Mapping[str, Any]) -> None:
+    """Refuse a ruleset that does not say which refs it covers, and which it leaves out."""
+    conditions = ruleset.get("conditions")
+    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
+    if not isinstance(ref_name, dict):
+        raise GitHubSettingsError(f"ERROR: {path} {where} 'conditions.ref_name' must be an object")
+    include = ref_name.get("include")
+    if not _is_list_of_strings(include) or not include:
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} 'conditions.ref_name.include' must be a non-empty list of "
+            "strings"
+        )
+    if not _is_list_of_strings(ref_name.get("exclude")):
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} 'conditions.ref_name.exclude' must be a list of strings"
+        )
+
+
+def _validate_rules(path: Path, where: str, rules: Any) -> None:
     if not isinstance(rules, list):
         raise GitHubSettingsError(f"ERROR: {path} {where} 'rules' must be a list of rules")
     seen: set[str] = set()
@@ -257,6 +284,41 @@ def _validate_ruleset(path: Path, index: int, ruleset: Any) -> None:
         parameters = rule.get("parameters")
         if rule_type == _STATUS_CHECKS_RULE and isinstance(parameters, dict):
             _validate_required_checks(path, where, parameters.get("required_status_checks", []))
+
+
+def _validate_ruleset(path: Path, index: int, ruleset: Any) -> None:
+    """Refuse an entry that does not declare everything `apply` would send, and `verify` compare.
+
+    A key left out is not read as a default: `verify` compares what is declared and so would agree
+    with whatever GitHub holds, and `apply` would send a body GitHub may refuse after earlier
+    writes were made.
+    """
+    where = _label(index, ruleset)
+    if not isinstance(ruleset, dict):
+        raise GitHubSettingsError(f"ERROR: {path} {where} must be an object")
+    name = ruleset.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise GitHubSettingsError(f"ERROR: {path} {where} must have a non-blank 'name'")
+    if name != name.strip():
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} has a 'name' with leading or trailing white space; "
+            "the name is how the live ruleset is found, so remove the white space"
+        )
+    targets = ", ".join(_TARGETS)
+    if "target" not in ruleset:
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} has no 'target'; it must be one of {targets}"
+        )
+    if ruleset["target"] not in _TARGETS:
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} has the target {ruleset['target']!r}; "
+            f"it must be one of {targets}"
+        )
+    _validate_enforcement(path, where, ruleset)
+    _validate_conditions(path, where, ruleset)
+    if not isinstance(ruleset.get("bypass_actors"), list):
+        raise GitHubSettingsError(f"ERROR: {path} {where} 'bypass_actors' must be a list")
+    _validate_rules(path, where, ruleset.get("rules"))
 
 
 def _validate_rulesets(path: Path, rulesets: Any) -> None:
@@ -293,25 +355,27 @@ def _validate_rulesets(path: Path, rulesets: Any) -> None:
 
 
 def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
-    """Refuse a branch ruleset that would not hold back a pull request until its checks pass."""
+    """Refuse a branch ruleset that would not hold back a pull request until its checks pass.
+
+    `ruleset` has already been through `_validate_ruleset`, so it declares its enforcement and the
+    `include` and `exclude` of its refs; a key left out was refused there, and is not read here as
+    an empty list.
+    """
     prefix = (
         f"ERROR: {path} turns repository.allow_auto_merge on, but the ruleset {ruleset['name']!r}"
     )
-    if ruleset.get("enforcement") != _ENFORCEMENT_ACTIVE:
+    if ruleset["enforcement"] != _ENFORCEMENT_ACTIVE:
         raise GitHubSettingsError(
-            f"{prefix} has enforcement {ruleset.get('enforcement')!r}, not "
+            f"{prefix} has enforcement {ruleset['enforcement']!r}, not "
             f"{_ENFORCEMENT_ACTIVE!r}, so it would not stop a pull request from merging"
         )
-    conditions = ruleset.get("conditions")
-    ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
-    included = ref_name.get("include") if isinstance(ref_name, dict) else None
-    if not isinstance(included, list) or _DEFAULT_BRANCH_REF not in included:
+    ref_name = ruleset["conditions"]["ref_name"]
+    if _DEFAULT_BRANCH_REF not in ref_name["include"]:
         raise GitHubSettingsError(
             f"{prefix} does not include {_DEFAULT_BRANCH_REF} in "
             "conditions.ref_name.include, so it would not gate merges into the default branch"
         )
-    excluded = ref_name.get("exclude", []) if isinstance(ref_name, dict) else []
-    if not isinstance(excluded, list) or excluded:
+    if ref_name["exclude"]:
         raise GitHubSettingsError(
             f"{prefix} has a conditions.ref_name.exclude that is not an empty list, and GitHub "
             "applies an exclude over an include, so the ruleset could leave the default branch "

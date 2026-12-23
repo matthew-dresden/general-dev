@@ -223,10 +223,10 @@ version. Nothing is run by hand.
   `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`,
   `style` or `revert`. The scope and the `!` are optional.
   `.github/workflows/pr-title.yml` runs `make pr-title` as the `pr-title` check
-  on every pull request, again whenever its title is edited, and the `main`
-  ruleset requires that check to pass before a merge. `make pr-title` reads the
-  title from the environment variable `PR_TITLE`, so the same command checks a
-  title on a developer's machine.
+  on every pull request, again whenever its title is edited, and the
+  `main-protection` ruleset requires that check to pass before a merge.
+  `make pr-title` reads the title from the environment variable `PR_TITLE`, so
+  the same command checks a title on a developer's machine.
 - On every push to `main`, `.github/workflows/release.yml` runs `make release`,
   which runs `devcontainer_config.plugin_release`. It reads the subjects merged
   since the newest release tag and releases at the highest level among them: `!`

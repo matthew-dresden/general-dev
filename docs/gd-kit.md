@@ -208,7 +208,11 @@ instead of listing them again.
 The file holds the repository settings and a list of rulesets. A ruleset has a
 name, unique in the list, and a target that is `branch` or `tag`. Exactly one
 ruleset targets a branch, and it is the only one auto-merge reads; any number
-may target tags.
+may target tags. Every ruleset also declares its `enforcement` (`active`,
+`evaluate` or `disabled`), `conditions.ref_name.include` as a non-empty list of
+refs, `conditions.ref_name.exclude` as a list of refs and `bypass_actors` as a
+list, and its name has no leading or trailing white space; a file that does not
+is refused before anything is read or written.
 
 - Merging: squash is the only merge method, the squash commit subject is the
   pull request title with a blank body, auto-merge is on, and a merged branch is
@@ -220,9 +224,12 @@ may target tags.
   `profile-build` and `pr-title`, each bound to the GitHub Actions app, without
   requiring the branch to be up to date.
 - The `release-tags` ruleset covers the tags `refs/tags/devcontainer--v*`, the
-  release tags of the plugin, and has no bypass actor. It forbids updating and
-  deleting a tag, so a release tag cannot be moved, and leaves creating one
-  allowed, because the release workflow creates each tag.
+  release tags of the plugin. It forbids updating and deleting a tag, so a
+  release tag cannot be moved, and leaves creating one allowed, because the
+  release workflow creates each tag. It has no bypass actor, so a release tag
+  pushed in error can be moved or deleted only after the declaration sets this
+  ruleset's enforcement to `disabled` and `make github-apply` is run, and the
+  ruleset is set back to `active` and applied again afterwards.
 
 The targets that act on the declaration:
 

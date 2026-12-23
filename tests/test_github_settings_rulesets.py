@@ -233,6 +233,61 @@ def test_a_list_of_rulesets_that_breaks_a_rule_is_refused_naming_the_file_and_th
     assert str(path) in str(raised.value)
 
 
+def _leave_out(declaration: dict[str, Any], entry: int, path: tuple[str, ...]) -> None:
+    node = declaration["rulesets"][entry]
+    for step in path[:-1]:
+        node = node[step]
+    del node[path[-1]]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param(("enforcement",), id="enforcement"),
+        pytest.param(("conditions", "ref_name", "include"), id="include"),
+        pytest.param(("conditions", "ref_name", "exclude"), id="exclude"),
+        pytest.param(("bypass_actors",), id="bypass-actors"),
+    ],
+)
+def test_a_tag_entry_that_leaves_a_key_out_is_refused_before_anything_is_read_or_written(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, path: tuple[str, ...]
+) -> None:
+    declaration = declared(tag=True)
+    _leave_out(declaration, 1, path)
+    config, backup = _paths(tmp_path, declaration)
+    live = FakeGitHub(declared(tag=True), absent=[TAG_RULESET], backup=backup)
+
+    result = _apply(capsys, config, backup, live)
+
+    assert result.code == 2
+    assert result.out == []
+    assert str(config) in result.err
+    assert f"rulesets[1] ({TAG_RULESET!r})" in result.err
+    assert ".".join(path) in result.err
+    assert live.calls == []
+    assert not backup.exists()
+
+
+def test_verify_refuses_a_tag_entry_that_declares_nothing_to_compare_and_does_not_agree(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    declaration = declared(tag=True)
+    live = FakeGitHub(declaration)
+    tag = live.live_ruleset(TAG_RULESET)
+    tag["enforcement"] = "disabled"
+    tag["bypass_actors"] = [{"actor_id": 5, "actor_type": "RepositoryRole"}]
+    tag["conditions"]["ref_name"]["include"] = ["refs/tags/nothing"]
+    for path in (("enforcement",), ("conditions",), ("bypass_actors",)):
+        _leave_out(declaration, 1, path)
+
+    result = _verify(capsys, tmp_path, live, declaration)
+
+    assert result.code == 2
+    assert result.out == []
+    assert f"rulesets[1] ({TAG_RULESET!r})" in result.err
+    assert live.calls == []
+
+
 # ---------------------------------------------------------------------------
 # the auto-merge gate reads the branch entry only
 # ---------------------------------------------------------------------------

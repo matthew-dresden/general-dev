@@ -204,6 +204,184 @@ def test_a_declaration_with_a_wrong_shape_is_refused_naming_the_cause(
         load_settings(write_config(generated_root(tmp_path), declaration))
 
 
+# What every ruleset must declare, whatever it targets, and the words the refusal uses when it does
+# not. A key that is left out is as wrong as one that holds the wrong thing: nothing is assumed.
+_ABSENT = object()
+_ENFORCEMENT_CHOICE = "; it must be one of active, evaluate, disabled"
+_WHAT_EVERY_RULESET_DECLARES = [
+    pytest.param(
+        ("enforcement",),
+        _ABSENT,
+        f"has no 'enforcement'{_ENFORCEMENT_CHOICE}",
+        id="no-enforcement",
+    ),
+    pytest.param(
+        ("enforcement",),
+        "paused",
+        f"has the enforcement 'paused'{_ENFORCEMENT_CHOICE}",
+        id="an-enforcement-that-is-not-one-of-the-three",
+    ),
+    pytest.param(
+        ("enforcement",),
+        7,
+        f"has the enforcement 7{_ENFORCEMENT_CHOICE}",
+        id="an-enforcement-that-is-not-text",
+    ),
+    pytest.param(
+        ("conditions",), _ABSENT, "'conditions.ref_name' must be an object", id="no-conditions"
+    ),
+    pytest.param(
+        ("conditions",), [], "'conditions.ref_name' must be an object", id="conditions-a-list"
+    ),
+    pytest.param(
+        ("conditions", "ref_name"),
+        _ABSENT,
+        "'conditions.ref_name' must be an object",
+        id="no-ref-name",
+    ),
+    pytest.param(
+        ("conditions", "ref_name"),
+        [],
+        "'conditions.ref_name' must be an object",
+        id="ref-name-a-list",
+    ),
+    pytest.param(
+        ("conditions", "ref_name"),
+        "main",
+        "'conditions.ref_name' must be an object",
+        id="ref-name-text",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "include"),
+        _ABSENT,
+        "'conditions.ref_name.include' must be a non-empty list of strings",
+        id="no-include",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "include"),
+        [],
+        "'conditions.ref_name.include' must be a non-empty list of strings",
+        id="an-empty-include",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "include"),
+        "~DEFAULT_BRANCH",
+        "'conditions.ref_name.include' must be a non-empty list of strings",
+        id="include-text",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "include"),
+        ["~DEFAULT_BRANCH", 7],
+        "'conditions.ref_name.include' must be a non-empty list of strings",
+        id="include-holding-a-number",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "include"),
+        None,
+        "'conditions.ref_name.include' must be a non-empty list of strings",
+        id="include-null",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "exclude"),
+        _ABSENT,
+        "'conditions.ref_name.exclude' must be a list of strings",
+        id="no-exclude",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "exclude"),
+        "refs/heads/main",
+        "'conditions.ref_name.exclude' must be a list of strings",
+        id="exclude-text",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "exclude"),
+        {"refs/heads/main": True},
+        "'conditions.ref_name.exclude' must be a list of strings",
+        id="exclude-an-object",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "exclude"),
+        None,
+        "'conditions.ref_name.exclude' must be a list of strings",
+        id="exclude-null",
+    ),
+    pytest.param(
+        ("conditions", "ref_name", "exclude"),
+        [7],
+        "'conditions.ref_name.exclude' must be a list of strings",
+        id="exclude-holding-a-number",
+    ),
+    pytest.param(
+        ("bypass_actors",), _ABSENT, "'bypass_actors' must be a list", id="no-bypass-actors"
+    ),
+    pytest.param(
+        ("bypass_actors",), {}, "'bypass_actors' must be a list", id="bypass-actors-an-object"
+    ),
+    pytest.param(
+        ("bypass_actors",), None, "'bypass_actors' must be a list", id="bypass-actors-null"
+    ),
+    pytest.param(
+        ("bypass_actors",), "none", "'bypass_actors' must be a list", id="bypass-actors-text"
+    ),
+]
+
+
+def _in_entry(index: int, path: tuple[str, ...], value: object) -> Callable[[dict[str, Any]], None]:
+    """Leave `path` out of the entry at `index`, or put `value` there."""
+    if value is _ABSENT:
+        return _without(("rulesets", index, *path))
+    return _set(("rulesets", index, *path), value)
+
+
+@pytest.mark.parametrize("auto_merge", [True, False], ids=["auto-merge-on", "auto-merge-off"])
+@pytest.mark.parametrize("index", [0, 1], ids=["branch-entry", "tag-entry"])
+@pytest.mark.parametrize(("path", "value", "fragment"), _WHAT_EVERY_RULESET_DECLARES)
+def test_a_ruleset_that_leaves_out_or_misstates_what_every_ruleset_declares_is_refused(
+    tmp_path: Path,
+    auto_merge: bool,
+    index: int,
+    path: tuple[str, ...],
+    value: object,
+    fragment: str,
+) -> None:
+    declaration = declared(tag=True)
+    declaration["repository"]["allow_auto_merge"] = auto_merge
+    _in_entry(index, path, value)(declaration)
+    name = declaration["rulesets"][index]["name"]
+    config = write_config(generated_root(tmp_path), declaration)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        load_settings(config)
+
+    message = str(exc_info.value)
+    assert str(config) in message
+    assert f"rulesets[{index}] ({name!r}) {fragment}" in message
+
+
+@pytest.mark.parametrize("index", [0, 1], ids=["branch-entry", "tag-entry"])
+@pytest.mark.parametrize(
+    "surround",
+    ["{} ", " {}", "\t{}", "{}\n", "  {}  "],
+    ids=["trailing-space", "leading-space", "leading-tab", "trailing-newline", "both-ends"],
+)
+def test_a_ruleset_name_with_white_space_at_either_end_is_refused_naming_the_entry(
+    tmp_path: Path, index: int, surround: str
+) -> None:
+    declaration = declared(tag=True)
+    padded = surround.format(declaration["rulesets"][index]["name"])
+    declaration["rulesets"][index]["name"] = padded
+    config = write_config(generated_root(tmp_path), declaration)
+
+    with pytest.raises(GitHubSettingsError) as exc_info:
+        load_settings(config)
+
+    message = str(exc_info.value)
+    assert str(config) in message
+    assert (
+        f"rulesets[{index}] ({padded!r}) has a 'name' with leading or trailing white space"
+    ) in message
+
+
 @pytest.mark.parametrize("not_a_list", [{}, "lint", None, 7])
 def test_the_required_checks_of_the_declaration_must_be_a_list(
     tmp_path: Path, not_a_list: object
@@ -1179,23 +1357,9 @@ _UNGATED_RULESETS = [
         _set(("rulesets", 0, "enforcement"), "disabled"), "enforcement.*active", id="disabled"
     ),
     pytest.param(
-        _without(("rulesets", 0, "enforcement")), "enforcement.*active", id="no-enforcement"
-    ),
-    pytest.param(
         _set(("rulesets", 0, "conditions", "ref_name", "include"), ["refs/heads/main"]),
         "~DEFAULT_BRANCH",
         id="a-named-branch-only",
-    ),
-    pytest.param(
-        _set(("rulesets", 0, "conditions", "ref_name", "include"), []),
-        "~DEFAULT_BRANCH",
-        id="no-branch-included",
-    ),
-    pytest.param(_without(("rulesets", 0, "conditions")), "~DEFAULT_BRANCH", id="no-conditions"),
-    pytest.param(
-        _set(("rulesets", 0, "conditions", "ref_name"), []),
-        "~DEFAULT_BRANCH",
-        id="ref-name-a-list",
     ),
     pytest.param(_exclude(["~DEFAULT_BRANCH"]), "exclude", id="default-branch-excluded"),
     pytest.param(
@@ -1208,9 +1372,6 @@ _UNGATED_RULESETS = [
     ),
     pytest.param(_exclude(["refs/heads/*"]), "exclude", id="every-branch-excluded-by-a-glob"),
     pytest.param(_exclude(["refs/heads/scratch"]), "exclude", id="some-other-branch-excluded"),
-    pytest.param(_exclude("refs/heads/main"), "exclude", id="exclude-a-string"),
-    pytest.param(_exclude({"refs/heads/main": True}), "exclude", id="exclude-a-dict"),
-    pytest.param(_exclude(None), "exclude", id="exclude-null"),
     pytest.param(_without_check_rule, "required_status_checks", id="no-check-rule"),
     pytest.param(_empty_checks, "at least one", id="empty-check-list"),
 ]
@@ -1250,15 +1411,6 @@ def test_a_ruleset_that_gates_auto_merge_is_accepted(tmp_path: Path) -> None:
 def test_a_ruleset_with_an_empty_exclude_list_is_accepted(tmp_path: Path) -> None:
     declaration = declared()
     _exclude([])(declaration)
-
-    assert load_settings(write_config(generated_root(tmp_path), declaration)).repository[
-        "allow_auto_merge"
-    ]
-
-
-def test_a_ruleset_that_names_no_exclude_is_accepted(tmp_path: Path) -> None:
-    declaration = declared()
-    _without(("rulesets", 0, "conditions", "ref_name", "exclude"))(declaration)
 
     assert load_settings(write_config(generated_root(tmp_path), declaration)).repository[
         "allow_auto_merge"

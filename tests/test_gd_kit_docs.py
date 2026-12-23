@@ -222,6 +222,44 @@ def test_the_page_says_what_a_ruleset_target_is_and_lists_each_tag_ruleset_with_
             assert f"`{pattern}`" in section
 
 
+def test_the_release_tags_bullet_says_how_a_tag_pushed_in_error_is_moved_or_deleted() -> None:
+    (bullet,) = [
+        block
+        for block in blocks(_settings_section())
+        if block.startswith("- The `release-tags` ruleset")
+    ]
+    text = collapse(bullet)
+
+    assert (
+        "It has no bypass actor, so a release tag pushed in error can be moved or deleted only "
+        "after the declaration sets this ruleset's enforcement to `disabled` and "
+        "`make github-apply` is run, and the ruleset is set back to `active` and applied again "
+        "afterwards."
+    ) in text
+    assert text.count("bypass actor") == 1
+
+
+def test_the_page_says_what_every_ruleset_declares_and_that_a_file_without_it_is_refused() -> None:
+    section = collapse(_settings_section())
+
+    assert (
+        "Every ruleset also declares its `enforcement` (`active`, `evaluate` or `disabled`), "
+        "`conditions.ref_name.include` as a non-empty list of refs, "
+        "`conditions.ref_name.exclude` as a list of refs and `bypass_actors` as a list, and its "
+        "name has no leading or trailing white space; a file that does not is refused before "
+        "anything is read or written."
+    ) in section
+
+
+def test_the_skills_page_names_the_branch_ruleset_by_the_name_the_file_gives_it() -> None:
+    declared = json.loads(_text(Path("config") / "github-settings.json"))
+    (branch,) = [r for r in declared["rulesets"] if r["target"] == "branch"]
+    skills = collapse(_text(Path("docs") / "skills.md"))
+
+    assert f"the `{branch['name']}` ruleset requires that check to pass before a merge" in skills
+    assert "the `main` ruleset" not in skills
+
+
 def test_the_verify_bullet_says_each_difference_names_its_ruleset_and_what_is_not_one() -> None:
     (bullet,) = [
         block for block in blocks(_settings_section()) if block.startswith("- `make github-verify`")

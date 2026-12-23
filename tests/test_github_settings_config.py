@@ -84,6 +84,13 @@ def test_the_ruleset_applies_to_the_default_branch_and_is_enforced() -> None:
     assert ruleset["bypass_actors"] == []
 
 
+def test_the_branch_ruleset_declares_that_it_excludes_no_ref() -> None:
+    ref_name = _settings().branch_ruleset["conditions"]["ref_name"]
+
+    assert "exclude" in ref_name
+    assert ref_name["exclude"] == []
+
+
 def test_the_ruleset_keeps_the_rules_it_already_had() -> None:
     settings = _settings()
 

@@ -657,6 +657,14 @@ def test_the_container_page_says_up_resolves_before_it_starts_a_container_or_pus
     assert "so a refusal leaves both undone" in flat
 
 
+def test_the_container_page_says_a_pinned_build_asks_for_no_lockfile_and_why() -> None:
+    flat = collapse(_section(_CONTAINER_PAGE, "### A pinned `tool_ref`"))
+
+    assert "passes `--no-lockfile` to `devcontainer up`" in flat
+    assert "writes no `devcontainer-lock.json` into the export" in flat
+    assert "refuses an export that holds one as changed" in flat
+
+
 def test_the_container_page_says_how_every_kind_of_ref_is_cloned_and_detached() -> None:
     """How the seed clones a pinned ref is said once, where a pinned build is, and the profile
     reference links it."""

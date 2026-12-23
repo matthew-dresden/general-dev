@@ -211,6 +211,31 @@ def test_a_pinned_build_reads_and_builds_from_the_export_and_not_from_this_check
     assert environment["DEVCONTAINER_TOOL_REF"] == REF
 
 
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_a_pinned_build_asks_devcontainer_up_for_no_lockfile_so_the_export_stays_as_exported(
+    tmp_path: Path, target: str
+) -> None:
+    """The CLI writes `devcontainer-lock.json` beside the configuration it is given. In the folder
+    of the export that is a file the ref does not hold, and the next resolution refuses an export
+    that holds one as changed, so a pinned profile could be built once and never reopened."""
+    build = Build(tmp_path, tool_ref=REF)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert "--no-lockfile" in build.up().argv, build.up().argv
+
+
+@pytest.mark.parametrize("target", ["build", "rebuild"])
+def test_an_unpinned_build_leaves_the_lockfile_to_the_cli(tmp_path: Path, target: str) -> None:
+    build = Build(tmp_path)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-800:]
+    assert "--no-lockfile" not in build.up().argv, "an untracked lock of this checkout is the CLI's"
+
+
 # ---------------------------------------------------------------------------
 # DEV=1 is the only switch that widens the refs
 # ---------------------------------------------------------------------------

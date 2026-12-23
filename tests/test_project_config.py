@@ -39,16 +39,15 @@ from conftest import _makefile_text
 from docker_stub import command_timeout
 from gitfixtures import tracked_files
 from gitignore_check import repo_root
-from test_ci_workflow import _interpreter_selections
+from python_version_support import PYTHON_VERSION_FILE, interpreter_selections, python_version_text
 from test_makefile_contract import _run_make
 from workflow_steps import write_stub
 
 _LOCK_RELATIVE_PATH = "uv.lock"
-_PYTHON_VERSION_RELATIVE_PATH = ".python-version"
 _TIMEOUT_ENV_VAR = "PROJECT_CONFIG_TEST_TIMEOUT_SECONDS"
 
 # The files that declare the development environment, each of which a fresh clone needs.
-_TRACKED_ENVIRONMENT_FILES = (_LOCK_RELATIVE_PATH, _PYTHON_VERSION_RELATIVE_PATH)
+_TRACKED_ENVIRONMENT_FILES = (_LOCK_RELATIVE_PATH, PYTHON_VERSION_FILE)
 
 
 def _load_pyproject() -> dict[str, Any]:
@@ -411,32 +410,25 @@ def _floor_of(requires_python: str) -> tuple[int, int]:
 
 
 def test_python_version_names_one_interpreter_the_project_supports() -> None:
-    path = repo_root() / _PYTHON_VERSION_RELATIVE_PATH
-    assert path.is_file(), (
-        f"{_PYTHON_VERSION_RELATIVE_PATH} is missing: it is the one place that names the "
-        "interpreter the suite runs on, here and in CI"
-    )
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = python_version_text().splitlines()
     assert len(lines) == 1, (
-        f"{_PYTHON_VERSION_RELATIVE_PATH} must hold exactly one version request, "
-        f"it holds {len(lines)} lines"
+        f"{PYTHON_VERSION_FILE} must hold exactly one version request, it holds {len(lines)} lines"
     )
     match = re.fullmatch(r"(\d+)\.(\d+)(?:\.(\d+))?", lines[0].strip())
     assert match is not None, (
-        f"{_PYTHON_VERSION_RELATIVE_PATH} holds {lines[0]!r}, which is not a CPython version "
-        "request such as 3.14"
+        f"{PYTHON_VERSION_FILE} holds {lines[0]!r}, which is not a CPython version request such "
+        "as 3.14"
     )
     requested = (int(match.group(1)), int(match.group(2)))
     floor = _floor_of(_load_pyproject()["project"]["requires-python"])
     assert requested >= floor, (
-        f"{_PYTHON_VERSION_RELATIVE_PATH} requests {requested}, below the {floor} that "
-        "requires-python in pyproject.toml allows"
+        f"{PYTHON_VERSION_FILE} requests {requested}, below the {floor} that requires-python in "
+        "pyproject.toml allows"
     )
 
 
 def test_the_makefile_selects_no_interpreter_of_its_own() -> None:
-    selected = _interpreter_selections(_makefile_text())
+    selected = interpreter_selections(_makefile_text())
     assert selected == [], (
-        f"the Makefile gives uv an interpreter, which overrides {_PYTHON_VERSION_RELATIVE_PATH}: "
-        f"{selected}"
+        f"the Makefile gives uv an interpreter, which overrides {PYTHON_VERSION_FILE}: {selected}"
     )

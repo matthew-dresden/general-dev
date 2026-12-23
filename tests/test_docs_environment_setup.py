@@ -69,6 +69,7 @@ from gd_kit.profile.cli import approval
 from gitignore_check import repo_root
 from markdown_blocks import collapse
 from profile_push_support import profile_of
+from python_version_support import PYTHON_VERSION_FILE, python_version_text
 
 _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
@@ -921,7 +922,6 @@ def test_profile_validate_lines_quoted_in_the_runbook_are_what_it_prints() -> No
 
 
 _PREREQUISITES_SECTION_HEADING = "## Prerequisites"
-_PYTHON_VERSION_RELATIVE_PATH = ".python-version"
 
 
 def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kept() -> None:
@@ -933,9 +933,9 @@ def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kep
     tracked, so the one command a reader needs after editing `pyproject.toml` is `uv lock`.
     """
     section = _section_text_normalized(_PREREQUISITES_SECTION_HEADING)
-    requested = _read_repo_text(_PYTHON_VERSION_RELATIVE_PATH).strip()
+    requested = python_version_text().strip()
     for claim in (
-        f"`{_PYTHON_VERSION_RELATIVE_PATH}`",
+        f"`{PYTHON_VERSION_FILE}`",
         f"`{requested}`",
         "`uv.lock`",
         "`pyproject.toml`",

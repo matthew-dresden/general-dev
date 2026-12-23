@@ -885,7 +885,7 @@ def test_a_bundle_that_repeats_a_feature_of_another_bundle_is_refused_naming_bot
     [None, [], ["aws"], list(DEFAULT_BUNDLES)],
     ids=["no bundles key", "the core only", "one bundle", "the default four"],
 )
-def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and_the_floor(
+def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and_the_checkout(
     tmp_path: Path, listed: list[str] | None
 ) -> None:
     """Every build reads the bundle files of its config, so a folder without them is refused
@@ -895,17 +895,23 @@ def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and
     stderr = refused(tmp_path, bundles=listed, CONFIG_DIR=str(config))
 
     assert f"the config folder {config} has no bundles folder" in stderr, stderr
-    assert f"a tool_ref must be {TOOL_REF_FLOOR[SCHEMA_VERSION]} or later" in stderr, stderr
+    assert "a checkout must hold .devcontainer/bundles" in stderr, stderr
+    assert "tool_ref" not in stderr, "a profile that pins nothing has no tool_ref to name"
 
 
 def test_the_tool_ref_of_the_profile_is_named_when_its_config_folder_has_no_bundles_folder(
     tmp_path: Path,
 ) -> None:
     config = a_config_folder_without_bundles(tmp_path)
+    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
 
     stderr = refused(tmp_path, tool_ref="devcontainer--v1.0.1", CONFIG_DIR=str(config))
 
     assert "this profile's tool_ref is 'devcontainer--v1.0.1'" in stderr, stderr
+    assert f"a tool_ref must be {floor}, a later release, or a branch or commit that contains" in (
+        stderr
+    ), stderr
+    assert "a checkout must hold" not in stderr, "a pinned profile builds from its ref"
 
 
 def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> None:

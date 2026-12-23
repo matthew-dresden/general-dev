@@ -218,16 +218,39 @@ def test_a_profile_that_pins_nothing_records_an_empty_tool_ref_and_not_none() ->
     assert environment[BUNDLES_ENV] == ",".join(DEFAULT_BUNDLES)
 
 
-def test_a_config_folder_with_no_bundles_folder_is_an_override_error_naming_it_and_the_floor(
+def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_the_checkout_it_needs(
     tmp_path: Path,
 ) -> None:
+    """A profile that pins nothing builds from a checkout, so the message asks for one that holds
+    the bundle files and names no `tool_ref`, which the profile does not have."""
+    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
+
+    with pytest.raises(override_config.OverrideConfigError) as raised:
+        override_for(config_dir=str(tmp_path))
+
+    assert str(raised.value) == (
+        f"ERROR: the config folder {tmp_path} has no bundles folder\n"
+        "Every build reads the bundle files of its config, so a config without them cannot be "
+        f"built: a checkout must hold .devcontainer/bundles, which {floor} and later releases do."
+    )
+
+
+def test_a_pinned_config_folder_with_no_bundles_folder_is_refused_naming_the_ref_and_the_floor(
+    tmp_path: Path,
+) -> None:
+    """A profile that pins a `tool_ref` is told which ref it pinned and what a ref must be: the
+    floor, a release after it, or a branch or commit that contains it."""
+    floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
+
     with pytest.raises(override_config.OverrideConfigError) as raised:
         override_for(config_dir=str(tmp_path), tool_ref="devcontainer--v1.0.1")
 
-    message = str(raised.value)
-    assert f"the config folder {tmp_path} has no bundles folder" in message, message
-    assert f"a tool_ref must be {TOOL_REF_FLOOR[SCHEMA_VERSION]} or later" in message, message
-    assert "this profile's tool_ref is 'devcontainer--v1.0.1'" in message, message
+    assert str(raised.value) == (
+        f"ERROR: the config folder {tmp_path} has no bundles folder\n"
+        "Every build reads the bundle files of its config, so a config without them cannot be "
+        "built: this profile's tool_ref is 'devcontainer--v1.0.1', and a tool_ref must be "
+        f"{floor}, a later release, or a branch or commit that contains {floor}."
+    )
 
 
 def test_an_ec2_engine_is_refused_without_the_aws_bundle_and_built_with_it() -> None:

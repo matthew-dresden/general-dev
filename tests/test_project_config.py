@@ -321,12 +321,22 @@ _UV_STUB = 'echo "UV_LOCKED=${UV_LOCKED-unset} $*" >> "$STUB_LOG"'
 
 
 @pytest.mark.parametrize("target", _TARGETS_THAT_RUN_UV)
-def test_every_uv_call_a_recipe_makes_requires_the_lock(tmp_path: Path, target: str) -> None:
+@pytest.mark.parametrize(
+    "callers_lock",
+    [pytest.param(None, id="caller-sets-nothing"), pytest.param("0", id="caller-loosens-it")],
+)
+def test_every_uv_call_a_recipe_makes_requires_the_lock(
+    tmp_path: Path, target: str, callers_lock: str | None
+) -> None:
     log = tmp_path / "uv-calls.log"
     log.write_text("", encoding="utf-8")
     stub = write_stub(tmp_path / "stubs", "uv", _UV_STUB)
-    # The caller's own setting is dropped, so only the Makefile can supply the value read here.
+    # The caller's own setting is replaced by the case's, so the value the stub reads is the
+    # Makefile's: it supplies the lock when the caller sets none and wins over a caller who turns
+    # it off.
     env = {name: value for name, value in os.environ.items() if name != "UV_LOCKED"}
+    if callers_lock is not None:
+        env["UV_LOCKED"] = callers_lock
     env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
     env["STUB_LOG"] = str(log)
 
@@ -336,8 +346,9 @@ def test_every_uv_call_a_recipe_makes_requires_the_lock(tmp_path: Path, target: 
     assert calls, f"`make {target}` never ran uv:\n{done.stdout}{done.stderr}"
     unlocked = [call for call in calls if not call.startswith("UV_LOCKED=1 ")]
     assert unlocked == [], (
-        f"`make {target}` ran uv without UV_LOCKED=1, so a stale lock would be re-resolved "
-        "instead of refused: export it from the Makefile"
+        f"`make {target}` ran uv without UV_LOCKED=1 (the caller's value: {callers_lock!r}), so "
+        "a stale lock would be re-resolved instead of refused: export it from the Makefile with "
+        "`:=`, so that a caller's own value cannot turn it off"
     )
 
 

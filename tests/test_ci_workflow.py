@@ -60,7 +60,7 @@ import yaml
 from conftest import _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
 from python_version_support import PYTHON_VERSION_FILE, interpreter_selections, python_version_text
-from workflow_steps import run_steps, workflow_names
+from workflow_steps import load_workflow, run_steps, workflow_names
 
 # Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
 # `devcontainer_config` package and the shared `gd_kit` package. The
@@ -510,11 +510,12 @@ def _declared_interpreters(workflow: dict[str, Any]) -> list[str]:
     return declared
 
 
-def test_ci_leaves_the_interpreter_to_the_python_version_file() -> None:
+@pytest.mark.parametrize("workflow", workflow_names())
+def test_a_workflow_leaves_the_interpreter_to_the_python_version_file(workflow: str) -> None:
     requested = python_version_text().strip()
-    declared = _declared_interpreters(_load_workflow())
+    declared = _declared_interpreters(load_workflow(workflow))
     assert declared == [], (
-        f"ci.yml names an interpreter of its own while {PYTHON_VERSION_FILE} holds "
+        f"{workflow} names an interpreter of its own while {PYTHON_VERSION_FILE} holds "
         f"{requested!r}, so the two can differ; remove it and let uv read the file:\n"
         + "\n".join(declared)
     )

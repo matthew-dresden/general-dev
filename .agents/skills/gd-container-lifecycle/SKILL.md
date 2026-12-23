@@ -316,8 +316,8 @@ For a profile that pins a `tool_ref`, that same call is not only a read.
 It changes no container, volume or image, so the confirmation is still not
 asked for it, and it can refuse with the resolver's own text: the ref is not on
 origin, is a branch or a commit without `DEV=1`, is a tag that is not a release
-tag without `DEV=1`, or is older than the first release that reads profiles. It
-can also refuse for a prerequisite of a pinned build that this machine lacks
+tag without `DEV=1`, or is older than the oldest release this tool builds from.
+It can also refuse for a prerequisite of a pinned build that this machine lacks
 (`docs/devcontainer.md`, A pinned `tool_ref`). This skill states such a refusal
 unchanged, as a missing prerequisite and not as one of the guards, waits for the
 operator to fix it, and never sets `DEV=1` or `FORCE=1` on the operator's

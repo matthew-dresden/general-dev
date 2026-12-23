@@ -2,10 +2,10 @@
 
 Both keys are optional and additive, so `schema` stays `1` and a profile that holds neither is the
 profile it always was. `bundles` names the optional sets of tools a container gets on top of its
-core: a profile that leaves it out gets the four bundles release 1.0.0 installs in every container,
-`[]` is the core only, and a list is kept in canonical order whatever order the file gives.
-`tool_ref` is a git ref as plain text. The validator checks its shape and nothing else, because
-whether the ref is on origin and recent enough needs origin.
+core: a profile that leaves it out gets the four default bundles, `aws`, `azure`, `k8s` and
+`terraform`, `[]` is the core only, and a list is kept in canonical order whatever order the file
+gives. `tool_ref` is a git ref as plain text. The validator checks its shape and nothing else,
+because whether the ref is on origin and recent enough needs origin.
 
 Every case starts from the fixture profile, which holds neither key, and changes the one thing the
 case is about. A problem is compared whole, since its text is what a person reads.
@@ -31,22 +31,13 @@ from profile_support import (
     write_profile,
 )
 
-# What release 1.0.0 installed in every container, which is what the user decided a profile
-# without a `bundles` key gets.
-_FIRST_RELEASE_BUNDLES = ("aws", "azure", "k8s", "terraform")
-# The bundles after release 1.0.0, each of which a profile installs only by listing it.
-_LATER_BUNDLES = ("gcp", "google-workspace", "node", "python")
+# What a profile without a `bundles` key gets.
+_DEFAULT_BUNDLES = ("aws", "azure", "k8s", "terraform")
+# The other bundles, each of which a profile installs only by listing it.
+_OTHER_BUNDLES = ("gcp", "google-workspace", "node", "python")
 # The core holds the runtimes of Python and Node, and the `python` and `node` bundles hold the tools
 # around them, so these two names are a core feature and a bundle at once.
 _CORE_RUNTIMES_WITH_A_BUNDLE = {"python", "node"}
-
-# The untagged ids of the features of the four legacy bundles, as release 1.0.0 wrote them.
-_LEGACY_FEATURE_IDS = (
-    "ghcr.io/devcontainers/features/aws-cli",
-    "ghcr.io/devcontainers/features/azure-cli",
-    "ghcr.io/devcontainers/features/kubectl-helm-minikube",
-    "ghcr.io/devcontainers/features/terraform",
-)
 
 # The features every container has, by the name that ends the feature's id.
 _CORE = {
@@ -76,7 +67,9 @@ _COMMANDS = {
 # path.
 _DOCKERFILE_STEPS = {"aws": "session-manager-plugin", "gcp": "gcloud"}
 
-_FLOOR = "devcontainer--v1.0.0"
+# The oldest release this tool builds a container from: the first one whose `.devcontainer` has a
+# `bundles` folder. The one place a test spells it.
+_FLOOR = "devcontainer--v2.0.0"
 
 _NOT_A_LIST = "bundles: must be a list of bundle names"
 _NOT_A_REF_TEXT = "tool_ref: must be a non-empty string"
@@ -118,7 +111,7 @@ def _shape_problem() -> str:
 def test_the_bundles_are_the_eight_in_canonical_order() -> None:
     bundles = _vocabulary().BUNDLES
 
-    assert set(bundles) == {*_FIRST_RELEASE_BUNDLES, *_LATER_BUNDLES}
+    assert set(bundles) == {*_DEFAULT_BUNDLES, *_OTHER_BUNDLES}
     assert len(bundles) == len(set(bundles))
     assert list(bundles) == sorted(bundles)
 
@@ -128,20 +121,11 @@ def test_there_is_no_microsoft_bundle() -> None:
     assert "microsoft" not in _vocabulary().BUNDLES
 
 
-def test_the_default_is_the_four_bundles_release_1_0_0_installs() -> None:
+def test_the_default_is_the_four_bundles_aws_azure_k8s_and_terraform() -> None:
     vocabulary = _vocabulary()
 
-    assert vocabulary.LEGACY_BUNDLES == _FIRST_RELEASE_BUNDLES
-    assert vocabulary.DEFAULT_BUNDLES == _FIRST_RELEASE_BUNDLES
-    assert not set(_LATER_BUNDLES) & set(vocabulary.DEFAULT_BUNDLES)
-
-
-def test_the_legacy_features_are_the_four_ids_release_1_0_0_installed_without_their_tags() -> None:
-    legacy = _vocabulary().LEGACY_FEATURE_IDS
-
-    assert legacy == _LEGACY_FEATURE_IDS
-    assert isinstance(legacy, tuple)
-    assert all(":" not in feature_id.rpartition("/")[2] for feature_id in legacy)
+    assert vocabulary.DEFAULT_BUNDLES == _DEFAULT_BUNDLES
+    assert not set(_OTHER_BUNDLES) & set(vocabulary.DEFAULT_BUNDLES)
 
 
 def test_the_core_is_the_eight_features_every_container_has() -> None:
@@ -188,10 +172,26 @@ def test_a_bundle_with_a_dockerfile_step_names_the_command_the_step_puts_on_the_
         )
 
 
+def test_the_vocabulary_holds_the_names_a_build_and_a_check_read_and_no_other() -> None:
+    """A name here has a reader: the validator, the override or a check of a built container. A
+    name nothing reads is dead, so the set is pinned and a name is added with its reader."""
+    names = {name for name in vars(_vocabulary()) if name.isupper() and not name.startswith("_")}
+
+    assert names == {
+        "CORE",
+        "BUNDLES",
+        "DEFAULT_BUNDLES",
+        "BUNDLE_COMMANDS",
+        "DOCKERFILE_STEPS",
+        "BUNDLES_ENV",
+        "TOOL_REF_ENV",
+    }
+
+
 def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
     vocabulary = _vocabulary()
 
-    for name in ("CORE", "BUNDLES", "LEGACY_BUNDLES", "DEFAULT_BUNDLES", "LEGACY_FEATURE_IDS"):
+    for name in ("CORE", "BUNDLES", "DEFAULT_BUNDLES"):
         assert isinstance(getattr(vocabulary, name), tuple), name
     with pytest.raises(TypeError):
         vocabulary.BUNDLE_COMMANDS["aws"] = ("changed",)
@@ -204,15 +204,15 @@ def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_first_release_that_reads_the_current_schema_is_1_0_0() -> None:
+def test_the_oldest_release_the_tool_builds_a_profile_of_the_current_schema_from_is_2_0_0() -> None:
     model = profile_module("model")
 
-    assert model.SCHEMA_FIRST_RELEASE[model.SCHEMA_VERSION] == _FLOOR
+    assert model.TOOL_REF_FLOOR[model.SCHEMA_VERSION] == _FLOOR
 
 
 def test_the_floor_table_cannot_be_changed_by_a_caller() -> None:
     with pytest.raises(TypeError):
-        profile_module("model").SCHEMA_FIRST_RELEASE[2] = "devcontainer--v9.9.9"
+        profile_module("model").TOOL_REF_FLOOR[2] = "devcontainer--v9.9.9"
 
 
 # ---------------------------------------------------------------------------

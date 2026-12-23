@@ -132,16 +132,14 @@ a container on this machine's engine or on a remote instance's.
     that two sources set to different values is refused naming both sources and
     the key, and an object value is compared whole, as [ADR
     0004](adr/0004-bundles-and-tool-ref.md) says.
-    A config folder with no `bundles` folder, which is that of a release before
-    bundles, holds every feature in `devcontainer.json`, and the override
-    carries its features and customizations unchanged. [The two rules a
+    A config folder with no `bundles` folder cannot be built, because every
+    build reads the bundle files of its config. [The two rules a
     build adds](profiles.md#cross-field-rules), one for such a config and one
     for an EC2 engine, are in the profile reference.
   - The tools the Dockerfile installs, `gcloud` and the AWS session-manager
     plugin, are in a container only when its profile selects the bundle that
     owns them, `gcp` or `aws` ([`bundles`](profiles.md#bundles) says what a
-    profile gets when it lists none). A config built from a release before
-    bundles runs both layers, as that release always did.
+    profile gets when it lists none).
 - The AWS `session-manager-plugin` is installed by the Dockerfile's second `RUN`
   layer, for the `aws` bundle, rather than by a devcontainer Feature: no
   registry Feature for it exists.
@@ -514,9 +512,6 @@ after reviewing a change with:
 ```sh
 jq .features .devcontainer/devcontainer.json > tests/data/core-features.json
 ```
-
-Release 1.0.0's block, `tests/data/devcontainer-v1.0.0-features.json`, stays as
-it is: it documents the legacy ids and is not a pin of this content.
 
 ## What owns each tool, extension and setting
 
@@ -1428,9 +1423,7 @@ What the override holds:
   selection, as
   `DEVCONTAINER_BUNDLES` (the bundles, comma separated) and
   `DEVCONTAINER_TOOL_REF` (the `tool_ref`, empty when there is none), on every
-  build, and the layout of a config from before bundles as
-  `DEVCONTAINER_LAYOUT` ([the rule](profiles.md#cross-field-rules)). A container
-  built before bundles were recorded, which is one of any
+  build. A container built before bundles were recorded, which is one of any
   release before 2.0.0, has neither variable, so it is told from one built with
   no bundles ([A container built before bundles were
   recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)).
@@ -1554,9 +1547,9 @@ machine. The decision record says why those keys are not refused.
 - `DEV=1`, given on the command line or inherited from the environment, is
   passed to the resolver as `--dev`, and any other value is not. [The profile
   reference](profiles.md#tool_ref) says which refs it lets through. A ref that
-  does not contain `devcontainer--v1.0.0`, the first release that reads a
-  profile, is refused either way, and so is an origin that holds no tag of that
-  name (`origin has no tag devcontainer--v1.0.0`), since nothing can be judged
+  does not contain `devcontainer--v2.0.0`, the oldest release this tool builds
+  from, is refused either way, and so is an origin that holds no tag of that
+  name (`origin has no tag devcontainer--v2.0.0`), since nothing can be judged
   without it. An inherited `DEV=1` widens the gate for every build of that
   shell, so unset it unless you mean it. The refusal of a branch, a commit or a
   tag that is not a release says to run the same command with `DEV=1`, and a

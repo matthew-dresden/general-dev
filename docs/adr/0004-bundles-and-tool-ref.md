@@ -6,12 +6,12 @@ Accepted.
 
 ## Context
 
-In release 1.0.0 every container held the same tools, because one file,
-`.devcontainer/devcontainer.json`, listed every feature of the image. A
-container was also built from the checkout it was started from, so a profile
-could not ask for fewer tools and could not be built from a release of this
-repository. Both are choices a profile makes, and both must be reviewable by
-name and carry no value.
+Every container used to hold the same tools, because one file,
+`.devcontainer/devcontainer.json`, was the whole definition of the image's
+tools. A container was also built from the checkout it was started from, so a
+profile could not ask for fewer tools and could not be built from a release of
+this repository. Both are choices a profile makes, and both must be reviewable
+by name and carry no value.
 [The profile reference](../profiles.md) holds the two keys, `bundles` and
 `tool_ref`, and this record keeps the decisions behind them.
 
@@ -90,27 +90,17 @@ name and carry no value.
   that claims one, is refused before the build starts, since a step that always
   runs or never does would say nothing
   ([the layers](../devcontainer.md#definition)).
-- The default and the legacy layout. A profile that leaves `bundles` out gets
-  the bundles release `devcontainer--v1.0.0` installed in every container, with
-  the same options. The other bundles are opt-in, so no profile gets a tool that
-  it did not ask for, and what the default leaves out of what that release
-  installed is in [the profile reference](../profiles.md#bundles). A release
-  before bundles has no `bundles` folder, and its `devcontainer.json` holds
-  every feature. The layout is told apart by that folder, not by the name of a
-  release, since the name of a tag is no proof of what it holds, so the config
-  is also checked for the features of that default. A selection other than the
-  default is refused there, and never read as the default, since that would be a
-  fallback ([the rule](../profiles.md#cross-field-rules) is in the profile
-  reference).
+- The default. A profile that leaves `bundles` out gets the default bundles,
+  which [the profile reference](../profiles.md#bundles) lists. The other bundles
+  are opt-in, so no profile gets a tool that it did not ask for. A config with
+  no `bundles` folder is refused whatever the profile selects, and never built
+  with a guessed set of bundles, since that would be a fallback
+  ([the rule](../profiles.md#cross-field-rules) is in the profile reference).
 - The order of `features`. The override writes the core first and then the
-  bundles in canonical order, where release 1.0.0 listed its features in one
-  run, so the default has the ids of release 1.0.0's block in another order. The
-  Dev Containers CLI reads `features` as a mapping and orders installation by
-  dependency, and within a round by the resource name of each feature, so the
-  order of the keys changes nothing in the image. A test holds the options of
-  the four bundles' features to that block byte for byte, and another pins the
-  order the override writes. The Python feature is the one entry that differs,
-  since its tool list moved to the bundles.
+  bundles in canonical order. The Dev Containers CLI reads `features` as a
+  mapping and orders installation by dependency, and within a round by the
+  resource name of each feature, so the order of the keys changes nothing in the
+  image. A test pins the order the override writes.
 - `schema` stays `1`. Both keys are optional and additive, so a profile that
   holds neither still loads. A release from before the keys refuses a
   profile that holds either, as a key it does not know, so a profiles repository
@@ -167,10 +157,10 @@ name and carry no value.
   both a tag and a branch on origin is refused, since a profile cannot say which
   it means. [The tool cache](../environment-files.md#the-tool-cache) holds the
   layout.
-- The floor is `devcontainer--v1.0.0`, the first release that reads profiles,
-  held for each schema version in `SCHEMA_FIRST_RELEASE`. A ref that does not
-  contain it is refused. The resolver checks it, since that needs origin, and
-  the schema checks only the shape of the text, so a profile is valid offline.
+- The floor is `devcontainer--v2.0.0`, the oldest release this tool builds from,
+  held for each schema version in `TOOL_REF_FLOOR`. A ref that does not contain
+  it is refused. The resolver checks it, since that needs origin, and the schema
+  checks only the shape of the text, so a profile is valid offline.
 - An EC2 engine needs the `aws` bundle. The postCreate of the container reads
   the store of its configuration with the AWS CLI. A profile on that engine that
   leaves the bundle out is refused with a message that names the fix, and `aws`
@@ -211,20 +201,16 @@ name and carry no value.
   pick up a release that breaks something. A `tool_ref` pins the definition of
   the container and not the image, since a feature at `latest` resolves when the
   image is built.
-- A config from before bundles, which is that of release 1.0.0 or 1.0.1, has no
-  bundle files and no gated step. Its Dockerfile and its Python feature install
-  [what those releases installed in every container](../profiles.md#bundles)
-  whatever the profile lists, so the override accepts for it only the four
-  bundles of release 1.0.0 and refuses every other selection, `aws` alone, `gcp`
-  alone and `[]` included. A config that has a `bundles` folder and a Dockerfile
-  whose steps are not gated is refused for a profile that lists `aws` or `gcp`,
-  naming the Dockerfile and the bundle. No release is such a config, so that
-  refusal is for a ref pinned with `DEV=1`.
-- `ci-pinned` ties a required check to the frozen content of release 1.0.0,
+- A config with no `bundles` folder is refused whatever the profile lists,
+  naming the config folder and the oldest release a `tool_ref` may name, since
+  every build reads the bundle files of its config. A config that has a
+  `bundles` folder and a Dockerfile whose steps are not gated is refused for a
+  profile that lists `aws` or `gcp`, naming the Dockerfile and the bundle. No
+  release is such a config, so that refusal is for a ref pinned with `DEV=1`.
+- `ci-pinned` ties a required check to the frozen content of release 2.0.0,
   whose Dockerfile downloads the session manager plugin from a path that moves
-  and whose features are major tags and `latest`. A release cannot be patched, so
-  when that content stops building, the profile is re-pointed at the first
-  release of a later schema, which `SCHEMA_FIRST_RELEASE` holds for each schema
-  version. A repository or fork whose origin has no `devcontainer--v1.0.0` tag
-  sees the resolver's refusal, `origin has no tag devcontainer--v1.0.0`, and not
-  a build.
+  and whose features are at `latest`. A release cannot be patched, so when that
+  content stops building, the profile is re-pointed at the floor of a later
+  schema, which `TOOL_REF_FLOOR` holds for each schema version. A repository or
+  fork whose origin has no `devcontainer--v2.0.0` tag sees the resolver's
+  refusal, `origin has no tag devcontainer--v2.0.0`, and not a build.

@@ -33,7 +33,7 @@ from typing import Protocol
 
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
-from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
+from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from gd_kit.runner import subprocess_runner
 from gitfixtures import generated_root
 from profile_select_support import child_environment
@@ -42,12 +42,12 @@ MODULE = "devcontainer_config.tool_ref"
 
 # The release a ref may not be older than, read from the table the validator keeps, so a case never
 # spells it a second time.
-FLOOR = SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]
+FLOOR = TOOL_REF_FLOOR[SCHEMA_VERSION]
 
 # What comes before the version of a release tag of the series the floor is in, and a release tag of
 # that series that is later than the floor, for the cases that need a tag a profile may pin.
 RELEASE_PREFIX = FLOOR.rstrip("0123456789.")
-RELEASE = f"{RELEASE_PREFIX}2.0.0"
+RELEASE = f"{RELEASE_PREFIX}2.0.1"
 
 CONFIG = ".devcontainer"
 

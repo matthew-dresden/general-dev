@@ -20,9 +20,8 @@ profile (`docs/profiles.md`):
   leaves the image to its defaults, so it builds this checkout's own `.devcontainer` with every
   default bundle; `ci-bundles` selects some of the bundles, every one the default lacks among them,
   so what those install is built and what the others install is shown to be absent; `ci-pinned`
-  pins the first release that reads profiles, with the four bundles that
-  release holds, since a layout from before bundles accepts no other selection. Each is `ci-local`
-  and the keys that make it that kind, so a profile never differs in anything else.
+  pins the oldest release this tool builds from, with the default bundles listed. Each is
+  `ci-local` and the keys that make it that kind, so a profile never differs in anything else.
 """
 
 from __future__ import annotations
@@ -34,8 +33,13 @@ from pathlib import Path
 
 from devcontainer_config import repo
 from gd_kit.profile import Profile, load_profile
-from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES, LEGACY_BUNDLES
-from gd_kit.profile.model import PROVIDER_BEDROCK, PROVIDER_SECRETS, SCHEMA_FIRST_RELEASE
+from gd_kit.profile.bundles import BUNDLES, DEFAULT_BUNDLES
+from gd_kit.profile.model import (
+    PROVIDER_BEDROCK,
+    PROVIDER_SECRETS,
+    SCHEMA_VERSION,
+    TOOL_REF_FLOOR,
+)
 from workflow_steps import make_commands
 
 WORKFLOW = "integration.yml"
@@ -173,16 +177,18 @@ def test_the_workflow_builds_a_profile_that_selects_some_of_the_bundles_and_pins
     )
 
 
-def test_the_workflow_builds_a_profile_pinned_to_the_first_release_with_its_four_bundles() -> None:
+def test_the_workflow_builds_a_profile_pinned_to_the_oldest_release_with_the_default_bundles() -> (
+    None
+):
     document = _document(PINNED_PROFILE)
     profile = _load(PINNED_PROFILE)
 
     assert _without_the_image_keys(document) == _document(DEFAULT_PROFILE)
-    assert profile.tool_ref == SCHEMA_FIRST_RELEASE[profile.schema]
-    assert profile.bundles == LEGACY_BUNDLES
-    assert document.get("bundles") == list(LEGACY_BUNDLES), (
-        "the profile lists the four bundles of the release it pins, because that layout accepts "
-        "no other selection and a later release may move the default"
+    assert profile.tool_ref == TOOL_REF_FLOOR[profile.schema]
+    assert profile.bundles == DEFAULT_BUNDLES
+    assert document.get("bundles") == list(DEFAULT_BUNDLES), (
+        "the profile lists the bundles the release it pins shipped files for, because the default "
+        "is this checkout's and a later release may move it to a bundle that release lacks"
     )
 
 
@@ -213,7 +219,7 @@ def test_every_bundle_is_built_from_this_checkout_by_a_profile_the_workflow_buil
 
 
 def test_a_profile_that_pins_a_ref_covers_no_bundle_of_this_checkout() -> None:
-    profiles = [(("gcp",), "devcontainer--v1.0.0"), (("aws",), None)]
+    profiles = [(("gcp",), TOOL_REF_FLOOR[SCHEMA_VERSION]), (("aws",), None)]
 
     selections = _selected_from_this_checkout(profiles)
 

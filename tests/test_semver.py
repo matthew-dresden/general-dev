@@ -117,7 +117,7 @@ def test_a_tag_is_a_release_of_a_series_only_as_its_prefix_and_a_strict_version(
 @pytest.mark.parametrize(
     ("tag", "prefix"),
     [
-        pytest.param("devcontainer--v1.0.0", "devcontainer--v", id="the floor tag"),
+        pytest.param("devcontainer--v2.0.0", "devcontainer--v", id="the floor tag"),
         pytest.param("app-v10.0.0", "app-v", id="the shortest prefix of a multi-digit version"),
         pytest.param("a/b.c_d-v0.0.1", "a/b.c_d-v", id="every character a prefix may hold"),
         pytest.param("v1.2.3", "v", id="a one letter prefix"),

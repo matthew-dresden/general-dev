@@ -36,7 +36,6 @@ def _empty_state() -> Any:
         bundles=frozenset(),
         tool={},
         files=frozenset(),
-        legacy_layout=False,
     )
 
 
@@ -89,6 +88,24 @@ def test_the_state_is_made_of_names_only() -> None:
     ]
     for value in values:
         assert value not in text, value
+
+
+def test_a_state_holds_what_a_push_compares_and_nothing_about_the_image() -> None:
+    """Every field is a set of names, or a provider or a ref, that `diff` compares. A container's
+    image is no part of a state: a push cannot change it, so no field records it."""
+    names = [field.name for field in dataclasses.fields(profile_module().State)]
+
+    assert names == [
+        "secrets",
+        "aws_export",
+        "gh_accounts",
+        "git_accounts",
+        "identity",
+        "provider",
+        "bundles",
+        "tool",
+        "files",
+    ]
 
 
 def test_the_state_is_frozen_and_needs_every_field() -> None:
@@ -298,7 +315,7 @@ def test_what_the_container_holds_and_the_profile_dropped_is_removed() -> None:
         git_accounts=desired.git_accounts | {"old-user"},
         identity={**desired.identity, "old-org": "old-user"},
         bundles=desired.bundles | {"node"},
-        tool={"ref": "devcontainer--v1.0.0"},
+        tool={"ref": "devcontainer--v2.0.0"},
         files=desired.files | {".config/old", "/etc/old.json"},
     )
 
@@ -335,11 +352,11 @@ def test_a_scope_that_commits_as_another_account_is_changed_not_added() -> None:
 
 def test_a_different_provider_and_a_different_ref_are_changes() -> None:
     module = profile_module()
-    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
+    desired = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.1")))
     drifted = dataclasses.replace(
         desired,
         provider="zai",
-        tool={"ref": "devcontainer--v1.0.0"},
+        tool={"ref": "devcontainer--v2.0.0"},
     )
 
     found = module.diff(desired, drifted)
@@ -489,19 +506,6 @@ def test_the_difference_in_one_direction_is_the_other_directions_opposite() -> N
     assert forward.added == backward.removed
     assert forward.removed == backward.added
     assert forward.changed == backward.changed
-
-
-def test_the_layout_from_before_bundles_is_a_fact_of_the_image_and_no_difference() -> None:
-    """Only a container can be of that layout, so a profile never declares it: the desired state
-    holds `False`, and `diff` does not compare the flag in either direction, since a push cannot
-    change an image."""
-    module = profile_module()
-    desired = module.desired_state(_profile())
-    legacy = dataclasses.replace(desired, legacy_layout=True)
-
-    assert desired.legacy_layout is False
-    assert module.diff(desired, legacy).is_empty
-    assert module.diff(legacy, desired).is_empty
 
 
 def test_every_entry_belongs_to_a_known_section() -> None:

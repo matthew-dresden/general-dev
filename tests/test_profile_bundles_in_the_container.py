@@ -5,13 +5,12 @@ a variable of the environment, so a bundle or a ref that differs is a thing only
 The three commands share one function that picks those entries, and they say the same two things
 of each: the name, and that a rebuild is the remedy.
 
-A container built before bundles were recorded (by any release before 2.0.0) records nothing. It is
-reported as `(not recorded)` and told to be rebuilt once, and the absence of a record is never read
-as "the four bundles of those releases": what the container holds is found by the second half of
-the verification, a probe for the commands of every bundle, selected and not, in the container
-user's login shell (the node feature puts the global npm tools on a PATH that a plain exec does
-not have). A selected bundle whose commands are missing fails, and so does an unselected bundle
-whose commands are there.
+A container built before bundles were recorded records nothing. It is reported as `(not recorded)`
+and told to be rebuilt once, and the absence of a record is never read as any set of bundles: what
+the container holds is found by the second half of the verification, a probe for the commands of
+every bundle, selected and not, in the container user's login shell (the node feature puts the
+global npm tools on a PATH that a plain exec does not have). A selected bundle whose commands are
+missing fails, and so does an unselected bundle whose commands are there.
 
 The container is a folder and the scripts are the real ones (`profile_push_support`). Its login
 shell is a stand-in whose PATH is the folder of the commands a case installs, so no command of the
@@ -20,29 +19,19 @@ machine running the suite can make a bundle look present.
 
 from __future__ import annotations
 
+import inspect
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
-from build_support import (
-    REPO_CONFIG_DIR,
-    WORKSPACES_ROOT,
-    base_configuration,
-    golden_features,
-)
-from devcontainer_config import override_config
 from devcontainer_config.profile_state import ContainerRunner
-from gd_kit.profile import Diff, Entry, Profile, load_profile
+from gd_kit.profile import Diff, Entry, Profile
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES,
     BUNDLES_ENV,
     DEFAULT_BUNDLES,
-    LAYOUT_ENV,
-    LEGACY_BUNDLES,
-    LEGACY_LAYOUT,
-    LEGACY_LAYOUT_COMMANDS,
     TOOL_REF_ENV,
 )
 from profile_push_support import (
@@ -70,93 +59,6 @@ MATCHES = f"the container matches the profile {NAME}"
 
 # The first word of an item that is about the bundles or the ref, which is what these cases read.
 _ABOUT = {"bundle", "bundles", "no", "tool"}
-
-# What a container built from the content of release 1.0.0 holds, by the commands it puts on the
-# path, which are not the commands of the four bundles: that release has no gate on its Dockerfile
-# steps, so it installs gcloud in every container, and its Python feature installs the tools its
-# `toolsToInstall` lists, whatever a profile selects. Release 1.0.1 has the same image definition.
-# The commands of the features are what each feature puts on the path; the Dockerfile steps are
-# `INSTALL_SESSION_MANAGER_PLUGIN` and `INSTALL_GOOGLE_CLOUD_SDK` of
-# `git show devcontainer--v1.0.0:.devcontainer/Dockerfile`; the Python tools are read from the
-# committed copy of that release's features block (`tests/data/devcontainer-v1.0.0-features.json`).
-_RELEASE_1_0_0_FEATURE_COMMANDS = (
-    "aws",  # ghcr.io/devcontainers/features/aws-cli
-    "az",  # ghcr.io/devcontainers/features/azure-cli
-    "kubectl",  # ghcr.io/devcontainers/features/kubectl-helm-minikube
-    "helm",
-    "terraform",  # ghcr.io/devcontainers/features/terraform
-    "terragrunt",
-    "tflint",
-)
-_RELEASE_1_0_0_DOCKERFILE_COMMANDS = ("session-manager-plugin", "gcloud")
-_PYTHON_FEATURE_OF_1_0_0 = "ghcr.io/devcontainers/features/python:1"
-CI_PINNED_PROFILE = (
-    Path(__file__).resolve().parent / "data" / "profiles" / "ci-pinned" / "profile.json"
-)
-
-
-def _release_1_0_0_commands() -> tuple[str, ...]:
-    """The commands a container built from release 1.0.0 puts on the path."""
-    options = golden_features()[_PYTHON_FEATURE_OF_1_0_0]
-    assert isinstance(options, dict)
-    return (
-        *_RELEASE_1_0_0_FEATURE_COMMANDS,
-        *_RELEASE_1_0_0_DOCKERFILE_COMMANDS,
-        *str(options["toolsToInstall"]).split(","),
-    )
-
-
-def _recorded_by_the_override(profile: Profile, config_dir: Path) -> dict[str, str]:
-    """What the real override has a container of `profile` record of how it was built, when it
-    builds from the config folder `config_dir`: the variables that begin `DEVCONTAINER_`.
-
-    A folder with no `bundles` folder is one from before bundles, so its base configuration holds
-    every feature of release 1.0.0, as `devcontainer read-configuration` prints it for one.
-    """
-    legacy = not (config_dir / "bundles").is_dir()
-    base = base_configuration(**({"features": golden_features()} if legacy else {}))
-    configuration = base["configuration"]
-    assert isinstance(configuration, dict)
-    override = override_config.build_override(
-        {str(key): value for key, value in configuration.items()},
-        profile=profile.name,
-        profile_ref="a-ref",
-        bundles=profile.bundles,
-        tool_ref=profile.tool_ref,
-        engine=override_config.EngineEnvironment(kind="local", values={}),
-        config_dir=str(config_dir),
-        workspaces_root=WORKSPACES_ROOT,
-    )
-    environment = override["containerEnv"]
-    assert isinstance(environment, dict)
-    return {
-        str(name): str(value)
-        for name, value in environment.items()
-        if str(name).startswith("DEVCONTAINER_")
-    }
-
-
-def _built_from(
-    tmp_path: Path, profile: Profile, config_dir: Path, holding: Sequence[str]
-) -> tuple[FakeMac, FakeContainer]:
-    """A container of `profile` whose environment is what the real override records for a build
-    from `config_dir`, and which holds exactly the commands `holding`."""
-    mac, values = a_mac(accounts=("github-actions",))
-    container = a_container(
-        tmp_path,
-        values,
-        bundles=None,
-        environment=_recorded_by_the_override(profile, config_dir),
-        holding=holding,
-    )
-    return mac, container
-
-
-def _the_export_of_a_release_before_bundles(tmp_path: Path) -> Path:
-    """The `.devcontainer` folder of an export of such a release: one with no `bundles` folder."""
-    folder = tmp_path / "export" / ".devcontainer"
-    folder.mkdir(parents=True)
-    return folder
 
 
 def _world(
@@ -233,8 +135,6 @@ def test_the_variables_are_the_names_the_override_writes() -> None:
     reads, and they are spelled once, in gd-kit."""
     assert BUNDLES_ENV == "DEVCONTAINER_BUNDLES"
     assert TOOL_REF_ENV == "DEVCONTAINER_TOOL_REF"
-    assert LAYOUT_ENV == "DEVCONTAINER_LAYOUT"
-    assert LEGACY_LAYOUT == "legacy"
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +192,7 @@ def test_a_ref_only_one_side_has_is_a_plus_or_a_minus(
 def test_a_container_that_records_nothing_prints_not_recorded_and_says_a_rebuild_records_it(
     tmp_path: Path,
 ) -> None:
-    _, container = _world(tmp_path, bundles=None, installed=LEGACY_BUNDLES)
+    _, container = _world(tmp_path, bundles=None, installed=DEFAULT_BUNDLES)
 
     lines = _diff_lines(profile_of(name=NAME), container)
 
@@ -418,7 +318,7 @@ def test_a_push_does_not_probe_the_commands_of_the_bundles(tmp_path: Path) -> No
 def test_a_push_to_a_container_that_records_nothing_reports_the_missing_record(
     tmp_path: Path,
 ) -> None:
-    mac, container = _world(tmp_path, bundles=None, installed=LEGACY_BUNDLES)
+    mac, container = _world(tmp_path, bundles=None, installed=DEFAULT_BUNDLES)
 
     report = push_profile(profile_of(name=NAME), container, mac)
 
@@ -446,7 +346,7 @@ def test_a_bundle_the_container_was_built_with_and_the_profile_dropped_is_a_fail
 ) -> None:
     _, container = _world(
         tmp_path,
-        bundles=LEGACY_BUNDLES,
+        bundles=DEFAULT_BUNDLES,
         installed=("aws", "k8s", "terraform"),
     )
     profile = profile_of((("bundles",), ["aws", "k8s", "terraform"]), name=NAME)
@@ -470,13 +370,13 @@ def test_a_different_ref_is_a_failure_and_the_value_is_in_no_line(tmp_path: Path
     assert f"FAIL tool ref: {DIFFERS}" in report.lines()
 
 
-def test_a_container_that_records_nothing_fails_with_the_rebuild_remedy_and_is_not_assumed_legacy(
+def test_a_container_that_records_nothing_fails_with_the_rebuild_remedy_and_is_not_assumed_a_set(
     tmp_path: Path,
 ) -> None:
-    """A container built before bundles were recorded holds the four bundles, and the probe finds
-    that out: the record is what is missing, so the record is the failure, and the probe passes on
-    what is there."""
-    _, container = _world(tmp_path, bundles=None, installed=LEGACY_BUNDLES)
+    """A container built before bundles were recorded holds some set of bundles, and the probe
+    finds out which: the record is what is missing, so the record is the failure, and the probe
+    passes on what is there."""
+    _, container = _world(tmp_path, bundles=None, installed=DEFAULT_BUNDLES)
 
     found = _findings(profile_of(name=NAME), container)
 
@@ -486,13 +386,13 @@ def test_a_container_that_records_nothing_fails_with_the_rebuild_remedy_and_is_n
 def test_what_a_container_that_records_nothing_holds_is_found_by_the_probe_alone(
     tmp_path: Path,
 ) -> None:
-    """The container is what release 1.0.0 builds: it records nothing, and it holds what that
-    release installs, which is more than the four bundles. The profile selects `aws` only, so the
-    bundles it leaves out that the container holds are failures of the probe, and each is a failure
-    whatever the record says, since the record says nothing, so gcloud and the Python tools fail
-    as the three more bundles of release 1.0.0 do."""
+    """The container records nothing and holds the four default bundles and gcloud. The profile
+    selects `aws` only, so each bundle it leaves out that the container holds is a failure of the
+    probe, whatever the record says, since the record says nothing."""
     _, values = a_mac()
-    container = a_container(tmp_path, values, bundles=None, holding=_release_1_0_0_commands())
+    container = a_container(
+        tmp_path, values, bundles=None, holding=(*commands_of(DEFAULT_BUNDLES), "gcloud")
+    )
     profile = profile_of((("bundles",), ["aws"]), name=NAME)
 
     found = _findings(profile, container)
@@ -508,11 +408,6 @@ def test_what_a_container_that_records_nothing_holds_is_found_by_the_probe_alone
             "'kubectl', 'helm' are in the container and the profile does not select the bundle",
         ),
         (
-            "no bundle python",
-            "'mypy', 'pytest', 'bandit', 'pipenv', 'virtualenv' are in the container and the "
-            "profile does not select the bundle",
-        ),
-        (
             "no bundle terraform",
             "'terraform', 'terragrunt', 'tflint' are in the container and the profile does not "
             "select the bundle",
@@ -521,85 +416,17 @@ def test_what_a_container_that_records_nothing_holds_is_found_by_the_probe_alone
     ]
 
 
-def test_the_real_ci_pinned_profile_passes_against_a_container_built_from_release_1_0_0(
+def test_a_container_built_with_the_default_bundles_that_holds_a_stray_gcloud_fails_no_bundle_gcp(
     tmp_path: Path,
 ) -> None:
-    """`make verify-container PROFILE=ci-pinned` runs in the required `profile-build` check against
-    a container built from the export of release 1.0.0, which holds gcloud and the Python tools
-    that the profile's four bundles do not name. The container's environment is what the override
-    records for that export."""
-    profile = load_profile(CI_PINNED_PROFILE)
-    folder = _the_export_of_a_release_before_bundles(tmp_path)
-    mac, container = _built_from(tmp_path, profile, folder, _release_1_0_0_commands())
-    push_profile(profile, container, mac)
+    _, values = a_mac()
+    container = a_container(tmp_path, values, holding=(*commands_of(DEFAULT_BUNDLES), "gcloud"))
 
-    report = verify_profile(profile, container)
-
-    assert report.ok, [(finding.item, finding.problem) for finding in report.findings]
-    assert "bundle aws" in report.passed
-
-
-def test_the_same_container_recorded_as_built_from_a_layout_with_bundles_fails_for_gcloud(
-    tmp_path: Path,
-) -> None:
-    """The commands are release 1.0.0's and the record is what the override writes for the config
-    of this checkout, which has a `bundles` folder: nothing says the image came from the layout
-    that installs gcloud whatever is selected, so the container holds what the profile left out."""
-    profile = load_profile(CI_PINNED_PROFILE)
-    mac, container = _built_from(tmp_path, profile, REPO_CONFIG_DIR, _release_1_0_0_commands())
-    push_profile(profile, container, mac)
-
-    found = _findings(profile, container)
-
-    assert found == [
-        (
-            "no bundle gcp",
-            "'gcloud' is in the container and the profile does not select the bundle",
-        ),
-        (
-            "no bundle python",
-            "'mypy', 'pytest', 'bandit', 'pipenv', 'virtualenv' are in the container and the "
-            "profile does not select the bundle",
-        ),
-    ]
-
-
-def test_a_container_built_with_bundles_that_holds_a_stray_gcloud_still_fails_no_bundle_gcp(
-    tmp_path: Path,
-) -> None:
-    profile = load_profile(CI_PINNED_PROFILE)
-    mac, container = _built_from(
-        tmp_path, profile, REPO_CONFIG_DIR, (*commands_of(LEGACY_BUNDLES), "gcloud")
-    )
-    push_profile(profile, container, mac)
-
-    found = _findings(profile, container)
+    found = _findings(profile_of(name=NAME), container)
 
     assert found == [
         ("no bundle gcp", "'gcloud' is in the container and the profile does not select the bundle")
     ]
-
-
-def test_a_bundle_a_profile_selects_is_still_expected_whole_in_a_container_from_before_bundles(
-    tmp_path: Path,
-) -> None:
-    """The profile was edited after the build to select `python`, whose `ruff` release 1.0.0 does
-    not install, so the selected half of the probe is not relaxed for that layout."""
-    pinned = load_profile(CI_PINNED_PROFILE)
-    folder = _the_export_of_a_release_before_bundles(tmp_path)
-    mac, container = _built_from(tmp_path, pinned, folder, _release_1_0_0_commands())
-    profile = profile_of(
-        (("bundles",), ["aws", "azure", "k8s", "python", "terraform"]), name=pinned.name
-    )
-    push_profile(profile, container, mac)
-
-    found = _findings(profile, container)
-
-    assert (
-        "bundle python",
-        "'ruff' is not in the container and the profile selects the bundle",
-    ) in found
-    assert "no bundle gcp" not in [item for item, _ in found]
 
 
 # ---------------------------------------------------------------------------
@@ -728,7 +555,7 @@ def test_what_a_login_prints_is_not_taken_for_a_command(tmp_path: Path) -> None:
 
 
 def test_a_container_user_with_no_login_shell_is_one_problem_for_each_bundle() -> None:
-    checks = module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed())
+    checks = module("profile_checks").bundle_checks(profile_of(name=NAME))
 
     problems = {check.run(_runner(21)) for check in checks}
 
@@ -737,11 +564,52 @@ def test_a_container_user_with_no_login_shell_is_one_problem_for_each_bundle() -
 
 
 def test_a_probe_that_ends_in_another_way_says_how() -> None:
-    checks = module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed())
+    checks = module("profile_checks").bundle_checks(profile_of(name=NAME))
 
     problems = {check.run(_runner(5)) for check in checks}
 
     assert problems == {"could not be checked (the check exited 5)"}
+
+
+def test_every_bundle_is_asked_for_whole_the_selected_ones_present_and_the_rest_absent() -> None:
+    profile = profile_of((("bundles",), list(DEFAULT_BUNDLES)), name=NAME)
+
+    asked = {
+        check.item: tuple(check.commands)
+        for check in module("profile_checks").bundle_checks(profile)
+    }
+
+    assert asked == {
+        **{f"bundle {name}": BUNDLE_COMMANDS[name] for name in DEFAULT_BUNDLES},
+        **{
+            f"no bundle {name}": BUNDLE_COMMANDS[name]
+            for name in BUNDLES
+            if name not in DEFAULT_BUNDLES
+        },
+    }
+
+
+def test_the_probe_of_the_bundles_is_made_from_the_profile_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What a container holds is found in the container, and the probe reads no state of the
+    process either: it asks for every bundle whole, the selected ones present and the rest absent,
+    whatever the environment says the container was built with."""
+    profile = profile_of((("bundles",), ["aws"]), name=NAME)
+    checks = module("profile_checks").bundle_checks
+
+    def asked() -> dict[str, tuple[str, ...]]:
+        return {check.item: tuple(check.commands) for check in checks(profile)}
+
+    before = asked()
+    monkeypatch.setenv(BUNDLES_ENV, ",".join(name for name in BUNDLES if name != "aws"))
+    monkeypatch.setenv(TOOL_REF_ENV, "devcontainer--v9.9.9")
+    monkeypatch.chdir(tmp_path)
+
+    assert asked() == before
+    assert before["bundle aws"] == BUNDLE_COMMANDS["aws"]
+    assert [item for item in before if not item.startswith("no bundle ")] == ["bundle aws"]
+    assert list(inspect.signature(checks).parameters) == ["profile"]
 
 
 def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:
@@ -754,7 +622,7 @@ def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:
         asked.append(tuple(argv))
         return subprocess.CompletedProcess(list(argv), 0, "", "")
 
-    for check in module("profile_checks").bundle_checks(profile_of(name=NAME), nothing_observed()):
+    for check in module("profile_checks").bundle_checks(profile_of(name=NAME)):
         check.run(record)
 
     for name, argv in zip(BUNDLES, asked, strict=True):
@@ -763,74 +631,3 @@ def test_the_probe_asks_for_exactly_the_commands_of_its_bundle() -> None:
             command for other in BUNDLES if other != name for command in BUNDLE_COMMANDS[other]
         }
         assert not others & set(argv)
-
-
-# ---------------------------------------------------------------------------
-# verify-container: a container built before bundles
-# ---------------------------------------------------------------------------
-
-
-def _asked_by(profile: Profile, *, legacy_layout: bool) -> dict[str, tuple[str, ...]]:
-    """The commands each bundle's check asks for, by the name the check reports, when the
-    container records the layout or does not."""
-    asked: dict[str, tuple[str, ...]] = {}
-    state = nothing_observed(legacy_layout=legacy_layout)
-    for check in module("profile_checks").bundle_checks(profile, state):
-        asked[check.item] = tuple(check.commands)
-    return asked
-
-
-def test_what_a_layout_from_before_bundles_installs_regardless_is_read_from_release_1_0_0() -> None:
-    """The set is derived from the contents of release 1.0.0 (`_release_1_0_0_commands`): of the
-    commands of the bundles that release did not select, those it installs anyway."""
-    held = set(_release_1_0_0_commands())
-    expected = {
-        name: tuple(command for command in BUNDLE_COMMANDS[name] if command in held)
-        for name in BUNDLES
-        if name not in LEGACY_BUNDLES and held & set(BUNDLE_COMMANDS[name])
-    }
-
-    assert dict(LEGACY_LAYOUT_COMMANDS) == expected
-    assert dict(LEGACY_LAYOUT_COMMANDS) == {
-        "gcp": ("gcloud",),
-        "python": ("mypy", "pytest", "bandit", "pipenv", "virtualenv"),
-    }
-
-
-def test_a_container_that_records_the_layout_is_not_asked_to_lack_what_it_installs() -> None:
-    profile = profile_of((("bundles",), list(LEGACY_BUNDLES)), name=NAME)
-
-    asked = _asked_by(profile, legacy_layout=True)
-
-    assert "no bundle gcp" not in asked, "every command of gcp is installed by that layout"
-    assert asked["no bundle python"] == ("ruff",), "the layout installs the rest, not ruff"
-    assert asked["no bundle node"] == BUNDLE_COMMANDS["node"], "no command of node is installed"
-    assert asked["no bundle google-workspace"] == BUNDLE_COMMANDS["google-workspace"]
-    for name in LEGACY_BUNDLES:
-        assert asked[f"bundle {name}"] == BUNDLE_COMMANDS[name], "a selected bundle is whole"
-
-
-def test_a_selected_bundle_is_asked_whole_where_the_layout_installs_part_of_it() -> None:
-    selected = [*LEGACY_BUNDLES, "gcp", "python"]
-    profile = profile_of((("bundles",), selected), name=NAME)
-
-    asked = _asked_by(profile, legacy_layout=True)
-
-    for name in ("gcp", "python"):
-        assert asked[f"bundle {name}"] == BUNDLE_COMMANDS[name]
-        assert f"no bundle {name}" not in asked
-
-
-def test_a_container_that_does_not_record_the_layout_is_asked_for_every_bundle_whole() -> None:
-    profile = profile_of((("bundles",), list(LEGACY_BUNDLES)), name=NAME)
-
-    asked = _asked_by(profile, legacy_layout=False)
-
-    assert asked == {
-        **{f"bundle {name}": BUNDLE_COMMANDS[name] for name in LEGACY_BUNDLES},
-        **{
-            f"no bundle {name}": BUNDLE_COMMANDS[name]
-            for name in BUNDLES
-            if name not in LEGACY_BUNDLES
-        },
-    }

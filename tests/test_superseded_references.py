@@ -1,8 +1,8 @@
 """No interface the profile build superseded is named in a tracked file, and none comes back.
 
-A container belongs to a profile, which holds the git identity, the AWS profiles, the secrets, the
-Claude provider and the provider toggles that the `CONTAINER=` selector, the profile map, the
-hostcreds manifest, the identity variables and the settings file used to carry. Removing an
+A container belongs to a profile, which holds the git identity, the AWS profiles, the secrets and
+the Claude provider that the `CONTAINER=` selector, the profile map, the hostcreds manifest, the
+identity variables and the settings file used to carry. Removing an
 interface does not keep it removed: a later change can bring a name back, in a script, a document,
 a skill or a test, and nothing then fails until someone runs the old command.
 
@@ -12,8 +12,8 @@ a test that must assert a removal reads the term through `tests/superseded_terms
 none of it, as `tests/test_ssh_removal.py` does with its own list.
 
 The terms are data, so adding one is an edit to the file and no edit here. An entry whose word
-survives in something else (the provider toggles, the schema of a profile, a local variable of
-the clone credential) is a regex tied to the one superseded form, and it carries a line it must
+survives in something else (the schema of a profile, a local variable of the clone credential)
+is a regex tied to the one superseded form, and it carries a line it must
 find and a line it must leave alone, which the cases below check for every entry, so a regex
 cannot widen to a survivor or narrow past what it names without failing here.
 """

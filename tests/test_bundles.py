@@ -11,10 +11,7 @@ extensions and settings that exist only because of them, and each is a file of i
 - `customizations.vscode`: the `extensions` it owns, where an entry that starts with `-` excludes
   an extension, and the `settings` that exist only because of its tools.
 
-A feature id is written in one file and nowhere else. The four bundles release 1.0.0 installed in
-every container carry the ids and the options that release's file carried for them, byte for byte,
-and the file `tests/data/devcontainer-v1.0.0-features.json` is the committed copy of that block (a
-clone of this repository in CI is shallow, so the release's own file cannot be read there).
+A feature id is written in one file and nowhere else.
 
 The first half of this file holds the repository's real files to those rules, and pins what each
 bundle holds. The second half calls the reader, `devcontainer_config.bundles`, on files made for the
@@ -38,17 +35,10 @@ from build_support import (
     REPO_CONFIG_DIR,
     bundle_features,
     feature_basename,
-    golden_features,
     read_features,
     static_features,
 )
-from gd_kit.profile.bundles import (
-    BUNDLES,
-    CORE,
-    DOCKERFILE_STEPS,
-    LEGACY_BUNDLES,
-    LEGACY_FEATURE_IDS,
-)
+from gd_kit.profile.bundles import BUNDLES, DOCKERFILE_STEPS
 
 _MODULE = "devcontainer_config.bundles"
 _EXPORTS = ("BundleError", "folder_of", "read_bundles")
@@ -57,7 +47,8 @@ _BUNDLE_FOLDER = REPO_CONFIG_DIR / "bundles"
 # The three keys a bundle file may hold, and no others.
 _KEYS = ("features", "pipx", "customizations")
 
-# The registry the features of the bundles after release 1.0.0 come from.
+# The registry the features of the bundles that have no feature of the devcontainers registry
+# come from.
 _EXTRA_REGISTRY = "ghcr.io/devcontainers-extra/features/"
 
 # What `node` installs, as reviewed: TypeScript and ESLint, each feature at its `latest` tag and
@@ -239,6 +230,14 @@ def test_a_feature_id_is_written_in_one_file() -> None:
     assert len(files) == 1 + len(BUNDLES)
 
 
+def test_a_feature_of_the_core_is_not_installed_by_a_bundle_whatever_its_tag() -> None:
+    core = {_untagged(feature_id) for feature_id in static_features()}
+    bundled = {_untagged(feature_id) for name in BUNDLES for feature_id in bundle_features(name)}
+
+    assert core and bundled
+    assert sorted(core & bundled) == [], "a feature is in the core and in a bundle"
+
+
 @pytest.mark.parametrize("name", BUNDLES)
 def test_a_bundle_file_holds_only_the_three_keys_in_order(name: str) -> None:
     document = _document_of(name)
@@ -296,78 +295,6 @@ def test_the_python_bundle_installs_each_tool_by_name_and_never_by_version() -> 
 
     assert tools
     assert all(re.fullmatch(r"[a-z][a-z0-9-]*", str(tool)) for tool in tools), tools
-
-
-# ---------------------------------------------------------------------------
-# the four bundles release 1.0.0 installed
-# ---------------------------------------------------------------------------
-
-
-def _golden_by_untagged_id() -> dict[str, object]:
-    """Release 1.0.0's `features` block keyed by id without its tag: every feature is at its
-    `latest` tag now, where that release pinned a major or an exact release."""
-    return {_untagged(feature_id): options for feature_id, options in golden_features().items()}
-
-
-@pytest.mark.parametrize("name", LEGACY_BUNDLES)
-def test_a_legacy_bundle_holds_the_options_release_1_0_0_held_byte_for_byte(name: str) -> None:
-    golden = _golden_by_untagged_id()
-    features = bundle_features(name)
-
-    assert features, f"{name}.json installs nothing"
-    for feature_id, options in features.items():
-        bare = _untagged(feature_id)
-        assert bare in golden, f"{bare} is not in the 1.0.0 features block"
-        assert json.dumps(options) == json.dumps(golden[bare]), (
-            f"the options of {bare} differ from release 1.0.0's, in value or in key order"
-        )
-
-
-def test_the_core_and_the_four_legacy_bundles_hold_the_ids_of_release_1_0_0s_features_block() -> (
-    None
-):
-    """By id without its tag and not by option: the tools the Python feature installed moved into
-    the bundles, so its options are not release 1.0.0's, and every other core option is the
-    business of `tests/test_devcontainer_static.py` and `tests/test_latest_versions.py`."""
-    legacy: dict[str, object] = {}
-    for name in LEGACY_BUNDLES:
-        legacy.update(bundle_features(name))
-    held = [_untagged(feature_id) for feature_id in {*static_features(), *legacy}]
-
-    assert sorted(held) == sorted(_golden_by_untagged_id())
-    assert not {_untagged(feature_id) for feature_id in static_features()} & {
-        _untagged(feature_id) for feature_id in legacy
-    }, "no feature is in the core and a bundle"
-
-
-def test_the_legacy_feature_ids_are_the_ids_of_the_golden_that_the_core_does_not_name() -> None:
-    """The constant that says what a `devcontainer.json` from before bundles must hold is the
-    golden's entries of the four bundles, without their tags: the golden entries that are not a
-    feature of the core."""
-    legacy = sorted(
-        _untagged(feature_id)
-        for feature_id in golden_features()
-        if feature_basename(feature_id) not in CORE
-    )
-
-    assert sorted(LEGACY_FEATURE_IDS) == legacy
-    assert len(LEGACY_FEATURE_IDS) == len(LEGACY_BUNDLES)
-
-
-def test_each_legacy_feature_id_is_installed_by_one_of_the_four_bundle_files() -> None:
-    installed = sorted(
-        _untagged(feature_id) for name in LEGACY_BUNDLES for feature_id in bundle_features(name)
-    )
-
-    assert installed == sorted(LEGACY_FEATURE_IDS)
-
-
-def test_the_golden_is_the_block_of_release_1_0_0_and_not_of_this_checkout() -> None:
-    """It holds the four legacy bundles' ids, which this checkout's static file no longer holds."""
-    held_here = {_untagged(feature_id) for feature_id in static_features()}
-
-    assert any(_untagged(feature_id) not in held_here for feature_id in golden_features())
-    assert any(feature_basename(feature_id) == "terraform" for feature_id in golden_features())
 
 
 # ---------------------------------------------------------------------------

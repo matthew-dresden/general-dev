@@ -42,14 +42,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 # holds the core features, and the `bundles` folder beside it, one file for each optional bundle.
 REPO_CONFIG_DIR = _ROOT / ".devcontainer"
 
-# The committed copy of the whole `features` block of release 1.0.0's `devcontainer.json`. A clone
-# in CI is shallow and holds no tag, so the release's own file cannot be read there.
-GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "devcontainer-v1.0.0-features.json"
-
 # The committed copy of the `features` block of this checkout's own devcontainer.json, which is the
-# core: ids and options. Release 1.0.0's block above documents the legacy ids and is not a pin of
-# the content, and this one is, so a change to the core's features shows in a diff of this file. It
-# is rewritten by the command `docs/devcontainer.md` names and never by a test.
+# core: ids and options, so a change to the core's features shows in a diff of this file. It is
+# rewritten by the command `docs/devcontainer.md` names and never by a test.
 CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "core-features.json"
 
 # What a build runs, relative to the repository root.
@@ -64,7 +59,9 @@ _COPIED = (
 PROJECT = "general-dev"
 
 # What a checkout of this repository sits in on a developer's machine, in a folder that is not
-# called `general-dev`. Nothing a build names may depend on it.
+# called `general-dev`. Nothing a build names may depend on it. `CONFIG_DIR` is the path the base
+# configuration says it was read from, which is not a folder here: a case that builds over a config
+# folder makes one with `a_checkout_config`.
 CHECKOUT = "some-other-checkout"
 CONFIG_DIR = f"/Users/developer/{CHECKOUT}/.devcontainer"
 
@@ -210,18 +207,24 @@ def core_customizations() -> dict[str, object]:
     return {str(key): value for key, value in customizations.items()}
 
 
-def golden_features() -> dict[str, object]:
-    """The whole `features` block of release 1.0.0's `devcontainer.json`, as committed."""
-    document = json.loads(GOLDEN_FEATURES.read_text(encoding="utf-8"))
-    assert isinstance(document, dict), f"{GOLDEN_FEATURES} is not a JSON object"
-    return {str(feature): options for feature, options in document.items()}
-
-
 def core_golden_features() -> dict[str, object]:
     """The whole `features` block of this checkout's core, as committed."""
     document = json.loads(CORE_GOLDEN_FEATURES.read_text(encoding="utf-8"))
     assert isinstance(document, dict), f"{CORE_GOLDEN_FEATURES} is not a JSON object"
     return {str(feature): options for feature, options in document.items()}
+
+
+def a_checkout_config(tmp_path: Path) -> Path:
+    """The `.devcontainer` folder of a checkout called `CHECKOUT` under `tmp_path`.
+
+    It holds a copy of this repository's bundle files and Dockerfile, which is what a build reads
+    beside `devcontainer.json`, in a folder that is not called `general-dev`, so a case that builds
+    over it shows that nothing a build names depends on the folder of the checkout.
+    """
+    config = tmp_path / CHECKOUT / ".devcontainer"
+    shutil.copytree(REPO_CONFIG_DIR / "bundles", config / "bundles")
+    shutil.copy2(REPO_CONFIG_DIR / "Dockerfile", config / "Dockerfile")
+    return config
 
 
 def base_configuration(**configuration: object) -> dict[str, object]:
@@ -315,19 +318,14 @@ class Resolution:
         )
 
 
-def resolution_of(
-    tmp_path: Path, ref: str, kind: str = "tag", *, bundles: bool = True
-) -> Resolution:
-    """The resolution of `ref`, with a copy of this repository's `.devcontainer` exported for it.
-
-    `bundles` False leaves out the `bundles` folder, which is how release 1.0.0's export looks.
-    """
+def resolution_of(tmp_path: Path, ref: str, kind: str = "tag") -> Resolution:
+    """The resolution of `ref`, with a copy of this repository's `.devcontainer` exported for it."""
     commit = uuid.uuid4().hex + uuid.uuid4().hex[:8]
     config_root = tmp_path / "tool-cache" / "export" / commit
     shutil.copytree(
         REPO_CONFIG_DIR,
         config_root / ".devcontainer",
-        ignore=shutil.ignore_patterns("__pycache__", *(() if bundles else ("bundles",))),
+        ignore=shutil.ignore_patterns("__pycache__"),
     )
     return Resolution(ref, kind, commit, config_root)
 
@@ -404,7 +402,7 @@ class Build:
     With `tool_ref` the profiles are pinned to it, the checkout has an origin that this machine
     holds a credential for (`secret`), and the resolver stand-in answers with `resolution`: the
     ref as a tag, a branch or a commit (`kind`), and an export of this repository's
-    `.devcontainer` that has a `bundles` folder, or has not (`bundles`).
+    `.devcontainer`.
     """
 
     def __init__(
@@ -415,7 +413,6 @@ class Build:
         answered: Sequence[str] = PROFILE_COMMANDS,
         tool_ref: str | None = None,
         kind: str = "tag",
-        bundles: bool = True,
     ) -> None:
         self.tmp_path = tmp_path
         self.kit = StubKit(tmp_path)
@@ -435,7 +432,7 @@ class Build:
             documents = valid_documents(*(names or (PROFILE,)))
         else:
             documents = pinned_documents(tool_ref, *(names or (PROFILE,)))
-            self.resolution = resolution_of(tmp_path, tool_ref, kind, bundles=bundles)
+            self.resolution = resolution_of(tmp_path, tool_ref, kind)
             self.python.answer(TOOL_RESOLVE, stdout=self.resolution.lines)
             allow_origin(self.root, self.secret)
         self.profiles = pushed(profiles_repo(tmp_path, documents))

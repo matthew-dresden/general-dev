@@ -24,7 +24,7 @@ from typing import Protocol
 
 import pytest
 from gd_kit.profile import Entry, Profile
-from gd_kit.profile.bundles import BUNDLES_ENV, LAYOUT_ENV, LEGACY_LAYOUT, TOOL_REF_ENV
+from gd_kit.profile.bundles import BUNDLES_ENV, TOOL_REF_ENV
 from profile_push_support import (
     FakeContainer,
     a_container,
@@ -112,10 +112,10 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
     push = module("profile_push")
     profile = profile_of()
     _, values = a_mac()
-    # A container built by an earlier release holds the two provider variables, which no section of
-    # a profile names any more: the diff never mentions them.
+    # A container's environment holds variables that no section of a profile names: the diff never
+    # mentions them.
     container = a_container(
-        tmp_path, values, environment={"ZAI_ENABLED": "0", "OPENROUTER_ENABLED": "0"}
+        tmp_path, values, environment={"UNRELATED_ONE": "0", "UNRELATED_TWO": "0"}
     )
     stale = profile_of(
         (
@@ -255,9 +255,6 @@ class _Recorded(Protocol):
     @property
     def tool(self) -> Mapping[str, str]: ...
 
-    @property
-    def legacy_layout(self) -> bool: ...
-
 
 def _collected(profile: Profile, container: FakeContainer) -> _Recorded:
     state: _Recorded = module("profile_state").collect(
@@ -286,7 +283,7 @@ def test_the_bundles_are_read_back_in_three_states_a_set_none_and_not_recorded(
     assert (state.bundles is None) is (expected is None)
 
 
-def test_the_collector_asks_for_the_three_variables_by_the_names_the_override_writes(
+def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writes(
     tmp_path: Path,
 ) -> None:
     """The names are spelled once, in gd-kit, so the override that writes them and the collector
@@ -299,7 +296,6 @@ def test_the_collector_asks_for_the_three_variables_by_the_names_the_override_wr
     collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
     assert BUNDLES_ENV in collector.argv
     assert TOOL_REF_ENV in collector.argv
-    assert LAYOUT_ENV in collector.argv
 
 
 @pytest.mark.parametrize(
@@ -323,26 +319,20 @@ def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
     assert dict(state.tool) == expected
 
 
-@pytest.mark.parametrize(
-    ("record", "expected"),
-    [
-        pytest.param(LEGACY_LAYOUT, True, id="the layout from before bundles"),
-        pytest.param(None, False, id="no record: the variable is not there"),
-        pytest.param("", False, id="an empty record"),
-        pytest.param("bundles", False, id="a value that is not the name of that layout"),
-    ],
-)
-def test_the_layout_a_container_records_is_read_back_and_only_that_name_of_it_counts(
-    tmp_path: Path, record: str | None, expected: bool
+def test_the_collector_is_given_four_words_and_reads_only_the_two_records_of_a_build(
+    tmp_path: Path,
 ) -> None:
+    """The managed settings path, the prefix of the AWS exports and the two variable names. The
+    answer of its script has no line for anything else the container's environment holds."""
     _, values = a_mac()
-    container = a_container(
-        tmp_path, values, environment={} if record is None else {LAYOUT_ENV: record}
-    )
+    container = a_container(tmp_path, values)
 
-    state = _collected(profile_of(), container)
+    _collected(profile_of(), container)
 
-    assert state.legacy_layout is expected
+    collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
+    assert len(collector.argv[3:]) == 4, f"the collector takes four words: {collector.argv[3:]}"
+    assert collector.argv[-2:] == (BUNDLES_ENV, TOOL_REF_ENV)
+    assert (collector.stdin or "").count("printenv") == 2
 
 
 def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:
@@ -369,7 +359,7 @@ def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(tmp_path: Path)
         _collected(profile_of(), container)
 
 
-@pytest.mark.parametrize("record", [TOOL_REF_ENV, LAYOUT_ENV, BUNDLES_ENV])
+@pytest.mark.parametrize("record", [TOOL_REF_ENV, BUNDLES_ENV])
 def test_a_record_with_a_character_that_does_not_print_is_an_error(
     tmp_path: Path, record: str
 ) -> None:

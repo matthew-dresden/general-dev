@@ -17,9 +17,9 @@ to another ref or guesses:
   refused as ambiguous. A hexadecimal name that origin does not hold is refused with the form a
   commit is given in, since a short or upper-case id is a typing mistake and not a missing tag. A
   commit must be reached by a branch or a tag of origin.
-- The ref must contain the first release that reads profiles (`FLOOR`, from the table gd-kit keeps
-  for each schema version), and origin must hold that release as a tag, since nothing can be
-  judged without it.
+- The ref must contain the oldest release this tool builds from (`FLOOR`, from the table gd-kit
+  keeps for each schema version), and origin must hold that release as a tag, since nothing can be
+  judged without it. A release before it has no `bundles` folder, which every build reads.
 - The export holds the regular files of `.devcontainer/` and nothing else. A symlink, a submodule
   and a path that is not inside that folder are refused.
 
@@ -83,7 +83,7 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
-from gd_kit.profile.model import SCHEMA_FIRST_RELEASE, SCHEMA_VERSION
+from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
 from gd_kit.semver import series_prefix, version_of
 
@@ -91,9 +91,9 @@ KIND_TAG = "tag"
 KIND_BRANCH = "branch"
 KIND_COMMIT = "commit"
 
-# The first release that reads profiles, which no ref may be older than, and the prefix of the tags
-# of its series: a tag a profile may pin without DEV=1 is that prefix and a strict version.
-FLOOR = SCHEMA_FIRST_RELEASE[SCHEMA_VERSION]
+# The oldest release this tool builds from, which no ref may be older than, and the prefix of the
+# tags of its series: a tag a profile may pin without DEV=1 is that prefix and a strict version.
+FLOOR = TOOL_REF_FLOOR[SCHEMA_VERSION]
 RELEASE_PREFIX = series_prefix(FLOOR)
 
 # What an export holds, and where the cache keeps what it makes.
@@ -635,7 +635,7 @@ def _older_than_the_floor(ref: str) -> ToolRefError:
     return ToolRefError(
         _message(
             f"tool_ref '{_shown(ref)}' is older than {FLOOR}, "
-            "the first release that reads profiles",
+            "the oldest release this tool builds from",
             f"Pin {FLOOR} or a later release.",
         )
     )

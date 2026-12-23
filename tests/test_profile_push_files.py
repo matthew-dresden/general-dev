@@ -135,9 +135,9 @@ def test_a_tool_ref_that_differs_from_the_container_is_reported_as_needing_a_reb
     tmp_path: Path,
 ) -> None:
     mac, values = a_mac()
-    built_with = "devcontainer--v1.0.0"
+    built_with = "devcontainer--v2.0.0"
     container = a_container(tmp_path, values, tool_ref=built_with)
-    profile = profile_of((("tool_ref",), "devcontainer--v2.0.0"))
+    profile = profile_of((("tool_ref",), "devcontainer--v2.0.1"))
 
     report = push_profile(profile, container, mac)
 
@@ -147,7 +147,7 @@ def test_a_tool_ref_that_differs_from_the_container_is_reported_as_needing_a_reb
     found = verify_profile(profile, container).findings
     assert [(item.item, "rebuild" in item.problem) for item in found] == [("tool ref", True)]
 
-    matching = a_container(tmp_path / "matching", values, tool_ref="devcontainer--v2.0.0")
+    matching = a_container(tmp_path / "matching", values, tool_ref="devcontainer--v2.0.1")
     assert push_profile(profile, matching, mac).rebuild == ()
     assert verify_profile(profile, matching).ok
 

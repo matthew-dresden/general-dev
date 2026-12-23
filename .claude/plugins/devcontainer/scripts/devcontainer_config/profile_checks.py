@@ -14,11 +14,9 @@ the identity include being the last thing in `~/.gitconfig`.
 
 `bundle_checks` is the probe of what the container holds, apart from what it records: one check for
 each bundle, which looks for the bundle's commands in the container user's login shell and expects
-them present when the profile selects the bundle and absent when it does not, except the commands
-that an image built before bundles holds whatever is selected, when the container records that
-layout. It is not part of `declared_checks`, which a push runs over what it wrote: a push cannot
-install a tool, so a container that lacks one is pushed to like any other, and the verification is
-what says so.
+them present when the profile selects the bundle and absent when it does not. It is not part of
+`declared_checks`, which a push runs over what it wrote: a push cannot install a tool, so a
+container that lacks one is pushed to like any other, and the verification is what says so.
 
 Nothing here writes to the container.
 """
@@ -29,7 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES, LEGACY_LAYOUT_COMMANDS
+from gd_kit.profile.bundles import BUNDLE_COMMANDS, BUNDLES
 from gd_kit.profile.model import Profile
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH
 from gd_kit.profile.render_aws import AWS_CONFIG_PATH, render_aws_config
@@ -46,7 +44,7 @@ from gd_kit.profile.render_git import (
     render_identity,
     routed_accounts,
 )
-from gd_kit.profile.state import GH_HOSTS_PATH, State
+from gd_kit.profile.state import GH_HOSTS_PATH
 
 from devcontainer_config import hostcreds
 from devcontainer_config.profile_state import (
@@ -382,25 +380,12 @@ class BundleCheck:
         return f"{quoted} {verb} in the container and the profile does not select the bundle"
 
 
-def bundle_checks(profile: Profile, observed: State) -> tuple[Check, ...]:
+def bundle_checks(profile: Profile) -> tuple[Check, ...]:
     """The probe of every bundle, in the canonical order: the selected ones for their commands to
-    be there and the rest for theirs to be absent.
-
-    A container whose environment records the layout from before bundles (`observed.legacy_layout`)
-    holds some commands of bundles the profile leaves out whatever is selected
-    (`LEGACY_LAYOUT_COMMANDS`), so those are not expected absent: a bundle has no check when none
-    of its commands is left to ask for, and no line says it passed. A selected bundle is always
-    expected whole, so what that layout lacks of one (`ruff` of `python`) is still a finding.
-    """
-    regardless = LEGACY_LAYOUT_COMMANDS if observed.legacy_layout else {}
-    checks: list[Check] = []
-    for name in BUNDLES:
-        selected = name in profile.bundles
-        left_out = () if selected else regardless.get(name, ())
-        commands = tuple(command for command in BUNDLE_COMMANDS[name] if command not in left_out)
-        if commands:
-            checks.append(BundleCheck(name, commands, selected))
-    return tuple(checks)
+    be there and the rest for theirs to be absent. Every bundle is asked whole."""
+    return tuple(
+        BundleCheck(name, BUNDLE_COMMANDS[name], name in profile.bundles) for name in BUNDLES
+    )
 
 
 def declared_checks(profile: Profile, settings_text: str) -> tuple[Check, ...]:

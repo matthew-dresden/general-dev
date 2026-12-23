@@ -93,10 +93,8 @@ def verify(profile: Profile, *, templates_dir: Path, container: ContainerRunner)
     declared_passed, declared_findings = run_checks(
         declared_checks(profile, settings_text), container
     )
-    # The state is read once: the probe of the bundles needs what the container records of its
-    # layout, and the comparison needs the rest.
     observed = collect(profile, container, settings_text)
-    bundle_passed, bundle_findings = run_checks(bundle_checks(profile, observed), container)
+    bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
     passed = (*declared_passed, *bundle_passed)
     # What is in the image is not what a push writes, so a bundle's finding is a rebuild's.
     findings = (

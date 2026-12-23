@@ -238,7 +238,7 @@ def test_the_page_states_the_floor_and_the_shape_the_code_checks_a_tool_ref_agai
     model = profile_module("model")
     limit = profile_module("fields").TOOL_REF_MAX_LENGTH
 
-    assert f"`{model.SCHEMA_FIRST_RELEASE[model.SCHEMA_VERSION]}`" in section
+    assert f"`{model.TOOL_REF_FLOOR[model.SCHEMA_VERSION]}`" in section
     assert f"at most {limit} characters" in section
     assert "40 or 64 lower-case hexadecimal digits" in section
     assert "the shape of the text and nothing else" in section

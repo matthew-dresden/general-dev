@@ -43,9 +43,7 @@ Pushing a profile sections.
   - Notes: Names each item the profile declares that the container lacks, never
     a value. It also probes the commands of every bundle in the container
     user's login shell, and fails a selected bundle whose commands are missing
-    and a bundle the profile leaves out whose commands are there, except the
-    commands that a container built from a config from before bundles always
-    holds. A `PASS`
+    and a bundle the profile leaves out whose commands are there. A `PASS`
     proves files, modes, text and git's answers, not that a shell exports a
     secret or that an AWS session is unexpired (`docs/profiles.md`, Verifying).
 - What a push would change

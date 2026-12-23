@@ -460,14 +460,17 @@ def test_run_project_setup_sources_the_per_user_seam_file() -> None:
 
 # ---------------------------------------------------------------- scrub rule
 
-# Organization-specific literals that must never appear in a committed file: the org's SSM prefix
-# and the name of a GitHub App. The history-scrub rule allows zero occurrences under
-# .devcontainer/, tests/ and shell.env.example. Runtime-construction rule: the scrub forbids these
-# tokens in committed bytes, so each forbidden token is built at runtime from fragments below (the
-# same pattern conftest.py's `_synthetic_account_id` uses).
-_ORGANIZATION_LITERALS = (
-    "brim" + "capitalgroup",
-    "matthew" + "dresden-" + "open" + "code-" + "mcp",
+# Organization-specific names that must never appear in a committed file: the org's SSM prefix and
+# the shape of the name of a private GitHub App, which is the account, one word and `-mcp`. The
+# history-scrub rule allows zero occurrences under .devcontainer/, tests/ and shell.env.example.
+# Runtime-construction rule: the scrub forbids these tokens in committed bytes, so each forbidden
+# token is built at runtime from fragments below (the same pattern conftest.py's
+# `_synthetic_account_id` uses), and the App name is matched by its shape so that no file holds
+# the name of an App whole.
+_APP_NAME_SHAPE = re.compile("matthew" + "dresden-" + "[a-z0-9]+" + "-mcp")
+_ORGANIZATION_PATTERNS = (
+    re.compile(re.escape("brim" + "capitalgroup")),
+    _APP_NAME_SHAPE,
 )
 
 
@@ -494,20 +497,32 @@ def _scrub_scoped_files() -> list[Path]:
 
 
 @pytest.mark.parametrize(
-    "literal",
-    _ORGANIZATION_LITERALS,
-    ids=["org-ssm-prefix", "github-app-name"],
+    "pattern",
+    _ORGANIZATION_PATTERNS,
+    ids=["org-ssm-prefix", "github-app-name-shape"],
 )
-def test_no_organization_literal_in_committed_files(literal: str) -> None:
-    """Zero occurrences of the org's SSM prefix or the GitHub App name in any
-    committed file under .devcontainer/, tests/ or shell.env.example: the
-    committed tree carries no organization naming."""
+def test_no_organization_literal_in_committed_files(pattern: re.Pattern[str]) -> None:
+    """Zero occurrences of the org's SSM prefix or of a GitHub App name of the
+    shape `<account>-<one word>-mcp` in any committed file under .devcontainer/,
+    tests/ or shell.env.example: the committed tree carries no organization
+    naming."""
     offenders = [
         str(path.relative_to(_repo_root()))
         for path in _scrub_scoped_files()
-        if literal in path.read_text(encoding="utf-8", errors="replace")
+        if pattern.search(path.read_text(encoding="utf-8", errors="replace"))
     ]
     assert not offenders, (
-        f"the organization literal {literal!r} appears in committed file(s) {offenders}; "
+        f"the organization pattern {pattern.pattern!r} matches committed file(s) {offenders}; "
         "parameterize it (env vars read from shell.env) or strip it"
     )
+
+
+def test_the_app_name_shape_matches_a_name_of_that_shape_and_nothing_unrelated() -> None:
+    """The rule can fail: a made-up name of the shape is found, and a string that
+    is not an App name, or has two words in the middle, is not."""
+    made_up = "matthew" + "dresden-" + "foo" + "-mcp"
+
+    assert _APP_NAME_SHAPE.search(f"uses the app {made_up} to log in")
+    assert not _APP_NAME_SHAPE.search("the account matthew" + "dresden-" + "mcp")
+    assert not _APP_NAME_SHAPE.search("matthew" + "dresden-" + "foo-bar" + "-mcp")
+    assert not _APP_NAME_SHAPE.search("some-other-app-mcp")

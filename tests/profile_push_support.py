@@ -569,9 +569,9 @@ def a_container(
     bundles named in `installed` are on its login shell's PATH. `installed` is `bundles` unless
     a case says otherwise, so the container holds what it recorded. `bundles=None` is a container
     built before the record existed: it records nothing, and `installed` has to say what it holds.
-    `holding` names the commands on the login shell's PATH one by one in place of those of
-    `installed`, for a container whose contents are not a set of bundles, such as one an older
-    release built. The commands of the bundles in `exec_only` are on the PATH of a plain exec and
+    `holding` names the commands on the login shell's PATH one by one in place of
+    those of `installed`, for a container whose contents are not a set of bundles, such as one with
+    a stray command. The commands of the bundles in `exec_only` are on the PATH of a plain exec and
     not on the login shell's, and a login that prints `login_banner` before it runs what it was
     given.
     """
@@ -620,13 +620,12 @@ def verify_profile(
     return report
 
 
-def nothing_observed(*, legacy_layout: bool = False) -> object:
+def nothing_observed() -> object:
     """The state of a container that holds nothing a push writes.
 
     It was built with the bundles the fixture profile selects and no ref, as `a_container` builds
     one: a build records those and a push neither adds nor removes them, so a plan against this
-    state has nothing to report as needing a rebuild. `legacy_layout` says whether it also records
-    that its image came from a config folder from before bundles.
+    state has nothing to report as needing a rebuild.
     """
     return profile_module().State(
         secrets=frozenset(),
@@ -638,5 +637,4 @@ def nothing_observed(*, legacy_layout: bool = False) -> object:
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
         files=frozenset(),
-        legacy_layout=legacy_layout,
     )

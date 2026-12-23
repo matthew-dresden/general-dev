@@ -59,6 +59,8 @@ import pytest
 import yaml
 from conftest import _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
+from python_version_support import PYTHON_VERSION_FILE, interpreter_selections, python_version_text
+from workflow_steps import load_workflow, run_steps, workflow_names
 
 # Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
 # `devcontainer_config` package and the shared `gd_kit` package. The
@@ -415,3 +417,150 @@ def test_makefile_parsing_helpers_are_defined_once() -> None:
             f"{test_file.name} must not locally define {local_helper_names}; "
             "import from conftest instead"
         )
+
+
+# A `uv sync` or `uv run` given no `--locked` installs whatever the resolver picks that day, so a
+# stale uv.lock would not fail the job. Every job here installs through a make target, which the
+# Makefile locks (tests/test_project_config.py runs that for real); a command typed into a step
+# needs the flag itself.
+_UV_INSTALL_COMMAND = re.compile(r"(?<![\w.-])uv\s+(?:sync|run)\b[^\n]*")
+
+
+def _unlocked_uv_commands(script: str) -> list[str]:
+    """Each `uv sync` or `uv run` command in `script` that is not given `--locked`."""
+    logical = script.replace("\\\n", " ")
+    code = "\n".join(line for line in logical.splitlines() if not line.lstrip().startswith("#"))
+    return [
+        match.group(0).strip()
+        for match in _UV_INSTALL_COMMAND.finditer(code)
+        if "--locked" not in match.group(0)
+    ]
+
+
+@pytest.mark.parametrize("workflow", workflow_names())
+def test_no_workflow_step_installs_with_uv_outside_the_lock(workflow: str) -> None:
+    unlocked = [
+        (job, command)
+        for job, step in run_steps(workflow)
+        for command in _unlocked_uv_commands(step["run"])
+    ]
+    assert unlocked == [], (
+        f"{workflow} runs uv without --locked, so a stale uv.lock would be re-resolved instead of "
+        f"refused: {unlocked}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("script", "found"),
+    [
+        ("uv sync --group dev", ["uv sync --group dev"]),
+        ("uv run pytest", ["uv run pytest"]),
+        ("/usr/local/bin/uv sync", ["uv sync"]),
+        ("uv sync --locked --group dev", []),
+        ("uv run --locked pytest", []),
+        ("uv sync \\\n  --locked", []),
+        ("make test", []),
+        ("uvx ruff check .", []),
+        ("# uv sync\nmake lint", []),
+    ],
+    ids=[
+        "sync",
+        "run",
+        "path-to-uv",
+        "sync-locked",
+        "run-locked",
+        "locked-on-the-next-line",
+        "make-target",
+        "uvx",
+        "comment",
+    ],
+)
+def test_the_scan_for_unlocked_uv_commands_reads_commands_and_nothing_else(
+    script: str, found: list[str]
+) -> None:
+    assert _unlocked_uv_commands(script) == found
+
+
+# Without an interpreter of its own, every `uv run` a job makes reads `.python-version` from the
+# checkout, as it does on a developer's machine, and so does the action's cache key. A value named
+# in the workflow would override the file, and a value equal to the file today is a second copy
+# that differs from it after the next edit, so any value named here fails, equal or not.
+# `tests/test_project_config.py` runs the same scan over the Makefile.
+
+
+def _declared_interpreters(workflow: dict[str, Any]) -> list[str]:
+    """Each place `workflow` names an interpreter for uv instead of leaving it to the file."""
+    declared: list[str] = []
+
+    def in_environment(scope: dict[str, Any], where: str) -> None:
+        environment = scope.get("env") or {}
+        if "UV_PYTHON" in environment:
+            declared.append(f"{where}: env UV_PYTHON={environment['UV_PYTHON']}")
+
+    in_environment(workflow, "the workflow")
+    for job_name, job in _jobs(workflow).items():
+        in_environment(job, f"job {job_name}")
+        for step in job.get("steps", []):
+            where = f"job {job_name}, step {step.get('name') or step.get('uses')}"
+            in_environment(step, where)
+            version = (step.get("with") or {}).get("python-version")
+            if version is not None:
+                declared.append(f"{where}: python-version {version}")
+            declared += [f"{where}: {line}" for line in interpreter_selections(step.get("run", ""))]
+    return declared
+
+
+@pytest.mark.parametrize("workflow", workflow_names())
+def test_a_workflow_leaves_the_interpreter_to_the_python_version_file(workflow: str) -> None:
+    requested = python_version_text().strip()
+    declared = _declared_interpreters(load_workflow(workflow))
+    assert declared == [], (
+        f"{workflow} names an interpreter of its own while {PYTHON_VERSION_FILE} holds "
+        f"{requested!r}, so the two can differ; remove it and let uv read the file:\n"
+        + "\n".join(declared)
+    )
+
+
+def _workflow_of(*steps: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
+    return {"env": env, "jobs": {"test": {"runs-on": "ubuntu-latest", "steps": list(steps)}}}
+
+
+@pytest.mark.parametrize(
+    ("workflow", "named"),
+    [
+        pytest.param(
+            _workflow_of({"uses": "astral-sh/setup-uv@v5", "with": {"python-version": "3.13"}}),
+            "python-version 3.13",
+            id="setup-uv-input",
+        ),
+        pytest.param(_workflow_of(env={"UV_PYTHON": "3.12"}), "UV_PYTHON=3.12", id="workflow-env"),
+        pytest.param(
+            {"jobs": {"test": {"env": {"UV_PYTHON": "3.12"}, "steps": []}}},
+            "job test: env UV_PYTHON=3.12",
+            id="job-env",
+        ),
+        pytest.param(
+            _workflow_of({"name": "t", "env": {"UV_PYTHON": "3.12"}, "run": "make test"}),
+            "step t: env UV_PYTHON=3.12",
+            id="step-env",
+        ),
+        pytest.param(
+            _workflow_of({"name": "t", "run": "uv run --python 3.12 pytest"}),
+            "uv run --python 3.12 pytest",
+            id="run-flag",
+        ),
+    ],
+)
+def test_an_interpreter_named_in_a_workflow_is_reported(
+    workflow: dict[str, Any], named: str
+) -> None:
+    declared = _declared_interpreters(workflow)
+    assert len(declared) == 1 and named in declared[0], declared
+
+
+def test_a_workflow_that_names_no_interpreter_reports_none() -> None:
+    workflow = _workflow_of(
+        {"uses": "astral-sh/setup-uv@v5", "with": {"enable-cache": True}},
+        {"name": "dirs", "run": "mkdir -p build\nmake test"},
+    )
+    assert _declared_interpreters(workflow) == []

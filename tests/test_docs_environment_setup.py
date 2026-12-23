@@ -69,6 +69,7 @@ from gd_kit.profile.cli import approval
 from gitignore_check import repo_root
 from markdown_blocks import collapse
 from profile_push_support import profile_of
+from python_version_support import PYTHON_VERSION_FILE, python_version_text
 
 _RUNBOOK_RELATIVE_PATH = "docs/environment-setup.md"
 _CLI_RELATIVE_PATH = ".claude/plugins/devcontainer/scripts/devcontainer_config/cli.py"
@@ -918,3 +919,38 @@ def test_profile_validate_lines_quoted_in_the_runbook_are_what_it_prints() -> No
             f"{_RUNBOOK_RELATIVE_PATH}'s {_VALIDATE_SECTION_HEADING!r} section no longer names "
             f"the fix {documented!r}."
         )
+
+
+_PREREQUISITES_SECTION_HEADING = "## Prerequisites"
+
+
+def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kept() -> None:
+    """The prerequisites name the interpreter file, the version it holds, and the lock step.
+
+    The version is read from `.python-version` itself, so the runbook cannot go on saying 3.14
+    after the file moves on. The file and the lock reach only the targets that run through
+    `uv run`, so the section names that scope instead of every target of the Makefile; the lock is
+    tracked, so the one command a reader needs after editing `pyproject.toml` is `uv lock`.
+    """
+    section = _section_text_normalized(_PREREQUISITES_SECTION_HEADING)
+    requested = python_version_text().strip()
+    for claim in (
+        f"`{PYTHON_VERSION_FILE}`",
+        f"`{requested}`",
+        "`uv.lock`",
+        "`pyproject.toml`",
+        "`uv lock`",
+        "`uv run`",
+        "install the dependencies from the lock",
+    ):
+        assert claim in section, (
+            f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section does not say "
+            f"{claim}: it must name the interpreter file with the version it requests, the "
+            "tracked lock, the targets that run through `uv run`, and the `uv lock` step after an "
+            "edit of the dependencies."
+        )
+    assert "the Makefile's targets" not in section, (
+        f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section says the "
+        "Makefile's targets read the interpreter file, but only the targets that run through "
+        "`uv run` do: the `uvx` lint targets ignore it and others run the host python3."
+    )

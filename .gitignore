@@ -25,6 +25,10 @@
 !/shell.env.example
 !/devcontainer-environment-variables.json.example
 !/pyproject.toml
+# The lock of the dependencies pyproject.toml declares, and the one file that names the
+# interpreter uv runs the suite on, here and in CI.
+!/uv.lock
+!/.python-version
 !/tests/
 # Tracked so plugin tasks can `git add` a module under .claude/plugins/ with
 # no -f flag needed. .claude/settings.local.json stays ignored: its own

@@ -101,6 +101,15 @@ name and `make keybindings` all assume it.
 - uv
   - Install: `brew install uv`
   - Verify: `uv --version`
+  - Python: the targets that run ruff, mypy, bandit and pytest through
+    `uv run` use the series that `.python-version` requests, `3.14`, and CI
+    reads the same file. uv uses a matching Python it finds on this Mac and
+    downloads one when there is none; `UV_PYTHON` in your environment takes
+    precedence over the file.
+  - Dependencies: `uv.lock` is tracked. Those targets install the dependencies
+    from the lock and stop with uv's own message when the lock no longer
+    matches `pyproject.toml`, so after you edit the dependencies in
+    `pyproject.toml`, run `uv lock` and commit the lock with the edit.
 - zsh
   - Install: ships with macOS
   - Verify: `zsh --version`

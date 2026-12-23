@@ -256,6 +256,12 @@ UVX ?= uvx
 # suppressing the symptom; a developer who already exports their own
 # UV_PROJECT_ENVIRONMENT keeps it.
 export UV_PROJECT_ENVIRONMENT ?= $(HOME)/.venvs/$(notdir $(CURDIR))
+# Every `uv run` below installs from the tracked uv.lock and stops, with uv's own message, when
+# the lock no longer matches pyproject.toml, instead of resolving again: a developer and CI then
+# check against the same versions. `uv lock` brings the lock up to date after an edit. It is set
+# with `:=`, so a value in the caller's environment cannot loosen it. `uvx` runs a tool with no
+# lock and is not affected.
+export UV_LOCKED := 1
 MARKDOWN_LINT ?= $(UVX) pymarkdownlnt --config .pymarkdown.json
 SPELL_LINT ?= $(UVX) codespell --builtin clear,rare,en-GB_to_en-US
 # -x lets shellcheck follow each file a script sources, which it reads from the

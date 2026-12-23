@@ -31,9 +31,9 @@ from pathlib import Path
 import pytest
 from gd_kit.runner import Runner
 from gitfixtures import generated_root
+from github_fakes import declared, settings_of
 from profile_support import FIXTURE, changed, fixture_document, profile_module
 from release_fakes import completed
-from test_github_settings import _declared, _settings
 
 _KIT_SOURCE = Path(__file__).resolve().parent.parent / "packages" / "gd-kit" / "src" / "gd_kit"
 _OWNER_NAME = "owner/name"
@@ -182,7 +182,7 @@ def test_a_claude_settings_template_that_is_nested_too_deeply_is_one_problem(
 
 def _declaration_with(token: str, replacement: str) -> str:
     """The text of a complete declaration with the one value `token` swapped for `replacement`."""
-    text = json.dumps(_declared())
+    text = json.dumps(declared())
     assert text.count(token) == 1, token
     return text.replace(token, replacement)
 
@@ -238,7 +238,7 @@ def test_a_live_repository_answer_that_is_nested_too_deeply_is_one_error(
     }
 
     message = _refusal(
-        lambda: verify(_settings(), _runner(answers), _OWNER_NAME),
+        lambda: verify(settings_of(), _runner(answers), _OWNER_NAME),
         GitHubSettingsError,
     )
 
@@ -259,7 +259,7 @@ def test_a_live_ruleset_answer_that_is_nested_too_deeply_is_one_error(
     }
 
     message = _refusal(
-        lambda: verify(_settings(), _runner(answers), _OWNER_NAME),
+        lambda: verify(settings_of(), _runner(answers), _OWNER_NAME),
         GitHubSettingsError,
     )
 

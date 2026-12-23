@@ -19,6 +19,7 @@ from types import MappingProxyType
 import pytest
 from devcontainer_config.repo import find_root
 from gd_kit.nesting import MAX_NESTING_DEPTH, TOO_DEEP, nesting_depth, nests_too_deeply
+from github_fakes import declared, settings_of
 from markdown_blocks import collapse
 from profile_support import (
     FIXTURE_NAME,
@@ -27,7 +28,6 @@ from profile_support import (
     profile_module,
     write_profile,
 )
-from test_github_settings import _declared, _settings
 from test_nesting_depth import _BASE, _LISTING, _OWNER_NAME, _SHAPES, _runner
 
 # How many times deeper than the deepest real document the limit must be, so that a document a
@@ -166,7 +166,7 @@ def test_a_part_reached_by_a_shorter_path_first_is_still_counted_at_its_deepest(
 def _real_documents() -> dict[str, object]:
     documents: dict[str, object] = {
         f"the {FIXTURE_NAME} profile": fixture_document(),
-        "the declared settings in the tests": _declared(),
+        "the declared settings in the tests": declared(tag=True),
         "config/github-settings.json": json.loads(
             (_root() / "config" / "github-settings.json").read_text(encoding="utf-8")
         ),
@@ -253,7 +253,7 @@ def test_a_declaration_the_parser_gives_up_on_is_the_same_one_error(
     from gd_kit.github_settings import GitHubSettingsError, load_settings
 
     path = tmp_path / "github-settings.json"
-    path.write_text(json.dumps(_declared()), encoding="utf-8")
+    path.write_text(json.dumps(declared()), encoding="utf-8")
     monkeypatch.setattr(json, "loads", _parser_that_gives_up)
 
     with pytest.raises(GitHubSettingsError) as raised:
@@ -271,6 +271,6 @@ def test_a_live_answer_the_parser_gives_up_on_is_the_same_one_error(
     monkeypatch.setattr(json, "loads", _parser_that_gives_up)
 
     with pytest.raises(GitHubSettingsError) as raised:
-        verify(_settings(), _runner(answers), _OWNER_NAME)
+        verify(settings_of(), _runner(answers), _OWNER_NAME)
 
     assert str(raised.value) == f"ERROR: the answer of gh api {_BASE} is {TOO_DEEP}"

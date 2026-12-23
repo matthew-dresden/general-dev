@@ -14,7 +14,6 @@ names the job or the check at fault.
 from __future__ import annotations
 
 import fnmatch
-import json
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +41,7 @@ def _settings() -> Settings:
 
 
 def _rule(settings: Settings, rule_type: str) -> dict[str, Any]:
-    (rule,) = [rule for rule in settings.ruleset["rules"] if rule["type"] == rule_type]
+    (rule,) = [rule for rule in settings.branch_ruleset["rules"] if rule["type"] == rule_type]
     found: dict[str, Any] = rule
     return found
 
@@ -53,7 +52,10 @@ def _required_contexts(settings: Settings) -> list[str]:
 
 
 def test_the_declaration_loads_under_the_kits_own_validation() -> None:
-    assert _settings().ruleset_name == "main-protection"
+    settings = _settings()
+
+    assert settings.ruleset_names == ("main-protection", "release-tags")
+    assert settings.branch_ruleset["name"] == "main-protection"
 
 
 def test_only_squash_merge_is_allowed_with_the_title_as_subject_and_a_blank_body() -> None:
@@ -74,7 +76,7 @@ def test_auto_merge_is_on_and_a_merged_branch_is_deleted() -> None:
 
 
 def test_the_ruleset_applies_to_the_default_branch_and_is_enforced() -> None:
-    ruleset = _settings().ruleset
+    ruleset = _settings().branch_ruleset
 
     assert ruleset["target"] == "branch"
     assert ruleset["enforcement"] == "active"
@@ -85,7 +87,7 @@ def test_the_ruleset_applies_to_the_default_branch_and_is_enforced() -> None:
 def test_the_ruleset_keeps_the_rules_it_already_had() -> None:
     settings = _settings()
 
-    types = [rule["type"] for rule in settings.ruleset["rules"]]
+    types = [rule["type"] for rule in settings.branch_ruleset["rules"]]
     assert sorted(types) == sorted(
         ["deletion", "non_fast_forward", "pull_request", "required_status_checks"]
     )
@@ -108,16 +110,8 @@ def test_the_declared_checks_are_required_each_bound_to_github_actions() -> None
 # ---------------------------------------------------------------------------
 
 
-def _declared_rulesets() -> list[dict[str, Any]]:
-    """The rulesets as the file lists them, read as JSON so these cases name only what it says."""
-    declared = json.loads((_root() / SETTINGS_RELATIVE).read_text(encoding="utf-8"))
-    rulesets = declared.get("rulesets")
-    assert isinstance(rulesets, list), f"{SETTINGS_RELATIVE} holds no list of rulesets"
-    return rulesets
-
-
 def _ruleset_for(target: str) -> dict[str, Any]:
-    found = [ruleset for ruleset in _declared_rulesets() if ruleset.get("target") == target]
+    found = [ruleset for ruleset in _settings().rulesets if ruleset["target"] == target]
     assert len(found) == 1, f"{SETTINGS_RELATIVE} declares {len(found)} rulesets for {target}"
     return found[0]
 
@@ -145,7 +139,6 @@ def test_the_declaration_holds_one_branch_ruleset_and_it_is_the_one_that_gates_a
 
     assert branch["name"] == "main-protection"
     assert branch["enforcement"] == "active"
-    assert [r["target"] for r in _declared_rulesets()].count("branch") == 1
 
 
 def test_the_declaration_holds_one_tag_ruleset_named_for_the_release_tags() -> None:

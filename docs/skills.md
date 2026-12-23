@@ -242,9 +242,10 @@ version. Nothing is run by hand.
   `gd_kit.release` does the tagging, which `devcontainer_config.plugin_release`
   drives with this plugin's name from the manifest; the package is described in
   [gd-kit.md](gd-kit.md).
-- The merge settings and the `main` ruleset are declared in
+- The merge settings and the rulesets are declared in
   `config/github-settings.json` and listed in
-  [gd-kit.md](gd-kit.md#github-settings). `make github-verify` compares them
+  [gd-kit.md](gd-kit.md#github-settings), among them the ruleset that keeps a
+  release tag from being moved or deleted. `make github-verify` compares them
   with the live repository and `make github-apply` writes them. A pull request
   merges by itself once every required check passes; [ADR
   0002](adr/0002-autonomous-merge.md) records that decision.

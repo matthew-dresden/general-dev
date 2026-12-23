@@ -35,8 +35,8 @@ Each module has one job. The import name is `gd_kit`.
 - `githooks`: Pre-commit and pre-push hook content, installation that refuses to
   overwrite a hook it did not write, and the push-range derivation the pre-push
   hook needs. The make target that installs the hooks is the caller's.
-- `github_settings`: A declared repository and branch ruleset, verified against
-  the live repository and applied to it.
+- `github_settings`: A declared repository and its branch and tag rulesets,
+  verified against the live repository and applied to it.
 - `nesting`: The one limit on how deeply parsed JSON may nest, 32 levels, and
   the check that enforces it without recursion. The profile validator, the
   Claude settings renderer and the GitHub settings call it before they walk a
@@ -205,6 +205,11 @@ the plugin](skills.md#releasing-the-plugin) describes the release itself.
 is the one place those settings are listed in prose. Another document links here
 instead of listing them again.
 
+The file holds the repository settings and a list of rulesets. A ruleset has a
+name, unique in the list, and a target that is `branch` or `tag`. Exactly one
+ruleset targets a branch, and it is the only one auto-merge reads; any number
+may target tags.
+
 - Merging: squash is the only merge method, the squash commit subject is the
   pull request title with a blank body, auto-merge is on, and a merged branch is
   deleted.
@@ -214,27 +219,35 @@ instead of listing them again.
 - That ruleset requires the checks `lint`, `test`, `ssh-engine-integration`,
   `profile-build` and `pr-title`, each bound to the GitHub Actions app, without
   requiring the branch to be up to date.
+- The `release-tags` ruleset covers the tags `refs/tags/devcontainer--v*`, the
+  release tags of the plugin, and has no bypass actor. It forbids updating and
+  deleting a tag, so a release tag cannot be moved, and leaves creating one
+  allowed, because the release workflow creates each tag.
 
 The targets that act on the declaration:
 
 - `make github-verify` reads the live settings with `gh api` and prints every
-  difference. It changes nothing, and make exits non-zero when the settings
-  differ.
+  difference, each naming its ruleset. A declared ruleset that does not exist
+  live is one difference. A live ruleset the file does not declare is not one.
+  It changes nothing, and make exits non-zero when the settings differ.
 - `make github-apply RULESET_BACKUP=<path>` writes the declaration. It saves the
-  live value of every declared repository setting and the live ruleset to the
-  path as JSON first, and refuses to run without a path or with a path that
+  live value of every declared repository setting and the live state of every
+  declared ruleset to the path as JSON first (a ruleset that does not exist yet
+  is saved as `null`), and refuses to run without a path or with a path that
   already exists, since a backup is never overwritten. It refuses to turn
-  auto-merge on unless the declared ruleset is active, targets branches,
-  includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status
-  check, because auto-merge would otherwise merge a pull request that nothing
+  auto-merge on unless the declared branch ruleset is active, includes
+  `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check,
+  because auto-merge would otherwise merge a pull request that nothing
   checked. It writes only what differs, prints each step as it completes, and
-  with auto-merge on it writes the ruleset first, reads it back and stops if it
-  still differs, so auto-merge is never enabled before the checks that gate it
-  are required. It reads the settings back at the end and fails if anything
-  still differs. When a step fails it names the writes already made and the
-  backup path, and a write that was sent and not confirmed is reported as
-  `attempted, outcome unknown: <write>` with the instruction to run
-  `make github-verify`, which shows what GitHub holds now.
+  says so when nothing differs. It writes the rulesets in the order the file
+  lists them and the repository settings after them when auto-merge is on,
+  reading each ruleset back and stopping if it still differs, so auto-merge is
+  never enabled before the checks that gate it are required; with auto-merge off
+  it writes the repository settings first. It reads the settings back at the end
+  and fails if anything still differs. When a step fails it names the writes
+  already made and the backup path, and a write that was sent and not confirmed
+  is reported as `attempted, outcome unknown: <write>` with the instruction to
+  run `make github-verify`, which shows what GitHub holds now.
 
 Run as
 `python3 -m gd_kit.github_settings verify --config config/github-settings.json`,
@@ -245,7 +258,7 @@ standard error.
 A declaration nested more than 32 levels deep is a bad declaration, and an
 answer from `gh api` nested that deep is a failed call. Either is refused with
 `nested too deeply` before it is compared or printed, and the message never
-holds any of its content. The declared settings are seven levels deep.
+holds any of its content. The declared settings are eight levels deep.
 
 The repository comes from `--repo`, else `GITHUB_REPOSITORY`, else the checkout
 gh runs in. Only a ruleset the repository itself holds counts, so an

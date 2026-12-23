@@ -8,8 +8,8 @@ Standard library only. The modules are independent of each other except where on
 - `release`: tag, push and create the GitHub Release for the version the titles call for;
 - `secrets_scan`: generic secret detectors and the staged-index and commit-range scans;
 - `githooks`: pre-commit and pre-push hook content, installation and push-range derivation;
-- `github_settings`: the repository settings and branch ruleset a JSON file declares, verified
-  against the live repository and applied to it;
+- `github_settings`: the repository settings and the branch and tag rulesets a JSON file declares,
+  verified against the live repository and applied to it;
 - `nesting`: the one limit on how deeply parsed JSON may nest, and the check that enforces it
   without recursion, which the profile validator and renderers and the GitHub settings call before
   they walk a document they did not build;

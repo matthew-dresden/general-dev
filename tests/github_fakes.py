@@ -16,6 +16,7 @@ from collections.abc import Collection, Sequence
 from pathlib import Path
 from typing import Any
 
+from gd_kit.github_settings import Settings
 from release_fakes import completed
 
 ACTIONS_APP_ID = 15368
@@ -97,6 +98,12 @@ def write_config(root: Path, declaration: dict[str, Any] | None = None) -> Path:
         json.dumps(declared() if declaration is None else declaration), encoding="utf-8"
     )
     return path
+
+
+def settings_of(declaration: dict[str, Any] | None = None) -> Settings:
+    """The `Settings` a declaration holds, built without the loader's checks."""
+    declaration = declared() if declaration is None else declaration
+    return Settings(repository=declaration["repository"], rulesets=tuple(declaration["rulesets"]))
 
 
 def _as_listed_live(ruleset: dict[str, Any], identifier: int) -> dict[str, Any]:

@@ -29,7 +29,7 @@ checks pass, with no review step before it.
   section of gd-kit.md](../gd-kit.md#github-settings), and declared in
   `config/github-settings.json`. `make github-verify` reports any difference
   from the live repository, and `make github-apply` writes the declaration, the
-  ruleset before auto-merge is enabled.
+  rulesets before auto-merge is enabled.
 - The decision also covers the principle in `CLAUDE.md` that results are
   "reviewed and approved by a human developer": for a merge, the passing
   required checks are that approval. A person still reviews what they choose to
@@ -55,4 +55,4 @@ checks pass, with no review step before it.
   `make github-apply`.
 - Applying the settings to the live repository is a deliberate step and not part
   of a merge: `make github-apply` needs a path for the backup of the live
-  repository settings and ruleset and changes the real repository.
+  repository settings and rulesets and changes the real repository.

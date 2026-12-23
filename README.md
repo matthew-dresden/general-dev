@@ -454,7 +454,7 @@ clones under clones visible: the Definition section of
 - `packages/gd-kit/`: The shared release and repository tooling, a
   standard-library Python package other repositories install by tag; see
   [docs/gd-kit.md](docs/gd-kit.md)
-- `config/github-settings.json`: The declared GitHub settings that
+- `config/github-settings.json`: The declared GitHub settings and rulesets that
   `make github-verify` and `make github-apply` use, listed in
   [docs/gd-kit.md](docs/gd-kit.md#github-settings)
 - `.vscode/settings.json`: Workspace git-repo detection (nested clones)

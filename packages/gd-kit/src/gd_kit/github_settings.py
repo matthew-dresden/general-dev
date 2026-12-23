@@ -1,4 +1,4 @@
-"""The GitHub repository settings and branch ruleset a JSON file declares, verified and applied.
+"""The GitHub repository settings and rulesets a JSON file declares, verified and applied.
 
 Whether a pull request may merge on its own, by which method, and behind which checks is GitHub
 configuration, and configuration nobody wrote down drifts. A JSON file, such as
@@ -6,35 +6,42 @@ configuration, and configuration nobody wrote down drifts. A JSON file, such as
 
 - `repository`: the merge methods, the squash commit title and message, auto-merge, and deletion of
   the branch after a merge, each a key of the `PATCH repos/{owner}/{repo}` call;
-- `ruleset`: one branch ruleset, in the shape of the rulesets API, with its rules and the status
-  checks it requires.
+- `rulesets`: a list of rulesets, each in the shape of the rulesets API, with its rules. Each has a
+  `name`, unique in the list, and a `target`, `branch` or `tag`. Exactly one targets `branch`: it
+  protects the default branch and requires the status checks, and it is the one the auto-merge gate
+  reads. Any number target `tag`, such as one that stops a release tag from being moved or deleted.
 
-`verify` reads the live settings through `gh api` and reports every difference, so one run shows all
-the drift and not only the first. `apply` writes the declaration and then reads it back, and fails
-if anything still differs. Order matters when it writes: auto-merge merges a pull request the moment
-its required checks pass, so with auto-merge on, the ruleset that requires the checks is written
-first, read back and checked, and only then is auto-merge enabled; with auto-merge off, auto-merge
-is disabled first and the ruleset is changed after it. Only what differs is written.
+`verify` reads the live settings through `gh api` and reports every difference of the repository and
+of every declared ruleset, each line naming its ruleset, so one run shows all the drift and not only
+the first. A declared ruleset that does not exist live is one difference; a live ruleset the
+declaration does not name is not a difference, because only what is declared is compared. `apply`
+writes the declaration and then reads it back, and fails if anything still differs. Order matters
+when it writes: auto-merge merges a pull request the moment its required checks pass, so with
+auto-merge on, the rulesets are written first, in the order the file lists them, each read back and
+checked, and only then is auto-merge enabled; with auto-merge off, auto-merge is disabled first and
+the rulesets are changed after it. Only what differs is written, and when nothing differs `apply`
+says so.
 
 Before it writes anything `apply` saves the live state as JSON at a path the caller gives: the live
-value of every repository key the declaration names, and the live ruleset (null when none exists
-yet), so what it changes can be restored. A path that already exists is refused, never overwritten,
-because the earlier backup may be the only copy of a state worth restoring. `apply` reports each
-step the moment it completes, and when a step fails it says which writes were already made, which
-write it had sent when it failed, whose outcome is unknown, and where the backup is, because a
-failure half way leaves GitHub in a state somebody has to understand.
+value of every repository key the declaration names, and the live state of every declared ruleset
+under its name (null when it does not exist yet), so what it changes can be restored. A path that
+already exists is refused, never overwritten, because the earlier backup may be the only copy of a
+state worth restoring. `apply` reports each step the moment it completes, and when a step fails it
+says which writes were already made, which write it had sent when it failed, whose outcome is
+unknown, and where the backup is, because a failure half way leaves GitHub in a state somebody has
+to understand.
 
-A declaration that turns auto-merge on is refused unless its ruleset would gate it: enforcement
-`active`, the target `branch` (a tag or push ruleset gates no merge), `~DEFAULT_BRANCH` among the
-refs it includes and no ref excluded at all, and a required status checks rule with at least
-one check. GitHub applies an exclude over an include, and a declaration cannot know the
-default branch's name, so a literal name or a glob in `exclude` could leave it ungated.
-Without those, auto-merge would merge a pull request that nothing checked.
+A declaration that turns auto-merge on is refused unless its branch ruleset would gate it:
+enforcement `active`, `~DEFAULT_BRANCH` among the refs it includes and no ref excluded at all, and
+a required status checks rule with at least one check. GitHub applies an exclude over an include,
+and a declaration cannot know the default branch's name, so a literal name or a glob in `exclude`
+could leave it ungated. Without those, auto-merge would merge a pull request that nothing checked.
+No other ruleset is read for this: a tag ruleset gates no merge.
 
 Only rulesets the repository itself holds are considered. An organization ruleset of the same name
-is another object and is never read as, or written in place of, the declared one. The listing is one
-page, and a full page is refused: the ruleset could be on the next one, and guessing that it does
-not exist would create a duplicate.
+is another object and is never read as, or written in place of, a declared one. The listing is one
+page, and a full page is refused: a declared ruleset could be on the next one, and guessing that it
+does not exist would create a duplicate.
 
 Comparison is by what the declaration names. A key the API adds, such as an id or a link, is not a
 difference. A collection keyed by a name, the rules by type and the required checks by context, is
@@ -58,6 +65,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -76,7 +84,7 @@ _BOOLEAN_KEYS = (
 _STRING_KEYS = ("squash_merge_commit_title", "squash_merge_commit_message")
 _REPOSITORY_KEYS = frozenset((*_BOOLEAN_KEYS, *_STRING_KEYS))
 
-_TOP_LEVEL_KEYS = frozenset(("repository", "ruleset"))
+_TOP_LEVEL_KEYS = frozenset(("repository", "rulesets"))
 
 _STATUS_CHECKS_RULE = "required_status_checks"
 
@@ -84,14 +92,19 @@ _STATUS_CHECKS_RULE = "required_status_checks"
 _CREATE = "create"
 _UPDATE = "update"
 
-# What a ruleset must say for auto-merge to be safe behind it: it is enforced, it is a branch
-# ruleset, and it covers the default branch of the repository, whatever that branch is called.
-_ENFORCEMENT_ACTIVE = "active"
+# What a ruleset may target. A branch ruleset is the one that gates a merge, and there is exactly
+# one of them; a tag ruleset protects tags, and there may be any number.
 _BRANCH_TARGET = "branch"
+_TAG_TARGET = "tag"
+_TARGETS = (_BRANCH_TARGET, _TAG_TARGET)
+
+# What the branch ruleset must say for auto-merge to be safe behind it: it is enforced, and it
+# covers the default branch of the repository, whatever that branch is called.
+_ENFORCEMENT_ACTIVE = "active"
 _DEFAULT_BRANCH_REF = "~DEFAULT_BRANCH"
 
 # The page size asked of the rulesets listing. The listing is not paged through: a full page is
-# refused, because the ruleset being looked for might be on the next one.
+# refused, because a ruleset being looked for might be on the next one.
 _RULESETS_PER_PAGE = 100
 
 # The one source of ruleset that is the repository's own, as the listing reports it.
@@ -104,23 +117,39 @@ class GitHubSettingsError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    """What the file declares: the repository settings and the one ruleset."""
+    """What the file declares: the repository settings, and the rulesets in the order listed."""
 
     repository: dict[str, Any]
-    ruleset: dict[str, Any]
+    rulesets: tuple[dict[str, Any], ...]
 
     @property
-    def ruleset_name(self) -> str:
-        return str(self.ruleset["name"])
+    def branch_ruleset(self) -> dict[str, Any]:
+        """The one ruleset that targets a branch, the one the auto-merge gate reads."""
+        (branch,) = [ruleset for ruleset in self.rulesets if ruleset["target"] == _BRANCH_TARGET]
+        return branch
+
+    @property
+    def ruleset_names(self) -> tuple[str, ...]:
+        return tuple(str(ruleset["name"]) for ruleset in self.rulesets)
+
+
+@dataclass(frozen=True)
+class LiveRuleset:
+    """A declared ruleset as GitHub holds it: the id that addresses it, and its state."""
+
+    ruleset_id: int
+    ruleset: dict[str, Any]
 
 
 @dataclass(frozen=True)
 class Live:
-    """What GitHub answered: the repository, and the ruleset of the declared name if it exists."""
+    """What GitHub answered: the repository, and each declared ruleset by name.
+
+    A ruleset that does not exist live is None under its name.
+    """
 
     repository: dict[str, Any]
-    ruleset_id: int | None
-    ruleset: dict[str, Any] | None
+    rulesets: dict[str, LiveRuleset | None]
 
 
 # ---------------------------------------------------------------------------
@@ -156,82 +185,138 @@ def _validate_repository(path: Path, repository: Any) -> None:
             )
 
 
-def _validate_required_checks(path: Path, checks: Any) -> None:
+def _validate_required_checks(path: Path, where: str, checks: Any) -> None:
     if not isinstance(checks, list):
         raise GitHubSettingsError(
-            f"ERROR: {path} required_status_checks.parameters.required_status_checks must be a list"
+            f"ERROR: {path} {where} required_status_checks.parameters.required_status_checks "
+            "must be a list"
         )
     seen: set[str] = set()
     for index, check in enumerate(checks):
         if not isinstance(check, dict) or not isinstance(check.get("context"), str):
             raise GitHubSettingsError(
-                f"ERROR: {path} required check {index} must be an object with a string 'context'"
+                f"ERROR: {path} {where} required check {index} must be an object with a string "
+                "'context'"
             )
         context = check["context"]
         integration_id = check.get("integration_id")
         if not isinstance(integration_id, int) or isinstance(integration_id, bool):
             raise GitHubSettingsError(
-                f"ERROR: {path} required check {context!r} needs an 'integration_id' that is an "
-                f"integer, not {integration_id!r}; it binds the check to the app that reports it"
+                f"ERROR: {path} {where} required check {context!r} needs an 'integration_id' that "
+                f"is an integer, not {integration_id!r}; it binds the check to the app that "
+                "reports it"
             )
         if context in seen:
-            raise GitHubSettingsError(f"ERROR: {path} requires a check more than once: {context!r}")
+            raise GitHubSettingsError(
+                f"ERROR: {path} {where} requires a check more than once: {context!r}"
+            )
         seen.add(context)
 
 
-def _validate_ruleset(path: Path, ruleset: Any) -> None:
+def _label(index: int, ruleset: Any) -> str:
+    """How an error names the entry at `index`: its place in the list, and its name if any."""
+    name = ruleset.get("name") if isinstance(ruleset, dict) else None
+    named = f" ({name!r})" if isinstance(name, str) and name.strip() else ""
+    return f"rulesets[{index}]{named}"
+
+
+def _validate_ruleset(path: Path, index: int, ruleset: Any) -> None:
+    where = _label(index, ruleset)
     if not isinstance(ruleset, dict):
-        raise GitHubSettingsError(f"ERROR: {path} 'ruleset' must be an object")
+        raise GitHubSettingsError(f"ERROR: {path} {where} must be an object")
     name = ruleset.get("name")
     if not isinstance(name, str) or not name.strip():
-        raise GitHubSettingsError(f"ERROR: {path} ruleset must have a non-blank 'name'")
+        raise GitHubSettingsError(f"ERROR: {path} {where} must have a non-blank 'name'")
+    targets = ", ".join(_TARGETS)
+    if "target" not in ruleset:
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} has no 'target'; it must be one of {targets}"
+        )
+    if ruleset["target"] not in _TARGETS:
+        raise GitHubSettingsError(
+            f"ERROR: {path} {where} has the target {ruleset['target']!r}; "
+            f"it must be one of {targets}"
+        )
     rules = ruleset.get("rules")
     if not isinstance(rules, list):
-        raise GitHubSettingsError(f"ERROR: {path} ruleset.rules must be a list of rules")
+        raise GitHubSettingsError(f"ERROR: {path} {where} 'rules' must be a list of rules")
     seen: set[str] = set()
-    for index, rule in enumerate(rules):
+    for position, rule in enumerate(rules):
         if not isinstance(rule, dict):
-            raise GitHubSettingsError(f"ERROR: {path} rule {index} must be an object")
+            raise GitHubSettingsError(f"ERROR: {path} {where} rule {position} must be an object")
         rule_type = rule.get("type")
         if not isinstance(rule_type, str):
-            raise GitHubSettingsError(f"ERROR: {path} rule {index} must have a string 'type'")
+            raise GitHubSettingsError(
+                f"ERROR: {path} {where} rule {position} must have a string 'type'"
+            )
         if rule_type in seen:
             raise GitHubSettingsError(
-                f"ERROR: {path} declares more than one rule of type {rule_type!r}"
+                f"ERROR: {path} {where} declares more than one rule of type {rule_type!r}"
             )
         seen.add(rule_type)
         parameters = rule.get("parameters")
         if rule_type == _STATUS_CHECKS_RULE and isinstance(parameters, dict):
-            _validate_required_checks(path, parameters.get("required_status_checks", []))
+            _validate_required_checks(path, where, parameters.get("required_status_checks", []))
+
+
+def _validate_rulesets(path: Path, rulesets: Any) -> None:
+    """Refuse a list of rulesets that is invalid, or does not hold exactly one branch entry."""
+    if not isinstance(rulesets, list):
+        raise GitHubSettingsError(f"ERROR: {path} 'rulesets' must be a list of rulesets")
+    index_of_name: dict[str, int] = {}
+    first_branch: int | None = None
+    for index, ruleset in enumerate(rulesets):
+        _validate_ruleset(path, index, ruleset)
+        where = _label(index, ruleset)
+        name = ruleset["name"]
+        if name in index_of_name:
+            earlier = f"rulesets[{index_of_name[name]}]"
+            raise GitHubSettingsError(
+                f"ERROR: {path} {where} repeats the name {name!r} of {earlier}; "
+                "every name must be unique"
+            )
+        index_of_name[name] = index
+        if ruleset["target"] != _BRANCH_TARGET:
+            continue
+        if first_branch is not None:
+            raise GitHubSettingsError(
+                f"ERROR: {path} {where} targets {_BRANCH_TARGET!r}, and so does "
+                f"{_label(first_branch, rulesets[first_branch])}; exactly one ruleset may target "
+                f"{_BRANCH_TARGET!r}, the one the auto-merge gate reads"
+            )
+        first_branch = index
+    if first_branch is None:
+        raise GitHubSettingsError(
+            f"ERROR: {path} declares no ruleset that targets {_BRANCH_TARGET!r}; exactly one is "
+            "required, because the auto-merge gate reads that one"
+        )
 
 
 def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
-    """Refuse a ruleset that would not hold back a pull request until its checks pass."""
-    prefix = f"ERROR: {path} turns repository.allow_auto_merge on, but"
+    """Refuse a branch ruleset that would not hold back a pull request until its checks pass."""
+    prefix = (
+        f"ERROR: {path} turns repository.allow_auto_merge on, but the ruleset {ruleset['name']!r}"
+    )
     if ruleset.get("enforcement") != _ENFORCEMENT_ACTIVE:
         raise GitHubSettingsError(
-            f"{prefix} the ruleset enforcement is {ruleset.get('enforcement')!r}, not "
+            f"{prefix} has enforcement {ruleset.get('enforcement')!r}, not "
             f"{_ENFORCEMENT_ACTIVE!r}, so it would not stop a pull request from merging"
-        )
-    if ruleset.get("target") != _BRANCH_TARGET:
-        raise GitHubSettingsError(
-            f"{prefix} the ruleset target is {ruleset.get('target')!r}, not {_BRANCH_TARGET!r}, "
-            "so it would not gate merges into a branch"
         )
     conditions = ruleset.get("conditions")
     ref_name = conditions.get("ref_name") if isinstance(conditions, dict) else None
     included = ref_name.get("include") if isinstance(ref_name, dict) else None
     if not isinstance(included, list) or _DEFAULT_BRANCH_REF not in included:
         raise GitHubSettingsError(
-            f"{prefix} the ruleset does not include {_DEFAULT_BRANCH_REF} in "
+            f"{prefix} does not include {_DEFAULT_BRANCH_REF} in "
             "conditions.ref_name.include, so it would not gate merges into the default branch"
         )
     excluded = ref_name.get("exclude", []) if isinstance(ref_name, dict) else []
     if not isinstance(excluded, list) or excluded:
         raise GitHubSettingsError(
-            f"{prefix} conditions.ref_name.exclude is not an empty list, and GitHub applies an "
-            "exclude over an include, so the ruleset could leave the default branch ungated; "
-            "a declaration cannot know the default branch's name, so it must exclude nothing"
+            f"{prefix} has a conditions.ref_name.exclude that is not an empty list, and GitHub "
+            "applies an exclude over an include, so the ruleset could leave the default branch "
+            "ungated; a declaration cannot know the default branch's name, so it must exclude "
+            "nothing"
         )
     for rule in ruleset["rules"]:
         if rule["type"] != _STATUS_CHECKS_RULE:
@@ -240,12 +325,12 @@ def _validate_gates_auto_merge(path: Path, ruleset: Mapping[str, Any]) -> None:
         checks = parameters.get(_STATUS_CHECKS_RULE) if isinstance(parameters, dict) else None
         if not isinstance(checks, list) or not checks:
             raise GitHubSettingsError(
-                f"{prefix} the {_STATUS_CHECKS_RULE} rule requires no check; "
+                f"{prefix} has a {_STATUS_CHECKS_RULE} rule that requires no check; "
                 "it must require at least one"
             )
         return
     raise GitHubSettingsError(
-        f"{prefix} the ruleset has no {_STATUS_CHECKS_RULE} rule, so nothing would hold a "
+        f"{prefix} has no {_STATUS_CHECKS_RULE} rule, so nothing would hold a "
         "pull request back until its checks pass"
     )
 
@@ -277,8 +362,8 @@ def load_settings(path: Path) -> Settings:
     Raises:
         GitHubSettingsError: the file cannot be read, is not JSON, is nested too deeply
             (`gd_kit.nesting.MAX_NESTING_DEPTH`), or does not have the shape above, or it turns
-            auto-merge on behind a ruleset that would not gate it; the message names the first
-            thing wrong.
+            auto-merge on behind a branch ruleset that would not gate it; the message names the
+            first thing wrong.
     """
     try:
         text = path.read_text(encoding="utf-8")
@@ -295,10 +380,11 @@ def load_settings(path: Path) -> Settings:
             )
         )
     _validate_repository(path, parsed["repository"])
-    _validate_ruleset(path, parsed["ruleset"])
-    if parsed["repository"]["allow_auto_merge"]:
-        _validate_gates_auto_merge(path, parsed["ruleset"])
-    return Settings(repository=parsed["repository"], ruleset=parsed["ruleset"])
+    _validate_rulesets(path, parsed["rulesets"])
+    settings = Settings(repository=parsed["repository"], rulesets=tuple(parsed["rulesets"]))
+    if settings.repository["allow_auto_merge"]:
+        _validate_gates_auto_merge(path, settings.branch_ruleset)
+    return settings
 
 
 # ---------------------------------------------------------------------------
@@ -397,15 +483,28 @@ def _validate_live_ruleset(path: str, ruleset: Mapping[str, Any]) -> None:
                 )
 
 
-def read_live(runner: Runner, repository: str | None, ruleset_name: str) -> Live:
-    """The live repository and the ruleset named `ruleset_name`, read-only `gh api` calls.
+def _read_ruleset(
+    runner: Runner, base: str, listing_path: str, listing: Sequence[Any], name: str
+) -> LiveRuleset | None:
+    """The live ruleset the repository holds under `name`, or None when it holds none."""
+    identifier = _ruleset_id(listing_path, name, listing)
+    if identifier is None:
+        return None
+    path = f"{base}/rulesets/{identifier}"
+    ruleset = _json(runner, path, dict)
+    _validate_live_ruleset(path, ruleset)
+    return LiveRuleset(ruleset_id=identifier, ruleset=ruleset)
+
+
+def read_live(runner: Runner, repository: str | None, ruleset_names: Sequence[str]) -> Live:
+    """The live repository and the rulesets named `ruleset_names`, read-only `gh api` calls.
 
     Only a ruleset the repository itself holds counts. The listing must fit in one page.
 
     Raises:
         GitHubSettingsError: an answer is not the JSON it should be or lacks a field the choice of
             ruleset or the comparison needs, the listing page is full, or two of the repository's
-            rulesets share the name.
+            rulesets share a name asked for.
         CommandError: gh is missing or a call fails.
     """
     base = _base(repository)
@@ -415,16 +514,16 @@ def read_live(runner: Runner, repository: str | None, ruleset_name: str) -> Live
     if len(listing) >= _RULESETS_PER_PAGE:
         raise GitHubSettingsError(
             f"ERROR: gh api {listing_path} answered a full page, so the listing is full at "
-            f"{_RULESETS_PER_PAGE} entries and the ruleset {ruleset_name!r} may be beyond it; "
+            f"{_RULESETS_PER_PAGE} entries and a declared ruleset "
+            f"({', '.join(repr(name) for name in ruleset_names)}) may be beyond it; "
             "remove rulesets that are no longer used so the listing fits in one page"
         )
-    ruleset_id = _ruleset_id(listing_path, ruleset_name, listing)
-    if ruleset_id is None:
-        return Live(repository=repository_answer, ruleset_id=None, ruleset=None)
-    ruleset_path = f"{base}/rulesets/{ruleset_id}"
-    ruleset = _json(runner, ruleset_path, dict)
-    _validate_live_ruleset(ruleset_path, ruleset)
-    return Live(repository=repository_answer, ruleset_id=ruleset_id, ruleset=ruleset)
+    return Live(
+        repository=repository_answer,
+        rulesets={
+            name: _read_ruleset(runner, base, listing_path, listing, name) for name in ruleset_names
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -492,20 +591,29 @@ def _repository_differences(settings: Settings, live: Live) -> list[str]:
     return _compare("repository", settings.repository, live.repository)
 
 
-def _ruleset_differences(settings: Settings, live: Live) -> list[str]:
-    path = f"ruleset {settings.ruleset_name}"
-    if live.ruleset is None:
+def _ruleset_differences(declared: Mapping[str, Any], live: LiveRuleset | None) -> list[str]:
+    """Every difference between one declared ruleset and its live state, each naming the ruleset."""
+    path = f"ruleset {declared['name']}"
+    if live is None:
         return [f"{path}: does not exist"]
-    return _compare(path, _canonical_ruleset(settings.ruleset), _canonical_ruleset(live.ruleset))
+    return _compare(path, _canonical_ruleset(declared), _canonical_ruleset(live.ruleset))
+
+
+def _rulesets_differences(settings: Settings, live: Live) -> list[str]:
+    return [
+        line
+        for declared in settings.rulesets
+        for line in _ruleset_differences(declared, live.rulesets[declared["name"]])
+    ]
 
 
 def differences(settings: Settings, live: Live) -> list[str]:
     """Every difference between the declaration and the live settings; empty when they match.
 
-    The repository settings come first, then the ruleset, each in the order the file declares
-    them. Pure: it reads nothing but its two arguments.
+    The repository settings come first, then each ruleset in the order the file lists them. Pure:
+    it reads nothing but its two arguments.
     """
-    return [*_repository_differences(settings, live), *_ruleset_differences(settings, live)]
+    return [*_repository_differences(settings, live), *_rulesets_differences(settings, live)]
 
 
 def verify(settings: Settings, runner: Runner, repository: str | None) -> list[str]:
@@ -515,7 +623,7 @@ def verify(settings: Settings, runner: Runner, repository: str | None) -> list[s
         GitHubSettingsError: an answer from GitHub is not the JSON it should be.
         CommandError: gh is missing or a call fails.
     """
-    return differences(settings, read_live(runner, repository, settings.ruleset_name))
+    return differences(settings, read_live(runner, repository, settings.ruleset_names))
 
 
 # ---------------------------------------------------------------------------
@@ -525,12 +633,15 @@ def verify(settings: Settings, runner: Runner, repository: str | None) -> list[s
 
 def _write_backup(backup: Path, settings: Settings, live: Live) -> None:
     """Save what `apply` is about to change: the live value of each declared repository key, and
-    the live ruleset (null when none exists). A path that exists is refused, never overwritten."""
+    the live state of each declared ruleset (null when it does not exist). A path that exists is
+    refused, never overwritten."""
     saved = {
         "repository": {
             key: live.repository[key] for key in settings.repository if key in live.repository
         },
-        "ruleset": live.ruleset,
+        "rulesets": {
+            name: None if found is None else found.ruleset for name, found in live.rulesets.items()
+        },
     }
     try:
         backup.parent.mkdir(parents=True, exist_ok=True)
@@ -554,6 +665,23 @@ def _cannot_write_backup(backup: Path, exc: OSError) -> GitHubSettingsError:
     )
 
 
+def _rulesets_phrase(names: Sequence[str]) -> str:
+    return f"{'ruleset' if len(names) == 1 else 'rulesets'} {', '.join(names)}"
+
+
+def _backed_up(backup: Path, live: Live) -> str:
+    """The report of the backup: what it holds, and the declared rulesets that do not exist yet."""
+    held = [name for name, found in live.rulesets.items() if found is not None]
+    absent = [name for name, found in live.rulesets.items() if found is None]
+    message = f"backed up the live repository settings to {backup}"
+    if held:
+        message = f"backed up the live repository settings and {_rulesets_phrase(held)} to {backup}"
+    if absent:
+        verb = "exists" if len(absent) == 1 else "exist"
+        message += f" (no {_rulesets_phrase(absent)} {verb} yet)"
+    return message
+
+
 def _send(runner: Runner, method: str, path: str, body: Mapping[str, Any]) -> None:
     run_checked(runner, ["gh", "api", "--method", method, path, "--input", "-"], json.dumps(body))
 
@@ -573,9 +701,10 @@ def apply(
     """Write the declaration to GitHub, back the live state up first, and verify the result.
 
     Each step is passed to `report` the moment it completes. Only the part that differs is
-    written. With auto-merge on, the ruleset is written first and read back, and apply stops there
-    if it still differs, so auto-merge is never enabled behind a ruleset that did not take. With
-    auto-merge off, it is disabled before the ruleset is loosened (see the module docstring).
+    written. With auto-merge on, the rulesets are written first, in the order the declaration lists
+    them, each read back, and apply stops at the first that still differs, so auto-merge is never
+    enabled behind a ruleset that did not take. With auto-merge off, it is disabled before the
+    rulesets are loosened (see the module docstring).
 
     Raises:
         GitHubSettingsError: the backup path exists or cannot be written (nothing has been changed
@@ -584,15 +713,11 @@ def apply(
             it failed, if there was one, and the backup path, whatever its cause.
         CommandError: gh is missing or a call fails before the backup is written.
     """
-    name = settings.ruleset_name
     base = _base(repository)
-    live = read_live(runner, repository, name)
+    live = read_live(runner, repository, settings.ruleset_names)
 
     _write_backup(backup, settings, live)
-    if live.ruleset is None:
-        report(f"backed up the live repository settings to {backup} (no ruleset {name} exists yet)")
-    else:
-        report(f"backed up the live repository settings and ruleset {name} to {backup}")
+    report(_backed_up(backup, live))
 
     written: list[str] = []
     in_flight: list[str] = []
@@ -603,23 +728,27 @@ def apply(
         _send(runner, method, path, body)
         in_flight.clear()
 
-    def write_ruleset() -> None:
-        if not _ruleset_differences(settings, live):
+    def write_ruleset(declared: Mapping[str, Any]) -> None:
+        name = str(declared["name"])
+        found = live.rulesets[name]
+        if not _ruleset_differences(declared, found):
             return
-        if live.ruleset_id is None:
-            send(f"{_CREATE} ruleset {name}", "POST", f"{base}/rulesets", settings.ruleset)
+        if found is None:
+            send(f"{_CREATE} ruleset {name}", "POST", f"{base}/rulesets", declared)
             done = f"created ruleset {name}"
         else:
             send(
                 f"{_UPDATE} ruleset {name}",
                 "PUT",
-                f"{base}/rulesets/{live.ruleset_id}",
-                settings.ruleset,
+                f"{base}/rulesets/{found.ruleset_id}",
+                declared,
             )
             done = f"updated ruleset {name}"
         written.append(done)
         report(done)
-        remaining = _ruleset_differences(settings, read_live(runner, repository, name))
+        remaining = _ruleset_differences(
+            declared, read_live(runner, repository, [name]).rulesets[name]
+        )
         if remaining:
             raise GitHubSettingsError(
                 f"ERROR: ruleset {name} still differs after it was written, so nothing that "
@@ -634,14 +763,19 @@ def apply(
         written.append("updated repository settings")
         report("updated repository settings")
 
+    ruleset_steps: list[Callable[[], None]] = [
+        partial(write_ruleset, declared) for declared in settings.rulesets
+    ]
     steps = (
-        (write_ruleset, write_repository)
+        [*ruleset_steps, write_repository]
         if settings.repository["allow_auto_merge"]
-        else (write_repository, write_ruleset)
+        else [write_repository, *ruleset_steps]
     )
     try:
         for step in steps:
             step()
+        if not written:
+            report("nothing differs, so nothing was written")
         remaining = verify(settings, runner, repository)
         if remaining:
             raise GitHubSettingsError(
@@ -689,7 +823,7 @@ def _parser() -> argparse.ArgumentParser:
         "--backup",
         type=Path,
         required=True,
-        help="where to save the live repository settings and ruleset first",
+        help="where to save the live repository settings and rulesets first",
     )
     return parser
 

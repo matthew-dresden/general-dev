@@ -12,8 +12,9 @@ limit is the same on every Python.
 `MAX_NESTING_DEPTH` is far above any depth the documents the kit reads reach, and the tests hold
 that. A valid profile is at most four levels deep (the document, a section, a group whose entries
 the author names, and one entry: `github.accounts.<user>.name`); the declared GitHub settings reach
-seven (the document, the ruleset, its rules, one rule, its parameters, the required checks, one
-check), and the answer GitHub gives for the same ruleset is compared with it level for level.
+eight (the document, the list of rulesets, one ruleset, its rules, one rule, its parameters, the
+required checks, one check), and the answer GitHub gives for the same ruleset is compared with it
+level for level.
 """
 
 from __future__ import annotations

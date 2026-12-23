@@ -450,8 +450,8 @@ help:
 	printf '\n\033[1mRELEASE AND GITHUB\033[0m\n'; \
 	row "make release"          "host"   "Tag and release the plugin at the version the merged pull request titles call for. What release.yml runs; needs git, gh and GH_TOKEN."; \
 	row "make pr-title"         "host"   "Check that PR_TITLE, read from the environment, is an approved Conventional Commit title. What pr-title.yml runs."; \
-	row "make github-verify"    "host"   "Compare the live GitHub settings with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
-	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the ruleset first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and ruleset first."; \
+	row "make github-verify"    "host"   "Compare the live GitHub settings and rulesets with config/github-settings.json, read-only. Make exits non-zero on any difference, each one printed."; \
+	row "make github-apply"     "host"   "Write config/github-settings.json to GitHub, the rulesets first and auto-merge after. RULESET_BACKUP=<path> receives the live settings and rulesets first."; \
 	printf '\n\033[1mPROFILES\033[0m\n'; \
 	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
 	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
@@ -1633,20 +1633,20 @@ pr-title:
 # The file that declares the GitHub settings, named once for the two targets below.
 GITHUB_SETTINGS_FILE := config/github-settings.json
 
-# The settings that file declares, against the live repository,
+# The settings and rulesets that file declares, against the live repository,
 # read-only. The module exits 1 on any difference, every one printed, and make then fails
 # the recipe with its own non-zero status.
 github-verify:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings verify --config $(GITHUB_SETTINGS_FILE)
 
-# Write the declared settings to GitHub, the ruleset before auto-merge is enabled. The live
-# repository settings and ruleset are saved to RULESET_BACKUP first, so the target refuses to
+# Write the declared settings to GitHub, the rulesets before auto-merge is enabled. The live
+# repository settings and rulesets are saved to RULESET_BACKUP first, so the target refuses to
 # run without a place to put them. It changes the real repository: run it only when that is
 # meant.
 github-apply:
 	@if [ -z "$(RULESET_BACKUP)" ]; then \
 		printf '\033[0;31m[ERROR]\033[0m RULESET_BACKUP is required, e.g.: make github-apply RULESET_BACKUP=<path>\n' >&2; \
-		printf '        The live repository settings and ruleset are saved there before anything is written.\n' >&2; \
+		printf '        The live repository settings and rulesets are saved there before anything is written.\n' >&2; \
 		exit 2; \
 	fi
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup "$(RULESET_BACKUP)"

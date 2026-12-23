@@ -162,7 +162,8 @@ def _settings_section() -> str:
 
 def _required_contexts() -> list[str]:
     declared = json.loads(_text(Path("config") / "github-settings.json"))
-    (rule,) = [r for r in declared["ruleset"]["rules"] if r["type"] == "required_status_checks"]
+    (branch,) = [r for r in declared["rulesets"] if r["target"] == "branch"]
+    (rule,) = [r for r in branch["rules"] if r["type"] == "required_status_checks"]
     return [check["context"] for check in rule["parameters"]["required_status_checks"]]
 
 
@@ -181,7 +182,9 @@ def test_the_page_lists_every_merge_setting_and_every_required_check_once() -> N
         assert f"`{context}`" in section, f"the settings section does not list the check {context}"
     for fact in ("squash", "auto-merge", "pull request title", "blank", "deleted"):
         assert fact in section, f"the settings section does not state: {fact}"
-    assert declared["ruleset"]["name"] in section
+    for ruleset in declared["rulesets"]:
+        name = ruleset["name"]
+        assert f"`{name}`" in section, f"the settings section does not list the ruleset {name}"
 
 
 def test_no_other_document_lists_the_required_checks() -> None:

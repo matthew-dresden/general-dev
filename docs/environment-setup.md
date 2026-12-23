@@ -771,16 +771,17 @@ need nothing.
   older gd-kit requires the section and 2.0.0 and later refuse it ([Schema
   reference](profiles.md#schema-reference)).
 - A container that a 2.0.x release built from a `tool_ref` older than
-  `devcontainer--v2.0.0` cannot be started or rebuilt: `make up`, `make reopen`,
-  `make build` and `make rebuild` each resolve the ref and refuse it as the
-  first item says. `make verify-container` does not resolve the ref, and now
-  fails that container with a `FAIL no bundle <name>` line for each bundle the
-  profile leaves out whose commands the container holds, such as `gcp` and
+  `devcontainer--v2.0.0` cannot be started or rebuilt: the targets `up`,
+  `reopen`, `build` and `rebuild` each resolve the ref and refuse it as the
+  first item says. The target `verify-container` does not resolve the ref, and
+  now fails that container with a `FAIL no bundle <name>` line for each bundle
+  the profile leaves out whose commands the container holds, such as `gcp` and
   `python`, since the probe no longer excuses the commands that those configs
   installed in every container. To end it, pin `devcontainer--v2.0.0` or a
   later release in the profile, then run `make check PROFILE=<name>` and
   `make rebuild PROFILE=<name>`, as [A container built before bundles were
-  recorded](#a-container-built-before-bundles-were-recorded) describes.
+  recorded](environment-setup.md#a-container-built-before-bundles-were-recorded)
+  describes.
 - A consumer that pins the plugin by a semver range must raise the range to
   include 3.x, since a new major does not arrive through a range ([Releasing the
   plugin](skills.md#releasing-the-plugin)).

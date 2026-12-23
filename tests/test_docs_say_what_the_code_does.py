@@ -609,8 +609,8 @@ SAYS: list[tuple[str, str]] = [
     ),
     (
         "docs/environment-setup.md",
-        r"`make verify-container` does not resolve the ref, and now fails that container with a "
-        r"`FAIL no bundle <name>` line",
+        r"The target `verify-container` does not resolve the ref, and now fails that container "
+        r"with a `FAIL no bundle <name>` line",
     ),
     (
         "docs/environment-setup.md",

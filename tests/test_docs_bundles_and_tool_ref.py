@@ -397,15 +397,19 @@ def test_the_floor_upgrade_note_says_what_happens_to_a_container_built_from_an_o
     resolving = collapse(_text("tests/data/make-help.txt"))
     verify_line = f"FAIL {BundleCheck('<name>', (), False).item}"
 
+    makefile = _text("Makefile")
+
     assert "build, rebuild, up and reopen each resolve the ref" in resolving
+    for target in ("up", "reopen", "build", "rebuild", "verify-container", "check"):
+        assert f"\n{target}:" in makefile, f"the Makefile has no target {target}"
     for target in ("up", "reopen", "build", "rebuild"):
-        assert f"`make {target}`" in container, f"the note does not name make {target}"
-    assert "`make verify-container` does not resolve the ref" in container
+        assert f"`{target}`" in container, f"the note does not name the target {target}"
+    assert "The target `verify-container` does not resolve the ref" in container
     assert f"`{verify_line}`" in container
     assert container.index("`make check PROFILE=<name>`") < container.index(
         "`make rebuild PROFILE=<name>`"
     ), "the check comes before the rebuild"
-    assert "(#a-container-built-before-bundles-were-recorded)" in container
+    assert "(environment-setup.md#a-container-built-before-bundles-were-recorded)" in container
     assert _anchor_of(_NOT_RECORDED) in _anchors(_RUNBOOK), "the runbook has no heading to link"
 
 

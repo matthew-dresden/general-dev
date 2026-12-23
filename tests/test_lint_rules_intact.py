@@ -13,8 +13,11 @@ What the tests here pin, in four layers.
    extension and nothing else (an extension changes how the file is parsed, not
    which rule runs), and every `[tool.*]` table in `pyproject.toml` is limited
    to an approved vocabulary of keys, with the strength-setting values (strict
-   typing, rule selection, line length, branch coverage and the coverage floor)
-   held where they are or tighter. No other linter has a config file.
+   typing, rule selection, branch coverage and the coverage floor) held where
+   they are or tighter. ruff is the one tool whose width is not a setting: its
+   table names no `line-length` and no ignore of any kind, so it runs at its
+   default. No other linter has a config file, and no other `pyproject.toml`
+   configures ruff.
 2. Scope. The Makefile hands each linter every tracked file of its kind: the
    file sets come from `git ls-files`, there is no exclusion list, and no
    linter runs with a severity floor, a skip list or an ignore flag. The tests
@@ -33,7 +36,9 @@ What the tests here pin, in four layers.
    repeated heading, inline HTML, an em dash, an info-level shell finding, a
    type error), each under a path the old exclusions skipped, and the real lint
    target must fail naming the defect. A clean scratch checkout passes the same targets,
-   so a failure is the seed's.
+   so a failure is the seed's. The same checkout is handed to the locked ruff, which
+   reports the settings it resolves; the width and every ignore or exclusion must be
+   what ruff uses when it is given no configuration at all.
 
 Every character the checks look for is built at run time with `chr`, so this
 file never contains the dash it forbids.
@@ -212,7 +217,7 @@ _APPROVED_TOOL_KEYS: dict[str, Any] = {
         "run": {"branch": {}, "source": {}},
         "report": {"fail_under": {}, "show_missing": {}},
     },
-    "ruff": {"target-version": {}, "line-length": {}, "lint": {"select": {}}},
+    "ruff": {"target-version": {}, "lint": {"select": {}}},
     "mypy": {"python_version": {}, "strict": {}},
     "bandit": {"skips": {}},
 }
@@ -246,9 +251,24 @@ def test_the_rule_strength_settings_are_not_loosened() -> None:
     tool = _pyproject()["tool"]
     assert tool["mypy"]["strict"] is True
     assert {"E", "F", "I", "B", "UP"} <= set(tool["ruff"]["lint"]["select"])
-    assert tool["ruff"]["line-length"] <= 100
     assert tool["coverage"]["run"]["branch"] is True
     assert tool["coverage"]["report"]["fail_under"] >= 90
+
+
+def test_no_other_pyproject_configures_ruff() -> None:
+    """ruff reads the nearest `pyproject.toml` that has a `[tool.ruff]` table.
+
+    One below the root would replace the root's settings for every file under it, which is a
+    second place a width or an ignore could be set. The root is the one that configures ruff.
+    """
+    configuring = [
+        name
+        for name in _tracked(_ROOT, "*pyproject.toml")
+        if Path(name).name == "pyproject.toml"
+        and name != "pyproject.toml"
+        and "ruff" in tomllib.loads(_read(_ROOT, name)).get("tool", {})
+    ]
+    assert configuring == []
 
 
 # ---------------------------------------------------------------------------
@@ -965,6 +985,107 @@ def test_the_type_check_fails_on_an_error_in_every_kind_of_python_file(
             f"`make lint-types` did not report the [{code}] error seeded in {defect} ({path}):\n"
             + "\n".join(reported)
         )
+
+
+# ---------------------------------------------------------------------------
+# ruff's resolved settings, as the locked ruff reports them
+# ---------------------------------------------------------------------------
+
+# The settings that decide how long a line may be and which files ruff reads. Each has to be
+# what ruff uses when it is given no configuration, so the width is not written into this test:
+# ruff's own default is the expected value, and a number here could not drift from it.
+_RUFF_DEFAULT_SETTINGS = (
+    "linter.line_length",
+    "linter.pycodestyle.max_line_length",
+    "linter.pycodestyle.max_doc_length",
+    "formatter.line_width",
+    "linter.per_file_ignores",
+    "linter.exclude",
+    "formatter.exclude",
+    "file_resolver.exclude",
+    "file_resolver.extend_exclude",
+    "file_resolver.force_exclude",
+    "file_resolver.include",
+    "file_resolver.extend_include",
+    "file_resolver.respect_gitignore",
+)
+
+
+def _parse_ruff_settings(report: str) -> dict[str, str]:
+    """The `name = value` entries of `ruff check --show-settings`, a list or map in one piece."""
+    settings: dict[str, str] = {}
+    lines = iter(report.splitlines())
+    for line in lines:
+        name, separator, value = line.partition(" = ")
+        if not separator or " " in name:
+            continue
+        if value in ("[", "{"):
+            body = [value]
+            for inner in lines:
+                body.append(inner)
+                if inner in ("]", "}"):
+                    break
+            value = "\n".join(body)
+        settings[name] = value
+    return settings
+
+
+def _ruff_settings(checkout: Path, environment: dict[str, str], *flags: str) -> dict[str, str]:
+    """What the locked ruff resolves for one tracked Python file of `checkout`."""
+    first_file = _tracked(checkout, "*.py")[0]
+    done = subprocess.run(
+        [*shlex.split(_assignment("PYTHON_LINT")), "check", *flags, "--show-settings", first_file],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**hermetic_git_env(os.environ), "UV_LOCKED": "1", **environment},
+        timeout=_timeout(),
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return _parse_ruff_settings(done.stdout)
+
+
+def test_the_settings_parser_keeps_a_list_whole_and_skips_what_is_not_a_setting() -> None:
+    report = (
+        'Resolved settings for: "a.py"\n\nlinter.line_length = 88\n'
+        'linter.exclude = [\n\t"a",\n\t"b",\n]\nlinter.per_file_ignores = {}\n'
+        'linter.aliases = {\n\t"x": "y",\n}\nformatter.line_width = 88\n'
+    )
+    assert _parse_ruff_settings(report) == {
+        "linter.line_length": "88",
+        "linter.exclude": '[\n\t"a",\n\t"b",\n]',
+        "linter.per_file_ignores": "{}",
+        "linter.aliases": '{\n\t"x": "y",\n}',
+        "formatter.line_width": "88",
+    }
+
+
+@pytest.fixture(scope="module")
+def project_ruff_settings(
+    clean_checkout: Path, type_check_environment: dict[str, str]
+) -> dict[str, str]:
+    return _ruff_settings(clean_checkout, type_check_environment)
+
+
+@pytest.fixture(scope="module")
+def default_ruff_settings(
+    clean_checkout: Path, type_check_environment: dict[str, str]
+) -> dict[str, str]:
+    """The same file, with every configuration file ignored: what ruff does by default."""
+    return _ruff_settings(clean_checkout, type_check_environment, "--isolated")
+
+
+@pytest.mark.parametrize("setting", _RUFF_DEFAULT_SETTINGS)
+def test_ruff_resolves_its_own_default_for(
+    setting: str, project_ruff_settings: dict[str, str], default_ruff_settings: dict[str, str]
+) -> None:
+    assert setting in default_ruff_settings, f"`ruff --show-settings` no longer prints {setting}"
+    assert project_ruff_settings[setting] == default_ruff_settings[setting]
+
+
+def test_ruff_still_enforces_the_line_length(project_ruff_settings: dict[str, str]) -> None:
+    assert "line-too-long (E501)" in project_ruff_settings["linter.rules.enabled"]
 
 
 # ---------------------------------------------------------------------------

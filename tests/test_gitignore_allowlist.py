@@ -4,8 +4,9 @@
 path is ignored unless re-included by name below it. The allowlist
 re-includes more paths than these; this module pins `NOT_IGNORED_PATHS` --
 among them `.agents/`, `.claude/`, `.claude-plugin/`, `provider/`,
-`remote-instances/`, `pyproject.toml`, `tests/` and the dependency lock
-`uv.lock` -- as genuinely trackable, and pins the negative case a
+`remote-instances/`, `pyproject.toml`, `tests/` and the two files that declare the development
+environment, the dependency lock `uv.lock` and the interpreter file `.python-version` -- as
+genuinely trackable, and pins the negative case a
 broader allowlist entry must never accidentally trip:
 `.claude/settings.local.json` and every entry of `repo.PRIVATE_FILES` must
 stay ignored.
@@ -63,6 +64,7 @@ NOT_IGNORED_PATHS: tuple[str, ...] = (
     "packages",
     "config",
     "uv.lock",
+    ".python-version",
 )
 
 # A path no `gitignore_check.DIRECTORY_ONLY_REINCLUDES` member can ever equal

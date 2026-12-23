@@ -478,3 +478,136 @@ def test_the_scan_for_unlocked_uv_commands_reads_commands_and_nothing_else(
     script: str, found: list[str]
 ) -> None:
     assert _unlocked_uv_commands(script) == found
+
+
+# Without an interpreter of its own, every `uv run` a job makes reads `.python-version` from the
+# checkout, as it does on a developer's machine, and so does the action's cache key. A value named
+# in the workflow would override the file, and a value equal to the file today is a second copy
+# that differs from it after the next edit, so any value named here fails, equal or not.
+_PYTHON_VERSION_FILE = ".python-version"
+
+# What gives uv an interpreter of its own: UV_PYTHON, or `--python` and `-p` on a uv command.
+# `tests/test_project_config.py` runs the same scan over the Makefile.
+_INTERPRETER_SELECTION = re.compile(r"\bUV_PYTHON\b|\buvx?\b[^\n]*(?<![\w-])(?:--python|-p)[ \t=]")
+
+
+def _interpreter_selections(script: str) -> list[str]:
+    """Each line of `script` that gives uv an interpreter of its own, comments left out."""
+    logical = script.replace("\\\n", " ")
+    return [
+        line.strip()
+        for line in logical.splitlines()
+        if not line.lstrip().startswith("#") and _INTERPRETER_SELECTION.search(line)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("script", "found"),
+    [
+        ("export UV_PYTHON=3.12", ["export UV_PYTHON=3.12"]),
+        ("\t@uv run --python 3.13 pytest", ["@uv run --python 3.13 pytest"]),
+        ("uv venv -p 3.12", ["uv venv -p 3.12"]),
+        ("uvx --python=3.12 ruff", ["uvx --python=3.12 ruff"]),
+        ("uv run \\\n  --python 3.12 pytest", ["uv run    --python 3.12 pytest"]),
+        ("uv run --group dev pytest", []),
+        ("mkdir -p build", []),
+        ("# UV_PYTHON=3.12 is a developer's own setting", []),
+    ],
+    ids=[
+        "env",
+        "run-flag",
+        "short-flag",
+        "uvx-flag",
+        "continued-line",
+        "group",
+        "mkdir",
+        "comment",
+    ],
+)
+def test_the_scan_for_interpreter_selections_reads_uv_commands_and_nothing_else(
+    script: str, found: list[str]
+) -> None:
+    assert _interpreter_selections(script) == found
+
+
+def _declared_interpreters(workflow: dict[str, Any]) -> list[str]:
+    """Each place `workflow` names an interpreter for uv instead of leaving it to the file."""
+    declared: list[str] = []
+
+    def in_environment(scope: dict[str, Any], where: str) -> None:
+        environment = scope.get("env") or {}
+        if "UV_PYTHON" in environment:
+            declared.append(f"{where}: env UV_PYTHON={environment['UV_PYTHON']}")
+
+    in_environment(workflow, "the workflow")
+    for job_name, job in _jobs(workflow).items():
+        in_environment(job, f"job {job_name}")
+        for step in job.get("steps", []):
+            where = f"job {job_name}, step {step.get('name') or step.get('uses')}"
+            in_environment(step, where)
+            version = (step.get("with") or {}).get("python-version")
+            if version is not None:
+                declared.append(f"{where}: python-version {version}")
+            declared += [
+                f"{where}: {line}" for line in _interpreter_selections(step.get("run", ""))
+            ]
+    return declared
+
+
+def test_ci_leaves_the_interpreter_to_the_python_version_file() -> None:
+    version_file = repo_root() / _PYTHON_VERSION_FILE
+    assert version_file.is_file(), (
+        f"{_PYTHON_VERSION_FILE} is missing, so CI uses whichever interpreter the runner image "
+        "ships and a developer uses another"
+    )
+    declared = _declared_interpreters(_load_workflow())
+    assert declared == [], (
+        f"ci.yml names an interpreter of its own while {_PYTHON_VERSION_FILE} holds "
+        f"{version_file.read_text(encoding='utf-8').strip()!r}, so the two can differ; remove it "
+        "and let uv read the file:\n" + "\n".join(declared)
+    )
+
+
+def _workflow_of(*steps: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
+    return {"env": env, "jobs": {"test": {"runs-on": "ubuntu-latest", "steps": list(steps)}}}
+
+
+@pytest.mark.parametrize(
+    ("workflow", "named"),
+    [
+        pytest.param(
+            _workflow_of({"uses": "astral-sh/setup-uv@v5", "with": {"python-version": "3.13"}}),
+            "python-version 3.13",
+            id="setup-uv-input",
+        ),
+        pytest.param(_workflow_of(env={"UV_PYTHON": "3.12"}), "UV_PYTHON=3.12", id="workflow-env"),
+        pytest.param(
+            {"jobs": {"test": {"env": {"UV_PYTHON": "3.12"}, "steps": []}}},
+            "job test: env UV_PYTHON=3.12",
+            id="job-env",
+        ),
+        pytest.param(
+            _workflow_of({"name": "t", "env": {"UV_PYTHON": "3.12"}, "run": "make test"}),
+            "step t: env UV_PYTHON=3.12",
+            id="step-env",
+        ),
+        pytest.param(
+            _workflow_of({"name": "t", "run": "uv run --python 3.12 pytest"}),
+            "uv run --python 3.12 pytest",
+            id="run-flag",
+        ),
+    ],
+)
+def test_an_interpreter_named_in_a_workflow_is_reported(
+    workflow: dict[str, Any], named: str
+) -> None:
+    declared = _declared_interpreters(workflow)
+    assert len(declared) == 1 and named in declared[0], declared
+
+
+def test_a_workflow_that_names_no_interpreter_reports_none() -> None:
+    workflow = _workflow_of(
+        {"uses": "astral-sh/setup-uv@v5", "with": {"enable-cache": True}},
+        {"name": "dirs", "run": "mkdir -p build\nmake test"},
+    )
+    assert _declared_interpreters(workflow) == []

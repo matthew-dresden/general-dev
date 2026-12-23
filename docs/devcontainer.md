@@ -1549,7 +1549,9 @@ machine. The decision record says why those keys are not refused.
   `reopen`, since each resolves the ref again.
 - `devcontainer read-configuration`, the `CONFIG_DIR` of the override and
   `devcontainer up --workspace-folder` all name the folder of the export, so the
-  image is built from the files of the ref.
+  image is built from the files of the ref. The build passes `--no-lockfile` to
+  `devcontainer up`, so the CLI writes no `devcontainer-lock.json` into the
+  export, and the resolver refuses an export that holds one as changed.
 - The `reopen` target, and the end of `up` that calls it, read the workspace
   folder of the window from that configuration too, so they ask the resolver
   once per run as a build does, and the window opens on the `workspaceFolder` of

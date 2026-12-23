@@ -1853,6 +1853,9 @@ rdc_up() {
 # folder, and a container is attached to by its name, not by the folder it was built from.
 rdc_build_flags() {
   [ "${NO_CACHE:-0}" != "1" ] || printf '%s\n' --build-no-cache
+  # The CLI writes devcontainer-lock.json beside the configuration it is given. That is a file the
+  # ref does not hold, in the folder of an export, which the next resolution refuses as changed.
+  [ -z "$TOOL_REF" ] || printf '%s\n' --no-lockfile
   printf '%s\n' --id-label "devcontainer.project=${PROJECT_NAME}"
   printf '%s\n' --id-label "devcontainer.profile=${PROFILE}"
 }

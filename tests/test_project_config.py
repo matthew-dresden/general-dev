@@ -293,6 +293,23 @@ def test_a_dependency_changed_in_pyproject_only_is_reported(
     assert len(drift) == 1 and named in drift[0], drift
 
 
+@pytest.mark.parametrize(
+    ("declared", "recorded"),
+    [
+        pytest.param(">= 3.11,<4", ">=3.11, <4", id="spaces"),
+        pytest.param("<4,>=3.11", ">=3.11,<4", id="order"),
+    ],
+)
+def test_an_interpreter_floor_that_uv_wrote_differently_is_not_drift(
+    declared: str, recorded: str
+) -> None:
+    drift = _lock_drift(
+        _pyproject_of(["pytest"], requires_python=declared),
+        _lock_of([{"name": "pytest"}], requires_python=recorded),
+    )
+    assert drift == [], drift
+
+
 def test_a_changed_interpreter_floor_is_reported() -> None:
     drift = _lock_drift(
         _pyproject_of(["pytest"], requires_python=">=3.12"), _lock_of([{"name": "pytest"}])

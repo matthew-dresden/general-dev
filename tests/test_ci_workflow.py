@@ -59,6 +59,7 @@ import pytest
 import yaml
 from conftest import _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
+from workflow_steps import run_steps, workflow_names
 
 # Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
 # `devcontainer_config` package and the shared `gd_kit` package. The
@@ -415,3 +416,65 @@ def test_makefile_parsing_helpers_are_defined_once() -> None:
             f"{test_file.name} must not locally define {local_helper_names}; "
             "import from conftest instead"
         )
+
+
+# A `uv sync` or `uv run` given no `--locked` installs whatever the resolver picks that day, so a
+# stale uv.lock would not fail the job. Every job here installs through a make target, which the
+# Makefile locks (tests/test_project_config.py runs that for real); a command typed into a step
+# needs the flag itself.
+_UV_INSTALL_COMMAND = re.compile(r"(?<![\w.-])uv\s+(?:sync|run)\b[^\n]*")
+
+
+def _unlocked_uv_commands(script: str) -> list[str]:
+    """Each `uv sync` or `uv run` command in `script` that is not given `--locked`."""
+    logical = script.replace("\\\n", " ")
+    code = "\n".join(line for line in logical.splitlines() if not line.lstrip().startswith("#"))
+    return [
+        match.group(0).strip()
+        for match in _UV_INSTALL_COMMAND.finditer(code)
+        if "--locked" not in match.group(0)
+    ]
+
+
+@pytest.mark.parametrize("workflow", workflow_names())
+def test_no_workflow_step_installs_with_uv_outside_the_lock(workflow: str) -> None:
+    unlocked = [
+        (job, command)
+        for job, step in run_steps(workflow)
+        for command in _unlocked_uv_commands(step["run"])
+    ]
+    assert unlocked == [], (
+        f"{workflow} runs uv without --locked, so a stale uv.lock would be re-resolved instead of "
+        f"refused: {unlocked}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("script", "found"),
+    [
+        ("uv sync --group dev", ["uv sync --group dev"]),
+        ("uv run pytest", ["uv run pytest"]),
+        ("/usr/local/bin/uv sync", ["uv sync"]),
+        ("uv sync --locked --group dev", []),
+        ("uv run --locked pytest", []),
+        ("uv sync \\\n  --locked", []),
+        ("make test", []),
+        ("uvx ruff check .", []),
+        ("# uv sync\nmake lint", []),
+    ],
+    ids=[
+        "sync",
+        "run",
+        "path-to-uv",
+        "sync-locked",
+        "run-locked",
+        "locked-on-the-next-line",
+        "make-target",
+        "uvx",
+        "comment",
+    ],
+)
+def test_the_scan_for_unlocked_uv_commands_reads_commands_and_nothing_else(
+    script: str, found: list[str]
+) -> None:
+    assert _unlocked_uv_commands(script) == found

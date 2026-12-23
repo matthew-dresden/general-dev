@@ -18,22 +18,30 @@ checkout root is found.
 The files that declare the development environment are pinned here too: `uv.lock` is tracked and
 records exactly what `pyproject.toml` declares. Both are read as files, so the check needs no
 network and no interpreter other than the one running the suite; `uv`'s own `--locked` check,
-which the Makefile turns on, is the gate that runs against a real resolution.
+which the Makefile turns on, is the gate that runs against a real resolution. The Makefile's side
+of that gate is run for real, with a stand-in for `uv` that records the environment it was started
+in, so every recipe that reaches `uv` is shown to require the lock.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from collections.abc import Iterable
+from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import _makefile_text
 from docker_stub import command_timeout
 from gitfixtures import tracked_files
 from gitignore_check import repo_root
+from test_makefile_contract import _run_make
+from workflow_steps import write_stub
 
 _LOCK_RELATIVE_PATH = "uv.lock"
+_TIMEOUT_ENV_VAR = "PROJECT_CONFIG_TEST_TIMEOUT_SECONDS"
 
 # The files that declare the development environment, each of which a fresh clone needs.
 _TRACKED_ENVIRONMENT_FILES = (_LOCK_RELATIVE_PATH,)
@@ -294,3 +302,83 @@ def test_a_lock_without_the_root_project_is_reported() -> None:
         _pyproject_of(["pytest"]), _lock_of([{"name": "pytest"}], source={"registry": "x"})
     )
     assert drift == ["the lock has 0 entries for the root project, expected 1"]
+
+
+# ---------------------------------------------------------------------------
+# Every recipe that reaches uv installs from the lock and refuses a stale one
+# ---------------------------------------------------------------------------
+
+# The targets whose recipes run uv: ruff, mypy, bandit and pytest each through one Makefile
+# variable, so between them they reach every `uv run` the Makefile makes.
+_TARGETS_THAT_RUN_UV = ("lint-python", "lint-types", "lint-security", "test", "coverage")
+
+# Appends the lock setting it was started with, then its arguments, to the file named by STUB_LOG.
+_UV_STUB = 'echo "UV_LOCKED=${UV_LOCKED-unset} $*" >> "$STUB_LOG"'
+
+
+@pytest.mark.parametrize("target", _TARGETS_THAT_RUN_UV)
+def test_every_uv_call_a_recipe_makes_requires_the_lock(tmp_path: Path, target: str) -> None:
+    log = tmp_path / "uv-calls.log"
+    log.write_text("", encoding="utf-8")
+    stub = write_stub(tmp_path / "stubs", "uv", _UV_STUB)
+    # The caller's own setting is dropped, so only the Makefile can supply the value read here.
+    env = {name: value for name, value in os.environ.items() if name != "UV_LOCKED"}
+    env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
+    env["STUB_LOG"] = str(log)
+
+    done = _run_make(target, env=env, timeout_env_var=_TIMEOUT_ENV_VAR)
+
+    calls = log.read_text(encoding="utf-8").splitlines()
+    assert calls, f"`make {target}` never ran uv:\n{done.stdout}{done.stderr}"
+    unlocked = [call for call in calls if not call.startswith("UV_LOCKED=1 ")]
+    assert unlocked == [], (
+        f"`make {target}` ran uv without UV_LOCKED=1, so a stale lock would be re-resolved "
+        "instead of refused: export it from the Makefile"
+    )
+
+
+# The uv subcommands `uv` itself documents. UV_LOCKED governs `run` and `sync` only, so any other
+# one in the Makefile would install or run outside the lock and needs its own guard.
+_UV_SUBCOMMANDS = (
+    *("run", "sync", "lock", "add", "remove", "pip", "venv", "tool", "python", "export"),
+    *("tree", "build", "publish", "init", "version", "cache", "self"),
+)
+_UV_COMMAND = re.compile(rf"(?:^|[=;&|(@\s])uv\s+(?P<subcommand>{'|'.join(_UV_SUBCOMMANDS)})\b")
+
+
+def _uv_subcommands(makefile: str) -> set[str]:
+    """Each uv subcommand the Makefile starts, from its variables and recipes, never comments."""
+    return {
+        match.group("subcommand")
+        for line in makefile.splitlines()
+        if not line.lstrip().startswith("#")
+        for match in _UV_COMMAND.finditer(line)
+    }
+
+
+def test_the_makefile_starts_uv_only_with_subcommands_the_lock_setting_governs() -> None:
+    found = _uv_subcommands(_makefile_text())
+    assert found, "the Makefile starts no uv command, so this check would pass for nothing"
+    assert found <= {"run", "sync"}, (
+        f"the Makefile starts uv {sorted(found - {'run', 'sync'})}, which UV_LOCKED does not "
+        "govern: install from the lock with `uv sync` or `uv run`"
+    )
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("PYTEST ?= uv run --group dev pytest", {"run"}),
+        ("\t@uv sync --group dev", {"sync"}),
+        ("\t@uv pip install -r requirements.txt", {"pip"}),
+        ("UVX ?= uvx", set()),
+        ("# `uv run` is described here", set()),
+        ('\t@printf "%s" "uv                    brew install uv"', set()),
+        ("TEST_PREREQUISITE_TOOLS := uv zsh jq timeout", set()),
+    ],
+    ids=["run", "sync", "pip", "uvx", "comment", "help-row", "tool-list"],
+)
+def test_the_scan_for_uv_subcommands_reads_commands_and_nothing_else(
+    line: str, found: set[str]
+) -> None:
+    assert _uv_subcommands(line) == found

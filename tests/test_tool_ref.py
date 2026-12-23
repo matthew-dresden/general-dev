@@ -1,10 +1,11 @@
 """The resolver of a pinned tool ref, run against real bare repositories as origin.
 
 A profile may pin the tooling a container is built from to a git ref, and `tool_ref.resolve` turns
-the ref into a commit on origin, checks that the commit is no older than the first release that
-reads profiles, and exports the commit's `.devcontainer/` folder into a cache folder named for the
-commit. Every case here makes origin a real bare repository under `tmp_path` and runs real git
-against it (`tests/tool_ref_support.py`), so what is asserted is what git answered.
+the ref into a commit on origin, checks that the commit is no older than the oldest release this
+tool builds from (release 2.0.0), and exports the commit's `.devcontainer/` folder into a cache
+folder named for the commit. Every case here makes origin a real bare repository under `tmp_path`
+and runs real git against it (`tests/tool_ref_support.py`), so what is asserted is what git
+answered.
 
 A stand-in for git appears in a few cases, each for a failure that git cannot be made to produce
 on purpose, and the case says so.
@@ -67,6 +68,12 @@ EMPTY_ORIGIN = (
 )
 OLDER_REMEDY = f"Pin {FLOOR} or a later release."
 
+# The releases the floor is judged against. The case that spells them is the one place a test says
+# which release is the floor and which are before it.
+_RELEASE_1_0_0 = "devcontainer--v1.0.0"
+_RELEASE_1_0_1 = "devcontainer--v1.0.1"
+_RELEASE_2_0_0 = "devcontainer--v2.0.0"
+
 
 def resolve(
     url: str,
@@ -109,7 +116,7 @@ def commit_not_on_origin(commit: str, url: str) -> str:
 
 def older_than_the_floor(ref: str) -> str:
     return (
-        f"ERROR: tool_ref '{ref}' is older than {FLOOR}, the first release that reads profiles\n"
+        f"ERROR: tool_ref '{ref}' is older than {FLOOR}, the oldest release this tool builds from\n"
         f"{OLDER_REMEDY}"
     )
 
@@ -476,6 +483,38 @@ def test_a_tag_that_does_not_contain_the_floor_is_older_than_it(
     message = refusal(lambda: resolve(origin.url, "devcontainer--v0.9.0", cache))
 
     assert message == older_than_the_floor("devcontainer--v0.9.0")
+
+
+def a_history_of_three_releases(tmp_path: Path) -> Origin:
+    """An origin whose releases 1.0.0, 1.0.1 and 2.0.0 are three commits in a line, each after the
+    one before. The floor tag is the third, so the first two do not contain it."""
+    origin = seeded_origin(tmp_path, floor=False)
+    origin.tag(_RELEASE_1_0_0)
+    for name, tag in (("1.0.1", _RELEASE_1_0_1), ("2.0.0", _RELEASE_2_0_0)):
+        origin.commit({f"{CONFIG}/devcontainer.json": f'{{"name": "{name}"}}\n'.encode()})
+        origin.tag(tag)
+    return origin
+
+
+@pytest.mark.parametrize("old", [_RELEASE_1_0_0, _RELEASE_1_0_1])
+def test_a_release_before_2_0_0_is_older_than_the_floor_naming_release_2_0_0(
+    tmp_path: Path, cache: Path, old: str
+) -> None:
+    origin = a_history_of_three_releases(tmp_path)
+
+    message = refusal(lambda: resolve(origin.url, old, cache))
+
+    assert message == older_than_the_floor(old)
+    assert f"is older than {_RELEASE_2_0_0}," in message
+    assert f"Pin {_RELEASE_2_0_0} or a later release." in message
+
+
+def test_release_2_0_0_is_the_floor_and_resolves(tmp_path: Path, cache: Path) -> None:
+    origin = a_history_of_three_releases(tmp_path)
+
+    resolution = resolve(origin.url, _RELEASE_2_0_0, cache)
+
+    assert resolution.commit == origin.rev(f"{_RELEASE_2_0_0}^{{commit}}")
 
 
 def test_a_branch_and_a_commit_that_do_not_contain_the_floor_are_older_than_it(

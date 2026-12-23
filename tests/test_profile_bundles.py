@@ -76,7 +76,9 @@ _COMMANDS = {
 # path.
 _DOCKERFILE_STEPS = {"aws": "session-manager-plugin", "gcp": "gcloud"}
 
-_FLOOR = "devcontainer--v1.0.0"
+# The oldest release this tool builds a container from: the first one whose `.devcontainer` has a
+# `bundles` folder. The one place a test spells it.
+_FLOOR = "devcontainer--v2.0.0"
 
 _NOT_A_LIST = "bundles: must be a list of bundle names"
 _NOT_A_REF_TEXT = "tool_ref: must be a non-empty string"
@@ -204,7 +206,7 @@ def test_the_vocabulary_cannot_be_changed_by_a_caller() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_first_release_that_reads_the_current_schema_is_1_0_0() -> None:
+def test_the_oldest_release_the_tool_builds_a_profile_of_the_current_schema_from_is_2_0_0() -> None:
     model = profile_module("model")
 
     assert model.SCHEMA_FIRST_RELEASE[model.SCHEMA_VERSION] == _FLOOR

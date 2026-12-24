@@ -1583,17 +1583,20 @@ def test_an_empty_folder_beside_a_stray_file_is_not_counted(
     assert shown.out.splitlines()[1:] == ["    stray.txt"]
 
 
-@pytest.mark.parametrize("kind", ["file", "link"])
+@pytest.mark.parametrize("kind", ["file", "link-to-a-folder", "broken-link"])
 def test_a_folder_that_holds_a_file_or_a_link_at_any_depth_is_one_stray_entry(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
 ) -> None:
     """A folder that looks empty is named, by its path, when a file or a link is in it
-    at any depth; a link counts whatever it points at."""
+    at any depth; a link counts whatever it points at, an empty folder included."""
     layout = bare_clone_behind_a_gitfile(tmp_path)
     deepest = layout.project / "a" / "b" / "c"
     deepest.mkdir(parents=True)
     if kind == "file":
         (deepest / "notes.txt").write_text("kept nowhere\n", encoding="utf-8")
+    elif kind == "link-to-a-folder":
+        (layout.project / "target").mkdir()
+        (deepest / "notes").symlink_to(layout.project / "target")
     else:
         (deepest / "notes").symlink_to("missing")
 

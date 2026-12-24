@@ -13,11 +13,18 @@ success line; a failure fails the run with the command's message and the way to 
 again; and an ssh engine never runs it. The arguments logged are replayed through the
 real argument parser of `devcontainer_config.cli`, which binds the script to the
 command it calls.
+
+The removal is an input of the script: `SECRETS_PUBLISH_ONLY` is 0 (unset is 0) to
+remove, 1 to publish and leave the store's other entries alone, and any other value
+stops the script. The publish a build or a rebuild makes is the second case: the cases
+here run the real `rdc_ensure_secrets_current` of `container.sh` against the real
+script and show that it passes 1, so a removal that would fail cannot fail a build.
 """
 
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import uuid
@@ -32,7 +39,9 @@ from gitfixtures import import_cli
 from legacy_store_support import instance_name
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_PUSH_SECRETS_SH = _REPO_ROOT / ".devcontainer" / "remote-docker" / "push-secrets.sh"
+_RD_DIR = _REPO_ROOT / ".devcontainer" / "remote-docker"
+_PUSH_SECRETS_SH = _RD_DIR / "push-secrets.sh"
+_CONTAINER_SH = _RD_DIR / "container.sh"
 
 _TIMEOUT_ENV_VAR = "PUSH_SECRETS_LEGACY_REMOVAL_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -42,6 +51,7 @@ _REAL_PYTHON = shutil.which("python3")
 
 _COMMAND = "instance-legacy-remove"
 _FUNCTION = "rd_remove_legacy_store_entry"
+_PUBLISH_ONLY = "SECRETS_PUBLISH_ONLY"
 
 _EC2 = instances.ENGINE_KIND_EC2
 _AZURE = instances.ENGINE_KIND_AZURE
@@ -69,6 +79,7 @@ _RUN_UNSET = (
     "REMOTE_AWS_REGION",
     "REMOTE_DOCKER_CONTEXT",
     "REMOTE_INSTANCE_ID",
+    _PUBLISH_ONLY,
 )
 
 # What the stand-in `python3` does with each command the script runs through it; every
@@ -149,10 +160,43 @@ def _install_stubs(bin_dir: Path) -> None:
         stub.chmod(0o755)
 
 
+def _build_publish_script(tmp_path: Path) -> str:
+    """The publish a build makes: the real `rdc_ensure_secrets_current` of
+    `container.sh`, set up as the build sets it up (the instance resolved, the
+    repository root named) and run once.
+
+    The function is read out of `container.sh` and not copied, so what is run is what a
+    build runs; it calls the real `push-secrets.sh` through `${RD_DIR}`.
+    """
+    body = _function_body(
+        "rdc_ensure_secrets_current", text=_CONTAINER_SH.read_text(encoding="utf-8")
+    )
+    return (
+        "set -euo pipefail\n"
+        f'source "{_RD_DIR}/lib.sh"\n'
+        "rd_load_config\n"
+        "rd_resolve_instance\n"
+        f"REPO_ROOT={shlex.quote(str(tmp_path))}\n"
+        'DEVCONTAINER_SSM_PREFIX="${PARAMETER_PREFIX:-}"\n'
+        f"rdc_ensure_secrets_current() {{{body}}}\n"
+        "rdc_ensure_secrets_current\n"
+    )
+
+
 def _run_push_secrets(
-    tmp_path: Path, kind: str, *, removal_failure: str | None = None
+    tmp_path: Path,
+    kind: str,
+    *,
+    removal_failure: str | None = None,
+    publish_only: str | None = None,
+    through_a_build: bool = False,
 ) -> _Run:
-    """`push-secrets.sh` for one instance of `kind`, and the log of what it ran."""
+    """`push-secrets.sh` for one instance of `kind`, and the log of what it ran.
+
+    `publish_only` is the value of `SECRETS_PUBLISH_ONLY` the run is given, when it is
+    given one; `through_a_build` runs the script the way a build runs it, through
+    `rdc_ensure_secrets_current`, which finds the store copy older and publishes.
+    """
     assert _BASH_BIN is not None and _REAL_PYTHON is not None
     instance = instance_name()
     region = f"test-{uuid.uuid4().hex[:6]}-1"
@@ -187,8 +231,15 @@ def _run_push_secrets(
     )
     if removal_failure is not None:
         env["FAKE_REMOVAL_FAILURE"] = removal_failure
+    if publish_only is not None:
+        env[_PUBLISH_ONLY] = publish_only
+    command = (
+        [_BASH_BIN, "-c", _build_publish_script(tmp_path)]
+        if through_a_build
+        else [_BASH_BIN, str(_PUSH_SECRETS_SH)]
+    )
     result = subprocess.run(
-        [_BASH_BIN, str(_PUSH_SECRETS_SH)],
+        command,
         capture_output=True,
         text=True,
         timeout=_timeout(),
@@ -344,3 +395,94 @@ def test_the_removal_is_defined_below_the_ssh_branch_and_only_there() -> None:
     assert _COMMAND not in text[:ssh_end]
     assert f"cli {_COMMAND}" in body, "the one command removes the entry"
     assert text.count(_COMMAND) == 1, "one place runs the command"
+
+
+# ---------------------------------------------------------------------------
+# The removal is an input: SECRETS_PUBLISH_ONLY, 0 or 1
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", [_EC2, _AZURE, _GCP])
+def test_publish_only_publishes_and_leaves_the_removal_out(
+    tmp_path: Path, kind: str
+) -> None:
+    """With a removal that would fail: it is not run, so the run succeeds."""
+    cause = f"ERROR: cause-{uuid.uuid4().hex[:8]}"
+
+    run = _run_push_secrets(tmp_path, kind, publish_only="1", removal_failure=cause)
+
+    assert run.result.returncode == 0, run.result.stderr[-600:]
+    assert any(call.startswith(_PUBLISHES[kind][1]) for call in run.calls), (
+        "the publish ran"
+    )
+    assert _removals(run) == [], "nothing was removed"
+    assert "Secrets published" in run.result.stdout
+    assert cause not in run.result.stderr
+
+
+@pytest.mark.parametrize("kind", [_EC2, _AZURE, _GCP])
+def test_zero_is_the_default_and_removes(tmp_path: Path, kind: str) -> None:
+    (tmp_path / "unset").mkdir()
+    (tmp_path / "zero").mkdir()
+    unset = _run_push_secrets(tmp_path / "unset", kind)
+    zero = _run_push_secrets(tmp_path / "zero", kind, publish_only="0")
+
+    assert unset.result.returncode == zero.result.returncode == 0
+    assert len(_removals(unset)) == len(_removals(zero)) == 1
+
+
+@pytest.mark.parametrize("kind", [_EC2, _AZURE, _GCP, _SSH])
+def test_a_value_the_script_does_not_know_stops_it_before_anything_runs(
+    tmp_path: Path, kind: str
+) -> None:
+    run = _run_push_secrets(tmp_path, kind, publish_only="banana")
+
+    assert run.result.returncode != 0
+    assert _PUBLISH_ONLY in run.result.stderr, "the message names the variable"
+    assert "banana" in run.result.stderr, "and the value it was given"
+    assert run.calls == [], "no publish and no removal ran"
+
+
+@pytest.mark.parametrize("value", ["", "yes", "true", "2", "01", " 1", "1 ", "-1"])
+def test_only_exactly_0_and_1_are_known(tmp_path: Path, value: str) -> None:
+    run = _run_push_secrets(tmp_path, _EC2, publish_only=value)
+
+    assert run.result.returncode != 0
+    assert _PUBLISH_ONLY in run.result.stderr
+    assert run.calls == []
+
+
+def test_an_ssh_engine_accepts_publish_only_and_delivers(tmp_path: Path) -> None:
+    run = _run_push_secrets(tmp_path, _SSH, publish_only="1")
+
+    assert run.result.returncode == 0, run.result.stderr[-600:]
+    assert "Configuration delivered" in run.result.stdout
+
+
+# ---------------------------------------------------------------------------
+# The publish of a build or a rebuild: publish only
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", [_EC2, _AZURE, _GCP])
+def test_a_build_only_publishes_and_a_removal_that_would_fail_cannot_fail_it(
+    tmp_path: Path, kind: str
+) -> None:
+    cause = f"ERROR: cause-{uuid.uuid4().hex[:8]}"
+
+    run = _run_push_secrets(tmp_path, kind, through_a_build=True, removal_failure=cause)
+
+    assert run.result.returncode == 0, run.result.stderr[-600:]
+    assert any(call.startswith(_PUBLISHES[kind][1]) for call in run.calls), (
+        f"the build published: {run.calls}"
+    )
+    assert _removals(run) == [], "a build deletes nothing"
+    assert cause not in run.result.stderr
+
+
+def test_container_sh_passes_the_one_input_for_its_publish() -> None:
+    text = _CONTAINER_SH.read_text(encoding="utf-8")
+    body = _function_body("rdc_ensure_secrets_current", text=text)
+
+    assert f'{_PUBLISH_ONLY}=1 "${{RD_DIR}}/push-secrets.sh"' in body
+    assert text.count(_PUBLISH_ONLY) == 1, "container.sh names the input once"

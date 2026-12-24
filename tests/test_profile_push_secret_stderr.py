@@ -22,10 +22,12 @@ looks for every planted value in the message, the logs, the output and the excep
 
 from __future__ import annotations
 
+import base64
 import logging
 import re
 import stat
 import subprocess
+import textwrap
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -41,6 +43,8 @@ from profile_push_support import (
     a_mac,
     module,
     profile_of,
+    said_in,
+    sentinel,
 )
 from profile_support import TEMPLATES
 
@@ -159,7 +163,7 @@ def test_a_failed_write_quotes_the_first_line_of_what_the_script_said(
     )
 
     assert message == f"{item} failed (exit {FAILED_EXIT}): {PERMISSION_DENIED}"
-    assert not [name for name, value in values.items() if value in message]
+    assert not said_in(values, message)
 
 
 @pytest.mark.parametrize("said", TOOL_SAYS)
@@ -172,7 +176,7 @@ def test_a_failed_gh_sign_in_reports_its_item_and_exit_status_only(
         "the sign-in runs a tool on the token, so nothing of what it said is quoted"
     )
     assert ECHO not in message
-    assert not [name for name, value in values.items() if value in message]
+    assert not said_in(values, message)
 
 
 class _Kind(NamedTuple):
@@ -327,7 +331,8 @@ def _first_line(text: str) -> str:
 
 
 def _held_by(values: Mapping[str, str], text: str) -> list[str]:
-    """The names of the planted values that `text` holds."""
+    """The names of the planted values that `text` holds word for word, which is what
+    is asked of a standard input and of the echo of a tool that repeats it as it is."""
     return [name for name, value in values.items() if value in text]
 
 
@@ -373,7 +378,7 @@ def test_a_failed_step_leaves_no_value_in_a_message_a_log_or_an_exception(
             )
             assert str(error) == status
         else:
-            assert not _held_by(prepared.values, said.stderr)
+            assert not said_in(prepared.values, said.stderr)
             assert str(error) == f"{status}: {_first_line(said.stderr)}"
         heard = "\n".join(
             [
@@ -384,7 +389,7 @@ def test_a_failed_step_leaves_no_value_in_a_message_a_log_or_an_exception(
                 *capsys.readouterr(),
             ]
         )
-        assert not _held_by(prepared.values, heard)
+        assert not said_in(prepared.values, heard)
 
 
 SECRET_WRITES = [
@@ -462,9 +467,131 @@ def test_a_write_that_fails_says_no_value_and_its_first_line_is_quoted(
     assert said.returncode != 0 and said.stderr.strip(), (
         "the script failed, and said so"
     )
-    assert not _held_by(prepared.values, said.stderr), (
-        "no line of the script's stderr holds a value"
+    assert not said_in(prepared.values, said.stderr), (
+        "no line of the script's stderr says a value, in any form"
     )
     assert str(error) == (
         f"{item} failed (exit {said.returncode}): {_first_line(said.stderr)}"
     )
+
+
+# The detector the real-script cases rest on is itself tested, since a detector that
+# cannot fail proves nothing: it is fed a value in every form a command may say it, then
+# the script is changed to print its input in two of those forms and has to be seen.
+
+
+def _percent_encoded(value: str) -> str:
+    return "".join(f"%{byte:02x}" for byte in value.encode())
+
+
+def _random_tail(value: str) -> str:
+    return value.rsplit("-", 1)[-1]
+
+
+# A text with the value in it, as each form: every one is built here and not by the
+# detector, so the two cannot share a mistake.
+FORMS = [
+    pytest.param(lambda value: value, id="as-it-is"),
+    pytest.param(lambda value: value[::-1], id="reversed"),
+    pytest.param(lambda value: value.upper(), id="upper-case"),
+    pytest.param(_percent_encoded, id="percent-encoded"),
+    pytest.param(lambda value: value.encode().hex(), id="hex"),
+    pytest.param(lambda value: base64.b64encode(value.encode()).decode(), id="base64"),
+    pytest.param(
+        lambda value: base64.b64encode(b"x" + value.encode() + b"tail").decode(),
+        id="base64-after-one-byte",
+    ),
+    pytest.param(
+        lambda value: base64.b64encode(b"xy" + value.encode() + b"tail").decode(),
+        id="base64-after-two-bytes",
+    ),
+    pytest.param(
+        lambda value: "\n".join(
+            textwrap.wrap(base64.b64encode(value.encode()).decode(), 76)
+        ),
+        id="base64-wrapped-over-lines",
+    ),
+    pytest.param(lambda value: f"{value[:20]}\n{value[20:]}", id="split-over-lines"),
+    pytest.param(lambda value: _random_tail(value)[5:20], id="window-of-the-tail"),
+    pytest.param(
+        lambda value: _random_tail(value)[::-1][3:18], id="window-of-the-reversed-tail"
+    ),
+]
+
+ORDINARY_ERRORS = [
+    "sh: 1: cannot create /home/vscode/.hostcreds/EXAMPLE.tmp: Permission denied",
+    "mkdir: cannot create directory '/home/vscode/.hostcreds': File exists",
+    "chmod: invalid mode: 'not-a-mode'",
+    "write: line 2: $4: unbound variable",
+    "umask: Illegal number: not-an-umask",
+    "cat: write error: No space left on device",
+]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_the_detector_sees_a_value_in_every_form_a_command_may_say_it(
+    form: Callable[[str], str],
+) -> None:
+    values = {"planted": sentinel("detector"), "other": sentinel("other")}
+
+    assert said_in(values, f"cannot write: {form(values['planted'])}\n") == ["planted"]
+
+
+@pytest.mark.parametrize("line", ORDINARY_ERRORS)
+def test_the_detector_says_nothing_of_an_ordinary_error(line: str) -> None:
+    values = {"planted": sentinel("detector")}
+
+    assert said_in(values, line) == []
+
+
+def test_the_detector_refuses_a_value_too_short_to_tell_from_text() -> None:
+    with pytest.raises(ValueError, match="too short"):
+        said_in({"short": "abc"}, "an error that says abc")
+
+
+# The script with one command added that prints the whole input in a form a verbatim
+# check cannot see: base64 when the mode is refused, reversed when the folder cannot be
+# made.
+MUTANTS = [
+    pytest.param(
+        'chmod "$2" "$target.tmp"',
+        'if ! chmod "$2" "$target.tmp" 2>/dev/null; then base64 < "$target.tmp" >&2; '
+        'chmod "$2" "$target.tmp"; fi',
+        _mode_is_refused,
+        id="base64-when-the-mode-is-refused",
+    ),
+    pytest.param(
+        'mkdir -p "$directory"',
+        'mkdir -p "$directory" || { rev >&2; exit 1; }',
+        _folder_is_a_file,
+        id="reversed-when-the-folder-cannot-be-made",
+    ),
+]
+
+
+@pytest.mark.parametrize("item", SECRET_WRITES)
+@pytest.mark.parametrize(("old", "new", "cause"), MUTANTS)
+def test_the_detector_sees_a_script_that_prints_its_input_in_another_form(
+    tmp_path: Path,
+    item: str,
+    old: str,
+    new: str,
+    cause: Callable[[FakeContainer, Any], Any],
+) -> None:
+    script = module("profile_push").WRITE_SCRIPT
+    assert script.count(old) == 1, f"the script has no single {old!r} to change"
+    prepared = _prepared(tmp_path)
+    step = cause(prepared.container, prepared.step(item))
+    step = replace(
+        step, argv=(*step.argv[:2], script.replace(old, new), *step.argv[3:])
+    )
+    container = _Recording(prepared.container)
+
+    container(step.argv, step.stdin, root=step.root)
+
+    said = container.done[-1].stderr
+    assert said.strip()
+    assert not _held_by(prepared.values, said), (
+        "the script prints no copy as it is, so a check for one is blind to it"
+    )
+    assert said_in(prepared.values, said), "the detector sees what the script printed"

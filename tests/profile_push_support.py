@@ -269,6 +269,11 @@ def sentinel(label: str) -> str:
     return f"sentinel-{label}-{uuid.uuid4().hex}"
 
 
+def said_in(values: Mapping[str, str], text: str) -> list[str]:
+    """The names of the planted values that `text` says."""
+    return [name for name, value in values.items() if value in text]
+
+
 def profile_of(*edits: Edit, name: str = "demo") -> Profile:
     """The fixture profile with each edit made, parsed."""
     parsed: Profile = profile_module().parse_profile(

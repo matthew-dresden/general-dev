@@ -12,18 +12,24 @@ reader of a JSON file calls, and that the documentation says what the code does.
 
 from __future__ import annotations
 
-import importlib
 import json
 import sys
 import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from types import MappingProxyType, ModuleType
+from types import MappingProxyType
 
 import pytest
 from deep_json import SHAPES, deep_text, over_deep_documents, refusal
 from devcontainer_config.repo import find_root
-from gd_kit.nesting import MAX_NESTING_DEPTH, TOO_DEEP, nesting_depth, nests_too_deeply
+from gd_kit.nesting import (
+    MAX_NESTING_DEPTH,
+    TOO_DEEP,
+    TooDeepError,
+    nesting_depth,
+    nests_too_deeply,
+    parse_json,
+)
 from github_fakes import declared, settings_of
 from markdown_blocks import collapse
 from profile_support import (
@@ -310,18 +316,6 @@ _AROUND = {
 }
 
 
-def _kit() -> ModuleType:
-    """`gd_kit.nesting`, imported now; the case fails naming what is not there yet, and
-    does not stop the file from being collected."""
-    module = importlib.import_module("gd_kit.nesting")
-    missing = [
-        name for name in ("TooDeepError", "parse_json") if not hasattr(module, name)
-    ]
-    if missing:
-        pytest.fail(f"gd_kit.nesting has no {', '.join(missing)} yet", pytrace=False)
-    return module
-
-
 @pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize(
     "levels",
@@ -331,7 +325,7 @@ def _kit() -> ModuleType:
 def test_a_document_up_to_the_limit_is_parsed_and_handed_back(
     shape: str, levels: int
 ) -> None:
-    parsed = _kit().parse_json(deep_text(shape, levels), _NAME)
+    parsed = parse_json(deep_text(shape, levels), _NAME)
 
     assert nesting_depth(parsed, MAX_NESTING_DEPTH) == levels
 
@@ -340,9 +334,7 @@ def test_a_document_up_to_the_limit_is_parsed_and_handed_back(
 def test_a_document_nested_past_the_limit_is_refused_whatever_the_parser_reads(
     shape: str, depth: int
 ) -> None:
-    message = refusal(
-        lambda: _kit().parse_json(deep_text(shape, depth), _NAME), _kit().TooDeepError
-    )
+    message = refusal(lambda: parse_json(deep_text(shape, depth), _NAME), TooDeepError)
 
     assert message == f"{_NAME} is {TOO_DEEP}"
 
@@ -357,7 +349,7 @@ def test_a_deep_value_under_a_shallow_key_is_refused(around: str, levels: int) -
     before, after = _AROUND[around]
     text = before + deep_text("objects", levels) + after
 
-    message = refusal(lambda: _kit().parse_json(text, _NAME), _kit().TooDeepError)
+    message = refusal(lambda: parse_json(text, _NAME), TooDeepError)
 
     assert message == f"{_NAME} is {TOO_DEEP}"
 
@@ -367,8 +359,8 @@ def test_the_message_names_the_document_and_holds_none_of_its_content() -> None:
     name = f"file-{uuid.uuid4().hex[:8]}.json"
     text = deep_text("objects", MAX_NESTING_DEPTH + 1, json.dumps(marker))
 
-    with pytest.raises(_kit().TooDeepError) as raised:
-        _kit().parse_json(text, name)
+    with pytest.raises(TooDeepError) as raised:
+        parse_json(text, name)
 
     assert str(raised.value) == f"{name} is {TOO_DEEP}"
     assert marker not in repr(raised.value)
@@ -379,14 +371,14 @@ def test_a_parser_that_gives_up_is_refused_in_the_same_words(
 ) -> None:
     monkeypatch.setattr(json, "loads", _parser_that_gives_up)
 
-    message = refusal(lambda: _kit().parse_json("{}", _NAME), _kit().TooDeepError)
+    message = refusal(lambda: parse_json("{}", _NAME), TooDeepError)
 
     assert message == f"{_NAME} is {TOO_DEEP}"
 
 
 def test_text_that_is_not_json_is_the_parsers_own_error() -> None:
     with pytest.raises(json.JSONDecodeError):
-        _kit().parse_json("{not json", _NAME)
+        parse_json("{not json", _NAME)
 
 
 @pytest.mark.parametrize(
@@ -395,7 +387,7 @@ def test_text_that_is_not_json_is_the_parsers_own_error() -> None:
     ids=["an object", "a list", "a number", "a string", "null"],
 )
 def test_a_document_within_the_limit_is_what_json_loads_reads(text: str) -> None:
-    assert _kit().parse_json(text, _NAME) == json.loads(text)
+    assert parse_json(text, _NAME) == json.loads(text)
 
 
 def test_the_kit_page_names_the_bounded_parse_and_the_error_it_raises() -> None:

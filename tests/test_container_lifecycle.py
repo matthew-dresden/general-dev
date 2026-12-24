@@ -45,10 +45,11 @@ from build_support import (
     container_sh,
     engine_changes,
     head_of,
+    make_invocation,
     remote_environment,
 )
 from conftest import _function_body
-from docker_stub import Call
+from docker_stub import Call, run
 from gitfixtures import commit_text
 from profile_select_support import git
 
@@ -582,7 +583,6 @@ def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
         "FORCE=1 accepts the loss of the workspace volume, not that loss and then a "
         "refusal"
     )
-    assert [line for line in stages(build) if line.startswith("rm ")] == []
     assert_nothing_was_touched(build, done)
 
 
@@ -875,6 +875,81 @@ def test_any_other_refusal_to_remove_the_image_still_stops_the_teardown(
     assert [
         call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
     ] == [], "and no build follows it"
+
+
+SIBLING = "cid456"
+
+
+def two_containers_on_one_image(build: Build) -> None:
+    """Answer as an engine does that holds two containers of the project, of two
+    profiles, made from one image.
+
+    The second container is what the first finds when it asks who else uses the image,
+    until it is removed.
+    """
+    docker = build.kit.docker
+    containers = ((CONTAINER, "alpha"), (SIBLING, "beta"))
+    docker.answer(
+        "ps", "-aq", PROJECT_FILTER, stdout="".join(f"{c}\n" for c, _ in containers)
+    )
+    docker.answer(
+        "ps", "-aq", ANCESTOR_FILTER, stdout=f"{SIBLING}\n", until=("rm", "-f", SIBLING)
+    )
+    for container, profile in containers:
+        volume = f"{PROJECT}-{profile}"
+        docker.answer("inspect", container, STATE_FORMAT, stdout="running\n")
+        docker.answer("inspect", container, NAME_FORMAT, stdout=f"/{volume}\n")
+        docker.answer("inspect", container, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+        docker.answer(
+            "inspect", container, MOUNTS_FORMAT, stdout=f"{volume} /workspaces\n"
+        )
+        docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="\n")
+    docker.answer("exec", "python3", stdout=CLEAN_REPORT)
+    docker.answer(*IMAGE_LOOKUP, stdout=f"{IMAGE_ID}\n")
+
+
+def clean_every_container(build: Build) -> subprocess.CompletedProcess[str]:
+    """`make clean ALL=1 CONFIRM=destroy` over the checkout."""
+    argv, environment = make_invocation(
+        build.kit, build.root, "clean", "ALL=1", "CONFIRM=destroy"
+    )
+    return run(argv, environment, cwd=build.root)
+
+
+def test_a_fleet_clean_keeps_a_shared_image_until_the_last_container_using_it_goes(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    two_containers_on_one_image(build)
+
+    done = clean_every_container(build)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removed_images(build) == [IMAGE], "the image is removed once"
+    assert (
+        done.stdout.count("the image was kept (another container still uses it)") == 1
+    )
+    lines = stages(build)
+    assert lines.index(f"rm -f {SIBLING}") < lines.index(f"rmi {IMAGE}"), (
+        "and after the container that still used it is gone"
+    )
+
+
+def test_a_fleet_clean_says_the_shared_image_is_gone_for_each_container_that_used_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    two_containers_on_one_image(build)
+    image_gone(build)
+
+    done = clean_every_container(build)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert done.stdout.count(f"image {IMAGE} is already gone") == 2
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
+    assert not [line for line in stages(build) if ANCESTOR_FILTER in line], (
+        "nor who else uses it"
+    )
 
 
 def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(

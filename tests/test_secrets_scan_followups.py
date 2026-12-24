@@ -393,14 +393,10 @@ def test_a_signed_commit_message_is_numbered_as_written_whatever_git_is_set_to_p
     assert lines == ((1, "fix: a thing"), (2, ""), (3, "the body"))
 
 
-def test_the_message_is_read_with_the_log_settings_of_the_person_overridden(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each option is on the command line ahead of the revision, where git reads it as
-    an option and not as a name."""
+def _git_commands_asked(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The arguments of every `run_git` call the scanner makes from now on, in order,
+    each still run for real."""
     secrets_scan = import_secrets_scan()
-    root, _base = _history(tmp_path)
-    commit = _commit_with_message(root, "a.py", "fix: a thing")
     asked: list[list[str]] = []
     run_git = secrets_scan.run_git
 
@@ -410,6 +406,18 @@ def test_the_message_is_read_with_the_log_settings_of_the_person_overridden(
         return read
 
     monkeypatch.setattr(secrets_scan, "run_git", recording)
+    return asked
+
+
+def test_the_message_is_read_with_the_log_settings_of_the_person_overridden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each option is on the command line ahead of the revision, where git reads it as
+    an option and not as a name."""
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    commit = _commit_with_message(root, "a.py", "fix: a thing")
+    asked = _git_commands_asked(monkeypatch)
 
     secrets_scan.commit_message_lines(root, commit)
 
@@ -464,6 +472,23 @@ def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(
         secrets_scan.commit_message_lines(root, commit)
 
     assert commit in str(raised.value)
+
+
+def test_the_refusal_to_read_a_message_names_the_command_that_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    absent = "1" * len(rev_parse(root, "HEAD"))
+    asked = _git_commands_asked(monkeypatch)
+
+    with pytest.raises(secrets_scan.SecretScanError) as raised:
+        secrets_scan.commit_message_lines(root, absent)
+
+    (words,) = asked
+    assert f"ran 'git {' '.join(words)}'" in str(raised.value)
+    for option in ("--no-show-signature", "--no-decorate", "--no-color"):
+        assert option in str(raised.value)
 
 
 def test_a_commit_that_does_not_exist_is_refused_with_git_s_message(

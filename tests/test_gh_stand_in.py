@@ -13,7 +13,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from gh_stand_in import StandInGh
+from gh_stand_in import StandInGh, call_timeout_seconds
 from gitfixtures import generated_root
 
 
@@ -23,6 +23,7 @@ def _run(stand_in: StandInGh, *argv: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=call_timeout_seconds(),
     )
 
 

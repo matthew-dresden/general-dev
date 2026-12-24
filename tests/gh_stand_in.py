@@ -22,6 +22,11 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
+from devcontainer_config.hostprobe import read_positive_seconds
+
+_CALL_TIMEOUT_ENV_VAR = "GH_STAND_IN_TEST_TIMEOUT_SECONDS"
+_CALL_TIMEOUT_DEFAULT_SECONDS = 30.0
+
 _SOURCE = '''#!__INTERPRETER__
 """Stand-in for gh: answer the reads it was given a table for, refuse the rest."""
 
@@ -41,6 +46,12 @@ if len(argv) == 2 and argv[0] == "api" and argv[1] in answers:
 sys.stderr.write("stand-in gh: nothing answers " + " ".join(argv) + "\\n")
 sys.exit(1)
 '''
+
+
+def call_timeout_seconds() -> float:
+    """The deadline a case gives a call of the stand-in, read from the environment as
+    every suite reads its own."""
+    return read_positive_seconds(_CALL_TIMEOUT_ENV_VAR, _CALL_TIMEOUT_DEFAULT_SECONDS)
 
 
 class StandInGh:

@@ -18,6 +18,9 @@ another:
   it without recursion, and `parse_json`, which parses text under that check; the
   profile validator and renderers and the GitHub settings use them before they walk a
   document they did not build;
+- `pathlook`: the look-ups of a path (`mode_of`, `is_file`, `is_dir`, `exists`) that
+  answer "no" only when nothing is there and raise the refusal of the disk otherwise,
+  the same on every Python, for code that has to report a path it cannot read;
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;

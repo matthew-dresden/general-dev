@@ -329,53 +329,9 @@ def test_profile_list_names_the_profile_folder_when_it_cannot_be_looked_into(
 
 
 # ---------------------------------------------------------------------------
-# the one look-up of a file: absent is "no", a refusal is an error, on every
-# Python version
+# a disk that refuses to look a folder up, whichever Python reads it (the look-ups
+# themselves are `gd_kit.pathlook`, held by `tests/test_gd_kit_pathlook.py`)
 # ---------------------------------------------------------------------------
-
-
-def test_is_file_answers_yes_for_a_regular_file_and_no_for_a_folder(
-    tmp_path: Path,
-) -> None:
-    file = tmp_path / "profile.json"
-    file.write_text("{}\n", encoding="utf-8")
-
-    assert select_module().is_file(file) is True
-    assert select_module().is_file(tmp_path) is False
-
-
-def test_is_file_answers_no_for_a_path_that_is_not_there(tmp_path: Path) -> None:
-    assert select_module().is_file(tmp_path / "absent" / "profile.json") is False
-    assert select_module().is_file(tmp_path / "profile.json") is False
-
-
-def test_is_file_answers_no_below_a_file_and_for_a_link_to_nothing(
-    tmp_path: Path,
-) -> None:
-    """`NotADirectoryError` (a file where a folder should be) and a link whose target is
-    gone are both nothing there; neither is a refusal."""
-    file = tmp_path / "plain"
-    file.write_text("x\n", encoding="utf-8")
-    link = tmp_path / "dangling"
-    link.symlink_to(tmp_path / "nowhere")
-
-    assert select_module().is_file(file / "profile.json") is False
-    assert select_module().is_file(link) is False
-
-
-@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
-def test_is_file_raises_for_a_path_below_a_folder_that_cannot_be_searched(
-    tmp_path: Path, mode: int
-) -> None:
-    """The same answer on every Python version: `Path.is_file` raises the permission
-    error before 3.14 and answers no from 3.14, and the callers that report a refusal
-    need it raised."""
-    folder = tmp_path / "locked"
-    folder.mkdir()
-    (folder / "profile.json").write_text("{}\n", encoding="utf-8")
-
-    with _with_mode(folder, mode), pytest.raises(PermissionError):
-        select_module().is_file(folder / "profile.json")
 
 
 def _refusing_stat(real: _Stat, refused: Path) -> _Stat:

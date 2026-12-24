@@ -1,0 +1,51 @@
+"""Paths the disk really refuses, for the tests of the code that has to report them.
+
+`Path.is_file`, `Path.is_dir` and `Path.exists` raise the `OSError` of a refused path
+before Python 3.14 and answer "no" for it from 3.14 (see `gd_kit.pathlook`), so a test
+of a site that reports a refusal needs a refusal the disk gives on every version.
+
+Two kinds are made here, both by the operating system and with nothing replaced:
+
+- a name one byte longer than the folder's `NAME_MAX`, which `stat` refuses with
+  `ENAMETOOLONG` for every user including root, so a test that uses it needs no skip;
+- a folder whose mode takes away the permission to list or search it, which a process
+  that can read every folder (root) is never refused, so a test that uses it carries
+  `NEEDS_A_PERMISSION_REFUSAL`, the one skip these tests use.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+NEEDS_A_PERMISSION_REFUSAL = pytest.mark.skipif(
+    os.geteuid() == 0,
+    reason="root reads every folder, so no mode makes a path unreadable to it",
+)
+
+# No permission at all, and read and write without search: the folder can be listed and
+# nothing in it can be looked up.
+NO_ACCESS = 0
+NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
+
+
+def name_too_long(folder: Path) -> str:
+    """A file name one byte longer than the file system of `folder` allows."""
+    return "a" * (os.pathconf(folder, "PC_NAME_MAX") + 1)
+
+
+@contextmanager
+def refused(folder: Path, mode: int = NO_ACCESS) -> Iterator[None]:
+    """`folder` with the permissions `mode` gives its owner, restored when the block
+    ends so the temporary folder can be removed."""
+    original = stat.S_IMODE(folder.stat().st_mode)
+    folder.chmod(mode)
+    try:
+        yield
+    finally:
+        folder.chmod(original)

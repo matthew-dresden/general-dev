@@ -411,7 +411,7 @@ help:
 	row "make cert-publish"     "remote" "Issue server material and publish it to the engine's store (Parameter Store for EC2, Key Vault for azure, Secret Manager for gcp). The daemon needs it to open its listener."; \
 	row "make cert-install"     "remote" "Have the instance fetch the published material and start its daemon. Run after cert-publish."; \
 	row "make cert-status"      "host"   "Client and CA expiry per instance. Remote engines only (EC2, azure and gcp); ssh engines carry no TLS material."; \
-	row "make push-secrets"     "remote" "Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager), or into an ssh engine's running containers. PROFILE=<name> picks one."; \
+	row "make push-secrets"     "remote" "Publish shell.env to the engine's store (Parameter Store, Key Vault, Secret Manager) and remove its old profile map, or into an ssh engine's containers. PROFILE=<name> picks one."; \
 	row "make connect-start"    "remote" "Open an engine's forward as a background daemon (SSM for EC2, ssh for engine.json, relay for azure, iap for gcp); returns once docker answers. INSTANCE=<name> (or ENGINE=<name>)."; \
 	row "make connect-status"   "host"   "Forward daemon state per instance: pid, port, listening. INSTANCE=<name> | ALL=1"; \
 	row "make connect-stop"     "host"   "Close one forward daemon, or every one with ALL=1. INSTANCE=<name> | ALL=1"; \

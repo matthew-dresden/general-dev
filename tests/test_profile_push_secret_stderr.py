@@ -31,12 +31,15 @@ import stat
 import subprocess
 import textwrap
 import traceback
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from gd_kit import secrets_scan
+from gd_kit.profile.redaction import REDACTED
 from gd_kit.profile.render_git import account_identity_path
 from profile_push_support import (
     PROJECT,
@@ -166,6 +169,31 @@ def test_a_failed_write_quotes_the_first_line_of_what_the_script_said(
 
     assert message == f"{item} failed (exit {FAILED_EXIT}): {PERMISSION_DENIED}"
     assert not said_in(values, message)
+
+
+def _a_github_token() -> str:
+    """A string the GitHub token detector matches, built for this case and never
+    stored."""
+    prefix = secrets_scan.SAMPLE_PREFIXES["github-token"][0]
+    return f"{prefix}{uuid.uuid4().hex}{uuid.uuid4().hex[:8]}"
+
+
+@pytest.mark.parametrize(("chosen", "item"), WRITES)
+@pytest.mark.parametrize(
+    "looks_like_a_credential",
+    [pytest.param(True, id="a-credential"), pytest.param(False, id="an-error")],
+)
+def test_a_first_line_in_the_shape_of_a_credential_is_redacted_and_another_quoted(
+    tmp_path: Path, chosen: Chosen, item: str, looks_like_a_credential: bool
+) -> None:
+    token = _a_github_token()
+    first = f"error: {token}" if looks_like_a_credential else PERMISSION_DENIED
+
+    message, _ = _failed_push(tmp_path, chosen, lambda _: f"{first}\n{LATER_LINE}\n")
+
+    shown = REDACTED if looks_like_a_credential else PERMISSION_DENIED
+    assert message == f"{item} failed (exit {FAILED_EXIT}): {shown}"
+    assert token not in message
 
 
 @pytest.mark.parametrize("said", TOOL_SAYS)

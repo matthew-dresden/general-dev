@@ -60,7 +60,6 @@ from pathlib import Path
 
 from gd_kit.gitcmd import run_git
 from gd_kit.profile import Profile, ProfileError, load_profile
-from gd_kit.profile.redaction import credential_kind, quoted
 from gd_kit.profile.validate import name_problems
 from gd_kit.secrets_scan import (
     Detector,
@@ -484,10 +483,7 @@ def _folder_label(name: str) -> str:
     """`profiles/<name>`, with a name that holds a character that does not print, or
     that looks like a credential, quoted or withheld as every message of a profile
     quotes one."""
-    shown = (
-        name if name.isprintable() and credential_kind(name) is None else quoted(name)
-    )
-    return f"{profile_select.PROFILES_FOLDER}/{shown}"
+    return f"{profile_select.PROFILES_FOLDER}/{profile_select.shown_name(name)}"
 
 
 def _folders_a_profile_cannot_be(root: Path, usable: Collection[str]) -> list[str]:

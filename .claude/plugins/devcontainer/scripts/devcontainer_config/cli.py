@@ -111,7 +111,8 @@ pushed, which the make targets that only act on an existing container pass, and
 skips nothing else. `profile-list` merges the
 profiles `GD_PROFILES_DIR` holds with the containers every engine reports, and
 carries the `--local-context`, `--json` and per-engine degradation contracts of
-`container-list`.
+`container-list`. A folder that holds a `profile.json` under a name the schema
+refuses is a `name refused` row, so a profile that cannot be built is listed.
 
 `profile-init` and `profile-validate` are the two profile commands that need no
 container. Both read `PROFILE` and `GD_PROFILES_DIR` from the environment, as the make
@@ -336,7 +337,9 @@ _PROFILE_LIST_DESCRIPTION = (
     "One row per container and per profile that has none: every profile "
     "GD_PROFILES_DIR holds with the state of its container (absent when it has "
     "none), every container whose profile file is gone as an unknown profile, "
-    "and an engine that cannot answer as an unreachable row. Probes every "
+    "and an engine that cannot answer as an unreachable row. A folder that holds "
+    "a profile.json under a name the schema refuses is a row too, name refused, "
+    "followed below the table by the reasons. Probes every "
     "engine as container-list does, and the exit code is 1 when any engine "
     "failed to answer or the selection is unusable."
 )
@@ -1515,20 +1518,36 @@ def _profile_row_values(row: profile_select.ProfileRow) -> tuple[str, ...]:
     )
 
 
+def _print_refusals(rows: Sequence[profile_select.ProfileRow]) -> None:
+    """The reasons the schema gives for each folder of `rows` whose name it refuses, one
+    line for each, as `profiles/<name>: <problem>`.
+
+    They go below the table, since a reason is a sentence that no column can carry, and
+    each line names its folder so it is read apart from the row.
+    """
+    for row in rows:
+        if isinstance(row, profile_select.RefusedProfileRow):
+            for problem in row.problems:
+                print(f"{profile_select.PROFILES_FOLDER}/{row.profile}: {problem}")
+
+
 def _run_profile_list(args: argparse.Namespace) -> int:
     """List every profile with the state of its container, or one JSON object per row.
 
-    The profiles are read first, so an unusable `GD_PROFILES_DIR` fails before any
-    engine is probed. The runner is `containers.subprocess_runner`, read from the module
-    at call time so a hermetic test substitutes a fake there. The exit code is 1 when
-    any engine failed to answer.
+    A folder that holds a `profile.json` under a name the schema refuses is a row too,
+    `name refused`, with the problems of the name: below the table in the table, and as
+    `problems` in its JSON object. The profiles are read first, so an unusable
+    `GD_PROFILES_DIR` fails before any engine is probed. The runner is
+    `containers.subprocess_runner`, read from the module at call time so a hermetic test
+    substitutes a fake there. The exit code is 1 when any engine failed to answer.
     """
     known = profile_select.known_profiles_from_environment()
+    refused = profile_select.refused_profiles_from_environment()
     root = repo.find_root(Path.cwd())
     engines = containers.list_containers(
         root, args.local_context, runner=containers.subprocess_runner
     )
-    rows = profile_select.profile_rows(known, engines)
+    rows = profile_select.profile_rows(known, refused, engines)
     if args.json:
         for row in rows:
             print(json.dumps(asdict(row)))
@@ -1537,6 +1556,7 @@ def _run_profile_list(args: argparse.Namespace) -> int:
         ("PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"),
         [_profile_row_values(row) for row in rows],
     )
+    _print_refusals(rows)
     failed_count = sum(1 for engine in engines if engine.lookup_error is not None)
     total = sum(
         len(engine.containers) for engine in engines if engine.containers is not None
@@ -1545,6 +1565,8 @@ def _run_profile_list(args: argparse.Namespace) -> int:
         f"{len(known)} profile(s), {total} container(s) listed across {len(engines)} "
         "engine(s)"
     )
+    if refused:
+        summary += f", {len(refused)} with a refused name"
     if failed_count:
         summary += f", {failed_count} with probe errors"
     print(summary)

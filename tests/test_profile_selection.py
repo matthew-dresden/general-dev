@@ -31,8 +31,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from acting_targets import ACTING_TARGETS
 from build_support import answer_a_build, checkout, make_in
-from docker_stub import StubKit, run
+from docker_stub import CommandStub, StubKit, run
+from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
+from gd_kit.profile.validate import name_problems
 from profile_select_support import (
     PROFILE,
     profile_file,
@@ -40,6 +43,7 @@ from profile_select_support import (
     pushed,
     valid_documents,
 )
+from profile_support import fixture_document
 from superseded_terms import assigned_variable, hits_in, made_target
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -54,27 +58,6 @@ PROFILE_LABEL_PREFIX = "label=devcontainer.profile="
 # The docker template `container.sh status` reads a container's profile label with. It
 # is docker's own template language, so the stand-in answers it by its text.
 PROFILE_LABEL_TEMPLATE = '{{index .Config.Labels "devcontainer.profile"}}'
-
-# Every target that acts on one profile's container, as the plan lists them.
-ACTING_TARGETS = (
-    "build",
-    "rebuild",
-    "start",
-    "stop",
-    "restart",
-    "clean",
-    "reopen",
-    "exec",
-    "push-creds",
-    "verify-container",
-    "profile-diff",
-    "check",
-    "up",
-    "vscode-server",
-    "build-no-cache",
-    "rebuild-no-cache",
-    "creds-init",
-)
 
 # The targets that also take `ALL=1`, the fleet form that acts on every engine.
 FLEET_TARGETS = ("status", "start", "stop", "restart", "check", "clean")
@@ -191,7 +174,15 @@ def _runs_of(stdout: str) -> list[dict[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("target", ACTING_TARGETS)
+# `profile-init` creates a profile, so with no `PROFILE` it asks for a name to create
+# and never looks in the profiles repository (`tests/test_profile_locate.py` tests
+# that).
+_TARGETS_THAT_SELECT_A_PROFILE = tuple(
+    target for target in ACTING_TARGETS if target != "profile-init"
+)
+
+
+@pytest.mark.parametrize("target", _TARGETS_THAT_SELECT_A_PROFILE)
 def test_every_acting_target_refuses_without_profile(
     tmp_path: Path, target: str
 ) -> None:
@@ -219,6 +210,71 @@ def test_an_acting_target_refuses_a_profile_it_cannot_find_before_it_calls_docke
     assert "gamma" in done.stderr
     assert "alpha, beta" in done.stderr
     assert _never_called(kit) == []
+
+
+REFUSED_NAME = f"work{CLAUDE_VOLUME_SUFFIX}"
+
+
+def _profiles_with_a_refused_folder(tmp_path: Path) -> Path:
+    """A committed and pushed profiles repository with the valid profile `alpha` and a
+    folder under a name the schema refuses, which holds a `profile.json`."""
+    documents = {**valid_documents("alpha"), REFUSED_NAME: fixture_document()}
+    return pushed(profiles_repo(tmp_path, documents))
+
+
+# The host tools a target would call once it got past the selection: the keychain, the
+# GitHub CLI, the three clouds' clients and `ssh`.
+_HOST_TOOLS = ("security", "gh", "aws", "ssh", "gcloud", "az")
+
+# What a target needs beyond `PROFILE` for its selection to be the first thing it
+# checks: `profile-init` copies an existing profile, and refuses when it has none to
+# copy.
+_EXTRA_ARGUMENTS = {"profile-init": ("FROM=alpha",)}
+
+
+def _failing_host_tools(kit: StubKit, tmp_path: Path) -> list[CommandStub]:
+    """A stand-in for each of `_HOST_TOOLS`, first on PATH, that records its calls and
+    fails."""
+    state = tmp_path / "host-tool-state"
+    state.mkdir()
+    stubs = [
+        CommandStub(state / name, name, kit.bin_dir / name, state / "timeline.jsonl")
+        for name in _HOST_TOOLS
+    ]
+    for stub in stubs:
+        stub.answer(stderr=f"{stub.name} was called\n", returncode=1)
+    return stubs
+
+
+@pytest.mark.parametrize("target", ACTING_TARGETS)
+def test_a_folder_the_listing_shows_as_refused_is_refused_by_every_acting_target(
+    tmp_path: Path, target: str
+) -> None:
+    kit = StubKit(tmp_path)
+    host_tools = _failing_host_tools(kit, tmp_path)
+    root = _profiles_with_a_refused_folder(tmp_path)
+    listing = _make(kit, tmp_path, "profile-list", GD_PROFILES_DIR=str(root))
+    asked_before = _never_called(kit)
+
+    done = _make(
+        kit,
+        tmp_path,
+        target,
+        f"PROFILE={REFUSED_NAME}",
+        *_EXTRA_ARGUMENTS.get(target, ()),
+        GD_PROFILES_DIR=str(root),
+    )
+
+    assert listing.returncode == 0, listing.stderr
+    assert re.search(rf"^{REFUSED_NAME}\s+name refused\s", listing.stdout, re.MULTILINE)
+    assert done.returncode != 0, (
+        f"make {target} acted on a refused name; stdout={done.stdout[-300:]!r}"
+    )
+    assert name_problems(REFUSED_NAME)[0] in _plain(done.stderr), done.stderr
+    assert _never_called(kit) == asked_before, "a refusal comes before any engine call"
+    assert {stub.name: stub.lines() for stub in host_tools if stub.lines()} == {}, (
+        "a refusal comes before any call to a host tool"
+    )
 
 
 # ---------------------------------------------------------------------------

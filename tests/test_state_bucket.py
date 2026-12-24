@@ -424,6 +424,23 @@ def test_bucket_name_pattern_names_a_root_hcl_the_disk_refuses_to_look_up(
     assert os.strerror(errno.ENAMETOOLONG) in message
 
 
+def test_bucket_name_pattern_says_what_the_missing_root_hcl_would_have_declared(
+    tmp_path: Path,
+) -> None:
+    """A root.hcl that is not there keeps the words it always had: it names the file
+    and the template and suffix the pattern is composed from."""
+    root = tmp_path
+
+    error = raised_error(
+        lambda: state_bucket.bucket_name_pattern(root), StateBucketError
+    )
+
+    assert str(error) == (
+        f"could not read {state_bucket.root_hcl_path(root)}: the fleet pattern is "
+        "composed from the template and suffix that file declares"
+    )
+
+
 def test_bucket_name_pattern_matches_the_composed_name(tmp_path: Path) -> None:
 
     root = _root_with_root_hcl(tmp_path)

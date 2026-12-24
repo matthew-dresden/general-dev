@@ -243,7 +243,13 @@ The targets that act on the declaration:
   live value of every declared repository setting and the live state of every
   declared ruleset to the path as JSON first (a ruleset that does not exist yet
   is saved as `null`), and refuses to run without a path or with a path that
-  already exists, since a backup is never overwritten. It refuses to turn
+  already exists, since a backup is never overwritten. The path reaches the
+  command in the environment variable `RULESET_BACKUP` (`--backup-env`), never
+  as shell text, so a path with shell syntax is one path and runs nothing; the
+  command refuses a variable that is not set or is empty, naming it, and
+  `--backup <path>` takes the path itself for a caller that is not make. Set the
+  variable in the environment when the path holds a dollar sign, because make
+  expands a variable given as an argument. It refuses to turn
   auto-merge on unless the declared branch ruleset is active, includes
   `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check,
   because auto-merge would otherwise merge a pull request that nothing

@@ -45,8 +45,13 @@ Before it writes anything `apply` saves the live state as JSON at a path the cal
 gives: the live value of every repository key the declaration names, and the live state
 of every declared ruleset under its name (null when it does not exist yet), so what it
 changes can be restored. A path that already exists is refused, never overwritten,
-because the earlier backup may be the only copy of a state worth restoring. `apply`
-reports each step the moment it completes, and when a step fails it says which writes
+because the earlier backup may be the only copy of a state worth restoring. The path
+comes from `--backup <path>` or from `--backup-env NAME`, the name of an environment
+variable that holds it, and exactly one is required. `make github-apply` passes the
+second, so the path is never written into shell text, and a path that holds shell syntax
+is one path and runs nothing. A variable that is not set or is empty is refused, naming
+it, with exit status 2, before anything is sent to GitHub or written. `apply` reports
+each step the moment it completes, and when a step fails it says which writes
 were already made, which write it had sent when it failed, whose outcome is unknown, and
 where the backup is, because a failure half way leaves GitHub in a state somebody has to
 understand. A response that differs from the declaration is reported with every
@@ -80,6 +85,8 @@ gh resolves it from the checkout it runs in.
     python3 -m gd_kit.github_settings verify --config config/github-settings.json
     python3 -m gd_kit.github_settings apply --config config/github-settings.json \
         --backup <path>
+    python3 -m gd_kit.github_settings apply --config config/github-settings.json \
+        --backup-env <NAME>
 """
 
 from __future__ import annotations
@@ -1109,16 +1116,46 @@ def _parser() -> argparse.ArgumentParser:
         )
     )
     applying = commands.add_parser(
-        "apply", help="write the declaration, then verify it"
+        "apply", help="write the declaration, and check the response to each write"
     )
     common(applying)
-    applying.add_argument(
+    backup = applying.add_mutually_exclusive_group(required=True)
+    backup.add_argument(
         "--backup",
         type=Path,
-        required=True,
         help="where to save the live repository settings and rulesets first",
     )
+    backup.add_argument(
+        "--backup-env",
+        metavar="NAME",
+        help="read that path from the environment variable NAME, so it is never "
+        "written into shell text",
+    )
     return parser
+
+
+def _backup_path(args: argparse.Namespace, environment: Mapping[str, str]) -> Path:
+    """Where the backup is saved: the `--backup` path, or what the variable that
+    `--backup-env` names holds.
+
+    Raises:
+        GitHubSettingsError: the variable is not set, or is empty or only spaces. The
+            message names it, and shows the make command that sets it.
+    """
+    if args.backup is not None:
+        path: Path = args.backup
+        return path
+    name = args.backup_env
+    value = environment.get(name)
+    if value is None or not value.strip():
+        state = "not set" if value is None else "empty"
+        raise GitHubSettingsError(
+            f"ERROR: the environment variable {name} is {state}; it holds the path of "
+            f"the backup, e.g.: make github-apply {name}=<path>\n"
+            "The live repository settings and rulesets are saved there before anything "
+            "is written."
+        )
+    return Path(value)
 
 
 def _report_step(message: str) -> None:
@@ -1134,8 +1171,12 @@ def main(
     runner: Runner = subprocess_runner,
 ) -> int:
     """The command line. Exit 0 when the settings match (or were applied), 1 when
-    `verify` finds drift, 2 for a bad declaration, a failed call, or an `apply` that
-    failed or left a difference.
+    `verify` finds drift, 2 for a bad declaration, a backup variable that is not set or
+    is empty, a failed call, or an `apply` that failed or stopped at a response that
+    differs from the declaration.
+
+    `env` is the environment `--repo` and `--backup-env` read, and is the process
+    environment when not given.
     """
     args = _parser().parse_args(argv)
     environment = os.environ if env is None else env
@@ -1143,7 +1184,8 @@ def main(
     try:
         settings = load_settings(args.config)
         if args.command == "apply":
-            apply(settings, runner, repository, args.backup, report=_report_step)
+            backup = _backup_path(args, environment)
+            apply(settings, runner, repository, backup, report=_report_step)
             return 0
         found = verify(settings, runner, repository)
     except (GitHubSettingsError, CommandError) as exc:

@@ -164,7 +164,6 @@ import enum
 import getpass
 import inspect
 import json
-import os
 import re
 import shlex
 import signal
@@ -1452,21 +1451,17 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     guard's own, so the caller tells a finding (1) from a workspace that could not be
     looked at (2) and from docker failing to run it at all.
 
-    Each of `workspace_guard.SETTING_ENV_VARS` that is set in this process is handed to
-    the guard with `docker exec -e`, an empty one too, so the guard refuses it by name
-    instead of using its default in silence.
+    Each setting of the guard that is set in this process is handed to it with `docker
+    exec -e`, an empty one too, so the guard refuses it by name instead of using its
+    default in silence. `workspace_guard.settings_to_hand_on` says which are set: this
+    module reads no environment variable, and a test holds it to that.
     """
-    settings = {
-        name: os.environ[name]
-        for name in workspace_guard.SETTING_ENV_VARS
-        if name in os.environ
-    }
     container = profile_state.DockerExec(
         ("docker",),
         args.container,
         args.user,
         hostcreds.subprocess_runner,
-        environment=settings,
+        environment=workspace_guard.settings_to_hand_on(),
     )
     done = container(
         ["python3", "-", args.workspace], inspect.getsource(workspace_guard)

@@ -264,6 +264,17 @@ def settings_from(environment: Mapping[str, str]) -> Settings:
     )
 
 
+def settings_to_hand_on() -> dict[str, str]:
+    """Each of `SETTING_ENV_VARS` that the environment of this process holds, with its
+    value, one that is set to nothing included.
+
+    This is what `devcontainer_config.cli` hands to the guard in its container, since
+    `docker exec` carries none of the environment of this process there. The guard
+    refuses a value that is empty by name, which it can only do when it is handed one.
+    """
+    return {name: os.environ[name] for name in SETTING_ENV_VARS if name in os.environ}
+
+
 def _subcommand(arguments: Sequence[str]) -> str:
     """The git subcommand of `arguments`: the first word that is not an option, since a
     call may be given `--git-dir=...` before it."""

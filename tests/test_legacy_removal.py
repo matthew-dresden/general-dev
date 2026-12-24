@@ -34,6 +34,7 @@ from legacy_store_support import (
     FakeAz,
     FakeGcloud,
     instance_name,
+    point_docker_config_at,
     seed_instance,
     write_azure_record,
     write_gcp_record,
@@ -67,16 +68,7 @@ def _store_of(kind: str) -> str:
 
 @pytest.fixture(autouse=True)
 def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Keep the instance's address record, which lives under DOCKER_CONFIG, in tmp_path.
-
-    `certs` is imported first: its module-level default certificate root freezes the
-    value at first import, and it must not freeze this one.
-    """
-    importlib.import_module("devcontainer_config.certs")
-    docker_config = tmp_path / "docker-config"
-    docker_config.mkdir()
-    monkeypatch.setenv("DOCKER_CONFIG", str(docker_config))
-    return docker_config
+    return point_docker_config_at(tmp_path, monkeypatch)
 
 
 def _repository(tmp_path: Path, kind: str) -> tuple[Path, str]:

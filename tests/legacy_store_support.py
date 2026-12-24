@@ -17,6 +17,7 @@ from them.
 
 from __future__ import annotations
 
+import importlib
 import json
 import re
 import subprocess
@@ -24,6 +25,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+import pytest
 from devcontainer_config import instances
 
 # What the real CLIs answer, as far as the removal tells the answers apart.
@@ -236,6 +238,19 @@ _GCP_INCLUDE = (
 def instance_name() -> str:
     """A valid instance name, unique per call."""
     return f"inst-{uuid.uuid4().hex[:8]}"
+
+
+def point_docker_config_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep the instance's address record, which lives under DOCKER_CONFIG, in tmp_path.
+
+    `certs` is imported first: its module-level default certificate root freezes the
+    value at first import, and it must not freeze this one.
+    """
+    importlib.import_module("devcontainer_config.certs")
+    docker_config = tmp_path / "docker-config"
+    docker_config.mkdir()
+    monkeypatch.setenv("DOCKER_CONFIG", str(docker_config))
+    return docker_config
 
 
 def seed_instance(root: Path, name: str, kind: str) -> None:

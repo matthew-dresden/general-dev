@@ -44,12 +44,13 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from conftest import _repo_root
-from devcontainer_config import certs, instances
+from devcontainer_config import certs, instances, repo
 from devcontainer_config.hostprobe import CommandResult
+from repo_origin_support import context_name, enter_origin_repo
 
-_CONTEXT = "general-dev-azrelay"
 _NAME = "azrelay"
+_CONTEXT = context_name(_NAME)
+_OTHER_CONTEXT = context_name("other")
 _NAMESPACE = "gd-azrelay.servicebus.windows.net"
 _HYBRID_CONNECTION = "gd-azrelay"
 _TOKEN = "test-token-value"
@@ -81,6 +82,23 @@ def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return docker_config
 
 
+@pytest.fixture(autouse=True)
+def _origin_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A scratch repository whose origin names the context prefix, made the working
+    directory.
+
+    Every `main` of the module finds its root from the working directory
+    (`repo.find_root(Path.cwd())`) and derives the context name of an instance from
+    that root's origin, so without this it reads the checkout the suite runs from.
+    """
+    return enter_origin_repo(tmp_path, monkeypatch)
+
+
+def _root() -> Path:
+    """The root the code under test finds from the working directory."""
+    return repo.find_root(Path.cwd())
+
+
 def _issue_client_material(instance: str) -> None:
     """A real CA and client certificate for `instance`, via real openssl calls.
 
@@ -102,7 +120,7 @@ def _write_engine_address(instance: str) -> None:
     same record.
     """
     instances.write_engine_address(
-        _repo_root(),
+        _root(),
         instance,
         {
             "relay_namespace": _NAMESPACE,
@@ -1769,14 +1787,14 @@ def test_main_connect_refuses_a_context_that_does_not_name_the_instance(
     transport_azure = _import_transport_azure()
     _issue_client_material(_NAME)
     _write_engine_address(_NAME)
-    runner = _connect_runner("general-dev-other")
+    runner = _connect_runner(_OTHER_CONTEXT)
     monkeypatch.setattr(transport_azure.transport, "subprocess_command_runner", runner)
 
-    exit_code = transport_azure.main(_connect_argv("general-dev-other"))
+    exit_code = transport_azure.main(_connect_argv(_OTHER_CONTEXT))
 
     assert exit_code == 1
     stderr = capsys.readouterr().err
-    assert "general-dev-other" in stderr
+    assert _OTHER_CONTEXT in stderr
     assert _CONTEXT in stderr, (
         "the refusal names the context the instance actually owns"
     )
@@ -1942,7 +1960,7 @@ def test_start_listener_refuses_a_record_without_the_addressing_keys(
     """A record missing vm_name or resource_group names the deploy that writes them."""
     transport_azure = _import_transport_azure()
     instances.write_engine_address(
-        _repo_root(),
+        _root(),
         _NAME,
         {
             "relay_namespace": _NAMESPACE,
@@ -2192,7 +2210,7 @@ def _write_install_address(instance: str, *, vault_uri: str | None = None) -> No
     }
     if vault_uri is not None:
         record["vault_uri"] = vault_uri
-    instances.write_engine_address(_repo_root(), instance, record)
+    instances.write_engine_address(_root(), instance, record)
 
 
 def _install(
@@ -2480,7 +2498,7 @@ def test_a_record_missing_an_install_key_names_the_deploy_remedy(
         "vault_name": "gd-vault",
     }
     del record[missing_key]
-    instances.write_engine_address(_repo_root(), _NAME, record)
+    instances.write_engine_address(_root(), _NAME, record)
     runner = _InstallRunner()
 
     with pytest.raises(transport_azure.RelayConfigError) as excinfo:
@@ -2497,7 +2515,7 @@ def test_a_vault_name_that_is_not_a_bare_label_is_refused(
 ) -> None:
     transport_azure = _import_transport_azure()
     instances.write_engine_address(
-        _repo_root(),
+        _root(),
         _NAME,
         {
             "relay_namespace": _NAMESPACE,
@@ -2510,7 +2528,7 @@ def test_a_vault_name_that_is_not_a_bare_label_is_refused(
 
     with pytest.raises(transport_azure.RelayConfigError) as excinfo:
         _import_transport_azure().vault_url(
-            instances.engine_address(_repo_root(), _NAME), instance=_NAME
+            instances.engine_address(_root(), _NAME), instance=_NAME
         )
 
     assert "bare vault name" in str(excinfo.value)

@@ -11,7 +11,9 @@ refused in one error when it nests past the limit of a file.
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 import uuid
 from collections.abc import Mapping, Sequence
@@ -41,6 +43,7 @@ from gd_kit.profile.bundles import (
     TOOL_REF_ENV,
 )
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
+from refusal_support import name_too_long, raised_error
 
 PROFILE = "demo"
 REF = "profiles/demo/v1.0.0"
@@ -281,6 +284,23 @@ def test_a_pinned_config_folder_with_no_bundles_folder_is_refused_naming_ref_and
         "tool_ref must be "
         f"{floor}, a later release, or a branch or commit that contains {floor}."
     )
+
+
+def test_a_config_folder_the_disk_refuses_is_named_and_is_not_one_with_no_bundles(
+    tmp_path: Path,
+) -> None:
+    """The refusal of the disk is not worded as a config that has no `bundles` folder,
+    whose remedy is about the checkout or the `tool_ref`."""
+    config = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(
+        lambda: override_for(config_dir=str(config), tool_ref="devcontainer--v1.0.1"),
+        override_config.OverrideConfigError,
+    )
+
+    assert str(config / "bundles") in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert "has no bundles folder" not in str(error)
 
 
 def test_an_ec2_engine_is_refused_without_the_aws_bundle_and_built_with_it() -> None:

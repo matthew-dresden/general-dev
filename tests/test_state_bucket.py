@@ -24,7 +24,9 @@ time and no test touches AWS, the network or a real file outside
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import subprocess
 import uuid
 from pathlib import Path
@@ -33,6 +35,7 @@ from typing import TYPE_CHECKING
 import pytest
 from devcontainer_config import state_bucket
 from devcontainer_config.state_bucket import StateBucketError
+from refusal_support import name_too_long, raised_error
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -402,6 +405,23 @@ def test_main_reports_probe_failures_on_stderr_and_exits_one(
 
 def _bucket_listing_name(instance: str, region: str, account: str) -> str:
     return f"tg-state-{instance}-{region}-{account}-9d81aa"
+
+
+def test_bucket_name_pattern_names_a_root_hcl_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """The failure says why the file could not be read, and not only that it could
+    not: a refused look-up is not a file that is absent, and the person fixes a
+    different thing for each."""
+    root = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(
+        lambda: state_bucket.bucket_name_pattern(root), StateBucketError
+    )
+
+    message = str(error)
+    assert str(state_bucket.root_hcl_path(root)) in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
 
 
 def test_bucket_name_pattern_matches_the_composed_name(tmp_path: Path) -> None:

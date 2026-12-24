@@ -35,7 +35,9 @@ computed by git, so those tests build a real commit graph instead.
 
 from __future__ import annotations
 
+import errno
 import importlib
+import os
 import re
 import stat
 import subprocess
@@ -47,6 +49,12 @@ from types import ModuleType
 import pytest
 from devcontainer_config.repo import find_root
 from gitfixtures import commit_text, generated_root, init_repo
+from refusal_support import (
+    NEEDS_A_PERMISSION_REFUSAL,
+    name_too_long,
+    raised_error,
+    refused,
+)
 
 _ZERO_SHA = "0" * 40
 
@@ -283,6 +291,51 @@ def test_hooks_status_errors_on_a_non_utf8_existing_hook(tmp_path: Path) -> None
     assert message.startswith("ERROR:")
     assert "not valid UTF-8" in message
     assert "check again" in message
+
+
+def test_hooks_status_names_a_hook_the_disk_refuses_to_look_up_instead_of_drift(
+    tmp_path: Path,
+) -> None:
+    """A hook that cannot be looked up is not a missing one: reading it as missing
+    reported drift and exit 1, where a command that could not run is exit 2 with the
+    reason. The refusal is the same on every Python."""
+    githooks = import_githooks()
+    root = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(
+        lambda: githooks.hooks_status(root, install_target=_INSTALL_TARGET),
+        githooks.GitHooksError,
+    )
+
+    message = str(error)
+    assert message.startswith("ERROR:")
+    assert str(root / ".git" / "hooks" / "pre-commit") in message
+    assert os.strerror(errno.ENAMETOOLONG) in message
+    assert "check again" in message
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_install_hooks_names_a_hook_folder_the_disk_refuses_before_writing_anything(
+    tmp_path: Path,
+) -> None:
+    """The hooks folder exists and cannot be searched: whether a hook of a developer's
+    own stands in it is not known, so none is written over it."""
+    githooks = import_githooks()
+    root = generated_root(tmp_path)
+    init_repo(root)
+    hooks_dir = root / ".git" / "hooks"
+
+    with refused(hooks_dir):
+        error = raised_error(
+            lambda: githooks.install_hooks(root, install_target=_INSTALL_TARGET),
+            githooks.GitHooksError,
+        )
+
+    message = str(error)
+    assert str(hooks_dir / "pre-commit") in message
+    assert os.strerror(errno.EACCES) in message
+    assert message.startswith("ERROR: cannot look up ")
+    assert f"re-run 'make {_INSTALL_TARGET}'" in message
 
 
 # ---------------------------------------------------------------------------

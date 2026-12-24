@@ -39,6 +39,7 @@ across the test suite.
 
 from __future__ import annotations
 
+import errno
 import importlib
 import re
 import subprocess
@@ -49,6 +50,7 @@ from types import ModuleType
 
 import pytest
 from gitfixtures import commit_text, generated_root, init_repo
+from refusal_support import name_too_long, raised_error
 
 
 def _import_repo() -> ModuleType:
@@ -446,6 +448,21 @@ def test_missing_examples_reports_absent_examples(
     expected = sorted(example for example in examples if example not in present)
 
     assert sorted(repo.missing_examples(root)) == expected
+
+
+def test_missing_examples_raises_the_refusal_for_an_example_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """An example the disk refuses to look up is not one that is absent, which is what
+    this answered from Python 3.14, and `render` told the person to restore files."""
+    repo = _import_repo()
+    root = tmp_path / name_too_long(tmp_path)
+    first = repo.example_for(repo.PRIVATE_FILES[0])
+
+    error = raised_error(lambda: repo.missing_examples(root), OSError)
+
+    assert error.errno == errno.ENAMETOOLONG
+    assert str(root / first) in str(error)
 
 
 def test_end_to_end_cycle_from_a_real_repository(tmp_path: Path) -> None:

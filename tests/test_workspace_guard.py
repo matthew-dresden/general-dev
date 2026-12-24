@@ -869,7 +869,8 @@ def test_the_advice_for_a_bare_repository_does_not_say_to_remove_it(
 
 
 # ---------------------------------------------------------------------------
-# 10a. a git directory that a work tree points at is read through that work tree
+# 10a. a bare clone behind a gitfile, and the git directory of a clone, are read
+#      through the repository whose `.git` names them
 # ---------------------------------------------------------------------------
 
 
@@ -901,8 +902,7 @@ def can_commit(root: Path) -> None:
 @dataclass(frozen=True)
 class BareClone:
     """`repos/project` of a workspace: a bare clone of an origin in `.bare` and a `.git`
-    gitfile that names it, given the remote-tracking refs and the upstream that a bare
-    clone carrying linked worktrees is set up with. Everything in it is pushed."""
+    gitfile that names it."""
 
     workspace: Path
     origin: Path
@@ -910,9 +910,10 @@ class BareClone:
     branch: str
 
 
-def bare_clone_behind_a_gitfile(tmp_path: Path, *, absolute: bool = False) -> BareClone:
+def unfetched_bare_clone(tmp_path: Path, *, absolute: bool = False) -> BareClone:
     """The layout `repos/project/.bare` with `repos/project/.git` holding `gitdir:
-    ./.bare`, or the absolute path of `.bare`."""
+    ./.bare`, or the absolute path of `.bare`, as `git clone --bare` leaves it: with
+    no remote-tracking ref."""
     origin = bare_origin(tmp_path)
     workspace = generated_root(tmp_path)
     project = workspace / "repos" / "project"
@@ -922,13 +923,19 @@ def bare_clone_behind_a_gitfile(tmp_path: Path, *, absolute: bool = False) -> Ba
     (project / ".git").write_text(
         f"gitdir: {bare if absolute else './.bare'}\n", encoding="utf-8"
     )
+    return BareClone(workspace, origin, project, branch_of(project))
+
+
+def bare_clone_behind_a_gitfile(tmp_path: Path, *, absolute: bool = False) -> BareClone:
+    """The same layout given the remote-tracking refs and the upstream that a bare clone
+    carrying linked worktrees is set up with, so everything in it is pushed."""
+    layout = unfetched_bare_clone(tmp_path, absolute=absolute)
+    project, branch = layout.project, layout.branch
     can_commit(project)
-    fetched = "+refs/heads/*:refs/remotes/origin/*"
-    git(project, "config", "remote.origin.fetch", fetched)
+    git(project, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
     git(project, "fetch", "origin")
-    branch = branch_of(project)
     git(project, "branch", "--set-upstream-to", f"origin/{branch}", branch)
-    return BareClone(workspace, origin, project, branch)
+    return layout
 
 
 def add_worktree(layout: BareClone, name: str) -> Path:
@@ -982,6 +989,24 @@ def test_a_pushed_bare_clone_behind_a_gitfile_with_no_worktree_exits_0(
     assert scan(layout.workspace).repositories == (str(layout.project),), (
         "the bare folder is the git directory of the clone, not a repository of its own"
     )
+
+
+def test_a_bare_clone_with_no_remote_tracking_ref_reports_its_branch_unpushed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone made with `git clone --bare` has no remote-tracking ref until it is told
+    to fetch into one, so nothing says its commits are on a remote."""
+    layout = unfetched_bare_clone(tmp_path)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert (
+        f"{layout.project}: branch {layout.branch} holds 1 commit(s) that no remote "
+        "ref contains"
+    ) in finding_lines(shown.out)
+    assert shown.err == ""
 
 
 def test_an_unpushed_commit_on_the_branch_a_worktree_holds_names_the_branch(

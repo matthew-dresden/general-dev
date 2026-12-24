@@ -16,6 +16,8 @@ What these cases pin, one target at a time:
   engine's context, on every engine.
 - `rebuild` removes the workspace volume and keeps a volume labeled
   `devcontainer.persist`; `clean` removes both and says that it does.
+- A teardown whose image the engine no longer holds says so and finishes, and any
+  other refusal to remove an image stops it.
 - The prune of VS Code server builds leaves them alone while another container mounts
   the volume they are in.
 """
@@ -729,6 +731,107 @@ def test_a_rebuild_keeps_the_image_a_sibling_uses_as_a_clean_does(
     assert done.returncode == 0, done.stderr[-600:]
     assert removed_images(build) == []
     assert "the image was kept (another container still uses it)" in done.stdout
+
+
+# What an engine says for an image it does not hold, which a name the container
+# records can be: the tag was removed, or moved to another image, after it was made.
+NO_SUCH_IMAGE = f"Error response from daemon: No such image: {IMAGE}:latest\n"
+IMAGE_IN_USE = (
+    "Error response from daemon: conflict: unable to delete sha256:0f3c "
+    "(cannot be forced) - image has dependent child images\n"
+)
+
+
+def image_gone(build: Build) -> None:
+    """Answer as an engine does that no longer holds the image the container records:
+    it cannot be inspected, and removing it is refused."""
+    docker = build.kit.docker
+    docker.answer("image", "inspect", IMAGE, returncode=1, stderr=NO_SUCH_IMAGE)
+    docker.answer("rmi", IMAGE, returncode=1, stderr=NO_SUCH_IMAGE)
+
+
+def test_the_image_is_looked_for_before_the_container_is_removed(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = stages(build)
+    looked = next(
+        (at for at, line in enumerate(lines) if line == f"image inspect {IMAGE}"), None
+    )
+    removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    assert looked is not None, (
+        "the image is asked for by the name the container records"
+    )
+    assert looked < removed, (
+        "an engine that cannot answer is found out before the first removal"
+    )
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_a_teardown_whose_image_is_already_gone_says_so_and_completes(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    image_gone(build)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image {IMAGE} is already gone" in done.stdout
+    assert "the image was already gone" in done.stdout, (
+        "the closing line says what became of the image"
+    )
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
+    assert not [line for line in stages(build) if ANCESTOR_FILTER in line], (
+        "nor is it asked who else uses an image that is not there"
+    )
+    assert any(line.startswith("rm -f ") for line in stages(build))
+    assert WORKSPACE_VOLUME in removals(build, "volume"), "the volumes went as well"
+
+
+def test_a_rebuild_whose_image_is_already_gone_goes_on_to_build(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    image_gone(build)
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = stages(build)
+    gone = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    built = next(at for at, line in enumerate(lines) if line.startswith("up "))
+    assert gone < built, "the container is built again after the teardown"
+    assert "container is up" in done.stdout
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_any_other_refusal_to_remove_the_image_still_stops_the_teardown(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer("rmi", IMAGE, returncode=1, stderr=IMAGE_IN_USE)
+
+    done = build.make(target)
+
+    assert printed_status(done) == 1, done.stderr[-800:]
+    assert "dependent child images" in done.stderr, "docker's own reason is shown"
+    assert removed_images(build) == [IMAGE], "the image was held, so it was asked for"
+    assert "already gone" not in done.stdout
+    assert "torn down" not in done.stdout, (
+        "a teardown that stopped is not reported done"
+    )
+    assert [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+    ] == [], "and no build follows it"
 
 
 def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(

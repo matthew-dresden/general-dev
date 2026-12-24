@@ -1225,6 +1225,12 @@ The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook
 has drifted or is not installed, and [the commands section of the kit
 page](gd-kit.md#commands) says what a make target does with that code.
 
+Git runs the hooks of `core.hooksPath` instead of `.git/hooks` when that setting
+is set, and the hooks installed in `.git/hooks` then run only if the hooks of
+that directory run them. `make hooks-install` and `make hooks-check` print one
+note naming that directory when it is the case, and change no exit status; [the
+commands section of the kit page](gd-kit.md#commands) has what the note says.
+
 - `make hooks-uninstall` removes both hooks.
 - Running that command (or any of the other patterns the Bypass denial section
   below lists) through Claude Code's `Bash` tool is itself a denied bypass.

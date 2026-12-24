@@ -106,6 +106,22 @@ that installed them in a comment, which is the repository's, so it is passed as
 `--install-target` and must be a plain target name. The hooks themselves run
 `make hooks-run` and `make hooks-run-push`, which the repository defines.
 
+`install` writes the hooks under `.git/hooks` and `check` reads them there, but
+git runs the hooks of `core.hooksPath` instead when that setting is set: in the
+repository's configuration, in the user's or the system's, or through
+`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` in the
+environment of the process. Both commands ask git which directory it runs, with
+`git rev-parse --git-path hooks`, and when that is not `.git/hooks` they print
+one note after their usual output. It names the directory, says where the
+setting comes from, says that the installed hooks run only if the hooks of that
+directory run them, and gives the three ways out: point `core.hooksPath` at
+`.git/hooks`, unset it, or make the hooks of that directory run the installed
+ones. Whether a directory runs them cannot be told from its files, so the note
+states what git does and passes no verdict. It changes no exit status: `install`
+still writes the hooks and exits 0, and `check` still exits by match or drift. A
+git that cannot answer is an error that names what git said, and `install` then
+writes nothing.
+
 A scan of a range whose base is the empty tree, which is what a first push with
 no remote-tracking ref scans, is headed as the full history and hints at
 `git rebase -i --root`, since there is no commit to rebase onto. The report ends

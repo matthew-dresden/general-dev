@@ -285,6 +285,25 @@ def test_a_hooks_path_that_resolves_to_dot_git_hooks_prints_nothing_new(
     assert installed.err == checked.err == ""
 
 
+def test_an_origin_git_reports_is_put_in_words_and_a_relative_file_gets_its_base(
+    tmp_path: Path,
+) -> None:
+    githooks = import_githooks()
+    root = _repository(tmp_path)
+    absolute_file = _directory(tmp_path) / "gitconfig"
+
+    assert githooks._describe_origin("command line:", root) == (
+        "set through the environment of this process"
+    )
+    assert githooks._describe_origin(f"file:{absolute_file}", root) == (
+        f"set in {absolute_file}"
+    )
+    assert githooks._describe_origin("file:.git/config", root) == (
+        f"set in {root / '.git' / 'config'}"
+    )
+    assert githooks._describe_origin("blob:0123abc", root) == "set in blob:0123abc"
+
+
 # ---------------------------------------------------------------------------
 # check
 # ---------------------------------------------------------------------------

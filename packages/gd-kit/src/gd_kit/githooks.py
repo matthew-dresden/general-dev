@@ -62,11 +62,26 @@ every generic detector the kit ships. `--root` names the repository and defaults
 one the working directory is in. An exit of 0 is clean, 1 is a finding or a drifted
 hook, and 2 is a command that could not run, with `ERROR:` and a remedy on standard
 error.
+
+The hooks are written under `.git/hooks`, but git runs the hooks of `core.hooksPath`
+when that is set, wherever it is set: the repository's configuration, the user's or the
+system's, or `GIT_CONFIG_COUNT` and its keys and values in the environment of the
+process. Then the installed hooks run only if the hooks of that directory run them, and
+no file can say whether they do: a commit guard's launchers run the repository's own
+hooks from their own code, so reading a script for a path would call a working
+arrangement broken. `install` and `check` therefore ask git, with `git rev-parse
+--git-path hooks`, which directory it runs, and when that is not `.git/hooks` they print
+one note, after their usual output, naming the directory, where `core.hooksPath` is set
+(`git config --show-origin`) and what to do about it. The note is information: the
+hooks are still written to `.git/hooks`, the exit status is the one the command would
+have had, and a git that cannot answer is an error that names what git said, raised
+before anything is written.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from collections.abc import Sequence
@@ -126,6 +141,17 @@ _HOOK_TEMPLATE = (
 # from reading as an option, and holds only characters that can neither end the comment
 # nor change the line's meaning.
 _TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+# The setting that moves the directory git runs hooks from, and the two ways `git
+# config --show-origin` names where a value was set: `file:<path>` for a configuration
+# file, and `command line:` for `-c` and for GIT_CONFIG_COUNT with its keys and values.
+_HOOKS_PATH_SETTING = "core.hooksPath"
+_FILE_ORIGIN_PREFIX = "file:"
+_COMMAND_LINE_ORIGIN = "command line:"
+
+# `git config --get` exits with this when the setting is not set at all: an answer, not
+# a failure.
+_CONFIG_NOT_SET_EXIT_CODE = 1
 
 # git pads an unset object id with zeros to the hash algorithm's length (40
 # for SHA-1, 64 for SHA-256); matching on "one or more zero digits" instead
@@ -315,6 +341,118 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
     return status
 
 
+def _directory_git_runs_hooks_from(root: Path) -> Path:
+    """The directory git runs the hooks of `root` from, resolved.
+
+    Asked of git, never read out of a configuration file: `git rev-parse --git-path
+    hooks` applies `core.hooksPath` from every place it can be set and prints a relative
+    path relative to its working directory, which `run_git` makes `root`, so the same
+    base git itself resolves it against.
+
+    Raises:
+        GitHooksError: if the `git` binary is not on PATH, or if git cannot answer, for
+            example because the configuration it reads is malformed.
+    """
+    stdout = run_git(
+        ["rev-parse", "--git-path", "hooks"],
+        root=root,
+        error_type=GitHooksError,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"The hooks check needs the git binary to ask which directory runs the "
+            f"hooks of {root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot find the directory git runs the hooks of {root} from\n"
+            f"'git rev-parse --git-path hooks' reported: {stderr}\n"
+            f"Fix the git configuration it names ({_HOOKS_PATH_SETTING} is the "
+            "setting that moves the hooks directory), then retry. Nothing was written."
+        ),
+    )
+    return (root / os.fsdecode(stdout).removesuffix("\n")).resolve()
+
+
+def _hooks_path_origin(root: Path) -> str | None:
+    """Where `git config --show-origin` says `core.hooksPath` is set, as git prints it;
+    `None` when the setting is not set.
+
+    The setting can be unset while git still runs another directory, in a linked
+    worktree for one, so an unset setting is an answer and not an error.
+
+    Raises:
+        GitHooksError: if the `git` binary is not on PATH, or if git cannot read the
+            configuration.
+    """
+    stdout = run_git(
+        ["config", "-z", "--show-origin", "--get", _HOOKS_PATH_SETTING],
+        root=root,
+        error_type=GitHooksError,
+        tolerated_exit_code=_CONFIG_NOT_SET_EXIT_CODE,
+        not_installed_message=lambda: (
+            "ERROR: git is not installed\n"
+            f"The hooks check needs the git binary to ask where {_HOOKS_PATH_SETTING} "
+            f"is set for {root} and none was found on PATH.\n"
+            "Install git and ensure it is on PATH, then retry."
+        ),
+        failure_message=lambda stderr: (
+            f"ERROR: cannot find where {_HOOKS_PATH_SETTING} is set for {root}\n"
+            f"'git config --show-origin --get {_HOOKS_PATH_SETTING}' reported: "
+            f"{stderr}\n"
+            "Fix the git configuration it names, then retry. Nothing was written."
+        ),
+    )
+    if stdout is None:
+        return None
+    return os.fsdecode(stdout.split(b"\0", 1)[0])
+
+
+def _describe_origin(origin: str, root: Path) -> str:
+    """A `--show-origin` origin as words: a file named by its absolute path, the
+    environment of this process, or what git printed for a source this module does not
+    know."""
+    if origin == _COMMAND_LINE_ORIGIN:
+        return "set through the environment of this process"
+    if origin.startswith(_FILE_ORIGIN_PREFIX):
+        return f"set in {root / origin.removeprefix(_FILE_ORIGIN_PREFIX)}"
+    return f"set in {origin}"
+
+
+def _hooks_path_note(root: Path) -> str | None:
+    """One note saying which hooks directory git runs, or `None` when it is the one
+    `install_hooks` writes to.
+
+    The two are compared resolved, so a `core.hooksPath` that spells `.git/hooks`
+    another way (relative, or through a symlink) is the same directory and earns no
+    note. The note says what is so and what follows from it: that git runs another
+    directory, where the setting comes from, that the installed hooks run only if the
+    hooks of that directory run them, and the three things to do about it. It never
+    reads the hooks of that directory, so it says neither that they are broken nor that
+    they work.
+
+    Raises:
+        GitHooksError: if git cannot say which directory it runs, or where the setting
+            is set.
+    """
+    git_runs = _directory_git_runs_hooks_from(root)
+    written = _hooks_dir(root)
+    if git_runs == written.resolve():
+        return None
+    origin = _hooks_path_origin(root)
+    lines = [f"note: git runs the hooks of {git_runs}, not those of {written}."]
+    if origin is not None:
+        lines.append(f"{_HOOKS_PATH_SETTING} is {_describe_origin(origin, root)}.")
+    lines.append(
+        f"The hooks that install writes to {written} run only if the hooks of "
+        f"{git_runs} run them."
+    )
+    lines.append(
+        f"To change that, point {_HOOKS_PATH_SETTING} at .git/hooks, unset it, or make "
+        f"the hooks of {git_runs} run the installed ones."
+    )
+    return "\n".join(lines)
+
+
 def _remote_tracking_object_ids(root: Path) -> tuple[str, ...]:
     """The object id of every local remote-tracking ref under `root`, in git's own
     order.
@@ -483,13 +621,15 @@ def _parser() -> argparse.ArgumentParser:
         help="write both hooks under .git/hooks",
         description="Write both hooks, executable. A second run leaves them "
         "byte-identical, and a hook this module did not write is refused rather than "
-        "overwritten.",
+        "overwritten. When git runs the hooks of another directory (core.hooksPath), "
+        "one note after the output names it.",
     )
     check = commands.add_parser(
         _COMMAND_CHECK,
         help="report whether each hook matches what install would write",
         description="Print `<hook>: match` or `<hook>: drift` for each hook and write "
-        "nothing.",
+        "nothing. When git runs the hooks of another directory (core.hooksPath), one "
+        "note after the output names it.",
     )
     pre_push = commands.add_parser(
         _COMMAND_PRE_PUSH,
@@ -516,15 +656,23 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _install(root: Path, install_target: str) -> int:
+    # Asked first, so a git that cannot answer stops the command before a hook is
+    # written.
+    note = _hooks_path_note(root)
     for path in install_hooks(root, install_target=install_target):
         print(f"installed {path.relative_to(root)}")
+    if note is not None:
+        print(note)
     return _EXIT_CLEAN
 
 
 def _check(root: Path, install_target: str) -> int:
+    note = _hooks_path_note(root)
     status = hooks_status(root, install_target=install_target)
     for hook_name in HOOK_NAMES:
         print(f"{hook_name}: {'match' if status[hook_name] else 'drift'}")
+    if note is not None:
+        print(note)
     return _EXIT_CLEAN if all(status.values()) else _EXIT_FINDING
 
 

@@ -250,13 +250,19 @@ The targets that act on the declaration:
   checked. It writes only what differs, prints each step as it completes, and
   says so when nothing differs. It writes the rulesets in the order the file
   lists them and the repository settings after them when auto-merge is on,
-  reading each ruleset back and stopping if it still differs, so auto-merge is
-  never enabled before the checks that gate it are required; with auto-merge off
-  it writes the repository settings first. It reads the settings back at the end
-  and fails if anything still differs. When a step fails it names the writes
-  already made and the backup path, and a write that was sent and not confirmed
-  is reported as `attempted, outcome unknown: <write>` with the instruction to
-  run `make github-verify`, which shows what GitHub holds now.
+  comparing the response GitHub gives to each write with the declaration and
+  stopping if it differs, so auto-merge is never enabled before the checks that
+  gate it are required; with auto-merge off it writes the repository settings
+  first. It does not read the settings back after a write, because a read right
+  after a write can still return the old state: what it did not write matched
+  when it read first, and what it wrote is compared with the response to that
+  write. It ends by saying that the responses matched, not that the live
+  settings were verified; `make github-verify` reads them. A response that is
+  empty or not JSON is an error that names the write. When a step fails it
+  names the writes already made and the backup path, and a write that was sent
+  and not confirmed is reported as `attempted, outcome unknown: <write>`; that,
+  like a response that differs from the declaration, ends with the instruction
+  to run `make github-verify`, which shows what GitHub holds now.
 
 Run as
 `python3 -m gd_kit.github_settings verify --config config/github-settings.json`,

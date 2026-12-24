@@ -1911,18 +1911,25 @@ rdc_persist_label() {
   rd_docker volume inspect --format "{{index .Labels \"${PERSIST_LABEL_KEY}\"}}" "$1"
 }
 
-# One container's teardown: guards, container, its private volumes, then the
-# image only when no surviving container still uses it. Several containers
-# of this project share one image, so an unconditional rmi would either
-# fail mid-teardown (docker refuses an image a sibling still runs) or, once
-# it succeeded, strand the sibling without its image; the ancestor probe
-# runs after this container's removal so the probe cannot count the
-# container being torn down.
+# One container's teardown: guards, container, its private volumes, then the image, only when the
+# engine still holds it and no surviving container still uses it. Several containers of this project
+# share one image, so an unconditional rmi would either fail mid-teardown (docker refuses an image a
+# sibling still runs) or, once it succeeded, strand the sibling without its image; the ancestor probe
+# runs after this container's removal so the probe cannot count the container being torn down.
+#
+# The name the container records can be one the engine does not have: the tag was removed, or moved
+# to another image, after the container was made. An image that is not there is the state the step
+# asks for, so it is said and the teardown goes on. It is looked for before the first removal, with
+# `docker image inspect` and not by the text of a refusal, and with plain docker, since rd_docker
+# turns a failure into a refusal and here a failure is the answer. The engine has just answered for
+# the container and answers again at its removal, so a failure is the image missing; an engine that
+# has stopped answering is reported by that removal, with nothing removed. Any other refusal of the
+# rmi ends the run with docker's reason.
 #
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image volumes
+  local persist="$1" id="$2" name image volumes image_held=1
   if [ "${FORCE:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -1932,6 +1939,7 @@ rdc_clean_one() {
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
   volumes="$(rdc_project_volumes "$id")"
+  docker image inspect "$image" > /dev/null 2>&1 || image_held=0
 
   rd_log "removing container ${name}"
   rd_docker rm -f "$id" > /dev/null
@@ -1954,7 +1962,10 @@ rdc_clean_one() {
   done
 
   local image_note=""
-  if [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
+  if [ "$image_held" -eq 0 ]; then
+    rd_log "image ${image} is already gone, so there is none to remove"
+    image_note=", the image was already gone"
+  elif [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
     image_note=", the image was kept (another container still uses it)"
   else
     rd_log "removing image ${image}"

@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import errno
 import importlib
 import inspect
 import os
@@ -72,6 +73,7 @@ from typing import BinaryIO
 import pytest
 from conftest import FakeRunner, _repo_root, _synthetic_instance_id
 from devcontainer_config import certs
+from refusal_support import name_too_long, raised_error
 from repo_origin_support import CONTEXT_PREFIX, context_name, enter_origin_repo
 
 # A single, runtime-generated, production-shaped (`i-` plus 17 lowercase hex)
@@ -1787,6 +1789,34 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_missi
             reference_time=datetime.datetime.now(datetime.UTC),
         )
 
+    assert runner.calls == []
+
+
+def test_ensure_context_names_a_certificate_folder_the_disk_refuses_to_look_up(
+    tmp_path: Path, origin_root: Path
+) -> None:
+    """A certificate that cannot be looked up is not one that was never issued: the
+    refusal is named, and the remedy "issue one" is not given for it."""
+    transport = _import_transport()
+    certs_root = tmp_path / name_too_long(tmp_path)
+    paths = certs.CertPaths(instance="sandbox", root=certs_root)
+    runner = FakeRunner({})
+
+    error = raised_error(
+        lambda: transport.ensure_context(
+            runner,
+            instance="sandbox",
+            root=origin_root,
+            port=54321,
+            certs_root=certs_root,
+            reference_time=datetime.datetime.now(datetime.UTC),
+        ),
+        transport.CertificateNotReadyError,
+    )
+
+    assert str(paths.client_cert) in str(error)
+    assert os.strerror(errno.ENAMETOOLONG) in str(error)
+    assert "no client certificate exists" not in str(error)
     assert runner.calls == []
 
 

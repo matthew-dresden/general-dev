@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import ast
 import datetime
+import errno
 import hashlib
 import importlib
 import json
@@ -51,6 +52,14 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from refusal_support import (
+    NEEDS_A_PERMISSION_REFUSAL,
+    NO_ACCESS,
+    NO_SEARCH,
+    name_too_long,
+    raised_error,
+    refused,
+)
 
 if TYPE_CHECKING:
     from devcontainer_config.certs import (
@@ -3281,3 +3290,157 @@ def test_publish_reports_a_missing_gcp_record_with_its_deploy_remedy(
     captured = capsys.readouterr()
     assert "no engine address record" in captured.err
     assert "make instance-deploy" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# a path the disk refuses is named, not read as one that is not there
+# ---------------------------------------------------------------------------
+
+
+def _paths_the_disk_refuses(tmp_path: Path) -> CertPaths:
+    """The paths of an instance under a root whose own name is one byte too long, so
+    the disk refuses every look-up below it."""
+    certs = _import_certs()
+    paths: CertPaths = certs.CertPaths(
+        instance=f"refused-{uuid.uuid4().hex[:8]}",
+        root=tmp_path / name_too_long(tmp_path),
+    )
+    return paths
+
+
+def _names_the_refusal(error: Exception, path: Path, code: int) -> None:
+    assert f"cannot look up {path}" in str(error)
+    assert os.strerror(code) in str(error)
+
+
+def test_publish_names_a_certificate_authority_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """A refused look-up read as "no certificate authority", whose remedy is to create
+    one."""
+    certs = _import_certs()
+    paths = _paths_the_disk_refuses(tmp_path)
+    runner = _RecordingRunner()
+
+    error = raised_error(
+        lambda: certs.publish(paths, _publish_client(runner)), certs.CertsError
+    )
+
+    _names_the_refusal(error, paths.ca_key, errno.ENAMETOOLONG)
+    assert "create-ca" not in str(error)
+    assert runner.calls == []
+
+
+def test_issue_server_names_a_certificate_authority_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    certs = _import_certs()
+    paths = _paths_the_disk_refuses(tmp_path)
+
+    error = raised_error(lambda: certs.issue_server(paths), certs.CertsError)
+
+    _names_the_refusal(error, paths.ca_key, errno.ENAMETOOLONG)
+    assert "no certificate authority" not in str(error)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_create_ca_names_a_folder_the_disk_refuses_before_changing_anything(
+    tmp_path: Path,
+) -> None:
+    """The check runs before any mutation, and a folder it cannot look into is not one
+    without an authority: Python 3.14 went on and made the instance folder searchable
+    again."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"locked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    certs.create_ca(paths)
+
+    with refused(paths.instance_dir):
+        error = raised_error(lambda: certs.create_ca(paths), certs.CertsError)
+        mode_after = stat.S_IMODE(paths.instance_dir.stat().st_mode)
+
+    _names_the_refusal(error, paths.ca_key, errno.EACCES)
+    assert "already exists" not in str(error)
+    assert mode_after == NO_ACCESS, "the folder was left as it was"
+
+
+def test_status_rows_names_a_root_the_disk_refuses_to_look_up(tmp_path: Path) -> None:
+    """A root that cannot be looked up is not one with nothing configured, which is
+    what an empty report says."""
+    certs = _import_certs()
+    root = tmp_path / name_too_long(tmp_path)
+
+    error = raised_error(
+        lambda: certs.status_rows(root, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT),
+        certs.CertsError,
+    )
+
+    _names_the_refusal(error, root, errno.ENAMETOOLONG)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_status_rows_names_an_instance_folder_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """A root that can be listed and not searched holds entries that cannot be told
+    from files, and the report left every instance out."""
+    certs = _import_certs()
+    instance = tmp_path / f"listed-{uuid.uuid4().hex[:8]}"
+    instance.mkdir()
+
+    with refused(tmp_path, NO_SEARCH):
+        error = raised_error(
+            lambda: certs.status_rows(
+                tmp_path, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+            ),
+            certs.CertsError,
+        )
+
+    _names_the_refusal(error, instance, errno.EACCES)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_status_rows_names_a_certificate_the_disk_refuses_to_look_up(
+    tmp_path: Path,
+) -> None:
+    """An instance folder that cannot be searched holds certificates, so it is not one
+    with no material yet, which the report leaves out without a word."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"locked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    certs.create_ca(paths)
+    certs.issue_client(paths)
+
+    with refused(paths.instance_dir):
+        error = raised_error(
+            lambda: certs.status_rows(
+                tmp_path, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+            ),
+            certs.CertsError,
+        )
+
+    _names_the_refusal(error, paths.client_cert, errno.EACCES)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
+def test_issue_client_names_a_key_that_is_a_link_into_a_folder_the_disk_refuses(
+    tmp_path: Path,
+) -> None:
+    """The replacement is installed over a key the look-up could not see, and a rename
+    replaces a link without looking through it, so Python 3.14 installed it and
+    never said the old key could not be looked at."""
+    certs = _import_certs()
+    paths = certs.CertPaths(instance=f"linked-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    certs.create_ca(paths)
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "key.pem").write_text("the key kept elsewhere\n", encoding="utf-8")
+    paths.client_key.symlink_to(target / "key.pem")
+
+    with refused(target):
+        error = raised_error(lambda: certs.issue_client(paths), certs.CertsError)
+
+    assert str(paths.client_key) in str(error)
+    assert os.strerror(errno.EACCES) in str(error)
+    assert paths.client_key.is_symlink(), "the link was not replaced"
+    assert (target / "key.pem").read_text(encoding="utf-8") == (
+        "the key kept elsewhere\n"
+    )

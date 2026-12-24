@@ -8,15 +8,17 @@
 # container carries the docker CLI with the runner's socket mounted
 # read-write, and every docker call the lifecycle makes rides an `ssh -N -L`
 # forward into that container. Nothing here is checked in: the SSH keypair is
-# generated per run, the sshd image is built inline, and no repository secret
-# is read, so this job can only fail when the ssh/docker machinery itself is
-# broken -- never for want of secrets.
+# generated per run, the sshd image is built inline, and the one secret is the
+# job's own GITHUB_TOKEN, so this job can only fail when the ssh/docker
+# machinery itself is broken -- never for want of a secret.
 #
-# The second job, profile-build, is the only per-PR test of a real build: it
-# builds the CI profiles (tests/data/profiles) into containers on the runner's
-# own docker, through make targets only. Its one secret is the job's
-# GITHUB_TOKEN, which reaches `make ci-git-credentials` on standard input from
-# one step's environment, so it is on no command line and in no script.
+# Both jobs build a CI profile (tests/data/profiles) into a real container
+# through make targets, and they are the only per-PR test of a real build. The
+# first builds ci-ssh on the engine above, which is the build path of an SSH
+# engine. The second, profile-build, builds the others on the runner's own
+# docker. Each job's one secret is its GITHUB_TOKEN, which reaches
+# `make ci-git-credentials` on standard input from one step's environment, so
+# it is on no command line and in no script.
 
 name: SSH engine integration
 
@@ -30,13 +32,21 @@ on:
 permissions:
   contents: read
 
-# The fixture build and the lifecycle are minutes of work; 10 bounds a
-# wedged probe loop.
 jobs:
+  # This job builds an image, so its bound is its own and is the one this key
+  # says: no step has another. On the six push runs of main from 51273385940
+  # (2026-12-23) to 51569116657 (2026-12-24), a cold runner took 409 to 528
+  # seconds to build ci-local, which builds the same default bundles ci-ssh
+  # does, 17 seconds at most to verify, check and remove it, 5 to install the
+  # devcontainer CLI, create the private files and sign in, and 19 to 27
+  # seconds for everything this job did before it built anything. The worst of
+  # each added up to 577 seconds. The bound leaves room for a slower runner and
+  # for the forward that carries the build, and is a choice and not a
+  # measurement.
   ssh-engine-integration:
     name: ssh-engine-integration
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     # The runner's docker CLI ships a context literally named "default";
     # config.env defaults LOCAL_DOCKER_CONTEXT to "orbstack" (this repo's
@@ -47,7 +57,16 @@ jobs:
       LOCAL_DOCKER_CONTEXT: default
 
     steps:
+      # The head branch of the pull request, from the repository it is in, as
+      # profile-build checks it out, and not the merge commit the action checks
+      # out by default. A remote engine clones origin and requires the branch
+      # to be there with nothing unpushed, and a detached merge commit is on
+      # origin only as a pull ref. Both inputs are empty outside a pull
+      # request, which leaves the action's defaults.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
 
       # Per-run ed25519 keypair at the default identity path: the ssh
       # transport never passes a key-file flag, so the default identity and
@@ -204,17 +223,93 @@ jobs:
           set -euo pipefail
           make status ENGINE=ci
 
-      # The ci-ssh profile selects the ci engine, and nothing was built on it,
-      # so the removal finds no container and no volume and exits 0. It runs
-      # here, with the forward still open, because the removal asks the engine
-      # what it holds. The profile folder is found through GD_PROFILES_DIR, set
-      # for this step alone: the listing and status steps above and below need
+      # The ci-ssh profile selects the ci engine. The steps from here to the
+      # stop of the forward build it there and remove it again, with the
+      # forward open, since every one of them asks the engine what it holds.
+      # They are the targets profile-build runs and in its order: the install
+      # of the devcontainer CLI, the private files (an SSH engine has no
+      # store, so its build seeds a transformed copy of the untracked
+      # shell.env into the volume), the git sign-in, the build, the
+      # verification and the check, then the removal. The profile folder is
+      # found through GD_PROFILES_DIR, set on each step that names the profile
+      # and not for the job: the listing and status steps above and below need
       # no profile and must keep working without one.
-      - name: clean the ci-ssh profile on the empty engine
+      - name: Install the devcontainer CLI
+        shell: bash
+        run: make devcontainer-cli
+
+      - name: Create the private files from their examples
+        shell: bash
+        run: make init
+
+      # The clone of the build runs on the engine, with this machine's
+      # credential for origin, and the build refuses before it makes anything
+      # when this machine has none, whether the repository is public or not.
+      # The profile push hands the credential of each of the profile's accounts
+      # to the container as well. The runner has no credential helper, so the
+      # token is this step's environment variable, read by the target on
+      # standard input: it is on no command line, in no script and in no log.
+      # The job's token is the workflow's, which reads the repository and
+      # nothing else.
+      - name: Sign git in for the profile's account
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: make ci-git-credentials PROFILE=ci-ssh <<< "$GITHUB_TOKEN"
+
+      # FORCE=1 skips the profile guard and the check for unpushed commits, as
+      # in profile-build. The checkout is the branch of the pull request, which
+      # origin holds, so both may pass without it, which no run has shown yet.
+      - name: Build the container of the ci-ssh profile on the ssh engine
+        shell: bash
+        env:
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: make build PROFILE=ci-ssh FORCE=1
+
+      - name: Verify the container of the ci-ssh profile against it
+        shell: bash
+        env:
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: make verify-container PROFILE=ci-ssh
+
+      - name: Check the workspace repositories of the ci-ssh profile
+        shell: bash
+        env:
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: make check PROFILE=ci-ssh
+
+      # Always, so a build that failed halfway still leaves no container or
+      # volume on the engine.
+      - name: Remove the container and its volumes of the ci-ssh profile
+        if: always()
         shell: bash
         env:
           GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
         run: make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1
+
+      # The removal again, and its answer is the check. With a container to
+      # tear down or a volume to remove it says what it removed, and only when
+      # it found no container and no volume of the profile does it say that
+      # there was nothing left to remove. Anything else fails the job, and the
+      # removal's own output is printed first so the log names what was left.
+      - name: The ci-ssh profile leaves no container and no volume
+        if: always()
+        shell: bash
+        env:
+          GD_PROFILES_DIR: ${{ github.workspace }}/tests/data
+        run: |
+          set -euo pipefail
+          out="$(make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1 2>&1)" || {
+            printf '%s\n' "$out"
+            echo "the removal failed, as listed above" >&2
+            exit 1
+          }
+          printf '%s\n' "$out"
+          grep -Fq 'nothing left to remove' <<<"$out" || {
+            echo "the removal found a container or a volume of the profile left, as listed above" >&2
+            exit 1
+          }
 
       - name: connect-stop
         shell: bash
@@ -311,10 +406,10 @@ jobs:
   #               reads its .devcontainer from origin at that tag and clones
   #               origin at it, with the four default bundles listed.
   #
-  # The job has a timeout of its own, since the ssh job's is sized for a
-  # lifecycle probe and not for an image build. Three builds in one job have not
-  # been timed, so the number is the one a single build was given until a run
-  # shows what they take. Its token reads the repository and nothing else.
+  # The job has a timeout of its own, since it builds three images one after
+  # another, which took 863 to 1049 seconds on the six push runs of main from
+  # 51273385940 (2026-12-23) to 51569116657 (2026-12-24). Its token reads the
+  # repository and nothing else.
   profile-build:
     name: profile-build
     runs-on: ubuntu-latest

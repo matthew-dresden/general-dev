@@ -160,27 +160,8 @@ def _child_argv() -> tuple[str, ...]:
 
 
 def _git_root(tmp_path: Path) -> Path:
-    """A scratch git checkout whose origin slug names the general-dev contexts."""
-    import subprocess
-
-    from gitfixtures import generated_root, init_repo
-
-    root = generated_root(tmp_path)
-    init_repo(root)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "remote",
-            "add",
-            "origin",
-            "https://example.invalid/org/general-dev.git",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return root
+    """A scratch git checkout with the origin `tests/repo_origin_support.py` fixes."""
+    return origin_repo(tmp_path)
 
 
 def _record(
@@ -1170,25 +1151,7 @@ def test_main_rejects_unknown_commands_and_wrong_argument_counts(
 def test_main_list_exits_zero_for_a_known_down_forward_and_one_for_a_failed_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import subprocess as sp
-
-    from gitfixtures import generated_root, init_repo
-
-    root = generated_root(tmp_path)
-    init_repo(root)
-    sp.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "remote",
-            "add",
-            "origin",
-            "https://example.invalid/org/general-dev.git",
-        ],
-        check=True,
-        capture_output=True,
-    )
+    root = _git_root(tmp_path)
     (root / "remote-instances" / "x").mkdir(parents=True)
     monkeypatch.chdir(root)
     assert forwards.main(["list"]) == 0, "a known-down forward is a valid answer"

@@ -93,7 +93,9 @@ def parse_json(text: str, name: str) -> Any:
     or shows it cannot overflow the stack on a document it did not build. A parser that
     gives up on a document, with a `RecursionError`, is refused in the same words as one
     that reads it and is found too deep afterwards, and no part of the document is put
-    in the message.
+    in the message. A `RecursionError` that comes from a caller whose own stack is
+    nearly full, on a document that is shallow, is reported as nested too deeply as
+    well, since the parser's error does not say which of the two ran out.
 
     Raises:
         json.JSONDecodeError: `text` is not JSON.

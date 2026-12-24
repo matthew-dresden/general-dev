@@ -433,7 +433,7 @@ help:
 	row "make vscode-server"    "both"   "Fetch the VS Code server this machine needs inside the container. reopen does it for you. PROFILE=<name>"; \
 	row "make start / stop"     "both"   "Start or stop the container. The checkout survives either way. PROFILE=<name> | ALL=1 for every engine."; \
 	row "make restart"          "both"   "Restart in place. Fixes a wedged container without rebuilding anything. PROFILE=<name> | ALL=1 for every engine."; \
-	row "make check"            "both"   "Report uncommitted changes, branches with no upstream and unpushed commits in every repository of the workspace, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
+	row "make check"            "both"   "Report uncommitted changes, branches with no upstream, unpushed commits, stashes and unpushed tags in every repository, non-zero if any. PROFILE=<name> | ALL=1 for every engine."; \
 	printf '\n\033[1mSECRETS AND CERTIFICATES\033[0m\n'; \
 	row "make push-creds"       "both"   "Push what the profile declares into the container from this machine: secrets, AWS sessions, git and gh accounts, AWS config, Claude settings. PROFILE=<name>"; \
 	row "make creds-init"       "host"   "Prompt once per missing keychain item the profile's secrets name and store it. CREDS_INIT_ARGS='--stdin NAME' feeds one value from stdin. PROFILE=<name>"; \

@@ -798,6 +798,103 @@ SAYS: list[tuple[str, str]] = [
         r"\(`HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, `docs/profiles\.md`\) is not ready, "
         r"and its fix is a refused read's",
     ),
+    (
+        "docs/devcontainer.md",
+        r"A call that does not answer is ended with every process it started, and "
+        r"the guard ends with status 2 and a message that names the repository and "
+        r"the git subcommand and holds nothing that git printed",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard\.py` is what it is when "
+        r"the variable is not set",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"so that the guard refuses it by name and does not use the default in silence",
+    ),
+    (
+        "docs/environment-files.md",
+        r"`WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` - Default: "
+        r"`DEFAULT_GIT_TIMEOUT_SECONDS` - Defined in: `workspace_guard\.py`",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`DEFAULT_REPORT_LIMIT` in `workspace_guard\.py` is what it is when the "
+        r"variable is not set",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"The limit applies to the findings and to the detail lines under each "
+        r"finding",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"A cut report ends with a line that says how many findings and how many "
+        r"detail lines were left out",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"a finding of a kind that is found only past the cut still makes the status 1",
+    ),
+    (
+        "docs/environment-files.md",
+        r"`WORKSPACE_GUARD_REPORT_LIMIT` - Default: `DEFAULT_REPORT_LIMIT` - "
+        r"Defined in: `workspace_guard\.py`",
+    ),
+    (
+        ".devcontainer/remote-docker/README.md",
+        r"a commit no remote has, a stash, or a tag no (?:# )?remote ref contains",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"a branch with no upstream, a commit no remote has, a stash or a tag no "
+        r"remote ref contains, is `## Guards`' first guard failing",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"a commit no remote ref contains \(a detached HEAD included\), a stash, "
+        r"and a tag no remote ref contains",
+    ),
+    (
+        ".agents/skills/gd-container-lifecycle/SKILL.md",
+        r"the commits no remote has, the stashes and the tags no remote ref "
+        r"contains, in every repository of the workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"flags uncommitted changes, branches with no upstream, unpushed commits, "
+        r"stashes and unpushed tags in every repository of the workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"uncommitted changes, branches with no upstream, commits no remote has, "
+        r"stashes and tags no remote ref contains, in every repository under the "
+        r"workspace",
+    ),
+    (
+        ".agents/skills/gd-container-verify/SKILL.md",
+        r"reports uncommitted changes, branches with no upstream, unpushed commits, "
+        r"stashes and unpushed tags in every repository of the workspace",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"A `docker exec` that does not answer within it is a workspace that could "
+        r"not be inspected, which is status 2 with the message of the runner, and "
+        r"not findings",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"each of its branches is reported as holding commits that no remote ref "
+        r"contains, and each of its tags is reported as a tag whose commit no remote "
+        r"ref contains",
+    ),
+    (
+        "docs/environment-files.md",
+        r"It reads its settings from its own environment, which holds what the "
+        r"container has set and, from `docker exec`, only the variables the "
+        r"starting command hands it",
+    ),
 ]
 
 
@@ -859,6 +956,28 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "that a profile with no `python` bundle has no Python formatter",
         r"no Python formatter",
         ("docs/profiles.md",),
+    ),
+    (
+        "what the variable of the guard's git deadline does",
+        r"`WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "the default of the guard's git deadline as a number, which the constant "
+        "`DEFAULT_GIT_TIMEOUT_SECONDS` holds and no document repeats",
+        r"WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS`?[^.]{0,120}\b\d+\b",
+        (),
+    ),
+    (
+        "what the variable of the guard's report limit does",
+        r"`WORKSPACE_GUARD_REPORT_LIMIT` sets the limit",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "the default of the guard's report limit as a number, which the constant "
+        "`DEFAULT_REPORT_LIMIT` holds and no document repeats",
+        r"WORKSPACE_GUARD_REPORT_LIMIT`?[^.]{0,120}\b\d+\b",
+        (),
     ),
 ]
 

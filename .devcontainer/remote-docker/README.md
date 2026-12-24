@@ -454,7 +454,8 @@ The workspace volume holds a working tree independent of your Mac.
 ```bash
 make check PROFILE=<name>   # exits non-zero if the workspace holds
                             # uncommitted changes, a branch with no upstream,
-                            # or a commit no remote has
+                            # a commit no remote has, a stash, or a tag no
+                            # remote ref contains
 ```
 
 - It runs on every engine, local and remote, and walks every repository under

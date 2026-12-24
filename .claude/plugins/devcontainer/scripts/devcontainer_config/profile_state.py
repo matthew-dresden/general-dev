@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Protocol
@@ -241,22 +241,44 @@ class DockerExec:
 
     `docker` is the command and the options before `exec`, such as `("docker",
     "--context", "engine")`, so a remote engine is reached by the same runner. `run` is
-    a Mac-side runner (`hostcreds.subprocess_runner`).
+    a Mac-side runner (`hostcreds.subprocess_runner`). `docker exec` carries nothing of
+    this machine's environment into the container, so a variable the command needs
+    there is named in `environment` and goes as `-e NAME=value`.
     """
 
     def __init__(
-        self, docker: Sequence[str], container: str, user: str, run: hostcreds.Runner
+        self,
+        docker: Sequence[str],
+        container: str,
+        user: str,
+        run: hostcreds.Runner,
+        environment: Mapping[str, str] | None = None,
     ) -> None:
         self._docker = tuple(docker)
         self._container = container
         self._user = user
         self._run = run
+        self._environment = dict(environment or {})
 
     def __call__(
         self, argv: Sequence[str], stdin: str | None = None, *, root: bool = False
     ) -> subprocess.CompletedProcess[str]:
         user = ROOT_USER if root else self._user
-        command = [*self._docker, "exec", "-i", "-u", user, self._container, *argv]
+        environment = [
+            word
+            for name, value in self._environment.items()
+            for word in ("-e", f"{name}={value}")
+        ]
+        command = [
+            *self._docker,
+            "exec",
+            "-i",
+            *environment,
+            "-u",
+            user,
+            self._container,
+            *argv,
+        ]
         return self._run(command, "" if stdin is None else stdin)
 
 

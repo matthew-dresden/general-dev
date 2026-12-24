@@ -315,8 +315,10 @@ def test_an_ec2_removal_carries_the_region_and_the_profile_the_publish_uses(
     assert run.result.returncode == 0, run.result.stderr[-600:]
     removal = _the_removal(run)
     arguments, _, environment = removal.removeprefix("removal ").partition(" | ")
-    assert arguments == f"{run.instance} --region {run.region}"
-    assert environment == f"AWS_PROFILE={run.profile}"
+    assert arguments == f"{run.instance} --region {run.region} --profile {run.profile}"
+    assert environment == "AWS_PROFILE=unset", (
+        "the profile is an argument of the removal and not a variable it must read"
+    )
     publish = next(call for call in run.calls if call.startswith(_PUBLISHES[_EC2][1]))
     assert f"--profile {run.profile} --region {run.region}" in publish, (
         "the removal and the publish address the same profile and region"
@@ -349,6 +351,7 @@ def test_what_the_script_passes_is_accepted_by_the_command_it_names(
 
     assert parsed.name == run.instance
     assert parsed.region == (run.region if kind == _EC2 else None)
+    assert parsed.profile == (run.profile if kind == _EC2 else None)
 
 
 @pytest.mark.parametrize("kind", [_EC2, _AZURE, _GCP])

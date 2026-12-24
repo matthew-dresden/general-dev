@@ -8,12 +8,14 @@ spells one, and the look-alike entries each store is seeded with are made from t
 What the cases pin, for every kind: the entry is removed when it is there and reported
 absent when it is not, the second run of a removal succeeds, a real failure stops with
 its cause and is never read as an absent entry, only the one entry named is ever
-addressed, and no other kind's CLI is needed.
+addressed, and no other kind's CLI is needed. An EC2 removal is made as the AWS profile
+it is given, whatever the environment exports, and without one it does not run.
 """
 
 from __future__ import annotations
 
 import importlib
+import inspect
 import json
 import subprocess
 import uuid
@@ -39,6 +41,7 @@ from legacy_store_support import (
     FakeAws,
     FakeAz,
     FakeGcloud,
+    clear_aws_account_variables,
     instance_name,
     point_docker_config_at,
     seed_instance,
@@ -77,6 +80,11 @@ def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return point_docker_config_at(tmp_path, monkeypatch)
 
 
+@pytest.fixture(autouse=True)
+def _no_aws_account_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_aws_account_variables(monkeypatch)
+
+
 def _repository(tmp_path: Path, kind: str) -> tuple[Path, str]:
     root = tmp_path / "repo"
     root.mkdir()
@@ -87,6 +95,10 @@ def _repository(tmp_path: Path, kind: str) -> tuple[Path, str]:
 
 def _region() -> str:
     return f"test-{uuid.uuid4().hex[:6]}-1"
+
+
+def _profile() -> str:
+    return f"profile-{uuid.uuid4().hex[:8]}"
 
 
 class _RunnerThatMustNotRun:
@@ -135,17 +147,30 @@ def _ec2_store(name: str) -> tuple[str, set[str]]:
     return legacy, others
 
 
+def _ec2_ops() -> ModuleType:
+    module = _ops()
+    assert "profile" in inspect.signature(module.remove_legacy_entry).parameters, (
+        "remove_legacy_entry takes no profile: an EC2 removal cannot name the account "
+        "it deletes from"
+    )
+    return module
+
+
 def test_ec2_removes_the_parameter_and_a_second_run_reports_it_absent(
     tmp_path: Path,
 ) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
     legacy, others = _ec2_store(name)
-    region = _region()
-    aws = FakeAws({legacy, *others})
+    region, profile = _region(), _profile()
+    aws = FakeAws({legacy, *others}, profile=profile)
 
-    first = ops.remove_legacy_entry(root, name, region=region, runner=aws)
-    second = ops.remove_legacy_entry(root, name, region=region, runner=aws)
+    first = ops.remove_legacy_entry(
+        root, name, region=region, profile=profile, runner=aws
+    )
+    second = ops.remove_legacy_entry(
+        root, name, region=region, profile=profile, runner=aws
+    )
 
     assert first.outcome == ops.LEGACY_REMOVED == "removed"
     assert second.outcome == ops.LEGACY_ABSENT == "absent"
@@ -157,12 +182,15 @@ def test_ec2_removes_the_parameter_and_a_second_run_reports_it_absent(
 
 
 def test_ec2_with_nothing_to_remove_reports_absent_and_succeeds(tmp_path: Path) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
     _, others = _ec2_store(name)
-    aws = FakeAws(others)
+    profile = _profile()
+    aws = FakeAws(others, profile=profile)
 
-    removal = ops.remove_legacy_entry(root, name, region=_region(), runner=aws)
+    removal = ops.remove_legacy_entry(
+        root, name, region=_region(), profile=profile, runner=aws
+    )
 
     assert removal.outcome == ops.LEGACY_ABSENT
     assert aws.parameters == others
@@ -171,18 +199,83 @@ def test_ec2_with_nothing_to_remove_reports_absent_and_succeeds(tmp_path: Path) 
 def test_ec2_addresses_only_the_exact_parameter_of_this_instance(
     tmp_path: Path,
 ) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
     legacy, others = _ec2_store(name)
-    region = _region()
-    aws = FakeAws({legacy, *others})
+    region, profile = _region(), _profile()
+    aws = FakeAws({legacy, *others}, profile=profile)
 
-    ops.remove_legacy_entry(root, name, region=region, runner=aws)
+    ops.remove_legacy_entry(root, name, region=region, profile=profile, runner=aws)
 
     assert aws.calls == [
-        ("aws", "ssm", "delete-parameter", "--name", legacy, "--region", region)
-    ], "one delete of the one parameter, and no listing of the store"
+        (
+            "aws",
+            "ssm",
+            "delete-parameter",
+            "--name",
+            legacy,
+            "--region",
+            region,
+            "--profile",
+            profile,
+        )
+    ], "one delete of the one parameter, as the one profile, and no listing"
     assert aws.parameters == others
+
+
+@pytest.mark.parametrize(
+    "exported",
+    [
+        pytest.param({}, id="nothing exported"),
+        pytest.param(
+            {
+                "AWS_ACCESS_KEY_ID": "AKIA{id}",
+                "AWS_SECRET_ACCESS_KEY": "{id}",
+            },
+            id="access keys of another account",
+        ),
+        pytest.param({"AWS_PROFILE": "other-{id}"}, id="another AWS_PROFILE"),
+    ],
+)
+def test_ec2_deletes_as_the_profile_it_is_given_whatever_the_environment_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exported: dict[str, str]
+) -> None:
+    """The CLI reads exported access keys ahead of AWS_PROFILE, so a removal that only
+    relied on the environment would reach the wrong account, find nothing, and call a
+    live entry absent."""
+    ops = _ec2_ops()
+    root, name = _repository(tmp_path, _EC2)
+    legacy, others = _ec2_store(name)
+    region, profile = _region(), _profile()
+    aws = FakeAws({legacy, *others}, profile=profile)
+    for variable, value in exported.items():
+        monkeypatch.setenv(variable, value.format(id=uuid.uuid4().hex[:12].upper()))
+
+    removal = ops.remove_legacy_entry(
+        root, name, region=region, profile=profile, runner=aws
+    )
+
+    assert removal.outcome == ops.LEGACY_REMOVED, "the entry of the profile's account"
+    assert aws.profiles == [profile], "the call named the profile itself"
+    assert aws.parameters == others
+
+
+def test_ec2_a_profile_the_cli_does_not_know_is_a_failure_and_never_absent(
+    tmp_path: Path,
+) -> None:
+    ops = _ec2_ops()
+    root, name = _repository(tmp_path, _EC2)
+    legacy, others = _ec2_store(name)
+    unknown = _profile()
+    aws = FakeAws({legacy, *others}, profile=_profile())
+
+    with pytest.raises(ops.LegacyRemovalError) as raised:
+        ops.remove_legacy_entry(
+            root, name, region=_region(), profile=unknown, runner=aws
+        )
+
+    assert unknown in str(raised.value), "the cause the CLI gave is in the message"
+    assert aws.parameters == {legacy, *others}
 
 
 @pytest.mark.parametrize(
@@ -202,13 +295,16 @@ def test_ec2_addresses_only_the_exact_parameter_of_this_instance(
 def test_ec2_a_real_failure_stops_with_its_cause_and_is_never_absent(
     tmp_path: Path, stderr: str, cause: str
 ) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
     legacy, others = _ec2_store(name)
-    aws = FakeAws({legacy, *others}, failing_with=stderr)
+    profile = _profile()
+    aws = FakeAws({legacy, *others}, profile=profile, failing_with=stderr)
 
     with pytest.raises(ops.LegacyRemovalError) as raised:
-        ops.remove_legacy_entry(root, name, region=_region(), runner=aws)
+        ops.remove_legacy_entry(
+            root, name, region=_region(), profile=profile, runner=aws
+        )
 
     message = str(raised.value)
     assert isinstance(raised.value, ops.InstanceOpsError), (
@@ -219,22 +315,77 @@ def test_ec2_a_real_failure_stops_with_its_cause_and_is_never_absent(
     assert aws.parameters == {legacy, *others}, "nothing was removed"
 
 
+def test_ec2_a_failure_that_quotes_the_marker_word_is_not_an_absent_entry(
+    tmp_path: Path,
+) -> None:
+    """An instance may be named with the word the CLI uses for an absent parameter, and
+    a permission failure quotes the ARN of the parameter, name included. Only the error
+    code the CLI prints, in the form it prints it, says the parameter is not there."""
+    ops = _ec2_ops()
+    marker = certs.PARAMETER_NOT_FOUND_MARKER
+    root = tmp_path / "repo"
+    root.mkdir()
+    seed_instance(root, marker, _EC2)
+    legacy, others = _ec2_store(marker)
+    region, profile = _region(), _profile()
+    account = f"{uuid.uuid4().int % 10**12:012d}"
+    denied = (
+        f"{AWS_ACCESS_DENIED} on resource: arn:aws:ssm:{region}:{account}:parameter"
+        f"{legacy} because no identity-based policy allows the action"
+    )
+    aws = FakeAws({legacy, *others}, profile=profile, failing_with=denied)
+
+    with pytest.raises(ops.LegacyRemovalError) as raised:
+        ops.remove_legacy_entry(
+            root, marker, region=region, profile=profile, runner=aws
+        )
+
+    assert "AccessDeniedException" in str(raised.value), (
+        "the failure is the cause given"
+    )
+    assert aws.parameters == {legacy, *others}
+
+
 def test_ec2_a_machine_without_the_aws_cli_stops_naming_it(tmp_path: Path) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
 
     with pytest.raises(ops.LegacyRemovalError, match="aws"):
         ops.remove_legacy_entry(
-            root, name, region=_region(), runner=_RunnerWithoutTheCli()
+            root,
+            name,
+            region=_region(),
+            profile=_profile(),
+            runner=_RunnerWithoutTheCli(),
         )
 
 
 def test_ec2_without_a_region_stops_before_any_command_runs(tmp_path: Path) -> None:
-    ops = _ops()
+    ops = _ec2_ops()
     root, name = _repository(tmp_path, _EC2)
 
     with pytest.raises(ops.LegacyRemovalError, match="region"):
-        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerThatMustNotRun())
+        ops.remove_legacy_entry(
+            root, name, region=None, profile=_profile(), runner=_RunnerThatMustNotRun()
+        )
+
+
+@pytest.mark.parametrize("profile", [None, ""])
+def test_ec2_without_a_profile_stops_before_any_command_runs(
+    tmp_path: Path, profile: str | None
+) -> None:
+    """No profile is no account: the removal does not fall back on the environment."""
+    ops = _ec2_ops()
+    root, name = _repository(tmp_path, _EC2)
+
+    with pytest.raises(ops.LegacyRemovalError, match="--profile"):
+        ops.remove_legacy_entry(
+            root,
+            name,
+            region=_region(),
+            profile=profile,
+            runner=_RunnerThatMustNotRun(),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -498,6 +649,27 @@ def test_gcp_removes_the_secret_and_a_second_run_reports_it_absent(
     assert gcloud.secrets == others, "the entry is gone and nothing else is"
     assert first.report() == f"{_GCP}: {_store_of(_GCP)} entry {legacy}: removed"
     assert second.report() == f"{_GCP}: {_store_of(_GCP)} entry {legacy}: absent"
+
+
+def test_azure_and_gcp_removals_ignore_an_aws_profile(tmp_path: Path) -> None:
+    """The stand-ins accept one exact argv each, so a profile that reached either CLI
+    would fail the run."""
+    ops = _ec2_ops()
+    azure_root, azure_name, vault = _azure_instance(tmp_path / "azure")
+    azure_entry, _ = _azure_store(vault)
+    az = FakeAz(vault, {azure_entry})
+    gcp_root, gcp_name, project, prefix = _gcp_instance(tmp_path / "gcp")
+    gcp_entry, _ = _gcp_store(prefix)
+    gcloud = FakeGcloud(project, {gcp_entry})
+
+    azure = ops.remove_legacy_entry(
+        azure_root, azure_name, region=None, profile=_profile(), runner=az
+    )
+    gcp = ops.remove_legacy_entry(
+        gcp_root, gcp_name, region=None, profile=_profile(), runner=gcloud
+    )
+
+    assert azure.outcome == gcp.outcome == ops.LEGACY_REMOVED
 
 
 def test_gcp_addresses_only_the_exact_secret_the_record_names(tmp_path: Path) -> None:

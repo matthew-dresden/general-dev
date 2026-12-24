@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -39,6 +40,22 @@ AWS_ACCESS_DENIED = (
 AWS_THROTTLED = (
     "An error occurred (ThrottlingException) when calling the DeleteParameter "
     "operation (reached max retries: 2): Rate exceeded"
+)
+AWS_NO_CREDENTIALS = (
+    'Unable to locate credentials. You can configure credentials by running "aws '
+    'configure".'
+)
+AWS_UNKNOWN_PROFILE = "The config profile ({profile}) could not be found"
+# The flags `aws ssm delete-parameter` is called with: the parameter and the region
+# always, and the profile the call is made as.
+AWS_DELETE_FLAGS = frozenset({"--name", "--region", "--profile"})
+# The variables the CLI reads to pick an account, which a test sets or clears itself.
+AWS_ACCOUNT_VARIABLES = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
 )
 AZ_SECRET_NOT_FOUND = (
     "(SecretNotFound) A secret with (name/id) {name} was not found in this key vault. "
@@ -129,28 +146,60 @@ class _RecordingCli:
 
 
 class FakeAws(_RecordingCli):
-    """Parameter Store, as far as `aws ssm delete-parameter` shows it."""
+    """Parameter Store, as far as `aws ssm delete-parameter` shows it, and the account
+    the call reaches.
+
+    `profile` names the one profile whose account holds `parameters`. The call reaches
+    an account the way the real CLI picks one: an explicit `--profile` wins over
+    everything; without it, access keys in the environment are another account's, whose
+    store here is empty; and otherwise `AWS_PROFILE` names the profile. A profile that
+    is not the one named, and no credentials at all, are the errors the CLI prints.
+    """
 
     executable = "aws"
 
     def __init__(
-        self, parameters: set[str], *, failing_with: str | None = None
+        self,
+        parameters: set[str],
+        *,
+        profile: str | None = None,
+        failing_with: str | None = None,
     ) -> None:
         super().__init__(failing_with=failing_with)
         self.parameters = set(parameters)
+        self.profile = profile
         self.regions: list[str] = []
+        self.profiles: list[str | None] = []
+
+    def _account(
+        self, profile: str | None
+    ) -> set[str] | subprocess.CompletedProcess[str]:
+        """The parameters of the account the call reaches, or the error it gets."""
+        if profile is None and os.environ.get("AWS_ACCESS_KEY_ID"):
+            return set()
+        named = profile if profile is not None else os.environ.get("AWS_PROFILE")
+        if not named:
+            return _err(AWS_NO_CREDENTIALS, returncode=253)
+        if named != self.profile:
+            return _err(AWS_UNKNOWN_PROFILE.format(profile=named), returncode=255)
+        return self.parameters
 
     def answer(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         assert argv[:3] == ["aws", "ssm", "delete-parameter"], (
             f"the removal may only delete one parameter: {tuple(argv)!r}"
         )
-        assert argv[3] == "--name" and argv[5] == "--region" and len(argv) == 7, (
+        options = argv[3:]
+        flags = dict(zip(options[::2], options[1::2], strict=True))
+        assert {"--name", "--region"} <= flags.keys() <= AWS_DELETE_FLAGS, (
             f"unexpected arguments: {tuple(argv)!r}"
         )
-        name, region = argv[4], argv[6]
-        self.regions.append(region)
-        if name in self.parameters:
-            self.parameters.remove(name)
+        self.regions.append(flags["--region"])
+        self.profiles.append(flags.get("--profile"))
+        account = self._account(flags.get("--profile"))
+        if isinstance(account, subprocess.CompletedProcess):
+            return account
+        if flags["--name"] in account:
+            account.remove(flags["--name"])
             return _ok("")
         return _err(AWS_PARAMETER_NOT_FOUND, returncode=254)
 
@@ -275,6 +324,13 @@ def point_docker_config_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> P
     docker_config.mkdir()
     monkeypatch.setenv("DOCKER_CONFIG", str(docker_config))
     return docker_config
+
+
+def clear_aws_account_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave the variables the `aws` CLI picks an account by unset, so that nothing the
+    machine running the tests exports decides which account `FakeAws` stands for."""
+    for variable in AWS_ACCOUNT_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
 
 
 def seed_instance(root: Path, name: str, kind: str) -> None:

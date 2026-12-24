@@ -24,6 +24,7 @@ from legacy_store_support import (
     FakeAws,
     FakeAz,
     FakeGcloud,
+    clear_aws_account_variables,
     instance_name,
     point_docker_config_at,
     seed_instance,
@@ -37,6 +38,11 @@ _COMMAND = "instance-legacy-remove"
 @pytest.fixture(autouse=True)
 def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return point_docker_config_at(tmp_path, monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _no_aws_account_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    clear_aws_account_variables(monkeypatch)
 
 
 def _legacy_name(kind: str, scope: str) -> str:
@@ -61,7 +67,12 @@ def _checkout(tmp_path: Path, kind: str) -> tuple[Path, str]:
 def _ec2(root: Path, name: str) -> tuple[Any, str, list[str]]:
     legacy = _legacy_name(instances.ENGINE_KIND_EC2, instances.parameter_prefix(name))
     region = f"test-{uuid.uuid4().hex[:6]}-1"
-    return FakeAws({legacy}), legacy, ["--region", region]
+    profile = f"profile-{uuid.uuid4().hex[:8]}"
+    return (
+        FakeAws({legacy}, profile=profile),
+        legacy,
+        ["--region", region, "--profile", profile],
+    )
 
 
 def _azure(root: Path, name: str) -> tuple[Any, str, list[str]]:
@@ -151,6 +162,42 @@ def test_an_ec2_instance_needs_the_region_and_nothing_runs_without_it(
     assert "--region" in captured.err
     assert "Traceback" not in captured.err
     assert runner.calls == []
+
+
+def test_an_ec2_instance_needs_the_profile_and_nothing_runs_without_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, name = _checkout(tmp_path, instances.ENGINE_KIND_EC2)
+    runner, _, options = _ec2(root, name)
+
+    code = _run(monkeypatch, root, runner, name, *options[:2])
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "--profile" in captured.err
+    assert "Traceback" not in captured.err
+    assert runner.calls == []
+
+
+def test_the_command_deletes_as_the_profile_it_is_given_and_not_exported_keys(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, name = _checkout(tmp_path, instances.ENGINE_KIND_EC2)
+    runner, legacy, options = _ec2(root, name)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", f"AKIA{uuid.uuid4().hex[:12].upper()}")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", uuid.uuid4().hex)
+
+    code = _run(monkeypatch, root, runner, name, *options)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    kind = instances.ENGINE_KIND_EC2
+    assert out.strip() == f"{kind}: {_store_of(kind)} entry {legacy}: removed"
+    assert runner.profiles == [options[options.index("--profile") + 1]]
 
 
 def test_an_ssh_engine_is_refused_and_nothing_runs(

@@ -2769,7 +2769,9 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
 
 @pytest.mark.usefixtures("origin_root")
 def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_missing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The certificate precondition is checked before an AWS session is ever opened.
 
@@ -2812,6 +2814,11 @@ def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_miss
     )
 
     assert exit_code == 1
+    # The refusal is the certificate precondition's, not any other: a context name
+    # that did not start with the prefix of the root would also end in status 1.
+    assert "no client certificate exists for instance 'sandbox'" in (
+        capsys.readouterr().err
+    )
 
 
 @pytest.mark.usefixtures("origin_root")

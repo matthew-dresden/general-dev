@@ -458,6 +458,7 @@ _NOT_A_PARSE = {
         "def loads(text):\n    return text\nvalue = loads(1)\n"
     ),
     "a loads of another module": "from tomllib import loads\nvalue = loads(text)\n",
+    "a load of another module": "import tomllib\nvalue = tomllib.load(handle)\n",
 }
 
 

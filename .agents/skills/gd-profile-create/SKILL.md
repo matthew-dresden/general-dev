@@ -43,7 +43,9 @@ as the source had them unless the operator asks for a change.
 - Find the source
   - What this skill runs: `make profile-list`
   - Notes: Read-only. Lists every profile in the profiles repository, so the
-    operator picks the one to copy and sees a name that is already taken.
+    operator picks the one to copy and sees a name that is already taken. A
+    folder whose name the schema refuses is listed as `name refused` with the
+    reason, and is not a source to copy.
 - Copy
   - What this skill runs: `make profile-init PROFILE=<new> FROM=<existing>`
   - Notes: Writes `$GD_PROFILES_DIR/profiles/<new>/profile.json` and nothing

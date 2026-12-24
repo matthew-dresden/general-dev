@@ -47,9 +47,13 @@ as it stands whatever git says of it, and `resolve` is `locate` with the engine 
 guard added. `name_input_problems` is the one check of a name that a variable holds, for
 `PROFILE` and for the `FROM` of `profile-init`.
 
-`known_profiles` and `profile_rows` serve the listing. The rows merge the profiles the
-repository holds with the containers the engines report, so a profile with no container
-is `absent` and a container whose profile file is gone is an `unknown profile`.
+`known_profiles`, `refused_profiles` and `profile_rows` serve the listing. The rows
+merge the profiles the repository holds with the containers the engines report, so a
+profile with no container is `absent` and a container whose profile file is gone is an
+`unknown profile`. A folder that holds a `profile.json` under a name the schema refuses
+is a row of its own, `name refused`, with the problems `name_problems` gives for the
+name, so a profile that cannot be built is not missing from the listing. The rows are
+for display: `resolve` and `locate` refuse a refused name whatever the listing shows.
 
 Nothing here prints a value. A profile holds names only, and a name that looks like a
 credential is quoted as `<redacted>` wherever a message repeats it.
@@ -67,7 +71,7 @@ from pathlib import Path
 
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.model import ENGINE_LOCAL
-from gd_kit.profile.redaction import quoted
+from gd_kit.profile.redaction import credential_kind, quoted
 from gd_kit.profile.validate import name_problems
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
 from gd_kit.semver import Release, parse_version
@@ -99,6 +103,7 @@ _TAG_VERSION_MARKER = "v"
 
 # What a row says in place of a container's state.
 ABSENT = "absent"
+NAME_REFUSED = "name refused"
 UNKNOWN_PROFILE = "unknown profile"
 UNREACHABLE = "unreachable"
 
@@ -336,17 +341,31 @@ def _require_directory(root: Path) -> None:
         )
 
 
-def _names_in(folder: Path) -> tuple[str, ...]:
-    """The profiles in `folder`, sorted: folders that follow the name grammar and hold a
-    file.
+def _is_usable(name: str) -> bool:
+    """Whether the schema accepts `name` as the name of a profile."""
+    return not name_problems(name)
+
+
+def _folders_holding_a_profile_file(
+    folder: Path, *, usable_name: bool
+) -> tuple[str, ...]:
+    """The entries of `folder` that hold a `profile.json`, sorted by name, among those
+    whose name the schema accepts (`usable_name`) or among those whose name it refuses.
+
+    The entries of the other kind are not looked into, so a folder that cannot be
+    searched is only a failure for the question that is about it.
 
     Raises:
         ProfileSelectError: the disk refuses to list `folder` or to look inside an entry
-            of it, and the failure names the one it refused.
+            of the kind asked for, and the failure names the one it refused.
     """
     try:
         entries = sorted(
-            (entry for entry in folder.iterdir() if not name_problems(entry.name)),
+            (
+                entry
+                for entry in folder.iterdir()
+                if _is_usable(entry.name) is usable_name
+            ),
             key=lambda entry: entry.name,
         )
     except OSError as error:
@@ -362,6 +381,28 @@ def _names_in(folder: Path) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _names_in(folder: Path) -> tuple[str, ...]:
+    """The profiles in `folder`, sorted: folders that follow the name grammar and hold a
+    file.
+
+    Raises:
+        ProfileSelectError: the disk refuses to list `folder` or to look inside an entry
+            of it whose name follows the grammar.
+    """
+    return _folders_holding_a_profile_file(folder, usable_name=True)
+
+
+def _refused_in(folder: Path) -> tuple[str, ...]:
+    """The folders in `folder`, sorted, that hold a `profile.json` under a name the
+    schema refuses.
+
+    Raises:
+        ProfileSelectError: the disk refuses to list `folder` or to look inside an entry
+            of it whose name the schema refuses.
+    """
+    return _folders_holding_a_profile_file(folder, usable_name=False)
+
+
 def _holds(root: Path, name: str) -> bool:
     """Whether the `profiles` folder of `root` has a profile folder named exactly
     `name`.
@@ -374,8 +415,20 @@ def _holds(root: Path, name: str) -> bool:
     return _is_directory(folder) and name in _names_in(folder)
 
 
-def _known(root: Path) -> tuple[str, ...]:
-    """The names of the profiles under `root`, which must hold a `profiles` folder."""
+def _profiles_folder(profiles_dir: str | None) -> Path:
+    """The `profiles` folder of the repository `GD_PROFILES_DIR` names, once it is known
+    to be there.
+
+    Raises:
+        ProfileSelectError: the variable is not set or not a usable value, is not a
+            directory, holds no `profiles` folder, or the disk refuses to look the root
+            or the `profiles` folder up.
+    """
+    problems = _profiles_dir_problems(profiles_dir)
+    if problems or not profiles_dir:  # the second test is what `problems` already says
+        raise ProfileSelectError("\n".join(problems))
+    root = _root_of(profiles_dir)
+    _require_directory(root)
     folder = root / PROFILES_FOLDER
     if not _is_directory(folder):
         raise ProfileSelectError(
@@ -383,7 +436,7 @@ def _known(root: Path) -> tuple[str, ...]:
             f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
             f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}."
         )
-    return _names_in(folder)
+    return folder
 
 
 def _available(root: Path) -> str:
@@ -401,24 +454,53 @@ def known_profiles(profiles_dir: str | None) -> tuple[str, ...]:
 
     A folder is a profile when its name follows the profile grammar and it holds
     `profile.json`; whether the file is valid is `resolve`'s question, so a profile that
-    is not valid is still listed.
+    is not valid is still listed. A folder that holds a `profile.json` under a name the
+    schema refuses is not a profile: `refused_profiles` names those.
 
     Raises:
         ProfileSelectError: the variable is not set or not a usable value, is not a
             directory, holds no `profiles` folder, or the disk refuses to look the root
             or the `profiles` folder up or to list the latter.
     """
-    problems = _profiles_dir_problems(profiles_dir)
-    if problems or not profiles_dir:  # the second test is what `problems` already says
-        raise ProfileSelectError("\n".join(problems))
-    root = _root_of(profiles_dir)
-    _require_directory(root)
-    return _known(root)
+    return _names_in(_profiles_folder(profiles_dir))
 
 
 def known_profiles_from_environment() -> tuple[str, ...]:
     """`known_profiles` for the `GD_PROFILES_DIR` the process environment holds."""
     return known_profiles(os.environ.get(PROFILES_DIR_ENV))
+
+
+def refused_profiles(profiles_dir: str | None) -> tuple[str, ...]:
+    """The folder names under `GD_PROFILES_DIR` that hold a `profile.json` and that the
+    schema refuses as the name of a profile, sorted.
+
+    These are the folders `known_profiles` leaves out, and `name_problems` says why for
+    each. A folder with no `profile.json` is not one, whatever it is called.
+
+    Raises:
+        ProfileSelectError: what `known_profiles` raises, and the disk refuses to look
+            inside a folder whose name the schema refuses, since whether it holds a
+            `profile.json` is then not known.
+    """
+    return _refused_in(_profiles_folder(profiles_dir))
+
+
+def refused_profiles_from_environment() -> tuple[str, ...]:
+    """`refused_profiles` for the `GD_PROFILES_DIR` the process environment holds."""
+    return refused_profiles(os.environ.get(PROFILES_DIR_ENV))
+
+
+def shown_name(name: str) -> str:
+    """`name` as a message or a table prints it: as it is, unless it holds a character
+    that does not print, which is quoted, or looks like a credential, which is withheld
+    (`quoted`).
+
+    A name a person chose is printed back in a listing, and a folder that the schema
+    refuses may be named anything.
+    """
+    if name.isprintable() and credential_kind(name) is None:
+        return name
+    return quoted(name)
 
 
 # ---------------------------------------------------------------------------
@@ -839,7 +921,8 @@ class ProfileRow:
 
     `state` is the container's state, or `absent` for a profile with no container,
     `unknown profile` for a container whose profile file is gone, or `unreachable` for
-    an engine that could not answer.
+    an engine that could not answer. A folder whose name the schema refuses is a
+    `RefusedProfileRow`.
     """
 
     profile: str | None
@@ -849,17 +932,39 @@ class ProfileRow:
     ref: str | None
 
 
+@dataclass(frozen=True)
+class RefusedProfileRow(ProfileRow):
+    """A folder that holds a `profile.json` under a name the schema refuses.
+
+    Its `state` is `name refused`, no engine, container or ref applies, and `profile` is
+    the folder's name as `shown_name` prints it. `problems` is what `name_problems`
+    says of the name, the text every other check of a name gives.
+    """
+
+    problems: tuple[str, ...]
+
+
+def _refused_row(name: str) -> RefusedProfileRow:
+    return RefusedProfileRow(
+        shown_name(name), NAME_REFUSED, None, None, None, tuple(name_problems(name))
+    )
+
+
 def profile_rows(
-    known: Collection[str], engines: Sequence[containers.EngineContainers]
+    known: Collection[str],
+    refused: Collection[str],
+    engines: Sequence[containers.EngineContainers],
 ) -> list[ProfileRow]:
-    """One row per container and one per profile that has none, by profile name.
+    """One row per container, one per profile that has none and one per folder with a
+    name the schema refuses, by profile name.
 
     A container belongs to a known profile when its `devcontainer.profile` label names
     one, and is an `unknown profile` when the label names none that exists or is
     missing, as on a container built before profiles. A profile is `absent` when no
     answering engine holds a container for it: an engine that could not answer is a row
     of its own, after the rest, because nothing can be said about what it holds. Rows of
-    one profile keep the order of the engines.
+    one profile keep the order of the engines. A folder in `refused` is not a profile,
+    so no container belongs to it: it is a `name refused` row of its own.
     """
     present: list[ProfileRow] = []
     found: set[str] = set()
@@ -884,6 +989,7 @@ def profile_rows(
         for name in sorted(set(known) - found)
     ]
     by_profile = sorted(
-        [*present, *absent], key=lambda row: (row.profile is None, row.profile or "")
+        [*present, *absent, *(_refused_row(name) for name in refused)],
+        key=lambda row: (row.profile is None, row.profile or ""),
     )
     return [*by_profile, *unreachable]

@@ -34,14 +34,15 @@ permissions:
 
 jobs:
   # This job builds an image, so its bound is its own and is the one this key
-  # says: no step has another. On the six latest runs of main, a cold runner
-  # took 409 to 528 seconds to build ci-local, which builds the same default
-  # bundles ci-ssh does, 17 seconds at most to verify, check and remove it, 5
-  # to install the devcontainer CLI, create the private files and sign in, and
-  # 19 to 27 seconds for everything this job did before it built anything. The
-  # worst of each added up to 577 seconds. The bound leaves room for a slower
-  # runner and for the forward that carries the build, and is a choice and not
-  # a measurement.
+  # says: no step has another. On the six push runs of main from 51273385940
+  # (2026-12-23) to 51569116657 (2026-12-24), a cold runner took 409 to 528
+  # seconds to build ci-local, which builds the same default bundles ci-ssh
+  # does, 17 seconds at most to verify, check and remove it, 5 to install the
+  # devcontainer CLI, create the private files and sign in, and 19 to 27
+  # seconds for everything this job did before it built anything. The worst of
+  # each added up to 577 seconds. The bound leaves room for a slower runner and
+  # for the forward that carries the build, and is a choice and not a
+  # measurement.
   ssh-engine-integration:
     name: ssh-engine-integration
     runs-on: ubuntu-latest
@@ -406,8 +407,9 @@ jobs:
   #               origin at it, with the four default bundles listed.
   #
   # The job has a timeout of its own, since it builds three images one after
-  # another, which took 863 to 1049 seconds on the six latest runs of main. Its
-  # token reads the repository and nothing else.
+  # another, which took 863 to 1049 seconds on the six push runs of main from
+  # 51273385940 (2026-12-23) to 51569116657 (2026-12-24). Its token reads the
+  # repository and nothing else.
   profile-build:
     name: profile-build
     runs-on: ubuntu-latest

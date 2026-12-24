@@ -984,6 +984,12 @@ then.
 - It reports `NO_UPSTREAM` for a local branch with no upstream, or whose
   upstream no longer exists; and `UNPUSHED` for commits that no remote ref
   holds, on each local branch and on a detached `HEAD`.
+- It reports `STASHED` for a stash, which lives in the repository alone and goes
+  with the volume. It asks for the stash ref and not `git stash list`, which
+  refuses to run in a bare repository, so the stash of a bare clone behind a
+  gitfile is found too, and so is one whose log has expired. Linked worktrees
+  share one stash, so it is reported once, for the first of them that is walked,
+  as a branch they share is.
 - It reports `UNCHECKED` for a bare repository that no gitfile under the
   workspace names as its git directory, since git cannot say there which
   commits a remote holds: the repository is named by its path and never called

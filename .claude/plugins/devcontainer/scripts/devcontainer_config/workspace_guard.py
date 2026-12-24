@@ -19,6 +19,11 @@ count as repositories and so does every clone under `repos/`, and it reports, fo
   detached HEAD, whether or not the branch has an upstream. A commit that another remote
   ref holds is not missing from the remote. Commits on a detached HEAD that a local
   branch holds belong to the branch.
+- `STASHED`: a `git stash` entry, which lives in the repository alone and goes with the
+  volume. A stash is the ref `refs/stash` and its log, so that ref is what is asked, and
+  its log lists the entries. `git stash list` is not asked, since it refuses to run in a
+  bare repository, which is how a bare clone behind a gitfile is read, and it shows
+  nothing once the log has expired although the ref still holds the work.
 - `UNCHECKED`: a bare repository that no gitfile under the workspace names as its git
   directory, which has no work tree and may hold commits that no remote has. The `.git`
   of a linked worktree names a folder inside it, which does not count. Git cannot say
@@ -47,8 +52,9 @@ repository. A bare repository is read only through a gitfile. A `.git` that is a
 or a symlink to one, which git reads as bare, as in a clone whose `core.bare` is true,
 has files on disk that no status can show, so the guard cannot look there.
 
-A branch belongs to the repository, not to a worktree, so the branches that linked
-worktrees share are reported once, for the first of them that is walked. A finding names
+A branch belongs to the repository, not to a worktree, and so does the stash, so the
+branches and the stash that linked worktrees share are reported once, for the first of
+them that is walked. A finding names
 the repository path and the names that it is about, never what is in a file. Everything
 printed is made printable first, so a commit subject or a file name from a repository
 this module does not control cannot drive the terminal of the person who reads it.
@@ -79,6 +85,7 @@ from typing import NoReturn
 UNCOMMITTED = "uncommitted"
 NO_UPSTREAM = "no-upstream"
 UNPUSHED = "unpushed"
+STASHED = "stashed"
 UNCHECKED = "unchecked"
 
 EXIT_CLEAN = 0
@@ -87,6 +94,9 @@ EXIT_ERROR = 2
 
 _GIT = "git"
 _GIT_ENTRY = ".git"
+
+# The ref that holds the latest stash, whose log holds every entry.
+_STASH_REF = "refs/stash"
 
 # What a bare repository's folder holds that a folder that is not one does not: the
 # head, the objects and the refs, with no `.git` around them.
@@ -407,6 +417,27 @@ def _branches(repository: str) -> list[Finding]:
     return findings
 
 
+def _stashes(repository: str) -> list[Finding]:
+    """The finding for the stash of this repository, one detail line for each entry of
+    its log, or none when the repository holds no stash.
+
+    The ref is checked first, since the log of a ref that does not exist is an error. A
+    ref whose log has expired is still a stash, with no entry to name.
+    """
+    if not _exists(repository, _STASH_REF):
+        return []
+    log = _git(
+        repository,
+        "reflog",
+        "show",
+        "--no-show-signature",
+        "--format=%gd: %gs",
+        _STASH_REF,
+    )
+    summary = "has stashed changes, which exist only in this repository"
+    return [Finding(repository, STASHED, summary, tuple(log.stdout.splitlines()))]
+
+
 def _detached(repository: str) -> list[Finding]:
     on_a_branch = (
         _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode
@@ -459,7 +490,7 @@ def scan(workspace: str) -> Report:
             "nothing can be called safe"
         )
     walked = frozenset(os.path.realpath(path) for path in (*repositories, *found.bare))
-    branches_reported: set[str] = set()
+    shared_reported: set[str] = set()
     git_dirs_named: set[str] = set()
     findings: list[Finding] = []
     for repository in repositories:
@@ -473,9 +504,10 @@ def scan(workspace: str) -> Report:
         else:
             findings.extend(_uncommitted(repository))
         shared = _shared_git_dir(repository)
-        if shared not in branches_reported:
-            branches_reported.add(shared)
+        if shared not in shared_reported:
+            shared_reported.add(shared)
             findings.extend(_branches(repository))
+            findings.extend(_stashes(repository))
         findings.extend(_detached(repository))
     findings.extend(
         _unchecked(path)

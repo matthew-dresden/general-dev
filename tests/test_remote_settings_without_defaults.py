@@ -171,6 +171,105 @@ def test_the_region_and_the_profile_come_from_shell_env_when_the_environment_has
     assert value_after(put, "--profile") == deploy.identity.profile
 
 
+@pytest.mark.parametrize("source", ["shell.env", "the environment"])
+def test_a_forward_to_a_named_instance_takes_the_region_and_the_profile_from_either(
+    tmp_path: Path, source: str
+) -> None:
+    """`make connect-start` (what `make remote` calls) reads `shell.env` as `make up`
+    does, so the values a user keeps there reach `forwards open`."""
+    deploy = Ec2Deploy(tmp_path)
+    deploy.record_id()
+    forwards = deploy.watch_forwards()
+    if source == "shell.env":
+        done = deploy.make("connect-start", settings=deploy.settings())
+    else:
+        done = deploy.make("connect-start", env=_aws_settings(deploy))
+
+    assert done.returncode == 0, f"stderr={done.stderr[-400:]!r}"
+    (opened,) = forwards.calls("open")
+    assert opened.value_of("--instance-id") == deploy.identity.instance_id
+    assert opened.value_of("--region") == deploy.identity.region
+    assert opened.value_of("--profile") == deploy.identity.profile
+    assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
+
+
+@pytest.mark.parametrize(
+    ("given", "named"),
+    [
+        pytest.param((), _REGION, id="neither"),
+        pytest.param((_PROFILE,), _REGION, id="no-region"),
+        pytest.param((_REGION,), _PROFILE, id="no-profile"),
+    ],
+)
+def test_a_forward_to_a_named_instance_missing_a_setting_names_it_and_opens_nothing(
+    tmp_path: Path, given: tuple[str, ...], named: str
+) -> None:
+    deploy = Ec2Deploy(tmp_path)
+    deploy.record_id()
+    forwards = deploy.watch_forwards()
+    env = {
+        name: value for name, value in _aws_settings(deploy).items() if name in given
+    }
+
+    done = deploy.make("connect-start", env=env)
+
+    assert command_status(done) == 2, f"stderr={done.stderr[-400:]!r}"
+    assert f"{named} is required and has no default" in done.stderr
+    assert forwards.calls("open") == [], "no forward was opened"
+    assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
+
+
+def test_a_forward_that_names_no_instance_takes_the_id_from_shell_env_too(
+    tmp_path: Path,
+) -> None:
+    """The setup renderer writes the id of a single instance to `shell.env`; with no
+    instance named, that is the id the forward opens."""
+    deploy = Ec2Deploy(tmp_path)
+    forwards = deploy.watch_forwards()
+
+    done = deploy.make(
+        "connect-start", named=False, settings=deploy.settings(instance_id=True)
+    )
+
+    assert done.returncode == 0, f"stderr={done.stderr[-400:]!r}"
+    (opened,) = forwards.calls("open")
+    assert opened.value_of("--instance-id") == deploy.identity.instance_id
+
+
+@pytest.mark.parametrize("missing", [_REGION, _PROFILE])
+def test_a_deploy_missing_the_region_or_the_profile_stops_before_any_cloud_call(
+    tmp_path: Path, missing: str
+) -> None:
+    """The profile is read by the steps that follow the apply, so a deploy that checks
+    it only there creates the instance and then stops."""
+    deploy = Ec2Deploy(tmp_path)
+    env = {
+        name: value for name, value in _aws_settings(deploy).items() if name != missing
+    }
+
+    done = deploy.make("instance-deploy", env=env)
+
+    assert done.returncode != 0, "the deploy must stop"
+    assert f"{missing} is required and has no default" in done.stderr
+    assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
+    assert not deploy.id_file.exists(), "no instance was linked"
+
+
+def test_a_deploy_takes_the_region_and_the_profile_from_shell_env(
+    tmp_path: Path,
+) -> None:
+    deploy = Ec2Deploy(tmp_path)
+
+    done = deploy.make("instance-deploy", settings=deploy.settings())
+
+    assert done.returncode == 0, f"stderr={done.stderr[-400:]!r}"
+    puts = deploy.clouds.calls("aws", "ssm", "put-parameter")
+    assert puts, "the deploy pushed the secrets"
+    for call in [*puts, *deploy.clouds.calls("aws", "ssm", "send-command")]:
+        assert value_after(call, "--region") == deploy.identity.region
+        assert value_after(call, "--profile") == deploy.identity.profile
+
+
 @pytest.mark.parametrize("name", ["REMOTE_INSTANCE_ID", _REGION, _PROFILE])
 def test_config_env_assigns_no_default_to(name: str) -> None:
     assignments = [

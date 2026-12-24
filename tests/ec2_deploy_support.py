@@ -43,7 +43,10 @@ from build_support import LOCAL_CONTEXT, ORIGIN_URL, SHELL_ENV, checkout, ec2_se
 from conftest import _synthetic_account_id, _synthetic_instance_id
 from docker_stub import Call, CommandStub, StubKit, run
 from profile_select_support import git
-from python_stand_in import StandInPython
+from python_stand_in import CLI_MODULE, StandInPython
+
+# The module `make connect-start` ends by running `open` of.
+FORWARDS_MODULE = "devcontainer_config.forwards"
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -205,7 +208,7 @@ class Ec2Deploy:
         )
         self.clouds = Clouds(tmp_path)
         self._answer_the_clouds()
-        self._python: StandInPython | None = None
+        self._pythons: list[StandInPython] = []
 
     @property
     def certs_dir(self) -> Path:
@@ -223,10 +226,15 @@ class Ec2Deploy:
         self.id_file.write_text(self.identity.instance_id + "\n", encoding="utf-8")
         return self.identity.instance_id
 
-    def settings(self, *, region: bool = True, profile: bool = True) -> Path:
+    def settings(
+        self, *, region: bool = True, profile: bool = True, instance_id: bool = False
+    ) -> Path:
         """A file of `shell.env` lines that name the region and the profile of the case,
-        as the file a user keeps beside the checkout does."""
+        and the instance id when asked, as the file a user keeps beside the checkout
+        does."""
         lines = []
+        if instance_id:
+            lines.append(f"export REMOTE_INSTANCE_ID='{self.identity.instance_id}'\n")
         if region:
             lines.append(f"export REMOTE_AWS_REGION='{self.identity.region}'\n")
         if profile:
@@ -236,15 +244,30 @@ class Ec2Deploy:
         return path
 
     def watch(
-        self, *subcommands: str, environment: tuple[str, ...] = ()
+        self,
+        *subcommands: str,
+        environment: tuple[str, ...] = (),
+        module: str = CLI_MODULE,
     ) -> StandInPython:
-        """Answer `subcommands` of `devcontainer_config.cli` with a stand-in that
-        records each call and the value of `environment` it ran with.
+        """Answer `subcommands` of `module` (the CLI unless a case names another) with a
+        stand-in that records each call and the value of `environment` it ran with.
 
-        Every other call of the module runs for real.
+        Every other call runs for real. A case may watch more than one module: the
+        stand-ins stand one behind the other on PATH.
         """
-        self._python = StandInPython(self.scratch, subcommands, environment=environment)
-        return self._python
+        folder = self.scratch / f"python-{len(self._pythons)}"
+        folder.mkdir()
+        stand_in = StandInPython(
+            folder, subcommands, environment=environment, module=module
+        )
+        self._pythons.append(stand_in)
+        return stand_in
+
+    def watch_forwards(self) -> StandInPython:
+        """Answer `forwards open`, which a `connect-start` ends with, with a stand-in
+        that records its arguments, so a case reads what the forward was asked to open
+        and no tunnel is made."""
+        return self.watch("open", module=FORWARDS_MODULE)
 
     def environment(
         self, *, settings: Path | None = None, env: Mapping[str, str] | None = None
@@ -256,8 +279,7 @@ class Ec2Deploy:
         where its values come from: the environment, or the settings file.
         """
         folders = [str(self.clouds.bin_dir), self.kit.environment()["PATH"]]
-        if self._python is not None:
-            folders.insert(0, str(self._python.directory))
+        folders[:0] = [str(stand_in.directory) for stand_in in self._pythons]
         unset = self.scratch / f"no-settings-{uuid.uuid4().hex}"
         environment = self.kit.environment(
             HOME=str(self.home),

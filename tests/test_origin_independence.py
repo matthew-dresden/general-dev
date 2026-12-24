@@ -1,0 +1,541 @@
+"""No test decides an expected docker context name from the suite's own checkout.
+
+A docker context is named `<repo-slug>-<instance>`, and `repo.repo_slug(root)` reads the
+URL of `remote.origin` of the checkout it is given. A test that gave such a function the
+checkout the suite runs from, and compared the answer with a literal prefix, passed in a
+clone of the real origin and failed in any clone whose origin has another name. These
+tests keep that from coming back. They read the test files as text and parse them, so
+they depend on no repository, on no origin and on no working directory.
+
+Two patterns are refused. A call to a function that derives a name from the origin
+(`PREFIX_DERIVING_CALLS`) that is given the real checkout, as `_repo_root()`,
+`find_root(Path(__file__)...)` or a name assigned from one: a test takes its root from
+`tests/repo_origin_support.py` instead. And, in the transport test modules
+(`LITERAL_FREE_MODULES`), which build their expected names from that module, a string
+that starts with the pinned project name and a dash: the expected name comes from
+`repo_origin_support.context_name`.
+
+A call that hands the real checkout to a function that never reads its origin, as
+`instances.write_engine_address`, whose `root` is documented as unused, is not refused.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from devcontainer_config import repo
+
+_TESTS_DIR = Path(__file__).resolve().parent
+
+# The functions, as `module.function`, that derive a name from the URL of the origin of
+# the root they are given. `test_every_function_the_guard_names_exists` fails when one
+# is renamed or removed, so this list cannot go stale unseen.
+PREFIX_DERIVING_CALLS: tuple[str, ...] = (
+    "devcontainer_config.repo.repo_slug",
+    "devcontainer_config.instances.docker_context_prefix",
+    "devcontainer_config.instances.docker_context",
+    "devcontainer_config.transport.context_name_for",
+    "devcontainer_config.transport.instance_from_context_name",
+    "devcontainer_config.transport.ensure_context",
+    "devcontainer_config.transport.handshake",
+    "devcontainer_config.forwards.instance_from_context_name",
+)
+
+# The test modules whose expected names all come from `repo_origin_support`.
+LITERAL_FREE_MODULES: tuple[str, ...] = (
+    "test_transport.py",
+    "test_transport_azure.py",
+    "test_transport_gcp.py",
+)
+
+_DERIVING_NAMES = frozenset(name.rsplit(".", 1)[1] for name in PREFIX_DERIVING_CALLS)
+
+# The prefix of a context name, as a string that starts one: the pinned project name and
+# a dash, not preceded by a character that would make it the end of another word or
+# of a path.
+_LITERAL_PREFIX = re.compile(rf"(?<![\w/.-]){re.escape(repo.PROJECT_NAME)}-")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One place a test depends on the name of the origin of the real checkout."""
+
+    path: str
+    line: int
+    message: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.message}"
+
+
+def _callee(call: ast.Call) -> str | None:
+    """The last name of what `call` calls: `f` for `f(x)` and `m.f(x)`."""
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _real_checkout_calls(tree: ast.Module) -> frozenset[str]:
+    """The names a module calls to get the checkout the suite runs from: `_repo_root`
+    of `tests/conftest.py`, unless the module defines a function of that name itself,
+    as a module that builds a scratch repository under the same name does."""
+    defined = {
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+    return frozenset({"_repo_root"} - defined)
+
+
+def _is_real_checkout_call(node: ast.AST, calls: frozenset[str]) -> bool:
+    """A call of one of `calls`, or of `find_root` with an argument that mentions
+    `__file__`."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = _callee(node)
+    if name in calls:
+        return True
+    if name != "find_root":
+        return False
+    arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+    return any(
+        isinstance(inner, ast.Name) and inner.id == "__file__"
+        for argument in arguments
+        for inner in ast.walk(argument)
+    )
+
+
+def _mentions_real_checkout(
+    node: ast.AST, calls: frozenset[str], tainted: frozenset[str]
+) -> bool:
+    """Whether `node` holds the real checkout: a call that names it, or a name assigned
+    from one."""
+    return any(
+        _is_real_checkout_call(inner, calls)
+        or (isinstance(inner, ast.Name) and inner.id in tainted)
+        for inner in ast.walk(node)
+    )
+
+
+def _target_names(target: ast.expr) -> Iterable[str]:
+    if isinstance(target, ast.Name):
+        yield target.id
+    elif isinstance(target, ast.Tuple | ast.List):
+        for element in target.elts:
+            yield from _target_names(element)
+
+
+def _names_assigned_from_real_checkout(
+    statements: Iterable[ast.stmt],
+    calls: frozenset[str],
+    inherited: frozenset[str],
+    *,
+    into_defs: bool,
+) -> frozenset[str]:
+    """`inherited` and every name `statements` assign from the real checkout, repeated
+    until no further name joins, so `a = _repo_root()` then `b = a / "x"` taints both.
+
+    A definition's own statements are left to that definition unless `into_defs`, so a
+    name a function assigns never reaches another function.
+    """
+    assignments: list[ast.Assign | ast.AnnAssign] = []
+    pending: list[ast.AST] = list(statements)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            assignments.append(node)
+        is_definition = isinstance(
+            node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+        )
+        if into_defs or not is_definition:
+            pending.extend(ast.iter_child_nodes(node))
+    tainted = set(inherited)
+    changed = True
+    while changed:
+        changed = False
+        for assignment in assignments:
+            if assignment.value is None:
+                continue
+            if not _mentions_real_checkout(assignment.value, calls, frozenset(tainted)):
+                continue
+            targets = (
+                assignment.targets
+                if isinstance(assignment, ast.Assign)
+                else [assignment.target]
+            )
+            for name in (name for target in targets for name in _target_names(target)):
+                if name not in tainted:
+                    tainted.add(name)
+                    changed = True
+    return frozenset(tainted)
+
+
+class _RealCheckoutCalls(ast.NodeVisitor):
+    """Finds each call of a name-deriving function that is given the real checkout."""
+
+    def __init__(
+        self, path: str, calls: frozenset[str], module_tainted: frozenset[str]
+    ) -> None:
+        self._path = path
+        self._calls = calls
+        self._scopes = [module_tainted]
+        self.findings: list[Finding] = []
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        tainted = _names_assigned_from_real_checkout(
+            node.body, self._calls, self._scopes[-1], into_defs=True
+        )
+        self._scopes.append(tainted)
+        self.generic_visit(node)
+        self._scopes.pop()
+
+    visit_FunctionDef = _visit_function
+    visit_AsyncFunctionDef = _visit_function
+
+    def visit_Call(self, node: ast.Call) -> None:
+        name = _callee(node)
+        if name in _DERIVING_NAMES:
+            arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
+            if any(
+                _mentions_real_checkout(argument, self._calls, self._scopes[-1])
+                for argument in arguments
+            ):
+                self.findings.append(
+                    Finding(
+                        self._path,
+                        node.lineno,
+                        f"{name}() is given the checkout the suite runs from, whose "
+                        "origin names the result; take the root from "
+                        "tests/repo_origin_support.py",
+                    )
+                )
+        self.generic_visit(node)
+
+
+def _docstring_constants(tree: ast.Module) -> set[int]:
+    """The `id` of every string node that is a module, class or function docstring."""
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(
+            node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
+        ):
+            first = node.body[0] if node.body else None
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                ids.add(id(first.value))
+    return ids
+
+
+def _literal_prefixes(tree: ast.Module, path: str) -> list[Finding]:
+    docstrings = _docstring_constants(tree)
+    return [
+        Finding(
+            path,
+            node.lineno,
+            f"the string {node.value!r} starts with the pinned project name; write "
+            "the expected name with repo_origin_support.context_name",
+        )
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and id(node) not in docstrings
+        and _LITERAL_PREFIX.search(node.value)
+    ]
+
+
+def findings_in(source: str, path: str, *, literal_free: bool) -> list[Finding]:
+    """Every place `source`, the text of the test file `path`, depends on the origin of
+    the real checkout, ordered by line. `literal_free` also refuses a string that
+    starts a context name."""
+    tree = ast.parse(source, filename=path)
+    calls = _real_checkout_calls(tree)
+    module_tainted = _names_assigned_from_real_checkout(
+        tree.body, calls, frozenset(), into_defs=False
+    )
+    scanner = _RealCheckoutCalls(path, calls, module_tainted)
+    scanner.visit(tree)
+    found = scanner.findings
+    if literal_free:
+        found = [*found, *_literal_prefixes(tree, path)]
+    return sorted(found, key=lambda finding: (finding.line, finding.message))
+
+
+def _scan(path: Path) -> list[Finding]:
+    return findings_in(
+        path.read_text(encoding="utf-8"),
+        f"tests/{path.name}",
+        literal_free=path.name in LITERAL_FREE_MODULES,
+    )
+
+
+def _test_files() -> list[Path]:
+    return sorted(_TESTS_DIR.glob("*.py"))
+
+
+def test_no_test_gives_the_real_checkout_to_a_function_that_derives_a_name() -> None:
+    findings = [
+        finding
+        for path in _test_files()
+        for finding in _scan(path)
+        if "is given the checkout" in finding.message
+    ]
+
+    assert not findings, (
+        "a test decides an expected docker context name from the origin of the "
+        "checkout the suite runs from, so it fails in a clone whose origin has "
+        "another name:\n" + "\n".join(str(finding) for finding in findings)
+    )
+
+
+def test_no_transport_test_writes_a_context_name_as_a_literal() -> None:
+    findings = [
+        finding
+        for name in LITERAL_FREE_MODULES
+        for finding in _scan(_TESTS_DIR / name)
+        if "starts with the pinned project name" in finding.message
+    ]
+
+    assert not findings, (
+        "a transport test hard codes the prefix of a context name instead of taking "
+        "it from tests/repo_origin_support.py:\n"
+        + "\n".join(str(finding) for finding in findings)
+    )
+
+
+def test_the_guard_reads_the_test_files_it_is_about() -> None:
+    names = {path.name for path in _test_files()}
+
+    assert set(LITERAL_FREE_MODULES) <= names
+    assert "repo_origin_support.py" in names
+    assert Path(__file__).name in names
+
+
+@pytest.mark.parametrize("qualified", PREFIX_DERIVING_CALLS)
+def test_every_function_the_guard_names_exists(qualified: str) -> None:
+    module_name, function_name = qualified.rsplit(".", 1)
+
+    module = importlib.import_module(module_name)
+
+    assert callable(getattr(module, function_name, None)), (
+        f"{qualified} is not a function: the guard names it as one that derives a "
+        "context name from an origin"
+    )
+
+
+def _flagged_lines(source: str, *, literal_free: bool = False) -> list[int]:
+    return [
+        finding.line
+        for finding in findings_in(source, "sample.py", literal_free=literal_free)
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'transport.context_name_for("sandbox", _repo_root())\n',
+        'transport.context_name_for("sandbox", root=_repo_root())\n',
+        'transport.handshake(runner, instance="x", root=_repo_root(), port=1)\n',
+        "transport.ensure_context(runner, root=_repo_root())\n",
+        'transport.instance_from_context_name(_repo_root(), "x")\n',
+        "repo.repo_slug(_repo_root())\n",
+        'instances.docker_context(_repo_root(), "x")\n',
+        "instances.docker_context_prefix(_repo_root())\n",
+        'forwards.instance_from_context_name(_repo_root(), "x")\n',
+        'name = f"{repo.repo_slug(_repo_root())}-x"\n',
+        'repo.repo_slug(Path(str(_repo_root())) / "x")\n',
+        "repo.repo_slug(find_root(Path(__file__).resolve().parent))\n",
+        "repo.repo_slug(repo.find_root(Path(__file__)))\n",
+    ],
+    ids=lambda source: source.strip()[:60],
+)
+def test_the_real_checkout_given_to_a_deriving_function_is_found(source: str) -> None:
+    assert _flagged_lines(source) == [1]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def test_x() -> None:\n"
+        "    root = _repo_root()\n"
+        '    transport.context_name_for("x", root)\n',
+        "def test_x() -> None:\n"
+        "    root = _repo_root()\n"
+        '    nested = root / "a"\n'
+        '    transport.context_name_for("x", nested)\n',
+        "def test_x() -> None:\n"
+        "    root: Path = _repo_root()\n"
+        '    transport.context_name_for("x", root)\n',
+        "def test_x() -> None:\n"
+        "    root, other = _repo_root(), None\n"
+        '    transport.context_name_for("x", root)\n',
+        "_ROOT = find_root(Path(__file__).resolve().parent)\n"
+        "def test_x() -> None:\n"
+        '    instances.docker_context(_ROOT, "x")\n',
+        "def test_x() -> None:\n"
+        "    root = _repo_root()\n"
+        "    def inner() -> None:\n"
+        '        transport.context_name_for("x", root)\n',
+    ],
+    ids=[
+        "name-assigned-in-the-function",
+        "path-derived-from-that-name",
+        "annotated-assignment",
+        "tuple-assignment",
+        "module-level-name",
+        "name-used-in-a-nested-function",
+    ],
+)
+def test_a_name_assigned_from_the_real_checkout_is_followed(source: str) -> None:
+    assert len(_flagged_lines(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'transport.context_name_for("sandbox", origin_root)\n',
+        'transport.context_name_for("sandbox", root=origin_root)\n',
+        'instances.docker_context(find_root(tmp_path), "x")\n',
+        'instances.docker_context(find_root(Path.cwd()), "x")\n',
+        'instances.write_engine_address(_repo_root(), "x", record)\n',
+        "instances.engine_address(_repo_root(), name)\n",
+        "scan(_repo_root())\n",
+        'root = _repo_root()\nscan(root / "docs")\n',
+        "def test_x() -> None:\n"
+        "    root = _repo_root()\n"
+        "    def test_y() -> None:\n"
+        '        transport.context_name_for("x", root=origin_root)\n',
+    ],
+    ids=lambda source: source.strip().replace("\n", " ")[:60],
+)
+def test_a_call_that_reads_no_origin_from_the_real_checkout_is_not_found(
+    source: str,
+) -> None:
+    assert _flagged_lines(source) == []
+
+
+def test_a_module_that_defines_its_own_repo_root_is_not_given_the_real_one() -> None:
+    source = (
+        "def _repo_root(tmp_path: Path) -> Path:\n"
+        "    return origin_repo(tmp_path)\n"
+        "\n"
+        "def test_x(tmp_path: Path) -> None:\n"
+        "    root = _repo_root(tmp_path)\n"
+        '    instances.docker_context(root, "x")\n'
+        '    instances.docker_context(_repo_root(tmp_path), "x")\n'
+    )
+
+    assert _flagged_lines(source) == []
+
+
+def test_a_name_assigned_in_one_function_does_not_reach_another() -> None:
+    source = (
+        "def test_a() -> None:\n"
+        "    root = _repo_root()\n"
+        "    scan(root)\n"
+        "\n"
+        "def test_b(tmp_path) -> None:\n"
+        "    root = origin_repo(tmp_path)\n"
+        '    transport.context_name_for("x", root)\n'
+    )
+
+    assert _flagged_lines(source) == []
+
+
+def test_a_name_reassigned_from_the_real_checkout_in_a_later_function_is_found() -> (
+    None
+):
+    source = (
+        "def test_a(tmp_path) -> None:\n"
+        "    root = origin_repo(tmp_path)\n"
+        '    transport.context_name_for("x", root)\n'
+        "\n"
+        "def test_b() -> None:\n"
+        "    root = _repo_root()\n"
+        '    transport.context_name_for("x", root)\n'
+    )
+
+    assert _flagged_lines(source) == [7]
+
+
+def test_every_finding_names_the_file_the_line_and_the_remedy() -> None:
+    findings = findings_in(
+        '\n\ntransport.context_name_for("x", _repo_root())\n',
+        "tests/test_sample.py",
+        literal_free=False,
+    )
+
+    assert len(findings) == 1
+    assert str(findings[0]).startswith("tests/test_sample.py:3: ")
+    assert "context_name_for()" in str(findings[0])
+    assert "tests/repo_origin_support.py" in str(findings[0])
+
+
+def _context(instance: str) -> str:
+    return f"{repo.PROJECT_NAME}-{instance}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f'name = "{_context("sandbox")}"\n',
+        f"name = '{_context('sandbox')}'\n",
+        f'argv = ["docker", "context", "use", "{_context("sandbox")}"]\n',
+        f'pytest.raises(Error, match="{repo.PROJECT_NAME}-")\n',
+        f'name = f"{repo.PROJECT_NAME}-{{instance}}"\n',
+        f'def test_x() -> None:\n    assert name == "{_context("sandbox")}"\n',
+    ],
+    ids=[
+        "double-quoted",
+        "single-quoted",
+        "inside-a-list",
+        "a-pattern",
+        "an-f-string",
+        "an-assertion",
+    ],
+)
+def test_a_literal_context_name_is_found_in_a_literal_free_module(
+    source: str,
+) -> None:
+    assert len(_flagged_lines(source, literal_free=True)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f'def f() -> None:\n    """The name is {_context("x")}."""\n',
+        f'"""A module that mentions {_context("x")} in prose."""\n',
+        f'class C:\n    """Names {_context("x")}."""\n',
+        f'path = "{repo.PROJECT_NAME}/tls-checksum"\n',
+        f'name = "my-{repo.PROJECT_NAME}-x"\n',
+        f'url = "https://example.invalid/{repo.PROJECT_NAME}-x"\n',
+        'name = context_name("sandbox")\n',
+    ],
+    ids=[
+        "function-docstring",
+        "module-docstring",
+        "class-docstring",
+        "a-path-with-a-slash",
+        "the-end-of-another-word",
+        "a-path-in-a-url",
+        "the-helper",
+    ],
+)
+def test_other_text_is_not_a_literal_context_name(source: str) -> None:
+    assert _flagged_lines(source, literal_free=True) == []
+
+
+def test_a_literal_context_name_is_allowed_where_the_module_is_not_literal_free() -> (
+    None
+):
+    assert _flagged_lines(f'name = "{_context("sandbox")}"\n') == []

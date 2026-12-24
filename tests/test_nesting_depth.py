@@ -367,6 +367,68 @@ def _calls_the_bounded_parse(tree: ast.Module) -> bool:
     )
 
 
+# Every way a module can parse JSON without `parse_json`, written as the source of a
+# module, so that the check which holds the modules to the table is held to finding each
+# one. A spelling it misses is a module that parses an operator's file with no limit and
+# leaves every case in this file green.
+_SPELLINGS_OF_A_PARSE = {
+    "json.loads": "import json\nvalue = json.loads(text)\n",
+    "json.load": "import json\nvalue = json.load(handle)\n",
+    "the module under another name": "import json as j\nvalue = j.loads(text)\n",
+    "loads, by name": "from json import loads\nvalue = loads(text)\n",
+    "loads, under another name": (
+        "from json import loads as _loads\nvalue = _loads(text)\n"
+    ),
+    "load, under another name": "from json import load as read\nvalue = read(handle)\n",
+    "a decoder": "import json\nvalue = json.JSONDecoder().decode(text)\n",
+    "a decoder, by name": (
+        "from json import JSONDecoder as Decoder\nvalue = Decoder().decode(text)\n"
+    ),
+    "a decoder of the submodule": (
+        "from json.decoder import JSONDecoder\nvalue = JSONDecoder().decode(text)\n"
+    ),
+    "a decoder through the submodule": (
+        "import json.decoder\nvalue = json.decoder.JSONDecoder().decode(text)\n"
+    ),
+    "raw_decode on any decoder": "value, end = decoder.raw_decode(text)\n",
+}
+
+# What looks like a parse and is not, so that the check is not satisfied by flagging
+# every use of the module.
+_NOT_A_PARSE = {
+    "dumps": "import json\ntext = json.dumps(value)\n",
+    "dump": "import json\njson.dump(value, handle)\n",
+    "dumps, under another name": "import json as j\ntext = j.dumps(value)\n",
+    "the error of a parse": (
+        "import json\ntry:\n    pass\nexcept json.JSONDecodeError:\n    pass\n"
+    ),
+    "the error of a parse, by name": (
+        "from json import JSONDecodeError\n"
+        "try:\n    pass\nexcept JSONDecodeError:\n    pass\n"
+    ),
+    "a loads the module defines": (
+        "def loads(text):\n    return text\nvalue = loads(1)\n"
+    ),
+    "a loads of another module": "from tomllib import loads\nvalue = loads(text)\n",
+}
+
+
+@pytest.mark.parametrize(
+    "source", list(_SPELLINGS_OF_A_PARSE.values()), ids=list(_SPELLINGS_OF_A_PARSE)
+)
+def test_the_check_for_a_module_that_parses_json_finds_every_spelling(
+    source: str,
+) -> None:
+    assert _parses_json_itself(ast.parse(source)), source
+
+
+@pytest.mark.parametrize("source", list(_NOT_A_PARSE.values()), ids=list(_NOT_A_PARSE))
+def test_the_check_for_a_module_that_parses_json_ignores_what_is_not_a_parse(
+    source: str,
+) -> None:
+    assert not _parses_json_itself(ast.parse(source)), source
+
+
 @pytest.mark.parametrize("module", _FILE_READERS)
 def test_a_module_that_reads_a_json_file_parses_it_with_the_bounded_parse(
     module: str,

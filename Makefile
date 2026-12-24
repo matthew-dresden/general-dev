@@ -1192,7 +1192,11 @@ engine-remove:
 	PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli engine-remove "$(INSTANCE)"
 
 # Converge one instance, or every configured instance with ALL=1, aborting
-# on the first failure named. Per instance, in order: init, validate, a plan
+# on the first failure named. Per instance, in order: on the EC2 kind, the
+# check that the region and the profile are set (in the environment or in
+# shell.env, as the steps after the apply read them), before any cloud call,
+# so a laptop that lacks one stops before the apply creates the instance;
+# init, validate, a plan
 # guarded against accidental replacement (REFUSES below unless
 # CONFIRM=replace) whose saved plan file IS what apply consumes -- the guard
 # reads the plan's own output, then `apply -auto-approve tfplan.deploy`
@@ -1261,6 +1265,11 @@ instance-deploy:
 		INSTANCE="$$name" rd_resolve_instance; \
 		kind="$$(rd_engine_kind)"; \
 		case "$$kind" in ec2|azure|gcp) ;; *) rd_require_engine_kind ec2 "$(EC2_KIND_REMEDY)" ;; esac; \
+		if [ "$$kind" = "ec2" ]; then \
+			rd_load_config; \
+			rd_require_aws_config; \
+			export REMOTE_AWS_REGION; \
+		fi; \
 		tg_init "$$name"; \
 		plan_file="$${PWD}/tfplan.deploy"; \
 		trap 'rm -f "$$plan_file"' EXIT; \

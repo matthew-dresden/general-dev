@@ -245,11 +245,13 @@ The targets that act on the declaration:
   is saved as `null`), and refuses to run without a path or with a path that
   already exists, since a backup is never overwritten. The path reaches the
   command in the environment variable `RULESET_BACKUP` (`--backup-env`), never
-  as shell text, so a path with shell syntax is one path and runs nothing; the
-  command refuses a variable that is not set or is empty, naming it, and
-  `--backup <path>` takes the path itself for a caller that is not make. Set the
-  variable in the environment when the path holds a dollar sign, because make
-  expands a variable given as an argument. It refuses to turn
+  as shell text, so a path with shell syntax, such as a quote or a semicolon, is
+  one path and runs nothing. The command refuses a variable that is not set or
+  is empty, naming it, and `--backup <path>` takes the path itself for a caller
+  that is not make. A path that holds a make function call is evaluated by make
+  when it is given as an argument, so give such a path in the environment, and
+  likewise a path that holds a dollar sign, because make expands a variable
+  given as an argument. It refuses to turn
   auto-merge on unless the declared branch ruleset is active, includes
   `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check,
   because auto-merge would otherwise merge a pull request that nothing

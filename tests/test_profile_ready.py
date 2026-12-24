@@ -33,6 +33,7 @@ from keychain_support import (
     ITEM_NOT_FOUND_MESSAGE,
     READ_REFUSED_MESSAGE,
     READ_REFUSED_STATUS,
+    STORED_PASSWORDS,
     FakeKeychain,
 )
 from profile_push_support import Edit, FakeMac, a_mac, profile_of, sentinel
@@ -392,10 +393,8 @@ def test_an_empty_item_is_repaired_the_way_a_missing_one_is(committed: bool) -> 
 @pytest.mark.parametrize(
     ("stored", "resolves"),
     [
-        pytest.param("", False, id="an empty password"),
-        pytest.param("\n", True, id="a password of one newline"),
-        pytest.param(" ", True, id="a password of one space"),
-        pytest.param("a password", True, id="a password"),
+        pytest.param(stored, resolves, id=label)
+        for stored, resolves, label in STORED_PASSWORDS
     ],
 )
 def test_an_item_is_ready_exactly_when_the_push_resolves_it(

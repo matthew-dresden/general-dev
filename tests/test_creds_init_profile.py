@@ -32,6 +32,7 @@ from gitfixtures import import_cli, run_cli
 from keychain_support import (
     READ_REFUSED_MESSAGE,
     READ_REFUSED_STATUS,
+    STORED_PASSWORDS,
     UPDATE_FLAG,
     FakeKeychain,
     StubGetpass,
@@ -122,8 +123,8 @@ def test_an_item_whose_password_is_empty_is_stored_over_and_not_refused_as_a_dup
     unless it is given `-U` (its man page: "Update item if it already exists (if
     omitted, the item cannot already exist)"), so a store without `-U` ends in the
     duplicate-item status. The push refuses an empty item and names `creds-init`, and
-    `profile-validate` calls such an item ready, so this is the one remedy a person is
-    given for that state."""
+    `profile-validate` calls such an item not ready and names `creds-init`, so this is
+    the one remedy a person is given for that state."""
     profile = profile_on_disk(tmp_path)
     keychain = FakeKeychain()
     keychain.items[(TOKEN_SERVICE, TOKEN)] = ""
@@ -141,6 +142,76 @@ def test_an_item_whose_password_is_empty_is_stored_over_and_not_refused_as_a_dup
     assert len(prompt.prompts) == 1 and TOKEN in prompt.prompts[0]
     assert value not in captured.out + captured.err
     assert value not in keychain.argv_text(), "a value never rides a command line"
+
+
+ONE_NEWLINE_RULE = pytest.mark.parametrize(
+    ("stored", "resolves", "label"),
+    STORED_PASSWORDS,
+    ids=[label for _, _, label in STORED_PASSWORDS],
+)
+
+
+@ONE_NEWLINE_RULE
+def test_creds_init_calls_an_item_present_exactly_when_the_push_resolves_it(
+    tmp_path: Path, stored: str, resolves: bool, label: str
+) -> None:
+    """The probe and the push read an item by the one rule of the newline: what is left
+    when exactly one trailing newline is removed. A probe with a rule of its own would
+    leave a password the push refuses in place, or store over one it accepts."""
+    cli = import_cli()
+    profile = load_profile(profile_on_disk(tmp_path))
+    [spec] = [
+        spec
+        for spec in hostcreds.specs_from_profile(profile, PROJECT_NAME)
+        if spec.name == TOKEN
+    ]
+    keychain = FakeKeychain()
+    keychain.items[(TOKEN_SERVICE, TOKEN)] = stored
+
+    try:
+        hostcreds.resolve_keychain(spec, keychain)
+    except hostcreds.ResolutionError:
+        pushed = False
+    else:
+        pushed = True
+    found = cli._keychain_item(spec, keychain)
+
+    assert pushed is resolves, f"the push's rule for {label} is the one this case pins"
+    assert (found is cli._KeychainItem.PRESENT) is pushed
+
+
+@ONE_NEWLINE_RULE
+def test_stdin_calls_a_value_empty_exactly_when_the_push_would(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stored: str,
+    resolves: bool,
+    label: str,
+) -> None:
+    """A value piped in ends in the one newline of its line, which is removed by the
+    rule that reads an item. What is left is empty exactly when an item that held it
+    would be, so `--stdin` never stores what the push would refuse as empty, and never
+    refuses as empty what it would accept."""
+    profile = profile_on_disk(tmp_path)
+    keychain = FakeKeychain()
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = seeded_value()
+
+    run_creds_init(
+        monkeypatch,
+        keychain,
+        StubGetpass(),
+        "--profile-file",
+        str(profile),
+        "--stdin",
+        TOKEN,
+        stdin=stored + "\n",
+    )
+
+    err = capsys.readouterr().err
+    assert (f"the value read on stdin for {TOKEN} is empty" in err) is (not resolves), (
+        label
+    )
 
 
 def test_nothing_but_the_keychain_is_asked_about_the_profile(

@@ -69,6 +69,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit.gitcmd import PLAIN_LOG_OPTIONS
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.model import ENGINE_LOCAL
 from gd_kit.profile.redaction import credential_kind, quoted
@@ -109,13 +110,6 @@ UNREACHABLE = "unreachable"
 
 # The names a commit is printed as: SHA-1 or SHA-256, in lower-case hexadecimal.
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
-
-# What `git log` is told so that the settings of the person who runs it do not change
-# what it prints: the verdict on a signed commit (`log.showSignature`), the names that
-# point at a commit (`log.decorate`) and color (`color.ui`). The command line outranks
-# the configuration. A command that only names a commit is plumbing (`rev-list`), which
-# reads none of them.
-_PLAIN_LOG = ("--no-show-signature", "--no-decorate", "--no-color")
 
 
 class ProfileSelectError(RuntimeError):
@@ -681,7 +675,7 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
         root,
         "log",
         "--oneline",
-        *_PLAIN_LOG,
+        *PLAIN_LOG_OPTIONS,
         "@{upstream}..HEAD",
         "--",
         pathspec,

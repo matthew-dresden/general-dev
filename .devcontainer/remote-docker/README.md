@@ -176,10 +176,14 @@ operation and both entry points stay in step.
   postCreate links it to (`~/.local/bin/`), because an attached container gives
   the hook no workspace to run in. Points the Resource Monitor extension at the
   devices behind `/workspaces` and `/tmp`, resolved per host.
-- `config.env`: Defaults (instance ID, region, profile, context names, VS Code
-  server download endpoint and channel). Every value is overridable via
-  environment variables, including `SKIP_VSCODE_SERVER_SEED=1` to open a window
-  without seeding the server.
+- `config.env`: Defaults (daemon user, context names, VS Code server download
+  endpoint and channel, the host proxy, the tool cache). Every value is
+  overridable via environment variables, including `SKIP_VSCODE_SERVER_SEED=1`
+  to open a window without seeding the server. It holds no default for the
+  instance ID, the region or the profile. The ID is the one `make instance-link`
+  and `make instance-deploy` record in `~/.docker/certs/<name>/instance-id`;
+  `REMOTE_AWS_REGION` and `REMOTE_AWS_PROFILE` are exported or set in
+  `shell.env`, and a remote target that finds one missing stops and names it.
 
 ## Launching a container on the remote engine
 

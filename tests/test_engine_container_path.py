@@ -289,7 +289,7 @@ def test_ec2_remote_config_is_unchanged(tmp_path: Path) -> None:
         "rd_resolve_instance_quiet\nrd_require_remote_config\n", path_prepend=bin_dir
     )
     assert missing.returncode != 0, "EC2 without AWS values must still be refused"
-    assert "REMOTE_AWS_REGION must be set" in missing.stderr, (
+    assert "REMOTE_AWS_REGION is required and has no default" in missing.stderr, (
         "the EC2 refusal must be the AWS one, unchanged; "
         f"stderr={missing.stderr[:400]!r}"
     )

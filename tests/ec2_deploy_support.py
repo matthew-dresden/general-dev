@@ -39,7 +39,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from build_support import LOCAL_CONTEXT, ORIGIN_URL, SHELL_ENV, checkout
+from build_support import LOCAL_CONTEXT, ORIGIN_URL, SHELL_ENV, checkout, ec2_settings
 from conftest import _synthetic_account_id, _synthetic_instance_id
 from docker_stub import Call, CommandStub, StubKit, run
 from profile_select_support import git
@@ -181,12 +181,13 @@ class Ec2Deploy:
     """
 
     def __init__(self, tmp_path: Path) -> None:
+        settings = ec2_settings()
         self.identity = Identity(
             name=f"inst-{uuid.uuid4().hex[:8]}",
             instance_id=_synthetic_instance_id(17),
             account=_synthetic_account_id(),
-            region=f"region-{uuid.uuid4().hex[:6]}",
-            profile=f"profile-{uuid.uuid4().hex[:6]}",
+            region=settings["REMOTE_AWS_REGION"],
+            profile=settings["REMOTE_AWS_PROFILE"],
         )
         self.home = tmp_path / "home"
         self.home.mkdir()

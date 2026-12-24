@@ -28,8 +28,8 @@ locals {
   # variable .devcontainer/remote-docker reads for the same instance
   # (shell.env.example); get_env(NAME) with a single argument throws if the
   # variable is not set, matching the fail-fast treatment
-  # .devcontainer/remote-docker/lib.sh:69 already gives this variable
-  # (`: "${REMOTE_AWS_REGION:?REMOTE_AWS_REGION must be set}"`).
+  # rd_require_aws_config in .devcontainer/remote-docker/lib.sh gives this
+  # variable.
   aws_region = get_env("REMOTE_AWS_REGION")
 
   # No aws_profile local exists here on purpose. get_aws_account_id() below

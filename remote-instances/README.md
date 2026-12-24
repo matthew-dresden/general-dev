@@ -129,12 +129,13 @@ per-instance file sets them.
 
 - `root.hcl` reads the region from `REMOTE_AWS_REGION`, a hard requirement with
   no default: an unset value aborts the render naming the variable, matching the
-  same fail-fast treatment `.devcontainer/remote-docker/lib.sh` already gives
-  this variable (`: "${REMOTE_AWS_REGION:?REMOTE_AWS_REGION must be set}"`).
-- Export `REMOTE_AWS_REGION` (and, for `aws sso login`, `REMOTE_AWS_PROFILE`)
-  matching the instance a command targets before running Terragrunt against that
-  instance's directory; both variables are the same ones
-  `.devcontainer/remote-docker` reads for the same instance.
+  same fail-fast treatment `.devcontainer/remote-docker/lib.sh` gives this
+  variable (`rd_require_aws_config`, which names what to set).
+- Export `REMOTE_AWS_REGION` (and `REMOTE_AWS_PROFILE`, which the remote targets
+  need for `aws sso login` and every `aws` call they make) matching the instance
+  a command targets before running Terragrunt against that instance's
+  directory; both variables are the same ones `.devcontainer/remote-docker`
+  reads for the same instance, and neither has a default there either.
 - No `profile` attribute appears anywhere in this layer's own configuration: the
   backend, the generated provider and the account lookup all resolve credentials
   from the same ambient AWS SDK chain, so the account a bucket name embeds and

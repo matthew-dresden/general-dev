@@ -83,12 +83,15 @@ rd_load_config() {
 # none of it is configured.
 # The region and profile every AWS call needs, and nothing more. An operation
 # that reaches AWS but never names the instance over the wire (publishing
-# this instance's TLS material, which the resolver addresses by name) must
-# require only these, or an unrelated placeholder blocks work that does not
-# depend on it.
+# this instance's TLS material, which the resolver addresses by name) requires
+# only these: the instance id is no part of what it needs.
+# Neither has a default (config.env assigns none), and the profile is no
+# optional one: every aws call of the transport, the forwards and the publish
+# names it with --profile, so a missing one stops here with the variable's name
+# and what to set instead of reaching a command with a value nobody chose.
 rd_require_aws_config() {
-  : "${REMOTE_AWS_REGION:?REMOTE_AWS_REGION must be set}"
-  : "${REMOTE_AWS_PROFILE:?REMOTE_AWS_PROFILE must be set}"
+  [ -n "${REMOTE_AWS_REGION:-}" ] || rd_die "REMOTE_AWS_REGION is required and has no default: set it in shell.env, or export REMOTE_AWS_REGION=<region>"
+  [ -n "${REMOTE_AWS_PROFILE:-}" ] || rd_die "REMOTE_AWS_PROFILE is required and has no default: set it in shell.env, or export REMOTE_AWS_PROFILE=<sso-profile>, then aws sso login --profile <sso-profile>"
 }
 
 rd_require_remote_config() {

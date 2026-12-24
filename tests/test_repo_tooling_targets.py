@@ -6,28 +6,34 @@ and on the runner; `make github-verify` and `make github-apply` compare and writ
 declared GitHub settings. Each recipe only names a Python module: the decisions live in
 `devcontainer_config` and `gd_kit`, which their own suites test. What these cases pin is
 the wiring: the recipes put both source trees on `PYTHONPATH` through one variable, the
-title is read from the environment and never from the command line, `github-apply`
-refuses to run without a place to back the rulesets up, and the four targets are
-advertised in `make help` as host targets.
+title and the backup path are read from the environment and never written into a recipe,
+the command, not a guard in the recipe, refuses a missing backup path, and the four
+targets are advertised in `make help` as host targets.
 
 The behavior cases run the real recipes. `make pr-title` is hermetic, so it runs for
-real; the others are shown with `make -n`, which prints the command a recipe would run
-without running it, so no case reaches git, gh or the network.
+real, and so does `make github-apply`, over a stand-in `gh` (`tests/gh_stand_in.py`)
+that answers the reads of a repository that already matches the declaration, so no case
+reaches git, a real gh or the network. The others are shown with `make -n`, which prints
+the command a recipe would run without running it.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import _makefile_text
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gh_stand_in import StandInGh
+from github_fakes import FakeGitHub
 from test_makefile_contract import _phony_targets, _target_recipe_body
 
 _TIMEOUT_ENV_VAR = "REPO_TOOLING_TEST_TIMEOUT_SECONDS"
@@ -59,27 +65,17 @@ def _make(
 
 
 def _dry_run_command(target: str, *args: str) -> str:
-    """The command `make -n <target>` prints last, which is what the recipe would
-    finally run.
+    """The one command `make -n <target>` prints, which is what the recipe would run.
 
-    Only `github-apply` has a guard in front of its command, and what `make -n` prints
-    for it is that guard's `if ... fi` block. Anything else before the last line is a
-    recipe that grew a step these cases do not know about, so it fails here instead of
-    being skipped over.
+    A recipe that grew a step, a guard in front of its command included, prints more
+    than one line, and fails here instead of being skipped over.
     """
     done = _make("-n", target, *args)
     assert done.returncode == 0, done.stderr
     *earlier, last = [line for line in done.stdout.splitlines() if line.strip()]
-    if target == "github-apply":
-        assert earlier[0].startswith("if [ -z "), earlier
-        assert earlier[-1].strip() == "fi", earlier
-        assert all("printf" in line or "exit 2" in line for line in earlier[1:-1]), (
-            earlier
-        )
-    else:
-        assert earlier == [], (
-            f"make -n {target} printed more than its one command: {earlier}"
-        )
+    assert earlier == [], (
+        f"make -n {target} printed more than its one command: {earlier}"
+    )
     return last
 
 
@@ -202,23 +198,181 @@ def test_github_verify_compares_the_declared_file_with_the_live_settings() -> No
     )
 
 
-def test_github_apply_passes_the_backup_path_the_caller_gives() -> None:
-    backup = f"/nowhere/{uuid.uuid4().hex}.json"
+_APPLY_COMMAND = (
+    "python3 -m gd_kit.github_settings apply "
+    "--config config/github-settings.json --backup-env RULESET_BACKUP"
+)
 
-    command = _dry_run_command("github-apply", f"RULESET_BACKUP={backup}")
 
-    assert command.endswith(
-        "python3 -m gd_kit.github_settings apply "
-        f'--config config/github-settings.json --backup "{backup}"'
+@pytest.mark.parametrize("given", ["as-an-argument", "not-at-all"])
+def test_github_apply_names_the_backup_variable_and_never_its_value(
+    given: str,
+) -> None:
+    backup = f"/nowhere/a folder {uuid.uuid4().hex}/backup.json"
+
+    command = _dry_run_command(
+        "github-apply",
+        *([f"RULESET_BACKUP={backup}"] if given == "as-an-argument" else []),
+    )
+
+    assert command.endswith(_APPLY_COMMAND)
+    assert backup not in command
+
+
+def test_the_text_that_showed_the_injection_is_not_in_the_recipe() -> None:
+    done = _make("-n", "github-apply", 'RULESET_BACKUP=x"; echo INJECTED; "')
+
+    assert done.returncode == 0, done.stderr
+    assert "INJECTED" not in done.stdout
+    assert done.stdout.strip().endswith(_APPLY_COMMAND)
+
+
+def test_the_github_apply_recipe_is_one_command_that_never_expands_the_path() -> None:
+    recipe = _target_recipe_body(_makefile_text(), "github-apply")
+
+    assert "$(RULESET_BACKUP)" not in recipe
+    assert "${RULESET_BACKUP}" not in recipe
+    assert "$$RULESET_BACKUP" not in recipe
+    assert "if [ -z" not in recipe
+    assert [line.strip() for line in recipe.splitlines() if line.strip()] == [
+        "@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply "
+        "--config $(GITHUB_SETTINGS_FILE) --backup-env RULESET_BACKUP"
+    ]
+
+
+def test_the_github_apply_comment_says_the_path_is_read_from_the_environment() -> None:
+    comment = _comment_above(_makefile_text(), "github-apply")
+
+    assert "RULESET_BACKUP" in comment
+    assert "--backup-env" in comment
+    assert "environment" in comment
+    assert "runs nothing" in comment
+    assert "expands" in comment, (
+        "the comment must say make expands a dollar sign in an argument"
+    )
+    assert "refuses a path that is not set or is empty" in comment
+
+
+def _declared_settings() -> dict[str, Any]:
+    text = (_root() / "config" / "github-settings.json").read_text(encoding="utf-8")
+    declaration: dict[str, Any] = json.loads(text)
+    return declaration
+
+
+def _scratch(tmp_path: Path) -> Path:
+    folder = tmp_path / f"scratch-{uuid.uuid4().hex}"
+    folder.mkdir()
+    return folder
+
+
+def _github_apply(
+    folder: Path, *args: str, env: dict[str, str]
+) -> tuple[subprocess.CompletedProcess[str], StandInGh, dict[str, str]]:
+    """`make github-apply` for real, run from `folder`, over a stand-in `gh` that
+    answers the reads of a repository whose settings already match the declaration.
+
+    Returns the finished run, the stand-in, and the reads it was given a table for.
+    """
+    answers = FakeGitHub(_declared_settings()).read_answers()
+    gh = StandInGh(folder, answers)
+    path = f"{gh.directory}{os.pathsep}{os.environ['PATH']}"
+    done = _make("github-apply", *args, env={"PATH": path, **env}, cwd=folder)
+    return done, gh, answers
+
+
+# Backup paths whose last part is shell syntax, as the one name of a file in a folder.
+# `{marker}` stands for a word that only a shell that ran the text would print alone on
+# a line. The first holds the text the issue showed; each is safe on a file system.
+_NAMES_OF_ANY_KIND = {
+    "quote-semicolon-echo": 'x"; echo {marker}; "',
+    "single-quote-and-hash": "it's; echo {marker} #",
+    "spaces": "a folder with spaces ; echo {marker}",
+}
+# Make expands a dollar sign in an argument before the recipe runs, so these two reach
+# the command only in the environment, where make passes them on as they are.
+_NAMES_FOR_THE_ENVIRONMENT = {
+    "command-substitution": "$(echo {marker}) done",
+    "backticks-and-a-variable": "`echo {marker}` $HOME",
+}
+
+
+def _runs_nothing_and_backs_up_to_one_path(
+    done: subprocess.CompletedProcess[str],
+    gh: StandInGh,
+    answers: dict[str, str],
+    backup: Path,
+    marker: str,
+) -> None:
+    assert done.returncode == 0, done.stderr
+    assert backup.is_file()
+    assert [entry.name for entry in backup.parent.iterdir()] == [backup.name]
+    lines = done.stdout.splitlines()
+    assert lines[0].endswith(f" to {backup}"), lines
+    assert [line for line in lines if marker in line] == [lines[0]], (
+        "a line of output holds the marker alone or beside other text: a command ran"
+    )
+    assert marker not in done.stderr
+    assert gh.calls() == [["api", path] for path in answers], (
+        "gh was asked for more than the reads, or for fewer"
     )
 
 
-def test_github_apply_keeps_a_backup_path_with_a_space_as_one_argument() -> None:
-    backup = f"/nowhere/a folder {uuid.uuid4().hex}/backup.json"
+@pytest.mark.parametrize("name", _NAMES_OF_ANY_KIND.values(), ids=_NAMES_OF_ANY_KIND)
+@pytest.mark.parametrize("given", ["in-the-environment", "as-an-argument"])
+def test_a_backup_path_with_shell_syntax_is_one_path_and_runs_nothing(
+    tmp_path: Path, given: str, name: str
+) -> None:
+    marker = f"INJECTED_{uuid.uuid4().hex}"
+    folder = _scratch(tmp_path)
+    backup = folder / "backups" / name.format(marker=marker)
+    arguments, environment = (
+        ((f"RULESET_BACKUP={backup}",), {})
+        if given == "as-an-argument"
+        else ((), {"RULESET_BACKUP": str(backup)})
+    )
 
-    command = _dry_run_command("github-apply", f"RULESET_BACKUP={backup}")
+    done, gh, answers = _github_apply(folder, *arguments, env=environment)
 
-    assert command.endswith(f'--backup "{backup}"')
+    _runs_nothing_and_backs_up_to_one_path(done, gh, answers, backup, marker)
+
+
+@pytest.mark.parametrize(
+    "name", _NAMES_FOR_THE_ENVIRONMENT.values(), ids=_NAMES_FOR_THE_ENVIRONMENT
+)
+def test_a_dollar_sign_or_backticks_in_the_environment_are_one_path_and_run_nothing(
+    tmp_path: Path, name: str
+) -> None:
+    marker = f"INJECTED_{uuid.uuid4().hex}"
+    folder = _scratch(tmp_path)
+    backup = folder / "backups" / name.format(marker=marker)
+
+    done, gh, answers = _github_apply(folder, env={"RULESET_BACKUP": str(backup)})
+
+    _runs_nothing_and_backs_up_to_one_path(done, gh, answers, backup, marker)
+
+
+def test_github_apply_refuses_to_run_without_a_backup_path(tmp_path: Path) -> None:
+    folder = _scratch(tmp_path)
+
+    done, gh, _ = _github_apply(folder, env={})
+
+    assert "Error 2" in done.stderr
+    assert "ERROR: the environment variable RULESET_BACKUP is not set" in done.stderr
+    assert "make github-apply RULESET_BACKUP=" in done.stderr
+    assert done.stdout == ""
+    assert gh.calls() == []
+    assert not (folder / "backups").exists()
+
+
+def test_github_apply_refuses_an_empty_backup_path(tmp_path: Path) -> None:
+    folder = _scratch(tmp_path)
+
+    done, gh, _ = _github_apply(folder, "RULESET_BACKUP=", env={})
+
+    assert "Error 2" in done.stderr
+    assert "ERROR: the environment variable RULESET_BACKUP is empty" in done.stderr
+    assert "make github-apply RULESET_BACKUP=" in done.stderr
+    assert gh.calls() == []
 
 
 def test_the_github_verify_help_row_says_make_exits_non_zero_not_one() -> None:
@@ -233,22 +387,12 @@ def test_the_github_verify_help_row_says_make_exits_non_zero_not_one() -> None:
     assert "Exit 1" not in row and "exits 1" not in row
 
 
-def test_github_apply_refuses_to_run_without_a_backup_path() -> None:
-    done = _make("github-apply", env={})
-
-    assert done.returncode == 2
-    assert "RULESET_BACKUP is required" in done.stderr
-    assert "make github-apply RULESET_BACKUP=" in done.stderr
-
-
 @pytest.mark.parametrize("target", _TARGETS)
 def test_the_module_each_recipe_runs_is_on_the_path_the_recipe_sets(
     target: str,
 ) -> None:
     """A rename of a module, or a wrong path, fails here and not on the first run."""
-    command = _dry_run_command(
-        target, *(["RULESET_BACKUP=unused"] if target == "github-apply" else [])
-    )
+    command = _dry_run_command(target)
     match = re.search(r"python3 -m (\S+)", command)
     assert match is not None, f"no module in {command!r}"
     module_file = Path(*match.group(1).split(".")).with_suffix(".py")

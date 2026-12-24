@@ -292,6 +292,17 @@ class FakeGitHub:
             }
         return self.rulesets[ruleset_id]
 
+    def read_answers(self, base: str = "repos/{owner}/{repo}") -> dict[str, str]:
+        """The text each read `apply` makes would print, by the path read: the
+        repository, the listing and each ruleset, for a stand-in `gh` that keeps no
+        state."""
+        paths = [
+            base,
+            f"{base}{LISTING}",
+            *[f"{base}/rulesets/{identifier}" for identifier in self.rulesets],
+        ]
+        return {path: self(["gh", "api", path]).stdout for path in paths}
+
     def settle(self) -> None:
         """Let a read show the state as it is now: the lag of `stale_reads` is over."""
         self._stale = None

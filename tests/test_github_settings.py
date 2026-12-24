@@ -18,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -1923,11 +1924,165 @@ def test_apply_writes_the_settings_and_reports_each_step(
     assert captured.err == ""
 
 
-def test_apply_requires_a_backup_path(tmp_path: Path) -> None:
+def _exit_code(
+    argv: Sequence[str], *, env: dict[str, str] | None, runner: FakeGitHub
+) -> int:
+    """The status of `main`, argparse's refusal of the command line included, which
+    leaves the program through SystemExit."""
+    try:
+        return main(argv, env=env, runner=runner)
+    except SystemExit as raised:
+        return int(str(raised.code))
+
+
+def _backup_variable() -> str:
+    return f"BACKUP_UNDER_TEST_{uuid.uuid4().hex.upper()}"
+
+
+def _apply_argv(config: Path, *backup: str) -> list[str]:
+    return ["apply", "--config", str(config), "--repo", OWNER_NAME, *backup]
+
+
+@pytest.mark.parametrize(
+    "backup",
+    [[], ["--backup", "a", "--backup-env", "B"]],
+    ids=["neither-option", "both-options"],
+)
+def test_apply_needs_exactly_one_of_the_two_ways_to_name_the_backup_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], backup: list[str]
+) -> None:
     config = write_config(generated_root(tmp_path))
-    with pytest.raises(SystemExit) as raised:
-        main(["apply", "--config", str(config)], env={}, runner=FakeGitHub())
-    assert raised.value.code == 2
+    live = FakeGitHub()
+
+    code = _exit_code(_apply_argv(config, *backup), env={"B": "x"}, runner=live)
+
+    assert code == 2
+    error = capsys.readouterr().err
+    assert (
+        "one of the arguments --backup --backup-env is required" in error
+        if not backup
+        else "argument --backup-env: not allowed with argument --backup" in error
+    )
+    assert live.calls == []
+
+
+def test_the_backup_path_can_come_from_the_variable_the_flag_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`--backup-env NAME` saves the same backup `--backup <path>` does."""
+    config = write_config(generated_root(tmp_path))
+    by_flag, by_variable = _out_of_sync(), _out_of_sync()
+    flagged, variable, name = (
+        tmp_path / "flag.json",
+        tmp_path / "variable.json",
+        _backup_variable(),
+    )
+
+    flag_code = _exit_code(
+        _apply_argv(config, "--backup", str(flagged)), env={}, runner=by_flag
+    )
+    flag_out = capsys.readouterr().out
+    variable_code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={name: str(variable)},
+        runner=by_variable,
+    )
+    variable_out = capsys.readouterr().out
+
+    assert (flag_code, variable_code) == (0, 0)
+    assert variable_out.replace(str(variable), "<backup>") == flag_out.replace(
+        str(flagged), "<backup>"
+    )
+    assert variable.read_text(encoding="utf-8") == flagged.read_text(encoding="utf-8")
+    assert by_variable.writes() == by_flag.writes() != []
+
+
+@pytest.mark.parametrize(
+    ("value", "state"),
+    [(None, "not set"), ("", "empty"), ("   ", "empty")],
+    ids=["not-set", "empty", "only-spaces"],
+)
+def test_a_variable_that_is_not_set_or_is_empty_is_exit_two_and_nothing_is_sent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    value: str | None,
+    state: str,
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    live = FakeGitHub()
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={} if value is None else {name: value},
+        runner=live,
+    )
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert captured.out == ""
+    assert captured.err.splitlines() == [
+        f"ERROR: the environment variable {name} is {state}; it holds the path of "
+        f"the backup, e.g.: make github-apply {name}=<path>",
+        "The live repository settings and rulesets are saved there before anything "
+        "is written.",
+    ]
+    assert live.calls == []
+
+
+def test_a_variable_holding_shell_syntax_is_one_path_for_the_backup(
+    tmp_path: Path,
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "a b; echo \"x\" $(touch y) `z` 'q'"
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name),
+        env={name: str(backup)},
+        runner=_out_of_sync(),
+    )
+
+    assert code == 0
+    assert [entry.name for entry in tmp_path.iterdir() if entry.is_file()] == [
+        backup.name
+    ]
+    assert json.loads(backup.read_text(encoding="utf-8"))["rulesets"]
+
+
+def test_a_backup_that_exists_is_refused_when_its_path_comes_from_a_variable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "earlier.json"
+    backup.write_text("an earlier backup", encoding="utf-8")
+    live = _out_of_sync()
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name), env={name: str(backup)}, runner=live
+    )
+
+    assert code == 2
+    assert "already exists and was not overwritten" in capsys.readouterr().err
+    assert backup.read_text(encoding="utf-8") == "an earlier backup"
+    assert live.writes() == []
+
+
+def test_the_process_environment_is_read_when_none_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = write_config(generated_root(tmp_path))
+    name = _backup_variable()
+    backup = tmp_path / "from-the-process.json"
+    monkeypatch.setenv(name, str(backup))
+
+    code = _exit_code(
+        _apply_argv(config, "--backup-env", name), env=None, runner=_out_of_sync()
+    )
+
+    assert code == 0
+    assert backup.is_file()
 
 
 def test_apply_reports_a_failure_on_stderr_and_exits_two(

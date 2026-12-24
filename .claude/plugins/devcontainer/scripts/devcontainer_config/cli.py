@@ -783,6 +783,9 @@ def _build_parser() -> argparse.ArgumentParser:
     instance_legacy_remove_parser.add_argument(
         "--region", default=None, help=_INSTANCE_LEGACY_REMOVE_REGION_HELP
     )
+    instance_legacy_remove_parser.add_argument(
+        "--profile", default=None, help=_INSTANCE_LEGACY_REMOVE_PROFILE_HELP
+    )
     instance_legacy_remove_parser.set_defaults(handler=_run_instance_legacy_remove)
 
     creds_init_parser = subparsers.add_parser(
@@ -981,6 +984,13 @@ _INSTANCE_LEGACY_REMOVE_REGION_HELP = (
     "AWS region the parameter was published to. Required for an EC2 instance, "
     "which has no default here (make push-secrets passes REMOTE_AWS_REGION); "
     "the azure and gcp kinds ignore it."
+)
+
+_INSTANCE_LEGACY_REMOVE_PROFILE_HELP = (
+    "AWS profile the parameter was published with. Required for an EC2 instance, "
+    "which has no default here: the delete is made as this profile whatever the "
+    "environment exports (make push-secrets passes REMOTE_AWS_PROFILE); the azure "
+    "and gcp kinds ignore it."
 )
 
 # The region default every aws-touching instance subcommand applies, the same
@@ -1670,6 +1680,7 @@ def _run_instance_legacy_remove(args: argparse.Namespace) -> int:
         root,
         args.name,
         region=args.region,
+        profile=args.profile,
         runner=instance_ops.subprocess_runner,
     )
     print(removal.report())

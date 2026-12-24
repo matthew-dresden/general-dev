@@ -294,8 +294,9 @@ rd_put_parameter() {
 rd_log "Publishing ${SSM_PREFIX}/shell.env (SecureString)..."
 rd_put_parameter "${SSM_PREFIX}/shell.env" SecureString "$(cat "${RD_PUT_DIR}/shell.env")"
 
-# The removal reads the AWS profile from the environment, where the publish above
-# names it with --profile, and it is given the region the publish used.
-AWS_PROFILE="$REMOTE_AWS_PROFILE" rd_remove_legacy_store_entry --region "$REMOTE_AWS_REGION"
+# The removal is given the region and the profile the publish above used, as
+# arguments: the aws CLI reads access keys exported in the environment ahead of
+# AWS_PROFILE, which would send the delete to another account.
+rd_remove_legacy_store_entry --region "$REMOTE_AWS_REGION" --profile "$REMOTE_AWS_PROFILE"
 
 rd_ok "Secrets published for project '${PROJECT_NAME}'. Remote workspaces of this project can now bootstrap."

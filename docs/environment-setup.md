@@ -715,7 +715,9 @@ none of them needs more than these steps.
     push-secrets` publishes and removes nothing in the same way, for an operator
     who may not delete the entry; any other value than 0 or 1 stops the run.
   - It needs the permission to delete that one entry (and, in a Key Vault, to
-    list the secrets by name). A store that answers with a failure, such as a
+    list the secrets by name). On EC2 it deletes as the AWS profile
+    `REMOTE_AWS_PROFILE` names, the one the publish uses, whatever access keys
+    the shell exports. A store that answers with a failure, such as a
     denied permission, stops the run with the cause and exits non-zero after the
     publish has succeeded, and is never reported as `absent`. Fix the cause and
     run `make push-secrets INSTANCE=<name>` again.

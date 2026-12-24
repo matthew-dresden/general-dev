@@ -655,6 +655,8 @@ def test_azure_and_gcp_removals_ignore_an_aws_profile(tmp_path: Path) -> None:
     """The stand-ins accept one exact argv each, so a profile that reached either CLI
     would fail the run."""
     ops = _ec2_ops()
+    (tmp_path / "azure").mkdir()
+    (tmp_path / "gcp").mkdir()
     azure_root, azure_name, vault = _azure_instance(tmp_path / "azure")
     azure_entry, _ = _azure_store(vault)
     az = FakeAz(vault, {azure_entry})

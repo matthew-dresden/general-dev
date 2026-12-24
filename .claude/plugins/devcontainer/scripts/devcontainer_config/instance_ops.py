@@ -2855,16 +2855,28 @@ def _remove_legacy_parameter(
     root: Path,
     name: str,
     region: str | None,
+    profile: str | None,
     runner: Runner,
 ) -> LegacyRemoval:
-    """Delete the one parameter. The delete itself says whether it was there: a
-    `ParameterNotFound` answer is an absent entry, and any other failure is a failure.
+    """Delete the one parameter, as the one AWS profile it was published with. The
+    delete itself says whether it was there: a `ParameterNotFound` error code is an
+    absent entry, and any other failure is a failure.
+
+    The profile is an argument of the call and not a variable it reads: the AWS CLI
+    resolves access keys exported in the environment ahead of `AWS_PROFILE`, which
+    would point the delete at another account, where the parameter is not found.
     """
     if not region:
         raise LegacyRemovalError(
             f"ERROR: removing the legacy entry of EC2 instance {name!r} needs the AWS "
             "region it was published to\n"
             "Pass it: --region <region> (make push-secrets passes REMOTE_AWS_REGION)"
+        )
+    if not profile:
+        raise LegacyRemovalError(
+            f"ERROR: removing the legacy entry of EC2 instance {name!r} needs the AWS "
+            "profile it was published with\n"
+            "Pass it: --profile <profile> (make push-secrets passes REMOTE_AWS_PROFILE)"
         )
     parameter = entry.name_under(instances.parameter_prefix(name))
     argv = [
@@ -2875,11 +2887,13 @@ def _remove_legacy_parameter(
         parameter,
         "--region",
         region,
+        "--profile",
+        profile,
     ]
     result = _legacy_run(runner, name, parameter, argv)
     if result.returncode == 0:
         outcome = LEGACY_REMOVED
-    elif certs.PARAMETER_NOT_FOUND_MARKER in result.stderr:
+    elif f"({certs.PARAMETER_NOT_FOUND_MARKER})" in result.stderr:
         outcome = LEGACY_ABSENT
     else:
         raise _legacy_failure(name, parameter, argv, result)
@@ -2916,6 +2930,7 @@ def _remove_legacy_vault_secret(
     root: Path,
     name: str,
     region: str | None,
+    profile: str | None,
     runner: Runner,
 ) -> LegacyRemoval:
     """Delete the one secret from the instance's vault, and check that the vault no
@@ -2981,6 +2996,7 @@ def _remove_legacy_secret(
     root: Path,
     name: str,
     region: str | None,
+    profile: str | None,
     runner: Runner,
 ) -> LegacyRemoval:
     """Delete the one secret, in the record's project, under the record's prefix.
@@ -3018,7 +3034,7 @@ def _remove_legacy_secret(
 _LEGACY_REMOVERS: dict[
     str,
     Callable[
-        [legacy.LegacyStoreEntry, Path, str, str | None, Runner],
+        [legacy.LegacyStoreEntry, Path, str, str | None, str | None, Runner],
         LegacyRemoval,
     ],
 ] = {
@@ -3029,25 +3045,32 @@ _LEGACY_REMOVERS: dict[
 
 
 def remove_legacy_entry(
-    root: Path, name: str, *, region: str | None, runner: Runner
+    root: Path,
+    name: str,
+    *,
+    region: str | None,
+    runner: Runner,
+    profile: str | None = None,
 ) -> LegacyRemoval:
     """Remove the legacy store entry of instance `name`, or report that it is absent.
 
     Kind-aware, and only the CLI of the instance's own kind is ever run: an EC2
-    instance's parameter is deleted through `aws` (in `region`, with the profile the
-    environment names), an azure instance's secret through `az` in the vault its engine
-    address record names, a gcp instance's secret through `gcloud` in the project and
-    under the prefix that record names. The entry is addressed by its exact name and no
-    other entry is listed, read or changed. A second run finds nothing and reports
-    `absent`; a failure the store's CLI reports, such as a denied permission or a
-    throttled call, is raised with its cause and never reported as absent.
+    instance's parameter is deleted through `aws` (in `region`, as `profile`), an azure
+    instance's secret through `az` in the vault its engine address record names, a gcp
+    instance's secret through `gcloud` in the project and under the prefix that record
+    names. The entry is addressed by its exact name and no other entry is listed, read
+    or changed. A second run finds nothing and reports `absent`; a failure the store's
+    CLI reports, such as a denied permission or a throttled call, is raised with its
+    cause and never reported as absent.
 
-    `region` is the EC2 kind's alone; the other kinds ignore it.
+    `region` and `profile` are the EC2 kind's alone, and an EC2 instance needs both;
+    the other kinds ignore them.
 
     Raises:
         LegacyRemovalError: `name` is invalid, the instance's manifest cannot be read,
             the instance is an ssh engine (it has no store), a record the kind needs is
-            missing, the CLI cannot be run, or the store answered a failure.
+            missing, an EC2 instance is given no region or no profile, the CLI cannot
+            be run, or the store answered a failure.
     """
     _validated(name, LegacyRemovalError)
     try:
@@ -3061,7 +3084,7 @@ def remove_legacy_entry(
             "holds no legacy entry to remove\n"
             "make push-secrets does not run this for it."
         )
-    return _LEGACY_REMOVERS[kind](entry, root, name, region, runner)
+    return _LEGACY_REMOVERS[kind](entry, root, name, region, profile, runner)
 
 
 # The remedy every ssh-kind refusal names for an EC2-kind instance: the

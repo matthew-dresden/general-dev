@@ -24,7 +24,8 @@ import signal
 import subprocess
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -187,6 +188,28 @@ def {_FINISHING_TEST}():
 """
 
 
+@contextmanager
+def _in_a_group_of_its_own(
+    argv: Sequence[str], *, env: Mapping[str, str], cwd: Path
+) -> Iterator[subprocess.Popen[str]]:
+    """`argv` as a child in a session of its own, with its output piped back.
+
+    The child leads a process group of its own, so `os.killpg(child.pid, ...)` reaches
+    it and every process it starts, as the workers of a session are.
+    """
+    with subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    ) as child:
+        yield child
+
+
 def _run_pytest(
     scratch: Path, arguments: Sequence[str], limit: float
 ) -> tuple[int, str]:
@@ -224,16 +247,7 @@ def _run_pytest(
         *arguments,
         str(scratch / _SCRATCH_FILE),
     ]
-    with subprocess.Popen(
-        argv,
-        cwd=scratch,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        start_new_session=True,
-    ) as child:
+    with _in_a_group_of_its_own(argv, env=env, cwd=scratch) as child:
         try:
             printed, _ = child.communicate(timeout=wait)
         except subprocess.TimeoutExpired:
@@ -270,4 +284,37 @@ def test_a_test_that_waits_for_ever_fails_by_name_with_its_stack_and_the_rest_ru
     )
     assert re.search(r"\b1 failed, 1 passed\b", printed), (
         f"the test after the slow one did not run: {printed}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# A wait that does not run out
+# ---------------------------------------------------------------------------
+
+# A child that waits for as many seconds as its first argument says and then ends with
+# status 0, so a child that was not killed is told from one that was by its status.
+_WAITS_FOR_ITS_ARGUMENT = (
+    "import sys, threading\nthreading.Event().wait(float(sys.argv[1]))\n"
+)
+
+
+class _Interrupted(Exception):
+    """What ends a wait before it runs out: the failure the plugin raises in the run
+    that holds this case, when that run has a lower limit than the child it waits
+    for."""
+
+
+def test_a_wait_that_is_interrupted_leaves_no_child_running(tmp_path: Path) -> None:
+    wait = read_positive_seconds(_WAIT_ENV_VAR, _DEFAULT_WAIT_SECONDS)
+    argv = [sys.executable, "-c", _WAITS_FOR_ITS_ARGUMENT, str(wait)]
+
+    with (
+        pytest.raises(_Interrupted),
+        _in_a_group_of_its_own(argv, env=os.environ, cwd=tmp_path) as child,
+    ):
+        raise _Interrupted
+
+    assert child.returncode == -signal.SIGKILL, (
+        "the child was not killed when the wait for it was interrupted: it went on "
+        f"until its own bound of {wait:g}s and ended with status {child.returncode}"
     )

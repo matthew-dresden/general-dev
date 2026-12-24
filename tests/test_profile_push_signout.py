@@ -136,7 +136,7 @@ def test_the_stand_in_refuses_a_token_that_a_sign_out_revoked(tmp_path: Path) ->
     assert "HTTP 401" in done.stderr
 
 
-def test_the_sign_out_step_is_the_local_only_form_and_carries_no_secret(
+def test_the_sign_out_step_is_the_local_only_form_and_runs_no_tool_on_a_value(
     tmp_path: Path,
 ) -> None:
     push = module("profile_push")
@@ -156,7 +156,7 @@ def test_the_sign_out_step_is_the_local_only_form_and_carries_no_secret(
         _WORK,
     ), "without --no-revoke gh revokes the token, which the Mac holds a copy of"
     assert step.stdin is None, "a sign-out is given no token"
-    assert step.secret is False, (
+    assert step.runs_tool_on_value is False, (
         "so the first line of what gh says is shown when it fails"
     )
 
@@ -283,8 +283,8 @@ def test_a_gh_that_does_not_know_no_revoke_fails_the_push_and_names_the_flag(
     message = str(raised.value)
     assert f"gh sign-out {_WORK} failed (exit 1)" in message
     assert message.endswith("unknown flag: --no-revoke"), (
-        "the sign-out carries no secret, so the first line of what gh said is shown, "
-        "and no more"
+        "the sign-out runs no tool on a value, so the first line of what gh said is "
+        "shown, and no more"
     )
     assert not any(value in message for value in values.values())
     assert len(_logouts(container)) == 1, "the push stops at the first step that fails"

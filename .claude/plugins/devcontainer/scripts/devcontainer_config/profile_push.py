@@ -22,8 +22,8 @@ A value travels on stdin only. The writer script takes the path, the mode, the m
 the directory and an umask as arguments and the text on stdin, writes a temporary file
 next to the target under that umask, sets the mode and renames it into place, so no
 reader sees half a file and a zero umask in the exec widens nothing. A failure names the
-item and quotes the first line of stderr, except for a step that carries a secret, whose
-stderr is not quoted at all.
+item and quotes the first line of stderr, except for a step that runs a tool on a value
+(`Step.runs_tool_on_value`), whose stderr is not quoted at all.
 
 A `gh` account that the profile no longer declares is signed out of the container only:
 the sign-out is `--no-revoke`, since the token in the container is a copy of the Mac's
@@ -103,6 +103,14 @@ PROVIDER_TEMPLATES_DIRECTORY = "claude-providers"
 # Arguments: the path, the mode of the file, the mode of its directory or `-`, and the
 # umask. The umask is the push's own, so the mode of the file does not depend on the
 # exec that runs it.
+#
+# The one command that reads standard input is `cat`, which copies it to the file, and
+# nothing prints it, so a line this script writes to stderr names a path, a mode or an
+# error and never the value it was given. That is why `run_step` quotes the line for a
+# write. A change that runs another command on the input, such as a validator or a
+# filter, makes the write a step that runs a tool on a value, which `Step` says to
+# withhold. `tests/test_profile_push_secret_stderr.py` runs this script for real and
+# fails when a value reaches its stderr.
 WRITE_SCRIPT = (
     "set -eu\n"
     + TARGET_PRELUDE
@@ -207,9 +215,6 @@ class Context:
 class Source(Protocol):
     """Where the text of a write comes from. A source holds a name, never a value."""
 
-    @property
-    def secret(self) -> bool: ...
-
     def resolve(self, context: Context) -> str:
         """The text, asked of the Mac or read from the container, at the time of the
         push."""
@@ -221,10 +226,6 @@ class Literal:
     """Text the plan already holds, which has no secret in it."""
 
     text: str
-
-    @property
-    def secret(self) -> bool:
-        return False
 
     def resolve(self, context: Context) -> str:
         return self.text
@@ -242,10 +243,6 @@ class Fragment:
 
     spec: hostcreds.CredentialSpec
     profile: str
-
-    @property
-    def secret(self) -> bool:
-        return True
 
     def resolve(self, context: Context) -> str:
         try:
@@ -270,10 +267,6 @@ class GitStore:
     host: str
     usernames: tuple[str, ...]
 
-    @property
-    def secret(self) -> bool:
-        return True
-
     def resolve(self, context: Context) -> str:
         accounts = gitcreds.resolve_profile_accounts(
             self.host, self.usernames, context.mac
@@ -289,10 +282,6 @@ class GhToken:
     host: str
     username: str
 
-    @property
-    def secret(self) -> bool:
-        return True
-
     def resolve(self, context: Context) -> str:
         return gitcreds.resolve_gh_token(self.host, self.username, context.mac) + "\n"
 
@@ -302,10 +291,6 @@ class GitconfigWithInclude:
     """`~/.gitconfig` as the container holds it, with the identity include made the last
     thing."""
 
-    @property
-    def secret(self) -> bool:
-        return False
-
     def resolve(self, context: Context) -> str:
         return ensure_identity_include(
             read_file(context.container, GITCONFIG_PATH, missing_ok=True)
@@ -314,13 +299,21 @@ class GitconfigWithInclude:
 
 @dataclass(frozen=True)
 class Step:
-    """One command in the container, ready to run: nothing in it is left to resolve."""
+    """One command in the container, ready to run: nothing in it is left to resolve.
+
+    `runs_tool_on_value` is true when the command is a tool that is given a value on
+    standard input. What a tool says when it fails may repeat what it was given, and
+    nothing here can tell, so `run_step` quotes none of it. Only the `gh` sign-in is
+    such a step. Every other step runs the push's own script, which prints none of its
+    input (`WRITE_SCRIPT`), or a command that is given no value, so `run_step` quotes
+    the first line of what it said.
+    """
 
     item: str
     argv: tuple[str, ...]
     stdin: str | None = field(default=None, repr=False)
     root: bool = False
-    secret: bool = False
+    runs_tool_on_value: bool = False
 
 
 class Operation(Protocol):
@@ -371,7 +364,7 @@ class WriteFile:
             "-" if file.dir_mode is None else f"{file.dir_mode:o}",
             _umask(file.mode),
         )
-        return Step(file.item, argv, text, file.root, self.source.secret)
+        return Step(file.item, argv, text, file.root)
 
 
 @dataclass(frozen=True)
@@ -429,7 +422,7 @@ class GhLogin:
             self.item,
             (*_GH_LOGIN, self.host),
             token.resolve(context),
-            secret=token.secret,
+            runs_tool_on_value=True,
         )
 
 
@@ -715,13 +708,13 @@ def prepare(planned: Plan, context: Context) -> tuple[Step, ...]:
 def run_step(step: Step, container: ContainerRunner) -> None:
     """Run one step, or raise `PushError` naming its item.
 
-    The first line of stderr is quoted unless the step carries a secret, since a tool
-    may echo what it was given and nothing here can tell.
+    The first line of stderr is quoted unless the step runs a tool on a value, since a
+    tool may echo what it was given and nothing here can tell.
     """
     done = container(step.argv, step.stdin, root=step.root)
     if done.returncode == 0:
         return
-    detail = "" if step.secret else f": {first_line(done.stderr)}"
+    detail = "" if step.runs_tool_on_value else f": {first_line(done.stderr)}"
     raise PushError(f"{step.item} failed (exit {done.returncode}){detail}")
 
 

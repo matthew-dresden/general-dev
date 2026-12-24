@@ -82,7 +82,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gd_kit.nesting import TOO_DEEP, nests_too_deeply
+from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.runner import (
     REPOSITORY_ENV_VAR,
     CommandError,
@@ -461,14 +461,11 @@ def _parse_json(text: str, name: str) -> Any:
         GitHubSettingsError: `text` is not JSON, or is nested too deeply.
     """
     try:
-        parsed = json.loads(text)
+        return parse_json(text, name)
     except json.JSONDecodeError as exc:
         raise GitHubSettingsError(f"ERROR: {name} is not valid JSON ({exc})") from exc
-    except RecursionError as exc:
-        raise GitHubSettingsError(f"ERROR: {name} is {TOO_DEEP}") from exc
-    if nests_too_deeply(parsed):
-        raise GitHubSettingsError(f"ERROR: {name} is {TOO_DEEP}")
-    return parsed
+    except TooDeepError as exc:
+        raise GitHubSettingsError(f"ERROR: {exc}") from exc
 
 
 def load_settings(path: Path) -> Settings:

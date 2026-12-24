@@ -42,7 +42,13 @@ Each module has one job. The import name is `gd_kit`.
   Claude settings renderer and the GitHub settings call it before they walk a
   document they did not build, so a document nested past the limit is refused
   with one message on every Python, however deep the interpreter's JSON parser
-  reads.
+  reads. `parse_json` is the parse for a caller that has the text of a JSON
+  file and a name to call it by: it is `json.loads` with that check behind it,
+  and a text nested past the limit is refused with `TooDeepError`, whether the
+  parser read it or gave up on it first. The message is `<name> is nested too
+  deeply, more than 32 levels` and holds no part of the document. A text that
+  is not JSON is still the parser's `json.JSONDecodeError`, which the caller
+  words for itself.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

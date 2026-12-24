@@ -14,9 +14,10 @@ another:
   derivation;
 - `github_settings`: the repository settings and the branch and tag rulesets a JSON file
   declares, verified against the live repository and applied to it;
-- `nesting`: the one limit on how deeply parsed JSON may nest, and the check that
-  enforces it without recursion, which the profile validator and renderers and the
-  GitHub settings call before they walk a document they did not build;
+- `nesting`: the one limit on how deeply parsed JSON may nest, the check that enforces
+  it without recursion, and `parse_json`, which parses text under that check; the
+  profile validator and renderers and the GitHub settings use them before they walk a
+  document they did not build;
 - `profile`: container profiles, a package: the `profile.json` schema and its validator,
   the pure renderers from a profile to the text of the files a container is built with,
   and the comparison of a profile with a container by name;

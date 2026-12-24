@@ -23,8 +23,10 @@ fails naming the module while it does not exist yet.
 from __future__ import annotations
 
 import ast
+import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import uuid
@@ -35,6 +37,7 @@ from types import ModuleType
 from typing import Protocol
 
 import pytest
+from command_wait_support import deadline_seconds, stand_in_lifetime_seconds
 from devcontainer_config import hostcreds
 from devcontainer_config.hostprobe import read_positive_seconds
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
@@ -2532,6 +2535,290 @@ def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
 
 
 # ---------------------------------------------------------------------------
+# 16. a git call that does not answer ends the guard, and does not hang the target
+# ---------------------------------------------------------------------------
+
+# The variable the guard reads its deadline from, as `docs/devcontainer.md` names it.
+GIT_TIMEOUT_VARIABLE = "WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS"
+
+
+@pytest.fixture(autouse=True)
+def _no_setting_from_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A case starts with no setting in its environment, whatever the person who runs
+    the suite has exported, and sets the ones it is about."""
+    monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
+
+
+# A `git` that runs the real one, except for one subcommand, which it answers by
+# printing a marker on both streams and then waiting. It ends itself after the lifetime
+# the suites give a stand-in that never answers, so a guard that sets no deadline gets
+# an answer from it and the case fails on its assertion in place of never ending. It
+# records its process id, so that a case can say the guard ended it.
+_HANGING_GIT = """#!__INTERPRETER__
+import os
+import sys
+import threading
+
+REAL = __REAL__
+HANGS_ON = __HANGS_ON__
+MARKER = __MARKER__
+PID_FILE = __PID_FILE__
+LIFETIME = __LIFETIME__
+EXIT_AFTER_THE_LIFETIME = __EXIT__
+
+words = sys.argv[1:]
+after_the_repository = words[2:] if words[:1] == ["-C"] else words
+subcommand = next((w for w in after_the_repository if not w.startswith("-")), "")
+if subcommand == HANGS_ON:
+    with open(PID_FILE, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    for stream in (sys.stdout, sys.stderr):
+        stream.write(MARKER)
+        stream.flush()
+    threading.Event().wait(LIFETIME)
+    sys.exit(EXIT_AFTER_THE_LIFETIME)
+os.execv(REAL, [REAL, *words])
+"""
+
+
+# What the stand-in exits with when it waited its whole lifetime, which no git does.
+_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT = 97
+
+
+@dataclass(frozen=True)
+class HangingGit:
+    """The `git` that never answers one subcommand: what it prints before it waits, and
+    the file that holds its process id."""
+
+    marker: str
+    pid_file: Path
+
+
+def a_git_that_hangs_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, subcommand: str
+) -> HangingGit:
+    """Put a `git` first on PATH that never answers `subcommand`, and runs every other
+    call as the real one does. Whatever a case runs git for goes through it from here
+    on, so a case makes its repositories first."""
+    real = shutil.which("git")
+    assert real is not None, "git must be installed to run this suite"
+    folder = tmp_path / f"hanging-git-{uuid.uuid4().hex}"
+    folder.mkdir()
+    marker = f"printed-by-git-{uuid.uuid4().hex}"
+    pid_file = folder / "pid"
+    script = (
+        _HANGING_GIT.replace("__INTERPRETER__", sys.executable)
+        .replace("__REAL__", repr(real))
+        .replace("__HANGS_ON__", repr(subcommand))
+        .replace("__MARKER__", repr(marker))
+        .replace("__PID_FILE__", repr(str(pid_file)))
+        .replace("__LIFETIME__", repr(stand_in_lifetime_seconds()))
+        .replace("__EXIT__", repr(_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT))
+    )
+    executable = folder / "git"
+    executable.write_text(script, encoding="utf-8")
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    return HangingGit(marker, pid_file)
+
+
+def _deadline() -> int:
+    """The whole seconds a case gives the guard for one git call: the deadline the
+    suites give a command that never answers, rounded up."""
+    return math.ceil(deadline_seconds())
+
+
+def _subcommand_of(argv: Sequence[str]) -> str:
+    """The git subcommand of `git -C <repository> <words>`: the first word that is not
+    an option."""
+    return next(word for word in argv[3:] if not word.startswith("-"))
+
+
+def test_the_module_names_the_variable_the_docs_name() -> None:
+    assert getattr(guard(), "GIT_TIMEOUT_ENV_VAR", None) == GIT_TIMEOUT_VARIABLE
+
+
+@pytest.mark.parametrize("subcommand", ["rev-parse", "status", "for-each-ref", "log"])
+def test_a_git_call_that_does_not_answer_ends_the_guard_with_2_and_names_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    subcommand: str,
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, subcommand)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert shown.out == "", "a workspace that was not looked at is reported as nothing"
+    assert f"git {subcommand} " in shown.err, shown.err
+    assert str(world.clone) in shown.err, "the repository it was asked in"
+    assert f"{_deadline()} second" in shown.err, "how long it was given"
+    assert GIT_TIMEOUT_VARIABLE in shown.err, "how to give it longer"
+    assert hung.marker not in shown.out + shown.err, "nothing git printed is repeated"
+
+
+def test_a_git_call_that_timed_out_is_ended_and_not_left_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, "status")
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    capsys.readouterr()
+    assert code == 2
+    pid = int(hung.pid_file.read_text(encoding="utf-8"))
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+_NOT_A_POSITIVE_WHOLE_NUMBER = [
+    pytest.param("0", id="zero"),
+    pytest.param("-1", id="negative"),
+    pytest.param("1.5", id="fraction"),
+    pytest.param("1e3", id="exponent"),
+    pytest.param("soon", id="word"),
+    pytest.param("", id="empty"),
+    pytest.param(" 5", id="leading-space"),
+    pytest.param("5 ", id="trailing-space"),
+    pytest.param("+5", id="plus-sign"),
+    pytest.param("5_0", id="underscore"),
+    pytest.param("0x10", id="hexadecimal"),
+    pytest.param(chr(0x663), id="arabic-indic-digit"),
+    pytest.param("9" * 5000, id="more-digits-than-python-reads"),
+]
+
+
+@pytest.mark.parametrize("raw", _NOT_A_POSITIVE_WHOLE_NUMBER)
+def test_a_deadline_that_is_not_a_positive_whole_number_is_refused_before_git_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw: str,
+) -> None:
+    world = seeded(tmp_path)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, raw)
+    recorded = _RecordedRun(subprocess.run)
+    monkeypatch.setattr(guard().subprocess, "run", recorded)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert GIT_TIMEOUT_VARIABLE in shown.err
+    assert shown.out == ""
+    assert recorded.calls == [], "no git was run under a setting that was refused"
+
+
+def test_a_deadline_too_large_to_wait_for_is_refused_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The interpreter cannot wait this long, and says so with an exception that is no
+    verdict: a status of 1 would read as work that is not pushed."""
+    world = seeded(tmp_path)
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, "9" * 40)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert GIT_TIMEOUT_VARIABLE in shown.err
+    assert shown.out == ""
+
+
+def an_ordinary_workspace_that_holds_everything(tmp_path: Path) -> Path:
+    """A workspace in which the guard asks git every question it has: an uncommitted
+    change, a stash, a tag, an unpushed commit and a linked worktree."""
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+    git(world.clone, "worktree", "add", "--detach", str(world.workspace / "linked"))
+    return world.workspace
+
+
+def a_bare_clone_workspace(tmp_path: Path) -> Path:
+    """A workspace with a bare clone behind a gitfile, which is read with the calls that
+    an ordinary clone is not."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    add_worktree(layout, "work")
+    return layout.workspace
+
+
+_QUESTIONS_OF_AN_ORDINARY_WORKSPACE = {
+    "rev-parse",
+    "status",
+    "for-each-ref",
+    "log",
+    "symbolic-ref",
+    "reflog",
+    "rev-list",
+}
+
+
+@pytest.mark.parametrize(
+    ("workspace_of", "questions"),
+    [
+        pytest.param(
+            an_ordinary_workspace_that_holds_everything,
+            _QUESTIONS_OF_AN_ORDINARY_WORKSPACE,
+            id="ordinary",
+        ),
+        pytest.param(a_bare_clone_workspace, {"rev-parse", "for-each-ref"}, id="bare"),
+    ],
+)
+def test_every_git_call_is_given_the_deadline_the_variable_sets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    workspace_of: Callable[[Path], Path],
+    questions: set[str],
+) -> None:
+    workspace = workspace_of(tmp_path)
+    seconds = _deadline() + 5
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(seconds))
+    recorded = _RecordedRun(subprocess.run)
+    monkeypatch.setattr(guard().subprocess, "run", recorded)
+
+    guard().main([str(workspace)])
+
+    capsys.readouterr()
+    asked = {_subcommand_of(argv) for argv, _ in recorded.calls}
+    assert questions <= asked, sorted(asked)
+    deadlines = [options.get("timeout") for _, options in recorded.calls]
+    assert deadlines == [seconds] * len(recorded.calls), (
+        "a call without the deadline can hang the make target"
+    )
+
+
+def test_every_git_call_is_given_the_default_deadline_when_the_variable_is_unset(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    default = getattr(guard(), "DEFAULT_GIT_TIMEOUT_SECONDS", None)
+    assert isinstance(default, int), "the default is a named whole number of seconds"
+    assert default > 0
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
+    recorded = _RecordedRun(subprocess.run)
+    monkeypatch.setattr(guard().subprocess, "run", recorded)
+
+    guard().main([str(workspace)])
+
+    capsys.readouterr()
+    assert recorded.calls, "the guard asked git something"
+    assert {options.get("timeout") for _, options in recorded.calls} == {default}
+
+
+# ---------------------------------------------------------------------------
 # the module runs from its source on stdin, with the standard library alone
 # ---------------------------------------------------------------------------
 
@@ -2668,3 +2955,71 @@ def test_the_command_ends_with_the_status_the_container_ended_with(
     monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
 
     assert run_cli(monkeypatch, tmp_path, _COMMAND) == status
+
+
+def _docker_exec_the_command_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[str]:
+    """The `docker exec` that `workspace-guard` runs, with the environment as it is."""
+    calls: list[list[str]] = []
+
+    def fake(
+        argv: list[str], stdin: str | None, *, env: object = None
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(list(argv))
+        return completed("", 0, "")
+
+    monkeypatch.setattr(hostcreds, "subprocess_runner", fake)
+    run_cli(monkeypatch, tmp_path, _COMMAND)
+    (argv,) = calls
+    return argv
+
+
+def _environment_given_to_the_container(argv: list[str]) -> list[str]:
+    """Each `-e` of a `docker exec` before the container: the `NAME=value` it sets."""
+    container = _COMMAND[_COMMAND.index("--container") + 1]
+    before_the_container = argv[: argv.index(container)]
+    return [
+        before_the_container[at + 1]
+        for at, word in enumerate(before_the_container)
+        if word == "-e"
+    ]
+
+
+def test_the_command_hands_the_container_the_deadline_the_environment_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`docker exec` carries nothing of this machine's environment into the container
+    unless it is given each variable with `-e`."""
+    seconds = str(_deadline())
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, seconds)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [
+        f"{GIT_TIMEOUT_VARIABLE}={seconds}"
+    ]
+    assert argv[-3:] == ["python3", "-", "/workspaces/general-dev"], (
+        "the guard is started as it always was"
+    )
+
+
+def test_the_command_hands_the_container_a_setting_that_is_empty_for_it_to_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A variable that is set to nothing is a setting the guard refuses by name. Left
+    out, it would be read as unset and the default would be used in silence."""
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, "")
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [f"{GIT_TIMEOUT_VARIABLE}="]
+
+
+def test_the_command_hands_the_container_nothing_when_no_setting_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == []
+    assert "-e" not in argv

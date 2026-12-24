@@ -513,8 +513,12 @@ make clean PROFILE=<name>
 
 It reads the container's own mounts before removing it, so the volumes it
 deletes are the ones actually attached, not guessed from a naming convention,
-then removes the container, those volumes, and the image unless another
-container still uses it, which the closing line says.
+and it asks the engine for the image the container records at the same time.
+It then removes the container, those volumes, and the image unless another
+container still uses it or the engine does not hold it, whether the container
+records a name, an id or a digest, which the closing line says. An engine that
+does not answer ends the run before anything is removed, and any other refusal
+to remove the image ends it with docker's reason.
 
 - The Claude state volume is one of those volumes, and the report lists it with
   its `devcontainer.persist` label
@@ -549,9 +553,10 @@ make rebuild PROFILE=<name>    # clean, then build
 - Both block until the container is actually up, through the image build *and*
   postCreate, and exit non-zero if either fails, so they are safe to script.
 - `rebuild` checks everything the build needs before destroying anything: the
-  tools, `shell.env`, the configuration, the profile and the credential for
-  origin, so a missing one cannot leave you with neither a container nor a
-  way to create one.
+  tools, `shell.env`, the configuration, the profile, the credential for origin
+  and [the label of the Claude state
+  volume](../../docs/devcontainer.md#a-volume-with-no-container), so a check
+  that fails cannot leave you with neither a container nor a way to create one.
 - `rebuild` says which volumes it removed and which it kept.
 
 What `build` does:

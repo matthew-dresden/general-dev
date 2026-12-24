@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -448,6 +449,29 @@ def make_in(
     """`make <arguments>` over the checkout `root`, with the stand-ins first on PATH."""
     argv, environment = make_invocation(kit, root, *arguments, **env)
     return run(argv, environment, cwd=root)
+
+
+# make's exit status for a recipe that failed, and the line that says what the command
+# behind it exited with.
+MAKE_FAILED = 2
+_ERROR_LINE = re.compile(r"\] Error (\d+)\s*$", re.MULTILINE)
+
+
+def command_status(done: subprocess.CompletedProcess[str]) -> int:
+    """The status the command behind a failed target exited with, from make's `Error N`
+    line.
+
+    make exits `MAKE_FAILED` whatever the command's status was, so the status is the one
+    make prints and never make's own.
+    """
+    assert done.returncode == MAKE_FAILED, (
+        f"make exited {done.returncode}, not {MAKE_FAILED}: {done.stderr[-400:]!r}"
+    )
+    found = _ERROR_LINE.findall(done.stderr)
+    assert len(found) == 1, (
+        f"make printed no single `Error N` line: {done.stderr[-400:]!r}"
+    )
+    return int(found[0])
 
 
 class Build:

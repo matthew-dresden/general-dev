@@ -1911,18 +1911,44 @@ rdc_persist_label() {
   rd_docker volume inspect --format "{{index .Labels \"${PERSIST_LABEL_KEY}\"}}" "$1"
 }
 
-# One container's teardown: guards, container, its private volumes, then the
-# image only when no surviving container still uses it. Several containers
-# of this project share one image, so an unconditional rmi would either
-# fail mid-teardown (docker refuses an image a sibling still runs) or, once
-# it succeeded, strand the sibling without its image; the ancestor probe
-# runs after this container's removal so the probe cannot count the
-# container being torn down.
+# What a rebuild leaves of the Claude state volume is what its build keeps, and the build refuses one
+# that lacks the label (rdc_ensure_claude_volume), by when the teardown has removed the container, the
+# workspace volume and the image. So the label is asked before the teardown removes anything. The one
+# volume the teardown takes instead of leaving is a Claude volume the container mounts with no label,
+# which the build makes again with the label, so that one is not asked. $1 is the volumes the
+# container mounts, one name per line, as rdc_project_volumes lists them.
+rdc_require_claude_volume_kept() {
+  local mounted="$1" nl=$'\n' label
+  case "${nl}${mounted}${nl}" in
+    *"${nl}${CLAUDE_VOLUME}${nl}"*)
+      label="$(rdc_persist_label "$CLAUDE_VOLUME")"
+      [ -n "$label" ] || return 0
+      ;;
+  esac
+  rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
+}
+
+# One container's teardown: guards, container, its private volumes, then the image, only when the
+# engine still holds it and no surviving container still uses it. Several containers of this project
+# share one image, so an unconditional rmi would either fail mid-teardown (docker refuses an image a
+# sibling still runs) or, once it succeeded, strand the sibling without its image; the ancestor probe
+# runs after this container's removal so the probe cannot count the container being torn down.
+#
+# The name the container records can be one the engine does not have: the tag was removed, or moved
+# to another image, after the container was made. An image that is not there is the state the step
+# asks for, so it is said and the teardown goes on. It is looked for before the first removal, with
+# `docker image inspect`, which resolves a name, an id or a digest exactly as the rmi does, so what
+# it holds is what the rmi can remove. It fails for an image that is absent and for an engine that
+# does not answer alike, so a failure is told apart by a second call that succeeds only when the
+# engine answers (`docker version`), through rd_docker: an engine that does not answer is a refusal
+# with nothing removed, with no text of a refusal read. The plain call and rd_docker aim at one
+# engine: under ENGINE the script exports DOCKER_CONTEXT, which the plain call follows. Any other
+# refusal of the rmi ends the run with docker's reason.
 #
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image volumes
+  local persist="$1" id="$2" name image volumes image_held=1
   if [ "${FORCE:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -1932,6 +1958,13 @@ rdc_clean_one() {
   name="$(rdc_container_name "$id")"
   image="$(rd_docker inspect "$id" --format '{{.Config.Image}}')"
   volumes="$(rdc_project_volumes "$id")"
+  if [ "$persist" = "keep" ]; then
+    rdc_require_claude_volume_kept "$volumes"
+  fi
+  if ! docker image inspect "$image" > /dev/null 2>&1; then
+    rd_docker version --format '{{.Server.Version}}' > /dev/null
+    image_held=0
+  fi
 
   rd_log "removing container ${name}"
   rd_docker rm -f "$id" > /dev/null
@@ -1954,7 +1987,10 @@ rdc_clean_one() {
   done
 
   local image_note=""
-  if [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
+  if [ "$image_held" -eq 0 ]; then
+    rd_log "image ${image} is already gone, so there is none to remove"
+    image_note=", the image was already gone"
+  elif [ -n "$(rd_docker ps -aq --filter "ancestor=${image}")" ]; then
     image_note=", the image was kept (another container still uses it)"
   else
     rd_log "removing image ${image}"
@@ -1996,7 +2032,9 @@ rdc_require_persist_label() {
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
 # removed only with FORCE=1 (decision D19). The Claude volume holds Claude's login and its history,
 # not work that exists nowhere else, so a clean takes it unasked. Every check comes before the first
-# removal, so a refusal leaves both volumes as they were.
+# removal, so a refusal leaves both volumes as they were. The label of the Claude volume is one of
+# them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses one
+# that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
 rdc_remove_orphans() {
   local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
@@ -2009,9 +2047,7 @@ rdc_remove_orphans() {
   if [ "$workspace_held" -eq 1 ]; then
     rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
   fi
-  if [ "$claude_held" -eq 1 ]; then
-    rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
-  fi
+  rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
   if [ "$workspace_held" -eq 1 ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
       "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \

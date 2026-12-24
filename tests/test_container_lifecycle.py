@@ -16,6 +16,8 @@ What these cases pin, one target at a time:
   engine's context, on every engine.
 - `rebuild` removes the workspace volume and keeps a volume labeled
   `devcontainer.persist`; `clean` removes both and says that it does.
+- A teardown whose image the engine no longer holds says so and finishes, and any
+  other refusal to remove an image stops it.
 - The prune of VS Code server builds leaves them alone while another container mounts
   the volume they are in.
 """
@@ -39,13 +41,15 @@ from build_support import (
     WORKSPACE_VOLUME,
     Build,
     base_configuration,
+    command_status,
     container_sh,
     engine_changes,
     head_of,
+    make_invocation,
     remote_environment,
 )
 from conftest import _function_body
-from docker_stub import Call
+from docker_stub import Call, run
 from gitfixtures import commit_text
 from profile_select_support import git
 
@@ -58,7 +62,10 @@ _GUARD_MODULE = (
 CONTAINER = "cid123"
 CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
 IMAGE = "vsc-general-dev-image"
+IMAGE_ID = "sha256:" + "0f3c" * 16
 WORKSPACE = f"/workspaces/{PROJECT}"
+# What an engine says when it cannot be reached, which a call it fails is refused for.
+DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
 CLAUDE_STATE = "/home/vscode/.claude-state"
 SERVER_VOLUME = "vscode-server-general-dev"
 SERVER_DIR = "/home/vscode/.vscode-server/bin"
@@ -71,6 +78,13 @@ PROFILE_FILTER = f"label=devcontainer.profile={PROFILE}"
 STATE_FORMAT = "{{.State.Status}}"
 NAME_FORMAT = "{{.Name}}"
 IMAGE_FORMAT = "{{.Config.Image}}"
+
+# The call that finds out whether the engine holds the image a container records: it
+# resolves a name, an id or a digest as the removal does, and fails for one the engine
+# lacks. A failure is told from an engine that is down by a second call, one that
+# succeeds only when the engine answers.
+IMAGE_PROBE = ("image", "inspect", IMAGE)
+ENGINE_PROBE = ("version",)
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} '
     r'{{.Destination}}{{"\n"}}{{end}}{{end}}'
@@ -91,14 +105,18 @@ FOUND_REPORT = (
 
 
 def a_container(
-    build: Build, *, guard: tuple[int, str, str] = (0, CLEAN_REPORT, "")
+    build: Build,
+    *,
+    guard: tuple[int, str, str] = (0, CLEAN_REPORT, ""),
+    mounts_claude: bool = True,
 ) -> None:
     """Answer as an engine does that holds the profile's container, running, with its
     volumes.
 
     The container is there until it is removed (`rm -f`), and the workspace volume is
     there until it is removed. The persist volume is labeled, and the guard answers as
-    `guard` says: its status, what it prints and what it says on stderr.
+    `guard` says: its status, what it prints and what it says on stderr. The Claude
+    volume exists whether or not the container mounts it (`mounts_claude`).
     """
     docker = build.kit.docker
     docker.answer(
@@ -112,9 +130,10 @@ def a_container(
     docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="running\n")
     docker.answer("inspect", CONTAINER, NAME_FORMAT, stdout=f"/{CONTAINER_NAME}\n")
     docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+    claude_mount = f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n" if mounts_claude else ""
     mounts = (
         f"{WORKSPACE_VOLUME} /workspaces\n"
-        f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n"
+        f"{claude_mount}"
         f"{SERVER_VOLUME} {SERVER_DIR}\n"
         "vscode-extensions-cache-general-dev "
         "/home/vscode/.vscode-server/extensionsCache\n"
@@ -552,6 +571,97 @@ def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(
     assert "no git credentials" in done.stderr, done.stderr
 
 
+@pytest.mark.parametrize("label", ["", "other"], ids=["no label", "another label"])
+def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
+    tmp_path: Path, label: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, claude=label)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert CLAUDE_VOLUME in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr, done.stderr
+    assert removals(build, "volume") == [], (
+        "FORCE=1 accepts the loss of the workspace volume, not that loss and then a "
+        "refusal"
+    )
+    assert_nothing_was_touched(build, done)
+
+
+@pytest.mark.parametrize(
+    ("mounted", "label"),
+    [
+        pytest.param(True, "other", id="mounted, another label"),
+        pytest.param(False, "", id="not mounted, no label"),
+        pytest.param(False, "other", id="not mounted, another label"),
+    ],
+)
+def test_a_rebuild_of_a_container_refuses_a_claude_volume_it_cannot_keep_first(
+    tmp_path: Path, mounted: bool, label: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, mounts_claude=mounted)
+    build.kit.docker.answer(
+        "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout=f"{label}\n"
+    )
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert CLAUDE_VOLUME in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr, done.stderr
+    assert_nothing_was_touched(build, done)
+
+
+def test_a_rebuild_whose_label_lookup_of_the_claude_volume_fails_removes_nothing(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        PERSIST_LABEL_FORMAT,
+        CLAUDE_VOLUME,
+        returncode=1,
+        stderr=DAEMON_DOWN,
+    )
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert "not reachable" in done.stderr, done.stderr
+    assert_nothing_was_touched(build, done)
+
+
+def test_a_rebuild_of_a_container_with_no_claude_volume_goes_on_and_makes_one(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, mounts_claude=False)
+    build.kit.docker.answer(
+        "volume", "inspect", CLAUDE_VOLUME, returncode=1, stderr=NO_SUCH_VOLUME
+    )
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removals(build, "volume") == [WORKSPACE_VOLUME], (
+        "a volume the engine does not hold is not asked about, and not removed"
+    )
+    created = [
+        line
+        for line in stages(build)
+        if line.startswith("volume create") and line.endswith(CLAUDE_VOLUME)
+    ]
+    assert created == [
+        f"volume create --label devcontainer.persist=claude {CLAUDE_VOLUME}"
+    ], "and the build that follows makes it, with the label"
+    assert any(line.startswith("up ") for line in stages(build))
+
+
 # ---------------------------------------------------------------------------
 # 11b. a rebuild of a profile that pins its tooling resolves the ref before it
 # destroys anything
@@ -693,6 +803,245 @@ def test_a_rebuild_keeps_the_image_a_sibling_uses_as_a_clean_does(
     assert done.returncode == 0, done.stderr[-600:]
     assert removed_images(build) == []
     assert "the image was kept (another container still uses it)" in done.stdout
+
+
+# What an engine says for an image it does not hold, which a name the container
+# records can be: the tag was removed, or moved to another image, after it was made.
+IMAGE_IN_USE = (
+    f"Error response from daemon: conflict: unable to delete {IMAGE_ID} "
+    "(cannot be forced) - image has dependent child images\n"
+)
+
+
+def no_such_image(image: str) -> str:
+    """What an engine says for an image it does not hold."""
+    return f"Error response from daemon: No such image: {image}\n"
+
+
+def image_gone(build: Build, image: str = IMAGE) -> None:
+    """Answer as an engine does that no longer holds the image the container records:
+    the name resolves to nothing, and removing it is refused."""
+    docker = build.kit.docker
+    docker.answer("image", "inspect", image, returncode=1, stderr=no_such_image(image))
+    docker.answer("rmi", image, returncode=1, stderr=no_such_image(image))
+
+
+def recording_the_image_by_id(build: Build) -> None:
+    """The container was made from an image that has since lost its tag, so it records
+    the id."""
+    a_container(build)
+    build.kit.docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE_ID}\n")
+
+
+def test_the_image_is_looked_for_before_the_container_is_removed(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = stages(build)
+    looked = next(
+        (at for at, line in enumerate(lines) if line == " ".join(IMAGE_PROBE)), None
+    )
+    removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    assert looked is not None, (
+        "the image is asked for by the name the container records"
+    )
+    assert looked < removed, (
+        "an engine that cannot answer is found out before the first removal"
+    )
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_an_engine_that_fails_to_look_for_the_image_is_not_taken_for_one_without_it(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer(*IMAGE_PROBE, returncode=1, stderr=DAEMON_DOWN)
+    build.kit.docker.answer(*ENGINE_PROBE, returncode=1, stderr=DAEMON_DOWN)
+
+    done = build.make(target)
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert "not reachable" in done.stderr, done.stderr
+    assert "already gone" not in done.stdout, "a failed look is not an answer"
+    assert_nothing_was_touched(build, done)
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_a_teardown_whose_image_is_already_gone_says_so_and_completes(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    image_gone(build)
+
+    done = build.make(target)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image {IMAGE} is already gone" in done.stdout
+    assert "the image was already gone" in done.stdout, (
+        "the closing line says what became of the image"
+    )
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
+    assert not [line for line in stages(build) if ANCESTOR_FILTER in line], (
+        "nor is it asked who else uses an image that is not there"
+    )
+    lines = stages(build)
+    assert " ".join(IMAGE_PROBE) in lines, "the engine is asked for the image"
+    looked = lines.index(" ".join(IMAGE_PROBE))
+    answered = next(
+        (at for at, line in enumerate(lines) if line.startswith("version ")), None
+    )
+    removed = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    assert answered is not None, "a failed look is told from a failed engine"
+    assert looked < answered < removed, "and that is settled before the first removal"
+    assert WORKSPACE_VOLUME in removals(build, "volume"), "the volumes went as well"
+
+
+def test_an_image_the_container_records_by_id_is_removed_when_the_engine_holds_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    recording_the_image_by_id(build)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image inspect {IMAGE_ID}" in stages(build), "the id is resolved as it is"
+    assert removed_images(build) == [IMAGE_ID]
+    assert "already gone" not in done.stdout
+
+
+def test_an_image_the_container_records_by_id_is_reported_gone_when_the_engine_lacks_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    recording_the_image_by_id(build)
+    image_gone(build, IMAGE_ID)
+
+    done = build.make("clean")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert f"image {IMAGE_ID} is already gone" in done.stdout
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
+
+
+def test_a_rebuild_whose_image_is_already_gone_goes_on_to_build(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    image_gone(build)
+
+    done = build.make("rebuild")
+
+    assert done.returncode == 0, done.stderr[-600:]
+    lines = stages(build)
+    gone = next(at for at, line in enumerate(lines) if line.startswith("rm -f "))
+    built = next(at for at, line in enumerate(lines) if line.startswith("up "))
+    assert gone < built, "the container is built again after the teardown"
+    assert "container is up" in done.stdout
+
+
+@pytest.mark.parametrize("target", ["clean", "rebuild"])
+def test_any_other_refusal_to_remove_the_image_still_stops_the_teardown(
+    tmp_path: Path, target: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer("rmi", IMAGE, returncode=1, stderr=IMAGE_IN_USE)
+
+    done = build.make(target)
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert "dependent child images" in done.stderr, "docker's own reason is shown"
+    assert removed_images(build) == [IMAGE], "the image was held, so it was asked for"
+    assert "already gone" not in done.stdout
+    assert "torn down" not in done.stdout, (
+        "a teardown that stopped is not reported done"
+    )
+    assert [
+        call for call in build.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+    ] == [], "and no build follows it"
+
+
+SIBLING = "cid456"
+
+
+def two_containers_on_one_image(build: Build) -> None:
+    """Answer as an engine does that holds two containers of the project, of two
+    profiles, made from one image.
+
+    The second container is what the first finds when it asks who else uses the image,
+    until it is removed.
+    """
+    docker = build.kit.docker
+    containers = ((CONTAINER, "alpha"), (SIBLING, "beta"))
+    docker.answer(
+        "ps", "-aq", PROJECT_FILTER, stdout="".join(f"{c}\n" for c, _ in containers)
+    )
+    docker.answer(
+        "ps", "-aq", ANCESTOR_FILTER, stdout=f"{SIBLING}\n", until=("rm", "-f", SIBLING)
+    )
+    for container, profile in containers:
+        volume = f"{PROJECT}-{profile}"
+        docker.answer("inspect", container, STATE_FORMAT, stdout="running\n")
+        docker.answer("inspect", container, NAME_FORMAT, stdout=f"/{volume}\n")
+        docker.answer("inspect", container, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+        docker.answer(
+            "inspect", container, MOUNTS_FORMAT, stdout=f"{volume} /workspaces\n"
+        )
+        docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="\n")
+    docker.answer("exec", "python3", stdout=CLEAN_REPORT)
+
+
+def clean_every_container(build: Build) -> subprocess.CompletedProcess[str]:
+    """`make clean ALL=1 CONFIRM=destroy` over the checkout."""
+    argv, environment = make_invocation(
+        build.kit, build.root, "clean", "ALL=1", "CONFIRM=destroy"
+    )
+    return run(argv, environment, cwd=build.root)
+
+
+def test_a_fleet_clean_keeps_a_shared_image_until_the_last_container_using_it_goes(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    two_containers_on_one_image(build)
+
+    done = clean_every_container(build)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert removed_images(build) == [IMAGE], "the image is removed once"
+    assert (
+        done.stdout.count("the image was kept (another container still uses it)") == 1
+    )
+    lines = stages(build)
+    assert lines.index(f"rm -f {SIBLING}") < lines.index(f"rmi {IMAGE}"), (
+        "and after the container that still used it is gone"
+    )
+
+
+def test_a_fleet_clean_says_the_shared_image_is_gone_for_each_container_that_used_it(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    two_containers_on_one_image(build)
+    image_gone(build)
+
+    done = clean_every_container(build)
+
+    assert done.returncode == 0, done.stderr[-600:]
+    assert done.stdout.count(f"image {IMAGE} is already gone") == 2
+    assert removed_images(build) == [], "docker is not asked to remove what it lacks"
+    assert not [line for line in stages(build) if ANCESTOR_FILTER in line], (
+        "nor who else uses it"
+    )
 
 
 def test_clean_with_force_and_no_container_removes_the_orphaned_volumes_of_the_profile(

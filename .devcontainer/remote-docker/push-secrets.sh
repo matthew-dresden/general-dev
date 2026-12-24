@@ -102,6 +102,21 @@ if [ "${KIND:-}" = "ssh" ]; then
   exit 0
 fi
 
+# The kinds below have a store, and each runs this once its publish has succeeded:
+# earlier releases also published a profile map to that store, which nothing reads,
+# and this removes that one entry by its exact name. The command prints `removed`
+# or, on a run after the first, `absent`, so running push-secrets again is safe. It
+# lives below the ssh branch because an ssh engine has no store to remove it from.
+# The command's own message says what failed; the publish above had already
+# succeeded, so the remedy is to run this again once the cause is fixed.
+rd_remove_legacy_store_entry() {
+  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" "$@" \
+    || rd_fail "The legacy entry of instance '${INSTANCE}' could not be removed" \
+      "The secrets above were published; the removal's own message is above this one." \
+      "" \
+      "Fix the cause it names, then run it again:  ${RD_BOLD}make push-secrets INSTANCE=${INSTANCE}${RD_RESET}"
+}
+
 # The azure engine's config channel is its own Key Vault, named in the
 # engine address record the deploy wrote: the same transformed payload the
 # EC2 path publishes to Parameter Store is stored there as the secret
@@ -139,6 +154,7 @@ rd_publish_config_payload_to_key_vault() {
 
 if [ "${KIND:-}" = "azure" ]; then
   rd_publish_config_payload_to_key_vault
+  rd_remove_legacy_store_entry
   rd_ok "Secrets published to the Key Vault of instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
   exit 0
 fi
@@ -206,6 +222,7 @@ rd_publish_config_payload_to_secret_manager() {
 
 if [ "${KIND:-}" = "gcp" ]; then
   rd_publish_config_payload_to_secret_manager
+  rd_remove_legacy_store_entry
   rd_ok "Secrets published to Secret Manager for instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
   exit 0
 fi
@@ -262,5 +279,9 @@ rd_put_parameter() {
 
 rd_log "Publishing ${SSM_PREFIX}/shell.env (SecureString)..."
 rd_put_parameter "${SSM_PREFIX}/shell.env" SecureString "$(cat "${RD_PUT_DIR}/shell.env")"
+
+# The removal reads the AWS profile from the environment, where the publish above
+# names it with --profile, and it is given the region the publish used.
+AWS_PROFILE="$REMOTE_AWS_PROFILE" rd_remove_legacy_store_entry --region "$REMOTE_AWS_REGION"
 
 rd_ok "Secrets published for project '${PROJECT_NAME}'. Remote workspaces of this project can now bootstrap."

@@ -12,6 +12,7 @@ which is also how a check inside the container is run.
 from __future__ import annotations
 
 import re
+import shlex
 
 import pytest
 from conftest import _makefile_text
@@ -49,11 +50,16 @@ def test_the_check_runs_the_kit_command_with_the_install_target() -> None:
 
 
 def test_the_install_runs_the_kit_command_with_the_same_install_target() -> None:
-    command = _dry_run_command(_INSTALL)
+    words = shlex.split(_dry_run_command(_INSTALL))
 
-    assert command.endswith(
-        f"python3 -m gd_kit.githooks install --install-target {_INSTALL}"
-    )
+    assert words[1:7] == [
+        "python3",
+        "-m",
+        "gd_kit.githooks",
+        "install",
+        "--install-target",
+        _INSTALL,
+    ]
 
 
 def test_both_recipes_read_the_target_name_from_one_variable_defined_once() -> None:

@@ -19,7 +19,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
+from gitfixtures import tracked_files
+
+_TIMEOUT_ENV_VAR = "GD_KIT_PACKAGE_TEST_TIMEOUT_SECONDS"
+_DEFAULT_TIMEOUT_SECONDS = 30.0
 
 _EXPECTED_MODULES = (
     "conventional",
@@ -147,29 +152,28 @@ def test_the_kit_imports_only_the_standard_library_and_itself() -> None:
     assert offenders == {}
 
 
-# The one mention of `devcontainer_config` the kit may hold: the marker line the earlier
-# release wrote into every hook, which the installer must still recognize to upgrade
-# that hook. It is text a hook file holds, not a dependency.
-_EARLIER_RELEASE_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
-
-
 def test_the_kit_does_not_reach_back_into_this_repository() -> None:
     for module in _modules():
-        text = module.read_text(encoding="utf-8").replace(_EARLIER_RELEASE_MARKER, "")
+        text = module.read_text(encoding="utf-8")
         assert "devcontainer_config" not in text, module.name
         assert "general-dev" not in text, module.name
 
 
-def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks() -> (
-    None
-):
-    holders = {
-        module.name
-        for module in _modules()
-        if _EARLIER_RELEASE_MARKER in module.read_text(encoding="utf-8")
-    }
+def test_no_tracked_file_of_the_package_names_a_consumer() -> None:
+    """The earlier marker line of a consumer's hooks is the caller's to pass, so the kit
+    holds no consumer name in a module, a document, a test data file or the manifest."""
+    root = find_root(Path(__file__).resolve().parent)
+    timeout = read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
+    names = tracked_files(root, "packages/gd-kit", timeout=timeout)
 
-    assert holders == {"githooks.py"}
+    holders = [
+        name
+        for name in names
+        if "devcontainer_config" in (root / name).read_text(encoding="utf-8")
+    ]
+
+    assert names, "git lists no tracked file under packages/gd-kit"
+    assert holders == []
 
 
 def test_the_description_names_each_kind_of_tooling_the_kit_holds() -> None:

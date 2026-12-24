@@ -54,6 +54,13 @@ _ZERO_SHA = "0" * 40
 # here passes one.
 _INSTALL_TARGET = "hooks-install"
 
+# The marker line the kit writes into a hook, and the one the release before the move
+# wrote under the earlier name of the module. The kit does not know the second: a caller
+# that has such hooks to upgrade passes it, and the cases that need it import it from
+# here.
+CURRENT_MARKER = "# Written by gd_kit.githooks; do not hand-edit."
+EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
+
 
 def import_githooks() -> ModuleType:
     """Import gd_kit.githooks from inside a function body.
@@ -638,19 +645,24 @@ def test_install_hooks_refuses_a_hook_it_did_not_write(tmp_path: Path) -> None:
     assert "re-run" in message.lower()
 
 
-_CURRENT_MARKER = "# Written by gd_kit.githooks; do not hand-edit."
-_EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
-
-
-@pytest.mark.parametrize("marker", [_CURRENT_MARKER, _EARLIER_MARKER])
+@pytest.mark.parametrize(
+    ("marker", "earlier_markers"),
+    [
+        pytest.param(CURRENT_MARKER, (), id="the-marker-the-kit-writes"),
+        pytest.param(
+            EARLIER_MARKER, (EARLIER_MARKER,), id="an-earlier-marker-the-caller-gives"
+        ),
+    ],
+)
 def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
-    tmp_path: Path, marker: str
+    tmp_path: Path, marker: str, earlier_markers: tuple[str, ...]
 ) -> None:
-    """The two modules that ever wrote this hook are the only authors install
-    recognizes.
+    """The marker the kit writes, and each earlier marker the caller gives, are the only
+    authors install recognizes.
 
-    The earlier marker is the line a previous release wrote, so a hook it left behind is
-    upgraded; a stale hook with the current marker is rewritten.
+    An earlier marker is the line a previous release wrote, so a hook it left behind is
+    upgraded when the caller names that line; a stale hook with the current marker is
+    rewritten.
     """
     githooks = import_githooks()
     root = generated_root(tmp_path)
@@ -660,13 +672,15 @@ def test_a_hook_carrying_a_known_marker_is_recognized_and_rewritten(
     earlier = hooks_dir / "pre-commit"
     earlier.write_text(
         githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET).replace(
-            _CURRENT_MARKER, marker
+            CURRENT_MARKER, marker
         )
         + "# stale\n",
         encoding="utf-8",
     )
 
-    written = githooks.install_hooks(root, install_target=_INSTALL_TARGET)
+    written = githooks.install_hooks(
+        root, install_target=_INSTALL_TARGET, earlier_markers=earlier_markers
+    )
 
     assert earlier in written
     assert earlier.read_text(encoding="utf-8") == githooks.hook_body(
@@ -678,7 +692,7 @@ def test_the_marker_a_new_hook_carries_is_the_current_one() -> None:
     githooks = import_githooks()
 
     assert (
-        _CURRENT_MARKER
+        CURRENT_MARKER
         in githooks.hook_body("pre-commit", install_target=_INSTALL_TARGET).splitlines()
     )
 

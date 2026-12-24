@@ -32,6 +32,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
+from deep_json import deep_text, refusal, says_nested_too_deeply
 from gd_kit.runner import Runner
 from gitfixtures import generated_root
 from github_fakes import declared, settings_of
@@ -65,41 +66,6 @@ def _objects(depth: int) -> object:
 _SHAPES: dict[str, Callable[[int], object]] = {"lists": _lists, "objects": _objects}
 
 
-def _text(shape: str, depth: int) -> str:
-    """The JSON text of `_SHAPES[shape](depth)`, built without a recursive encoder."""
-    if shape == "lists":
-        return "[" * depth + "]" * depth
-    return '{"a": ' * depth + "{}" + "}" * depth
-
-
-def _refusal(call: Callable[[], object], expected: type[Exception]) -> str:
-    """The message of the `expected` error `call` raises; any other outcome fails the
-    case.
-
-    A `RecursionError` is the failure these cases look for, so it is caught here and
-    named in an assertion, and does not end the case as an error of its own.
-    """
-    try:
-        call()
-    except expected as error:
-        return str(error)
-    except Exception as other:
-        # `from None`: the traceback of a `RecursionError` is a thousand frames, and
-        # printing it in the report of every case that raises one is what would make
-        # this file slow.
-        raise AssertionError(
-            f"expected {expected.__name__}, got {type(other).__name__}"
-        ) from None
-    raise AssertionError(f"expected {expected.__name__}, and the call returned")
-
-
-def _says_nested_too_deeply(message: str) -> None:
-    lines = message.splitlines()
-    assert len(lines) == 1, lines
-    assert "nested too deeply" in lines[0], lines[0]
-    assert not any(character in lines[0] for character in "[]{}"), lines[0]
-
-
 _DEPTHS = {
     "past the recursion limit": _PAST_THE_LIMIT,
     "far below the recursion limit": _FAR_BELOW_THE_LIMIT,
@@ -118,12 +84,12 @@ def test_a_profile_document_that_is_nested_too_deeply_is_one_problem(
 ) -> None:
     module = profile_module()
 
-    message = _refusal(
+    message = refusal(
         lambda: module.parse_profile(_SHAPES[shape](depth), name="demo"),
         module.ProfileError,
     )
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 _POSITIONS: dict[str, tuple[str, ...]] = {
@@ -149,11 +115,11 @@ def test_a_valid_profile_with_nesting_put_into_it_is_one_problem(
         fixture_document(), (_POSITIONS[position], _SHAPES[shape](depth))
     )
 
-    message = _refusal(
+    message = refusal(
         lambda: module.parse_profile(document, name="demo"), module.ProfileError
     )
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
@@ -164,11 +130,11 @@ def test_a_profile_file_that_is_nested_too_deeply_is_one_problem(
     module = profile_module()
     path = tmp_path / "demo" / "profile.json"
     path.parent.mkdir()
-    path.write_text(_text(shape, depth), encoding="utf-8")
+    path.write_text(deep_text(shape, depth), encoding="utf-8")
 
-    message = _refusal(lambda: module.load_profile(path), module.ProfileError)
+    message = refusal(lambda: module.load_profile(path), module.ProfileError)
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 # ---------------------------------------------------------------------------
@@ -185,11 +151,11 @@ def test_a_claude_settings_template_that_is_nested_too_deeply_is_one_problem(
     profile = module.load_profile(FIXTURE)
     template = {"env": {}, "permissions": _SHAPES[shape](depth)}
 
-    message = _refusal(
+    message = refusal(
         lambda: module.render_claude_settings(profile, template), module.RenderError
     )
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 # ---------------------------------------------------------------------------
@@ -226,12 +192,12 @@ def test_a_declaration_that_is_nested_too_deeply_is_one_error(
     token, prefix = _DECLARED_POSITIONS[position]
     path = generated_root(tmp_path) / "github-settings.json"
     path.write_text(
-        _declaration_with(token, prefix + _text(shape, depth)), encoding="utf-8"
+        _declaration_with(token, prefix + deep_text(shape, depth)), encoding="utf-8"
     )
 
-    message = _refusal(lambda: load_settings(path), GitHubSettingsError)
+    message = refusal(lambda: load_settings(path), GitHubSettingsError)
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 def _runner(answers: dict[str, str]) -> Runner:
@@ -258,16 +224,16 @@ def test_a_live_repository_answer_that_is_nested_too_deeply_is_one_error(
     from gd_kit.github_settings import GitHubSettingsError, verify
 
     answers = {
-        _BASE: '{"allow_squash_merge": ' + _text(shape, depth) + "}",
+        _BASE: '{"allow_squash_merge": ' + deep_text(shape, depth) + "}",
         _LISTING: "[]",
     }
 
-    message = _refusal(
+    message = refusal(
         lambda: verify(settings_of(), _runner(answers), _OWNER_NAME),
         GitHubSettingsError,
     )
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 @pytest.mark.parametrize("depth", list(_DEPTHS.values()), ids=list(_DEPTHS))
@@ -281,16 +247,16 @@ def test_a_live_ruleset_answer_that_is_nested_too_deeply_is_one_error(
         _BASE: "{}",
         _LISTING: _ONE_RULESET,
         f"{_BASE}/rulesets/7": '{"name": "protect-default", "rules": '
-        + _text(shape, depth)
+        + deep_text(shape, depth)
         + "}",
     }
 
-    message = _refusal(
+    message = refusal(
         lambda: verify(settings_of(), _runner(answers), _OWNER_NAME),
         GitHubSettingsError,
     )
 
-    _says_nested_too_deeply(message)
+    says_nested_too_deeply(message)
 
 
 # ---------------------------------------------------------------------------

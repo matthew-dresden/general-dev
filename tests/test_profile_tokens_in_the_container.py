@@ -703,6 +703,9 @@ def test_no_value_reaches_an_output_a_log_a_command_line_or_a_commands_answer(
     )
     assert code == 0, err
     token = _token(prefix)
+    # A body that starts with f, the first letter of a word the output prints after a
+    # prefix, so that every run meets what a random body meets one time in sixteen.
+    token = prefix + "f" + token[len(prefix) + 1 :]
     _plant(world.container, where, token)
     caplog.set_level(logging.DEBUG)
 
@@ -729,7 +732,10 @@ def test_no_value_reaches_an_output_a_log_a_command_line_or_a_commands_answer(
             world.container.output_text(),
         ]
     )
-    assert not said_in({"the token": token, "its body": token[len(prefix) :]}, heard)
+    # The report names the prefix on purpose, so the body is what must not appear. A
+    # form of the whole token holds the prefix too, and `github_pat_` followed by the
+    # word `found` of the output is such a form of a token whose body starts with f.
+    assert not said_in({"its body": token[len(prefix) :]}, heard)
 
 
 def test_the_command_says_a_push_fixes_a_token_it_reports(

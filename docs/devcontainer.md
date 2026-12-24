@@ -975,8 +975,9 @@ then.
 - A bare clone's remote-tracking refs say which commits a remote holds. One made
   with `git clone --bare` has none until `remote.origin.fetch` is set and
   fetched, so until then each of its branches is reported as holding commits
-  that no remote ref contains. Each branch also needs its upstream set, or it is
-  reported as having none.
+  that no remote ref contains, and each of its tags is reported as a tag whose
+  commit no remote ref contains. Each branch also needs its upstream set, or it
+  is reported as having none.
 - It reports `UNCOMMITTED` for a change `git status` shows, tracked or not and
   not ignored. It lists every untracked file whatever `status.showUntrackedFiles`
   says, and every change inside a submodule whatever `diff.ignoreSubmodules` and

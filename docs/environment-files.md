@@ -908,8 +908,9 @@ by name rather than silently falling back to the default.
 
 `devcontainer_config.workspace_guard` is the guard that a clean, a rebuild and
 `make check PROFILE=<name>` run in the container. It reads its settings from its
-own environment, which `docker exec` fills only with the variables the starting
-command hands it, so each one is listed in `workspace_guard.SETTING_ENV_VARS`.
+own environment, which holds what the container has set and, from `docker exec`,
+only the variables the starting command hands it, so each one is listed in
+`workspace_guard.SETTING_ENV_VARS`.
 [Guarding unpushed work](devcontainer.md#guarding-unpushed-work) says what each
 does.
 

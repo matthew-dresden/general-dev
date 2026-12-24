@@ -1155,59 +1155,83 @@ can build.
   sees](adr/0004-bundles-and-tool-ref.md#consequences), is in the decision
   record.
 - `ci-ssh` runs on the instance `ci`, the engine that the sshd container of the
-  SSH engine job stands in for.
+  SSH engine job stands in for. Like `ci-local` it writes neither `bundles` nor
+  `tool_ref`, so the engine builds this checkout's own `.devcontainer` with the
+  default bundles, from a clone of origin.
 
 `.github/workflows/integration.yml` has two jobs, and both are required checks
 (the list is in [GitHub settings](gd-kit.md#github-settings)).
-`ssh-engine-integration` exercises the SSH engine. It builds nothing on it, and
-runs `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1` on the empty engine,
-which finds no container and no volume and exits 0, so the run proves that the
-removal reaches the engine. `CONFIRM=destroy` is read only with `ALL=1`, so it
-does nothing here.
-`profile-build` builds `ci-local`, `ci-bundles` and `ci-pinned`, in that order,
-into real containers, and a pull request has no other test of that path. It
-checks out the head branch of the pull request,
-from the repository it is in, and not the detached merge commit that
-`actions/checkout` checks out by default: the [unpushed-work
-guard](devcontainer.md#guarding-unpushed-work) that `make check PROFILE=ci-local`
-runs reports a commit that no remote ref of the clone holds as unpushed work,
-and a detached merge commit is one, while a branch whose upstream is on origin
-is carried into the container as a pushed branch. Outside a pull request the
-action's defaults apply. It then runs make targets, each with `shell: bash`, in
-this order:
+`ssh-engine-integration` exercises the SSH engine, and then builds `ci-ssh` on
+it. `profile-build` builds `ci-local`, `ci-bundles` and `ci-pinned`, in that
+order, on the runner's own docker, and a pull request has no other test of the
+build of a profile into a real container.
+
+Both jobs check out the head branch of the pull request, from the repository it
+is in, and not the detached merge commit that `actions/checkout` checks out by
+default. The [unpushed-work guard](devcontainer.md#guarding-unpushed-work) that
+`make check PROFILE=<name>` runs reports a commit that no remote ref of the
+clone holds as unpushed work, and a detached merge commit is one, while a
+branch whose upstream is on origin is carried into the container as a pushed
+branch. A build on an SSH engine clones origin and needs the branch there with
+nothing unpushed ([Creating the
+container](devcontainer.md#creating-the-container)), and origin holds a merge
+commit only as a pull ref. Outside a pull request the action's defaults apply.
+
+A job prepares the build with three make targets, each with `shell: bash`:
 
 - `make devcontainer-cli` installs the devcontainer CLI at the version the
   Makefile pins ([Prerequisites](environment-setup.md#prerequisites)).
 - `make init` creates the two private files from their examples. A local build
-  seeds `shell.env` into the container, and no build reads the other file.
-- `make ci-git-credentials PROFILE=ci-local` signs git in, as
-  [Running it from make](#running-it-from-make) describes. The token is the
+  seeds `shell.env` into the container, an SSH engine, which has no store, is
+  given a transformed copy of it, and no build reads the other file.
+- `make ci-git-credentials PROFILE=<name>` signs git in, as
+  [Running it from make](#running-it-from-make) describes, for `ci-local` in
+  `profile-build` and for `ci-ssh` in `ssh-engine-integration`. The token is the
   job's `GITHUB_TOKEN`, given to that one step as an environment variable and
   read by the target on standard input, so it is on no command line and in no
-  script. The job's token can read the repository and nothing else
-  (`permissions: contents: read`). The job signs in once, for all three
-  profiles. The target never replaces a credential file, so a second sign-in
-  would fail, and none is needed: the three profiles name the same account, and
-  the credential a pinned build clones origin with is this machine's for the
-  host of origin, which the build asks git for by the URL of origin and not by a
-  profile. On a runner that is the file this step wrote.
+  script. The token of both jobs can read the repository and nothing else: the
+  workflow sets `permissions: contents: read`, and no job adds to it. A job runs
+  on a machine of its own, so each signs in once. The target never replaces a
+  credential file, so a second sign-in would fail. `profile-build` needs only
+  one, for all three profiles: they name the same account, and the credential a
+  pinned build clones origin with is this machine's for the host of origin,
+  which the build asks git for by the URL of origin and not by a profile. On a
+  runner that is the file this step wrote. The SSH job signs in because the
+  clone of an SSH engine runs on the engine with this machine's credential for
+  origin, and the build refuses before it makes anything when this machine has
+  none, whether the repository is public or not.
 
-Then each profile in turn, `ci-local` first, has these four steps, one after
-another, before the next profile starts:
+Then a job builds a profile in four steps, one after another:
 
 - `make build PROFILE=<name> FORCE=1` builds the container and pushes the
-  profile into it. `FORCE=1` skips the profile guard. The checkout is a pushed
-  branch, so the guard may pass without it, which no run has shown yet.
+  profile into it. `FORCE=1` skips the guards that [What `FORCE=1`
+  skips](devcontainer.md#what-force1-skips) lists. The checkout is a pushed
+  branch, so they may pass without it, which no run has shown yet.
 - `make verify-container PROFILE=<name>` and `make check PROFILE=<name>` verify
   the container against the profile and check its repositories. For
   `ci-bundles` the verification is where a bundle that was left out is expected
   to be absent and where the commands of its four bundles are found in a login
   shell, and for `ci-pinned` it checks a container built from the 2.0.0 content
-  against the verification of this checkout.
+  against the verification of this checkout. A container that is missing fails
+  both.
 - `make clean PROFILE=<name> CONFIRM=destroy FORCE=1` removes the container
   and its volumes, and runs even when an earlier step failed.
+  `CONFIRM=destroy` is read only with `ALL=1`, so it does nothing here.
 
-Every step is a make target. The job has a timeout of its own, since the
-timeout of the SSH job is sized for a lifecycle probe and not for an image
-build. Three builds in one job have not been timed, and the number the job
-holds is the one a single build was given.
+`profile-build` takes these steps for each profile in turn, `ci-local` first,
+before the next profile starts. `ssh-engine-integration` takes them for `ci-ssh`
+after the probes of the engine and with the forward still open: `make build
+PROFILE=ci-ssh FORCE=1`, `make verify-container PROFILE=ci-ssh`, `make check
+PROFILE=ci-ssh` and `make clean PROFILE=ci-ssh CONFIRM=destroy FORCE=1`. A
+failed step fails the job. It then removes the profile once more, a step that
+also runs when an earlier step failed, and its answer is the check: the removal
+tears down a container that is left and removes a volume that is left, and says
+what it removed, and it says `nothing left to remove` only when it finds neither.
+Any other answer fails the job, so a container or a volume that the first
+removal left fails it.
+
+Every step of `profile-build` is a make target, and so is every step of the
+build in `ssh-engine-integration` but the last, which reads the answer of the
+removal. Each job has a timeout of its own in the workflow, since an image build
+does not fit the bound of a lifecycle probe, and the comment above each job
+gives the durations it was set against.

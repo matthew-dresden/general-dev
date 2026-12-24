@@ -1107,18 +1107,19 @@ engine that cannot answer is a line of its own, `unreachable`, and the exit code
 is 1, so one engine being down hides nothing the others reported.
 
 A folder under `profiles/` that holds a `profile.json` has a line whatever its
-name is. When the schema refuses the name (one that ends in `-claude`, one with
-an upper-case letter, a reserved one, or one that looks like a credential, as
-[the name grammar](#schema-reference) says), the state is `name refused`, and
-below the table each problem with the name is one line,
-`profiles/<name>: <problem>`, the text `make lint-secrets` prints for the same
-folder. A name that holds a character that does not print is quoted, and one
-that looks like a credential is shown as `<redacted>`. A line is for display:
-every target that acts on a profile, `profile-validate` included, refuses the
-name. A folder with no `profile.json` has no line, and a folder the listing
-cannot look into, because the disk refuses, fails the listing and names the
-folder. `--json` prints one object for each line, and the object of a refused
-name carries its problems as `problems`.
+name is. When the schema refuses the name (the [schema
+reference](#schema-reference) gives the grammar, the reserved name and the
+`-claude` ending, and a name that looks like a credential is refused too), the
+state is `name refused`, and below the table each problem with the name is one
+line, `profiles/<name>: <problem>`. The problem is the text that
+`make lint-secrets` prints for the same folder. Wherever a message prints such a
+name, one that holds a character that does not print is quoted, and one that
+looks like a credential is shown as `<redacted>`. A line is for display: every
+target that acts on a profile, `profile-validate` included, refuses the name. A
+folder with no `profile.json` has no line, and a folder the listing cannot look
+into, because the disk refuses, fails the listing and names the folder. `--json`
+prints one object for each line, and the object of a refused name carries its
+problems as `problems`.
 
 ## Building a profile in CI
 

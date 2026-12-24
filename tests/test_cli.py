@@ -490,6 +490,7 @@ def _git_root_with_origin(tmp_path: Path) -> Path:
         ("instance-start",),
         ("instance-cleanup",),
         ("instance-link",),
+        ("instance-legacy-remove",),
     ],
 )
 def test_instance_commands_without_a_name_exit_two_with_usage(

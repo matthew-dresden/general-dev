@@ -50,6 +50,12 @@ bucket is deliberately out of scope for cleanup: each instance's bucket is
 derived in `remote-instances/root.hcl` from its own name, so destroying it
 is a Terragrunt/backend concern, never an instance-lifecycle one.
 
+`remove_legacy_entry` removes the one store entry an earlier release published to the
+store of a cloud engine (`devcontainer_config.legacy` names it), the step `make
+push-secrets` runs after it publishes. It addresses exactly that entry, reads no value,
+reports `removed` or `absent`, and is safe to run again; a failure of the store's CLI is
+raised with its cause and is never read as an absent entry.
+
 `engine_remove` is the SSH engine kind's teardown counterpart: it refuses
 anything that is not an ssh-kind instance, refuses while a project container
 still exists on the engine's docker context, and only then stops the
@@ -91,6 +97,7 @@ from devcontainer_config import (
     containers,
     forwards,
     instances,
+    legacy,
     transport_azure,
     transport_gcp,
 )
@@ -240,6 +247,15 @@ class CleanupError(InstanceOpsError):
 class PowerError(InstanceOpsError):
     """A power operation could not run, or the instance never reached its target
     state."""
+
+
+class LegacyRemovalError(InstanceOpsError):
+    """The legacy store entry of an instance could not be removed, or the removal was
+    refused.
+
+    The entry is left as it was. The message names the instance, the entry and the
+    cause the store's CLI reported, and ends with the re-run that is safe.
+    """
 
 
 class EngineRemoveError(InstanceOpsError):
@@ -2509,6 +2525,20 @@ def _delete_gcp_secret(
     )
 
 
+def _gcp_secret_ids_to_delete_by_hand(prefix: str) -> tuple[str, ...]:
+    """Every secret a gcp instance can leave behind under `prefix`: the five its
+    publish and payload paths write, then the one an earlier release published.
+
+    The registry's own id is named here, so a cleanup that deleted nothing still lists
+    it: a destroyed instance must not keep it, and only the enumeration of a usable
+    record would have found it.
+    """
+    return (
+        *certs.gcp_instance_secret_ids(prefix),
+        legacy.ENTRIES[instances.ENGINE_KIND_GCP].name_under(prefix),
+    )
+
+
 def _gcp_cleanup_manual_remedy(
     secret_ids: Sequence[str], project_id: str | None
 ) -> str:
@@ -2545,10 +2575,10 @@ def _cleanup_gcp_secrets(
     failure entries name the manual `gcloud secrets delete` commands. A
     genuinely absent record deletes nothing at all (a composed prefix is
     a guess, and a guess that deletes in Secret Manager is not a cleanup)
-    but still names the five manual commands, composed from the same
-    scaffold readers the state store composes from, with the
-    `gcloud secrets list --filter` form beside them for anything an older
-    prefix wrote.
+    but still names the manual commands for the instance's five secrets and
+    the legacy one, composed from the same scaffold readers the state store
+    composes from, with the `gcloud secrets list --filter` form beside them
+    for anything an older prefix wrote.
 
     Returns:
         True when the secrets surface is confirmed clean (nothing was
@@ -2572,7 +2602,7 @@ def _cleanup_gcp_secrets(
         "value(name)",
     ]
     remedy = _gcp_cleanup_manual_remedy(
-        certs.gcp_instance_secret_ids(prefix), project_id
+        _gcp_secret_ids_to_delete_by_hand(prefix), project_id
     )
     try:
         result = runner(list(listed_argv), None)
@@ -2611,10 +2641,11 @@ def _cleanup_gcp_secrets_without_record(
     The ids are composed the way the scaffold composes them -- the project
     from the scaffolded terragrunt.hcl (the state store's own pre-deploy
     reader) and the prefix from the ONE sanitizer the scaffold minted
-    `name_prefix` with -- so the error can name all five manual deletes
-    without the record. When even the sanitizer refuses the name, the
-    entry names the `gcloud secrets list --filter` discovery instead,
-    because a prefix that cannot be composed must never be guessed at.
+    `name_prefix` with -- so the error can name every manual delete (the five
+    secrets and the legacy one) without the record. When even the sanitizer
+    refuses the name, the entry names the `gcloud secrets list --filter`
+    discovery instead, because a prefix that cannot be composed must never be
+    guessed at.
     """
     project: str | None = None
     try:
@@ -2639,7 +2670,7 @@ def _cleanup_gcp_secrets_without_record(
         "the engine address record is unusable, so no Secret Manager secret was "
         f"deleted for {name!r}\n"
         f"  list what is there: {discovery}\n"
-        + _gcp_cleanup_manual_remedy(certs.gcp_instance_secret_ids(prefix), project)
+        + _gcp_cleanup_manual_remedy(_gcp_secret_ids_to_delete_by_hand(prefix), project)
     )
     return False
 
@@ -2759,6 +2790,301 @@ def cleanup(root: Path, name: str, *, region: str, runner: Runner) -> tuple[str,
             f"this instance: make instance-destroy INSTANCE={name}"
         )
     return tuple(messages)
+
+
+# ---------------------------------------------------------------------------
+# The legacy store entry.
+# ---------------------------------------------------------------------------
+
+# What a removal reports, per kind of engine: the entry was there and is gone, or it
+# was not there. These two words are what `make push-secrets` prints.
+LEGACY_REMOVED = "removed"
+LEGACY_ABSENT = "absent"
+
+
+@dataclass(frozen=True)
+class LegacyRemoval:
+    """What one removal of a legacy store entry did.
+
+    `note` is what the store says beside the outcome, when it says anything (the
+    date a Key Vault purges what it deleted).
+    """
+
+    kind: str
+    store: str
+    entry: str
+    outcome: str
+    note: str | None = None
+
+    def report(self) -> str:
+        """The one line `make push-secrets` prints for this removal."""
+        detail = f" ({self.note})" if self.note else ""
+        return f"{self.kind}: {self.store} entry {self.entry}: {self.outcome}{detail}"
+
+
+def _legacy_failure(
+    name: str, entry: str, argv: Sequence[str], result: subprocess.CompletedProcess[str]
+) -> LegacyRemovalError:
+    """The error for a store CLI that answered a failure the removal does not read as
+    an absent entry, carrying the cause as the CLI said it."""
+    return LegacyRemovalError(
+        f"ERROR: removing the legacy entry {entry} of instance {name!r} failed\n"
+        f"{' '.join(argv)} exited {result.returncode}: {_one_line(result.stderr)}\n"
+        "The entry is left as it was. Fix the cause named above, then run it again: "
+        f"make push-secrets INSTANCE={name}"
+    )
+
+
+def _legacy_run(
+    runner: Runner, name: str, entry: str, argv: Sequence[str]
+) -> subprocess.CompletedProcess[str]:
+    """Run one store command, turning a CLI that cannot be started into the error."""
+    try:
+        return runner(list(argv), None)
+    except OSError as exc:
+        raise LegacyRemovalError(
+            f"ERROR: {argv[0]} could not be run to remove the legacy entry {entry} of "
+            f"instance {name!r}: {_one_line(str(exc))}\n"
+            f"Install {argv[0]} and put it on PATH, then run it again: "
+            f"make push-secrets INSTANCE={name}"
+        ) from exc
+
+
+def _remove_legacy_parameter(
+    entry: legacy.LegacyStoreEntry,
+    root: Path,
+    name: str,
+    region: str | None,
+    profile: str | None,
+    runner: Runner,
+) -> LegacyRemoval:
+    """Delete the one parameter, as the one AWS profile it was published with. The
+    delete itself says whether it was there: a `ParameterNotFound` error code is an
+    absent entry, and any other failure is a failure.
+
+    The profile is an argument of the call and not a variable it reads: the AWS CLI
+    resolves access keys exported in the environment ahead of `AWS_PROFILE`, which
+    would point the delete at another account, where the parameter is not found.
+    """
+    if not region:
+        raise LegacyRemovalError(
+            f"ERROR: removing the legacy entry of EC2 instance {name!r} needs the AWS "
+            "region it was published to\n"
+            "Pass it: --region <region> (make push-secrets passes REMOTE_AWS_REGION)"
+        )
+    if not profile:
+        raise LegacyRemovalError(
+            f"ERROR: removing the legacy entry of EC2 instance {name!r} needs the AWS "
+            "profile it was published with\n"
+            "Pass it: --profile <profile> (make push-secrets passes REMOTE_AWS_PROFILE)"
+        )
+    parameter = entry.name_under(instances.parameter_prefix(name))
+    argv = [
+        AWS_EXECUTABLE,
+        "ssm",
+        "delete-parameter",
+        "--name",
+        parameter,
+        "--region",
+        region,
+        "--profile",
+        profile,
+    ]
+    result = _legacy_run(runner, name, parameter, argv)
+    if result.returncode == 0:
+        outcome = LEGACY_REMOVED
+    elif f"({certs.PARAMETER_NOT_FOUND_MARKER})" in result.stderr:
+        outcome = LEGACY_ABSENT
+    else:
+        raise _legacy_failure(name, parameter, argv, result)
+    return LegacyRemoval(entry.kind, entry.store, parameter, outcome)
+
+
+def _azure_secret_listed(runner: Runner, name: str, vault: str, secret: str) -> bool:
+    """Whether `secret` is an active secret of `vault`, from its name alone.
+
+    The listing is asked for the names that equal `secret` and prints nothing else, so
+    no value is read, and the answer is read whole: only a line equal to `secret`
+    counts. A secret the vault has deleted is not listed, which is how a delete shows.
+    """
+    argv = [
+        AZ_EXECUTABLE,
+        "keyvault",
+        "secret",
+        "list",
+        "--vault-name",
+        vault,
+        "--query",
+        f"[?name=='{secret}'].name",
+        "--output",
+        "tsv",
+    ]
+    result = _legacy_run(runner, name, secret, argv)
+    if result.returncode != 0:
+        raise _legacy_failure(name, secret, argv, result)
+    return secret in result.stdout.split()
+
+
+def _remove_legacy_vault_secret(
+    entry: legacy.LegacyStoreEntry,
+    root: Path,
+    name: str,
+    region: str | None,
+    profile: str | None,
+    runner: Runner,
+) -> LegacyRemoval:
+    """Delete the one secret from the instance's vault, and check that the vault no
+    longer lists it.
+
+    A vault keeps what is deleted: the secret moves to the deleted state, where the
+    vault serves no value of it, its name stays reserved, and the vault purges it when
+    the retention period ends, or never sooner when purge protection is on. That state
+    is the removal: the secret is gone from the listing, which is what is checked, and
+    the date the vault reports for the purge is the note. This does not purge, because a
+    purge is permanent and a vault with purge protection refuses it. A secret that is
+    not listed is absent, whether it was never there or was deleted by an earlier run.
+    """
+    try:
+        vault = instances.engine_vault_name(root, name)
+    except instances.InstancesError as exc:
+        raise LegacyRemovalError(f"ERROR: {exc}") from exc
+    secret = entry.name_under(vault)
+    if not _azure_secret_listed(runner, name, vault, secret):
+        return LegacyRemoval(entry.kind, entry.store, secret, LEGACY_ABSENT)
+    argv = [
+        AZ_EXECUTABLE,
+        "keyvault",
+        "secret",
+        "delete",
+        "--vault-name",
+        vault,
+        "--name",
+        secret,
+        "--query",
+        "scheduledPurgeDate",
+        "--output",
+        "tsv",
+    ]
+    deleted = _legacy_run(runner, name, secret, argv)
+    if deleted.returncode != 0:
+        raise _legacy_failure(name, secret, argv, deleted)
+    if _azure_secret_listed(runner, name, vault, secret):
+        raise LegacyRemovalError(
+            f"ERROR: the legacy secret {secret} of instance {name!r} is still listed "
+            f"in Key Vault {vault} after the delete\n"
+            "The vault did not remove it. Check what the vault reports, then run it "
+            f"again: make push-secrets INSTANCE={name}"
+        )
+    purge_date = deleted.stdout.strip()
+    note = (
+        f"deleted; the vault purges it on {purge_date}"
+        if purge_date not in ("", "None")
+        else None
+    )
+    return LegacyRemoval(entry.kind, entry.store, secret, LEGACY_REMOVED, note)
+
+
+# The status gcloud prints for a secret that does not exist, the one answer the removal
+# reads as an absent entry. `certs.SECRET_NOT_FOUND_MARKERS` is wider (a bare `404` and
+# `not found`), and a permission failure whose text holds those digits, as a project id
+# can, would read as an absent secret and hide the failure.
+_GCLOUD_NOT_FOUND_STATUS = "NOT_FOUND"
+
+
+def _remove_legacy_secret(
+    entry: legacy.LegacyStoreEntry,
+    root: Path,
+    name: str,
+    region: str | None,
+    profile: str | None,
+    runner: Runner,
+) -> LegacyRemoval:
+    """Delete the one secret, in the record's project, under the record's prefix.
+
+    The delete itself says whether the secret was there: a `NOT_FOUND` answer is an
+    absent entry, and any other failure is a failure. `--quiet` keeps gcloud from
+    asking to confirm the delete on a terminal.
+    """
+    try:
+        project = instances.gcp_project_id(root, name)
+        prefix = instances.gcp_secrets_prefix(root, name)
+    except instances.InstancesError as exc:
+        raise LegacyRemovalError(f"ERROR: {exc}") from exc
+    secret_id = entry.name_under(prefix)
+    argv = [
+        GCLOUD_EXECUTABLE,
+        "secrets",
+        "delete",
+        secret_id,
+        "--project",
+        project,
+        "--quiet",
+    ]
+    result = _legacy_run(runner, name, secret_id, argv)
+    if result.returncode == 0:
+        outcome = LEGACY_REMOVED
+    elif _GCLOUD_NOT_FOUND_STATUS in result.stderr:
+        outcome = LEGACY_ABSENT
+    else:
+        raise _legacy_failure(name, secret_id, argv, result)
+    return LegacyRemoval(entry.kind, entry.store, secret_id, outcome)
+
+
+# Each kind of engine that has a store, and the function that removes its entry.
+_LEGACY_REMOVERS: dict[
+    str,
+    Callable[
+        [legacy.LegacyStoreEntry, Path, str, str | None, str | None, Runner],
+        LegacyRemoval,
+    ],
+] = {
+    instances.ENGINE_KIND_EC2: _remove_legacy_parameter,
+    instances.ENGINE_KIND_AZURE: _remove_legacy_vault_secret,
+    instances.ENGINE_KIND_GCP: _remove_legacy_secret,
+}
+
+
+def remove_legacy_entry(
+    root: Path,
+    name: str,
+    *,
+    region: str | None,
+    runner: Runner,
+    profile: str | None = None,
+) -> LegacyRemoval:
+    """Remove the legacy store entry of instance `name`, or report that it is absent.
+
+    Kind-aware, and only the CLI of the instance's own kind is ever run: an EC2
+    instance's parameter is deleted through `aws` (in `region`, as `profile`), an azure
+    instance's secret through `az` in the vault its engine address record names, a gcp
+    instance's secret through `gcloud` in the project and under the prefix that record
+    names. The entry is addressed by its exact name and no other entry is listed, read
+    or changed. A second run finds nothing and reports `absent`; a failure the store's
+    CLI reports, such as a denied permission or a throttled call, is raised with its
+    cause and never reported as absent.
+
+    `region` and `profile` are the EC2 kind's alone, and an EC2 instance needs both;
+    the other kinds ignore them.
+
+    Raises:
+        LegacyRemovalError: `name` is invalid, the instance's manifest cannot be read,
+            the instance is an ssh engine (it has no store), a record the kind needs is
+            missing, an EC2 instance is given no region or no profile, the CLI cannot
+            be run, or the store answered a failure.
+    """
+    _validated(name, LegacyRemovalError)
+    try:
+        kind = instances.read_kind(root, name)
+    except instances.EngineManifestError as exc:
+        raise LegacyRemovalError(f"ERROR: {exc}") from exc
+    entry = legacy.ENTRIES.get(kind)
+    if entry is None:
+        raise LegacyRemovalError(
+            f"ERROR: instance {name!r} is an {kind} engine, which has no store, so it "
+            "holds no legacy entry to remove\n"
+            "make push-secrets does not run this for it."
+        )
+    return _LEGACY_REMOVERS[kind](entry, root, name, region, profile, runner)
 
 
 # The remedy every ssh-kind refusal names for an EC2-kind instance: the

@@ -293,6 +293,12 @@ PYTEST ?= uv run --group dev pytest
 # its own count, on the command line (`make test PYTEST_WORKERS=4`) or in the environment. PYTEST
 # stays the bare command, so `uv run --group dev pytest tests` run by hand is serial.
 PYTEST_WORKERS ?= auto
+# The seconds each test may run, its fixtures included, before pytest-timeout fails it by name,
+# prints where it was waiting and runs the rest. It is exported because the plugin reads this
+# variable itself, so a person or a runner sets another on the command line (`make test
+# PYTEST_TIMEOUT=300`) or in the environment. A `pytest` run by hand has no limit unless it is set.
+# 1800 is more than 5 times the slowest test measured (334 s: Python 3.14, 4 workers, load average 38 to 53 on 18 cores) and more than 3 times the 498 s the longest of the last 12 green CI runs took for the whole suite.
+export PYTEST_TIMEOUT ?= 1800
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES
 # help row and the `test:` recipe's fail-fast guard read the same value and
@@ -472,6 +478,7 @@ help:
 	row "DEV=1"                 ""       "Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too."; \
 	row "SKIP_SECRETS_CHECK=1"  ""       "Do not compare shell.env against Parameter Store, and do not publish it."; \
 	row "PYTEST_WORKERS=<n>"    ""       "How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order."; \
+	row "PYTEST_TIMEOUT=<secs>" ""       "How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest."; \
 	row "NO_CACHE=1"            ""       "What the no-cache targets set. Works with build and rebuild directly."
 	@printf '\n\033[1mPREREQUISITES\033[0m\n'
 	@printf '\033[1m%-25s\033[0m %s\n' "TARGETS" "REQUIREMENTS"

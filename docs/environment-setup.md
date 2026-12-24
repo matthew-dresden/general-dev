@@ -110,6 +110,12 @@ name and `make keybindings` all assume it.
     from the lock and stop with uv's own message when the lock no longer
     matches `pyproject.toml`, so after you edit the dependencies in
     `pyproject.toml`, run `uv lock` and commit the lock with the edit.
+  - Time limit: `make test` and `make coverage` give each test, its fixtures
+    included, `PYTEST_TIMEOUT` seconds, and `make help` lists the default. A
+    test that runs longer fails by name with the stack of where it was waiting,
+    and the run goes on with the tests after it. Set another limit on the
+    command line (`make test PYTEST_TIMEOUT=300`) or in the environment. A
+    `pytest` run by hand has no limit unless the variable is set.
 - zsh
   - Install: ships with macOS
   - Verify: `zsh --version`

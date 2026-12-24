@@ -121,6 +121,7 @@ OPTIONS
   DEV=1                           Let a profile's tool_ref name a branch, a commit or a tag that is not a release, not only a release tag. A DEV=1 inherited from the environment widens that gate too.
   SKIP_SECRETS_CHECK=1            Do not compare shell.env against Parameter Store, and do not publish it.
   PYTEST_WORKERS=<n>              How many processes make test and make coverage run the suite in, the -n of pytest-xdist. Default auto, one per CPU it detects; 0 runs one process, in file order.
+  PYTEST_TIMEOUT=<secs>           How long each test may run, fixtures included, before pytest-timeout fails it by name and prints where it was waiting. Default 1800; make test and make coverage hand it to pytest.
   NO_CACHE=1                      What the no-cache targets set. Works with build and rebuild directly.
 
 PREREQUISITES

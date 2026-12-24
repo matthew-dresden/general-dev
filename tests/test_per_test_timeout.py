@@ -48,7 +48,7 @@ _PLUGIN = "pytest-timeout"
 _CHILD_LIMIT_ENV_VAR = "TIME_LIMIT_TEST_CHILD_LIMIT_SECONDS"
 _DEFAULT_CHILD_LIMIT_SECONDS = 1.0
 _WAIT_ENV_VAR = "TIME_LIMIT_TEST_TIMEOUT_SECONDS"
-_DEFAULT_WAIT_SECONDS = 60.0
+_DEFAULT_WAIT_SECONDS = 120.0
 _MAKE_ENV_VAR = "TIME_LIMIT_TEST_MAKE_TIMEOUT_SECONDS"
 
 
@@ -107,7 +107,7 @@ def test_no_recipe_names_a_limit_of_its_own(target: str) -> None:
 
 def test_make_help_names_the_variable_and_says_its_default() -> None:
     row = re.search(
-        rf'row "{_LIMIT_ENV_VAR}=<seconds>"\s+""\s+"([^"]*)"',
+        rf'row "{_LIMIT_ENV_VAR}=<secs>"\s+""\s+"([^"]*)"',
         _help_recipe_body(_makefile_text()),
     )
     assert row is not None, f"make help has no OPTIONS row for {_LIMIT_ENV_VAR}"
@@ -132,10 +132,13 @@ _UV_STUB = 'echo "${PYTEST_TIMEOUT-unset}" >> "$STUB_LOG"'
 
 
 @pytest.mark.parametrize("target", ["test", "coverage"])
-@pytest.mark.parametrize("callers_limit", [None, "7"], ids=["default", "callers"])
+@pytest.mark.parametrize("callers_own", [False, True], ids=["default", "callers"])
 def test_a_recipe_hands_pytest_the_default_or_the_callers_limit(
-    tmp_path: Path, target: str, callers_limit: str | None
+    tmp_path: Path, target: str, callers_own: bool
 ) -> None:
+    default = _makefile_default()
+    # A value that is not the default, so the case can tell which one pytest was given.
+    callers = f"{float(default) + 1:g}"
     log = tmp_path / "limits.log"
     log.write_text("", encoding="utf-8")
     stub = write_stub(tmp_path / "stubs", "uv", _UV_STUB)
@@ -144,14 +147,14 @@ def test_a_recipe_hands_pytest_the_default_or_the_callers_limit(
         for name, value in os.environ.items()
         if name not in (_LIMIT_ENV_VAR, "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
     }
-    if callers_limit is not None:
-        env[_LIMIT_ENV_VAR] = callers_limit
+    if callers_own:
+        env[_LIMIT_ENV_VAR] = callers
     env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
     env["STUB_LOG"] = str(log)
 
     done = _run_make(target, env=env, timeout_env_var=_MAKE_ENV_VAR)
 
-    expected = _makefile_default() if callers_limit is None else callers_limit
+    expected = callers if callers_own else default
     assert log.read_text(encoding="utf-8").split() == [expected], (
         f"`make {target}` did not run pytest with {_LIMIT_ENV_VAR}={expected}:\n"
         f"{done.stdout}{done.stderr}"
@@ -193,7 +196,11 @@ def _run_pytest(
     The child runs under this repository's pytest configuration, and with none of the
     variables of the run around it that would change what it does. It runs in a session
     of its own, so that when it fails to end at the limit its whole group, workers
-    included, is killed and the case fails, instead of leaving processes behind.
+    included, is killed and the case fails, instead of leaving processes behind. It
+    keeps its base temporary directory under the scratch folder. By default a session
+    with workers uses the shared root of this user's pytest runs, and pytest removes the
+    old runs there when the session ends, which takes as long as those runs are large
+    and is no part of what the case checks.
     """
     wait = read_positive_seconds(_WAIT_ENV_VAR, _DEFAULT_WAIT_SECONDS)
     env = {
@@ -212,6 +219,7 @@ def _run_pytest(
         "-c",
         str(_ROOT / "pyproject.toml"),
         f"--rootdir={scratch}",
+        f"--basetemp={scratch / 'basetemp'}",
         "--tb=short",
         *arguments,
         str(scratch / _SCRATCH_FILE),

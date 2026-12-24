@@ -47,6 +47,7 @@ dev = [
     "pyyaml",
     "types-pyyaml",
     "pytest-xdist",
+    "pytest-timeout",
 ]
 
 # pythonpath is required because devcontainer_config lives inside the plugin
@@ -60,6 +61,13 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".claude/plugins/devcontainer/scripts", "packages/gd-kit/src"]
+# pytest-timeout ends a test that runs past PYTEST_TIMEOUT seconds, the variable the
+# Makefile exports and `make help` describes. `required_plugins` stops pytest when the
+# plugin is missing, instead of running every test with no limit. The `signal` method
+# fails the slow test by name and runs the rest. The `thread` method ends the whole
+# process with os._exit, so no later test runs and a serial run names no test.
+required_plugins = "pytest-timeout"
+timeout_method = "signal"
 
 # Both packages exist at these paths. coverage resolves `source` at run time and
 # measures its statements against these entries, not a typo or a placeholder

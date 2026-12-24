@@ -71,11 +71,18 @@ reaches `git` through the environment, or started by a git hook, which exports
 `GIT_DIR`, behaves as it does on a CI runner and never acts on the repository that runs
 it. It is a hook and not an autouse fixture because test modules ask git for the
 repository root while they are imported, and a fixture first runs after collection.
+
+The same hook refuses a `PYTEST_TIMEOUT` that is not a positive number of seconds, the
+variable the time limit of every test is read from. `pytest-timeout` reads it too, and
+it takes `0`, a negative number and `nan` to mean no limit and stops with a traceback
+on a word, so the hook runs first and stops the session with a usage error that names
+the variable and its value.
 """
 
 from __future__ import annotations
 
 import ast
+import math
 import os
 import re
 import uuid
@@ -85,16 +92,41 @@ from typing import Any
 
 import pytest
 from devcontainer_config import repo
+from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
 from gitfixtures import hermetic_git_env
 from markdown_blocks import Record, collapse, records
 
 ROOT_HCL_RELATIVE = "remote-instances/root.hcl"
 
+# The variable `pytest-timeout` reads the limit of one test from, and the Makefile
+# exports. A `pytest` run that does not set it has no limit, which is the answer the
+# shared reader gives for an unset variable; the answer is not used.
+_TIME_LIMIT_ENV_VAR = "PYTEST_TIMEOUT"
+_NO_TIME_LIMIT_SECONDS = math.inf
 
+
+def _refuse_a_bad_time_limit() -> None:
+    """Stop the session with a usage error when `PYTEST_TIMEOUT` is set to anything but
+    a positive number of seconds.
+
+    No value means no limit. A person who wants none sets a very large number, so that
+    a typo cannot turn the limit off without a word.
+    """
+    try:
+        read_positive_seconds(_TIME_LIMIT_ENV_VAR, _NO_TIME_LIMIT_SECONDS)
+    except HostProbeError as error:
+        raise pytest.UsageError(
+            f"{error}; {_TIME_LIMIT_ENV_VAR} takes a positive number of seconds, as "
+            "large as you need"
+        ) from error
+
+
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Run the whole session, collection included, with git configured and found by each
-    fixture repository alone; the process environment is restored when the session
-    ends."""
+    """Refuse a bad `PYTEST_TIMEOUT` before the plugin that reads it does, then run the
+    whole session, collection included, with git configured and found by each fixture
+    repository alone; the process environment is restored when the session ends."""
+    _refuse_a_bad_time_limit()
     hermetic = hermetic_git_env(os.environ)
     patch = pytest.MonkeyPatch()
     config.add_cleanup(patch.undo)

@@ -219,7 +219,14 @@ def test_pymarkdown_runs_with_its_defaults() -> None:
 # fails the test below and has to be argued for.
 _APPROVED_TOOL_KEYS: dict[str, Any] = {
     "uv": {"package": {}},
-    "pytest": {"ini_options": {"testpaths": {}, "pythonpath": {}}},
+    "pytest": {
+        "ini_options": {
+            "testpaths": {},
+            "pythonpath": {},
+            "required_plugins": {},
+            "timeout_method": {},
+        }
+    },
     "coverage": {
         "run": {"branch": {}, "source": {}},
         "report": {"fail_under": {}, "show_missing": {}},

@@ -630,6 +630,9 @@ def _run_make(
     scaffold before this extraction (test_review DRY finding, E6-F2-S1-T4 round 2),
     following the same "single source of truth" discipline `_makefile_text` and
     `_resolve_make_refs` already apply to Makefile-variable resolution.
+
+    The recipe gets no standard input, so a prompt in it ends at once and never waits
+    on the terminal of the run that holds this case.
     """
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
@@ -641,6 +644,7 @@ def _run_make(
         [make_path, target],
         cwd=root,
         env=env,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         check=False,

@@ -4,10 +4,10 @@
 holds work which exists nowhere else. The decision is
 `devcontainer_config.workspace_guard`: it walks every directory that holds a `.git` (a
 directory or a gitfile, so worktrees and submodules count), and reports an uncommitted
-change, a branch with no upstream and a commit that no remote ref contains, on a branch
-or on a detached HEAD. It runs inside the container, from its source on the standard
-input of `docker exec -i ... python3 -`, so what runs is the copy in this checkout and
-never the one the container was built with.
+change, a branch with no upstream, a commit that no remote ref contains, on a branch
+or on a detached HEAD, and a stash. It runs inside the container, from its source on
+the standard input of `docker exec -i ... python3 -`, so what runs is the copy in this
+checkout and never the one the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
@@ -2054,6 +2054,181 @@ def test_a_signed_commit_is_counted_once_when_git_prints_its_signature(
     assert " holds 1 commit(s) " in finding.summary, finding.summary
     assert len(finding.details) == 1, finding.details
     assert finding.details[0].endswith(" signed work not pushed"), finding.details
+
+
+# ---------------------------------------------------------------------------
+# 14. a stash lives only in its repository, so it is lost with the volume
+# ---------------------------------------------------------------------------
+
+
+def stash(root: Path, message: str) -> None:
+    """Set an edit to a tracked file of the work tree at `root` aside, as `git stash
+    push -m <message>` does, which leaves the work tree clean."""
+    (root / "README.md").write_text(f"{message}\n", encoding="utf-8")
+    git(root, "stash", "push", "-m", message)
+
+
+def test_a_stash_is_a_finding_and_ends_the_run_with_1(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), line
+    assert "stash" in line.removeprefix(f"{world.clone}: "), line
+    assert "set aside before lunch" in shown.out
+    assert shown.err == ""
+    assert pairs(scan(world.workspace)) == [("general-dev", guard().STASHED)]
+
+
+def test_every_entry_of_a_stash_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "the first thing set aside")
+    stash(world.clone, "the second thing set aside")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (finding,) = scan(world.workspace).findings
+    assert len(finding.details) == 2, finding.details
+    assert "the second thing set aside" in finding.details[0]
+    assert "the first thing set aside" in finding.details[1]
+
+
+def test_a_stash_is_reported_with_everything_else_the_repository_holds(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    (world.clone / "notes.txt").write_text("new\n", encoding="utf-8")
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 3, [finding.summary for finding in report.findings]
+    kinds = {finding.kind for finding in report.findings}
+    assert kinds == {guard().UNCOMMITTED, guard().UNPUSHED, guard().STASHED}
+
+
+def test_a_stash_that_was_dropped_is_not_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    git(world.clone, "stash", "drop")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+    assert "is clean and pushed" in shown.out
+
+
+def test_a_stash_whose_log_has_expired_is_still_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git stash list` reads the log of `refs/stash` and shows nothing once it has
+    expired, but the ref still holds the work, so the ref is what the guard asks."""
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    git(world.clone, "reflog", "expire", "--expire=all", "refs/stash")
+    assert git(world.clone, "stash", "list") == "", "the case has no log to read"
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert pairs(scan(world.workspace)) == [("general-dev", guard().STASHED)]
+
+
+@pytest.mark.parametrize("made_in", ["the clone", "the linked worktree"])
+def test_a_stash_that_worktrees_share_is_reported_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], made_in: str
+) -> None:
+    """A stash belongs to the repository, not to a work tree: `git stash list` shows the
+    same entries in every worktree, so the first worktree that is walked reports them
+    and the others do not."""
+    world = seeded(tmp_path)
+    linked = world.workspace / "linked"
+    git(world.clone, "worktree", "add", "--detach", str(linked))
+    stash(world.clone if made_in == "the clone" else linked, "set aside before lunch")
+    assert git(linked, "stash", "list") == git(world.clone, "stash", "list"), (
+        "the two work trees read one stash"
+    )
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), "the first work tree that is walked"
+    assert "stash" in line.removeprefix(f"{world.clone}: "), line
+    assert shown.out.count("set aside before lunch") == 1
+
+
+def test_a_stash_in_a_bare_clone_behind_a_gitfile_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`git stash list` refuses to run in a bare repository, so the guard cannot ask it:
+    the stash of a bare clone is made in one of its linked worktrees."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    worktree = add_worktree(layout, "work")
+    stash(worktree, "set aside in a worktree of the bare clone")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "stash" in line.removeprefix(f"{layout.project}: "), line
+    assert "set aside in a worktree of the bare clone" in shown.out
+    assert shown.err == ""
+
+
+def test_a_stash_of_a_bare_clone_whose_worktree_is_gone_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    worktree = add_worktree(layout, "work")
+    stash(worktree, "set aside in a worktree that is gone")
+    git(layout.bare, "worktree", "remove", str(worktree))
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "stash" in line.removeprefix(f"{layout.project}: "), line
+    assert "set aside in a worktree that is gone" in shown.out
+
+
+def test_a_failing_reflog_is_an_error_not_a_clean_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    world = seeded(tmp_path)
+    stash(world.clone, "set aside before lunch")
+    monkeypatch.setattr(
+        guard().subprocess, "run", _git_failing_on("reflog", subprocess.run)
+    )
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a stash that could not be read is never reported as absent"
+    assert f"git reflog failed in {world.clone}" in shown.err
+    assert shown.out == ""
 
 
 # ---------------------------------------------------------------------------

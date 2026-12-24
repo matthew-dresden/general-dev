@@ -965,9 +965,11 @@ then.
   git directory, as the folder of a clone made with `--separate-git-dir` is its
   clone's, so neither is reported on its own.
 - What the folder of a bare repository holds besides its `.git`, its git
-  directory and the repositories in it (a linked worktree, a nested clone) is
-  reported as `UNCOMMITTED`, one line to an entry, since no repository tracks it
-  and it goes with the volume.
+  directory and the repositories in it, at any depth (a linked worktree, a
+  nested clone), is reported as `UNCOMMITTED`, one line to an entry, since no
+  repository tracks it and it goes with the volume. A folder that only holds a
+  repository is read entry by entry, so a file beside the repository in it is
+  named by its path from the folder of the bare repository.
 - A bare clone's remote-tracking refs say which commits a remote holds. One made
   with `git clone --bare` has none until `remote.origin.fetch` is set and
   fetched, so until then each of its branches is reported as holding commits

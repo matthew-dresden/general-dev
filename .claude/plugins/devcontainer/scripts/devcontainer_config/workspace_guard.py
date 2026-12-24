@@ -37,10 +37,12 @@ checked as those of any repository are. Its remote-tracking refs are what says w
 commits a remote holds, so a bare clone that was never given any holds nothing a remote
 is known to have.
 
-What the folder of such a repository holds besides its `.git` and its git directory, and
-is not or does not hold a repository the walk found, is reported as `UNCOMMITTED`: no
-repository tracks it, and it goes with the volume. A bare repository is read only
-through a gitfile. A `.git` that is a folder which git reads as bare, as in a clone
+What the folder of such a repository holds besides its `.git`, its git directory and the
+repositories the walk found in it, at any depth, is reported as `UNCOMMITTED`: no
+repository tracks it, and it goes with the volume. A folder that only holds a repository
+is read entry by entry, so a file beside a linked worktree or a nested clone is named by
+its path from the folder of the bare repository. A bare repository is read only through
+a gitfile. A `.git` that is a folder which git reads as bare, as in a clone
 whose `core.bare` is true, has files on disk that no status can show, so the guard
 cannot look there.
 
@@ -258,13 +260,34 @@ def _uncommitted(repository: str) -> list[Finding]:
     return [Finding(repository, UNCOMMITTED, summary, tuple(changes))]
 
 
-def _is_tracked_by_the_walk(entry: str, git_dir: str, walked: Collection[str]) -> bool:
-    """Whether `entry` is the git directory, or is or holds a repository the walk found,
-    so that a check of its own reads it."""
-    real = os.path.realpath(entry)
-    return real == git_dir or any(
-        path == real or path.startswith(real + os.sep) for path in walked
-    )
+def _stray_entries(
+    folder: str, git_dir: str, walked: Collection[str], prefix: str = ""
+) -> list[str]:
+    """The entries under `folder` that no repository tracks, each named by its path from
+    the folder that the first call was given.
+
+    An entry is skipped when it is a `.git`, the git directory or a repository the walk
+    found: git reads those, and a repository is checked on its own. A folder that only
+    holds a repository is not one of those, so it is read in turn, and a file beside the
+    repository in it is named. A link is one entry and is not followed, since what it
+    points at is read where it is.
+    """
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError as error:
+        _unreadable(error)
+    stray: list[str] = []
+    for name in names:
+        entry = os.path.join(folder, name)
+        real = os.path.realpath(entry)
+        if name == _GIT_ENTRY or real == git_dir or real in walked:
+            continue
+        if any(path.startswith(real + os.sep) for path in walked):
+            if not os.path.islink(entry):
+                stray.extend(_stray_entries(entry, git_dir, walked, f"{prefix}{name}/"))
+            continue
+        stray.append(f"{prefix}{name}")
+    return stray
 
 
 def _beside_a_bare_repository(
@@ -274,20 +297,10 @@ def _beside_a_bare_repository(
 
     A bare repository has no work tree, so a file in its folder is in no commit and in
     no status, and `git_dir` is the only thing there that git reads. Everything else is
-    reported, except the `.git`, the git directory, and an entry that is or holds a
-    repository the walk found: a linked worktree and a nested clone are checked on their
-    own.
+    reported, except the `.git`, the git directory and every repository the walk found,
+    at any depth: a linked worktree and a nested clone are checked on their own.
     """
-    try:
-        names = sorted(os.listdir(repository))
-    except OSError as error:
-        _unreadable(error)
-    stray = [
-        name
-        for name in names
-        if name != _GIT_ENTRY
-        and not _is_tracked_by_the_walk(os.path.join(repository, name), git_dir, walked)
-    ]
+    stray = _stray_entries(repository, git_dir, walked)
     if not stray:
         return []
     summary = (
@@ -406,7 +419,7 @@ def scan(workspace: str) -> Report:
             f"there is no git repository under {workspace}, so nothing was checked and "
             "nothing can be called safe"
         )
-    walked = tuple(os.path.realpath(path) for path in (*repositories, *found.bare))
+    walked = frozenset(os.path.realpath(path) for path in (*repositories, *found.bare))
     branches_reported: set[str] = set()
     git_dirs_named: set[str] = set()
     findings: list[Finding] = []

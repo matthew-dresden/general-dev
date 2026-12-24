@@ -979,21 +979,35 @@ checked before it is committed. Nothing is built, pushed or recorded from the
 file, so the refusal of an unsaved profile that
 [the selection](#selecting-a-profile) makes for a build does not apply, and no
 container is needed. An item is asked of the same helper a push resolves it
-with, so it is ready when a push would find it, except for a keychain item
-whose password is empty, which the first item below says.
+with, so it is ready exactly when a push would resolve it.
 
 - Each keychain secret in `secrets`: the keychain holds the item, found by its
-  service and by its account when the secret names one. The item is looked up
-  and never read, so the password is not in hand, and an item whose password is
-  empty is ready here. A push refuses it, naming the item, and the same
-  `make creds-init PROFILE=<name>` that stores a missing item stores over an
-  empty one under the account it stores under, since it treats an empty
-  password as missing. An empty one under another account is not the item it
-  updates, and what the run does then is in
+  service and by its account when the secret names one, and its password is not
+  empty. The password is read in memory, as a push reads it, and dropped, so a
+  macOS keychain access prompt can appear once for each item, as it can for a
+  push. A command that does not answer is ended after the number of seconds in
+  `HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, 300 seconds when it is unset, so a prompt
+  that nobody answers does not hold the run for good. The deadline is the
+  runner's, so it holds for every command a push, `creds-init` and this check
+  run on this machine, and a value that is not a positive number of seconds is
+  refused before any command runs. An item whose password is empty is not ready,
+  and neither is a read that the keychain refuses, such as a locked keychain or
+  a prompt that was denied, a read that did not answer in that time, or an
+  answer that is not UTF-8 text, which a push cannot read either: none of them
+  says whether the item is there, so its line gives the cause instead of saying
+  the item is missing. The fix of a missing item and of an empty one is
+  `make creds-init PROFILE=<name>`, which stores over an empty item under the
+  account it stores under, since it treats an empty password as missing. The
+  fix of a refused read is to unlock the keychain or allow the access and run
+  `make profile-validate PROFILE=<name>` again, since storing the item again
+  would not change an answer the keychain will not give. A read that did not
+  answer, and an answer that is not UTF-8 text, have the same fix. An empty
+  item under another account is not the item it updates, and what the run does
+  then is in
   [how it stores](environment-files.md#host-credentials-hostcreds). The fix
-  line of an item says to commit the profile folder first when no commit has
-  touched it, since `creds-init` selects the profile as a build does and
-  refuses a folder that no commit touched.
+  line of a missing or empty item says to commit the profile folder first when
+  no commit has touched it, since `creds-init` selects the profile as a build
+  does and refuses a folder that no commit touched.
 - Each account that gets a git credential, which is the default and each one an
   organization routes to: the credential helper of this machine answers for it
   on `github.com`.

@@ -6,7 +6,9 @@ machine, the keychain for each secret, the git credential helper and `gh` for ea
 account and `aws` for the exported session, and reports every item that is missing with
 the command that fixes it, so a machine is repaired in one pass. The cases run it over
 `FakeMac`, the Mac of the push suites, which answers each command with a sentinel
-generated for the run, so a case can say where a value may appear: nowhere. They run the
+generated for the run, so a case can say where a value may appear: nowhere. A case that
+needs a keychain state `FakeMac` does not say, an empty password or a read the keychain
+refuses, puts the `FakeKeychain` of the `creds-init` suites in its place. They run the
 command too, in-process through `cli.main`, for what it prints and its exit code.
 
 The suites that run the real make target over stand-in commands are in
@@ -16,16 +18,30 @@ The suites that run the real make target over stand-in commands are in
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import pytest
+from command_wait_support import COMMAND_TIMEOUT_VARIABLE
 from devcontainer_config import hostcreds, profile_ready, profile_select
 from devcontainer_config.hostcreds import CredentialSpec
 from devcontainer_config.repo import PROJECT_NAME
 from gitfixtures import commit_text, generated_root, init_repo, run_cli
-from profile_push_support import Edit, FakeMac, a_mac, profile_of
+from keychain_support import (
+    ITEM_NOT_FOUND_MESSAGE,
+    READ_REFUSED_MESSAGE,
+    READ_REFUSED_STATUS,
+    STORED_PASSWORDS,
+    FakeKeychain,
+)
+from profile_push_support import Edit, FakeMac, a_mac, profile_of, sentinel
+from profile_ready_support import (
+    NOT_UTF8,
+    MacStubs,
+    stock_the_fixture_profile,
+)
 from profile_select_support import (
     PROFILES_VARIABLE,
     profile_file,
@@ -49,6 +65,16 @@ ALL_ITEMS = (
 )
 
 TOKEN_SERVICE = f"devcontainer/{PROJECT_NAME}/EXAMPLE_API_TOKEN"
+TOKEN_ITEM, ZAI_ITEM = ALL_ITEMS[:2]
+ZAI_SERVICE = "example-service"
+ZAI_ACCOUNT = "personal-user"
+
+# What a person does about a keychain that would not answer, whether it refused the read
+# or nobody answered its prompt: `make creds-init` cannot do either.
+UNANSWERED_FIX = (
+    "unlock the keychain or allow the access, then run make profile-validate "
+    f"PROFILE={PROFILE} again"
+)
 
 
 def _mac() -> tuple[FakeMac, Mapping[str, str]]:
@@ -63,6 +89,15 @@ def _check(mac: FakeMac, *edits: Edit) -> profile_ready.Readiness:
 
 def _missing(readiness: profile_ready.Readiness) -> dict[str, profile_ready.Missing]:
     return {missing.item: missing for missing in readiness.missing}
+
+
+def _keychain_specs() -> list[CredentialSpec]:
+    """The keychain secrets of the fixture profile, in the order of a push."""
+    return [
+        spec
+        for spec in hostcreds.specs_from_profile(profile_of(), PROJECT_NAME)
+        if spec.source == hostcreds.SOURCE_KEYCHAIN
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -180,46 +215,21 @@ def test_the_account_a_route_names_is_asked_for_once_after_the_default() -> None
 # ---------------------------------------------------------------------------
 
 
-def test_the_keychain_is_asked_whether_an_item_exists_and_never_for_its_value() -> None:
+def test_each_keychain_item_is_read_with_the_argv_the_push_reads_it_with() -> None:
     mac, _ = _mac()
 
     _check(mac)
 
-    probes = [call.argv for call in mac.calls if call.argv[0] == "security"]
-    assert probes == [
+    read = [call.argv for call in mac.calls if call.argv[0] == "security"]
+    assert read == [hostcreds.keychain_find_argv(spec) for spec in _keychain_specs()]
+    lookups = [
         ("security", "find-generic-password", "-s", TOKEN_SERVICE),
-        (
-            "security",
-            "find-generic-password",
-            "-s",
-            "example-service",
-            "-a",
-            "personal-user",
-        ),
+        ("security", "find-generic-password", "-s", ZAI_SERVICE, "-a", ZAI_ACCOUNT),
     ]
-
-
-def test_the_existence_argv_addresses_the_item_the_read_argv_does() -> None:
-    profile = profile_of()
-    specs = [
-        spec
-        for spec in hostcreds.specs_from_profile(profile, PROJECT_NAME)
-        if spec.source == hostcreds.SOURCE_KEYCHAIN
-    ]
-
-    assert len(specs) == 2, "one spec has an account and one has none"
-    for spec in specs:
-        reads = hostcreds.keychain_find_argv(spec)
-        exists = hostcreds.keychain_exists_argv(spec)
-        assert "-w" in reads
-        assert exists == tuple(word for word in reads if word != "-w")
-
-
-def test_the_existence_argv_needs_a_service() -> None:
-    spec = CredentialSpec(name="X", source=hostcreds.SOURCE_KEYCHAIN, labels={})
-
-    with pytest.raises(hostcreds.HostCredsError, match="'service'"):
-        hostcreds.keychain_exists_argv(spec)
+    assert [tuple(word for word in argv if word != "-w") for argv in read] == lookups
+    assert [argv.count("-w") for argv in read] == [1, 1], (
+        "the read flag is the one change from asking whether an item is there"
+    )
 
 
 @pytest.mark.parametrize("complete", [True, False], ids=["ready", "not ready"])
@@ -282,6 +292,334 @@ class _LeakyMac:
                 argv, 128, "", f"leaked password={self._secret} in an error\n"
             )
         return self._mac(argv, stdin, env=env)
+
+
+# ---------------------------------------------------------------------------
+# an item is ready exactly when a push would resolve it
+# ---------------------------------------------------------------------------
+
+# What the keychain says of the first secret of the fixture profile, in each state the
+# check tells apart: it holds a password, it holds an empty one, it holds no item, and
+# it would not answer the read.
+KEYCHAIN_STATES = ("present", "empty", "missing", "refused")
+
+
+class _KeychainOf:
+    """The Mac of the push suites with a `FakeKeychain` for its keychain: `security`
+    goes to the keychain and every other command to the Mac."""
+
+    def __init__(self, keychain: FakeKeychain) -> None:
+        self.mac, self.values = _mac()
+        self.keychain = keychain
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] == "security":
+            return self.keychain(argv, stdin, env=env)
+        return self.mac(argv, stdin, env=env)
+
+    def argv_text(self) -> str:
+        """Every command line either of them was given."""
+        return "\n".join([self.mac.argv_text(), self.keychain.argv_text()])
+
+
+def _keychain_in(state: str) -> tuple[FakeKeychain, tuple[str, ...]]:
+    """A keychain whose first secret is in `state` and whose second holds a password,
+    and the texts no output may hold: each password it holds, and what a failed read
+    prints."""
+    token = sentinel("keychain-token")
+    zai = sentinel("keychain-zai")
+    keychain = FakeKeychain()
+    keychain.items[(ZAI_SERVICE, ZAI_ACCOUNT)] = zai
+    if state in ("present", "refused"):
+        keychain.items[(TOKEN_SERVICE, None)] = token
+    if state == "empty":
+        keychain.items[(TOKEN_SERVICE, None)] = ""
+    if state == "refused":
+        keychain.read_fails[TOKEN_SERVICE] = READ_REFUSED_STATUS
+    return keychain, (token, zai, READ_REFUSED_MESSAGE, ITEM_NOT_FOUND_MESSAGE)
+
+
+@pytest.mark.parametrize(
+    ("item", "key", "where"),
+    [
+        (TOKEN_ITEM, (TOKEN_SERVICE, None), f'service "{TOKEN_SERVICE}"'),
+        (
+            ZAI_ITEM,
+            (ZAI_SERVICE, ZAI_ACCOUNT),
+            f'service "{ZAI_SERVICE}", account "{ZAI_ACCOUNT}"',
+        ),
+    ],
+    ids=["no account", "an account"],
+)
+def test_an_item_whose_password_is_empty_is_not_ready(
+    item: str, key: tuple[str, str | None], where: str
+) -> None:
+    keychain, _ = _keychain_in("present")
+    keychain.items[key] = ""
+
+    readiness = profile_ready.check(profile_of(), _KeychainOf(keychain), committed=True)
+
+    found = _missing(readiness)
+    assert list(found) == [item]
+    assert found[item].problem == (
+        f"the keychain item with {where} holds an empty password"
+    )
+    assert found[item].fix == f"make creds-init PROFILE={PROFILE}"
+    assert readiness.ready == tuple(other for other in ALL_ITEMS if other != item)
+
+
+@pytest.mark.parametrize("committed", [True, False], ids=["committed", "not committed"])
+def test_an_empty_item_is_repaired_the_way_a_missing_one_is(committed: bool) -> None:
+    keychain, _ = _keychain_in("empty")
+    keychain.items.pop((ZAI_SERVICE, ZAI_ACCOUNT))
+
+    readiness = profile_ready.check(
+        profile_of(), _KeychainOf(keychain), committed=committed
+    )
+
+    found = _missing(readiness)
+    assert set(found) == {TOKEN_ITEM, ZAI_ITEM}
+    fix = profile_ready.creds_init_fix(PROFILE, committed=committed)
+    assert found[TOKEN_ITEM].fix == fix
+    assert found[ZAI_ITEM].fix == fix
+
+
+@pytest.mark.parametrize(
+    ("stored", "resolves"),
+    [
+        pytest.param(stored, resolves, id=label)
+        for stored, resolves, label in STORED_PASSWORDS
+    ],
+)
+def test_an_item_is_ready_exactly_when_the_push_resolves_it(
+    stored: str, resolves: bool
+) -> None:
+    """The keychain adds one newline to what it prints, and a push removes that one and
+    nothing else, so a password of a newline or a space is a password."""
+    keychain = FakeKeychain()
+    keychain.items[(TOKEN_SERVICE, None)] = stored
+    spec = _keychain_specs()[0]
+    [probe] = [
+        probe
+        for probe in profile_ready.probes(profile_of(), committed=True)
+        if probe.item == TOKEN_ITEM
+    ]
+
+    try:
+        hostcreds.resolve_keychain(spec, keychain)
+    except hostcreds.ResolutionError:
+        pushed = False
+    else:
+        pushed = True
+
+    assert pushed is resolves, "the push's rule is the one this case pins"
+    assert (probe.ask(keychain) is None) is pushed
+
+
+def test_a_read_the_keychain_refuses_is_not_ready_and_gives_the_cause() -> None:
+    keychain, hidden = _keychain_in("refused")
+    runner = _KeychainOf(keychain)
+
+    readiness = profile_ready.check(profile_of(), runner, committed=True)
+
+    found = _missing(readiness)
+    assert list(found) == [TOKEN_ITEM]
+    assert found[TOKEN_ITEM].problem == (
+        f'the keychain would not say whether the item with service "{TOKEN_SERVICE}" '
+        f"is there (status {READ_REFUSED_STATUS}; a locked keychain or an access "
+        "prompt that was denied can do that)"
+    )
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX, (
+        "creds-init cannot unlock a keychain or answer a prompt"
+    )
+    assert TOKEN_ITEM not in readiness.ready
+    for text in hidden:
+        assert text not in "\n".join(readiness.missing_lines())
+
+
+def test_a_missing_item_keeps_the_line_it_has_always_had() -> None:
+    readiness = profile_ready.check(
+        profile_of(), _KeychainOf(FakeKeychain()), committed=True
+    )
+
+    found = _missing(readiness)
+    assert found[TOKEN_ITEM].problem == (
+        f'the keychain holds no item with service "{TOKEN_SERVICE}"'
+    )
+    assert found[ZAI_ITEM].problem == (
+        f'the keychain holds no item with service "{ZAI_SERVICE}", '
+        f'account "{ZAI_ACCOUNT}"'
+    )
+    for item in (TOKEN_ITEM, ZAI_ITEM):
+        assert found[item].fix == f"make creds-init PROFILE={PROFILE}"
+
+
+@pytest.mark.parametrize("state", KEYCHAIN_STATES)
+def test_no_value_reaches_a_result_or_a_command_line_whatever_the_keychain_says(
+    state: str,
+) -> None:
+    keychain, hidden = _keychain_in(state)
+    runner = _KeychainOf(keychain)
+
+    readiness = profile_ready.check(profile_of(), runner, committed=True)
+
+    assert readiness.ok is (state == "present")
+    shown = "\n".join(
+        [
+            repr(readiness),
+            *readiness.ready_lines(),
+            *readiness.missing_lines(),
+            runner.argv_text(),
+        ]
+    )
+    assert keychain.calls, "the keychain was asked, so it had values to answer with"
+    for text in (*hidden, *runner.values.values()):
+        assert text not in shown
+
+
+@pytest.mark.parametrize("state", KEYCHAIN_STATES)
+def test_no_value_reaches_an_output_or_a_log_whatever_the_keychain_says(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    state: str,
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    keychain, hidden = _keychain_in(state)
+    runner = _KeychainOf(keychain)
+
+    with caplog.at_level(logging.DEBUG):
+        code, out, err = _validate(monkeypatch, capsys, root, runner)
+
+    assert (code == 0) is (state == "present"), err
+    shown = "\n".join([out, err, caplog.text, runner.argv_text()])
+    for text in (*hidden, *runner.values.values()):
+        assert text not in shown
+
+
+def test_the_command_does_not_approve_a_secret_whose_password_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The item exists and its value is an empty line, which a push refuses."""
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    keychain, _ = _keychain_in("empty")
+
+    code, out, err = _validate(monkeypatch, capsys, root, _KeychainOf(keychain))
+
+    assert code == 1
+    assert out.splitlines() == [f"READY {item}" for item in ALL_ITEMS[1:]]
+    assert err.splitlines() == [
+        f"MISSING {TOKEN_ITEM}: the keychain item with service "
+        f'"{TOKEN_SERVICE}" holds an empty password. '
+        f"Fix: make creds-init PROFILE={PROFILE}",
+        f"1 item is missing, so this machine is not ready for the profile {PROFILE}",
+    ]
+
+
+# ---------------------------------------------------------------------------
+# a keychain that never answers, and one that answers in bytes that are not text
+# ---------------------------------------------------------------------------
+
+# These cases run the production runner, `hostcreds.subprocess_runner`, over stand-ins
+# of the four commands (`tests/profile_ready_support.py`) first on PATH, since the
+# deadline of a command and the reading of its answer as text are the runner's.
+
+
+def _a_machine_whose_first_secret_is_asked_of_a_stand_in(
+    tmp_path: Path,
+) -> tuple[MacStubs, list[str]]:
+    """Stand-ins that answer for everything the fixture profile names but its first
+    secret, and the values they answer with."""
+    stubs = MacStubs(tmp_path)
+    planted = stock_the_fixture_profile(
+        stubs, token_service=TOKEN_SERVICE, keychain=False
+    )
+    zai = sentinel("keychain-zai")
+    stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, zai)
+    return stubs, [*planted, zai]
+
+
+def _did_not_answer(seconds: float) -> str:
+    return (
+        f'the keychain did not answer for the item with service "{TOKEN_SERVICE}" '
+        f"within {seconds:g} seconds (set {COMMAND_TIMEOUT_VARIABLE} to wait longer)"
+    )
+
+
+def test_a_keychain_that_never_answers_is_not_ready_and_says_how_long_it_waited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_never_answers(TOKEN_SERVICE, None)
+    seconds = stubs.on_path(monkeypatch)
+
+    readiness = profile_ready.check(
+        profile_of(), hostcreds.subprocess_runner, committed=True
+    )
+
+    found = _missing(readiness)
+    assert list(found) == [TOKEN_ITEM]
+    assert found[TOKEN_ITEM].problem == _did_not_answer(seconds)
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX, (
+        "creds-init stores a value, and nothing is wrong with the value"
+    )
+    assert readiness.ready == ALL_ITEMS[1:], "the items after it are still asked"
+    for value in planted:
+        assert value not in repr(readiness) + stubs.argv_text()
+
+
+def test_the_command_reports_a_keychain_that_never_answers_without_creds_init_advice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = profiles_repo(tmp_path, valid_documents(PROFILE))
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_never_answers(TOKEN_SERVICE, None)
+    seconds = stubs.on_path(monkeypatch)
+
+    code, out, err = _validate(monkeypatch, capsys, root, hostcreds.subprocess_runner)
+
+    assert code == 1
+    assert out.splitlines() == [f"READY {item}" for item in ALL_ITEMS[1:]]
+    assert err.splitlines() == [
+        f"MISSING {TOKEN_ITEM}: {_did_not_answer(seconds)}. Fix: {UNANSWERED_FIX}",
+        f"1 item is missing, so this machine is not ready for the profile {PROFILE}",
+    ]
+    assert "creds-init" not in err
+    for value in planted:
+        assert value not in out + err + stubs.argv_text()
+
+
+def test_a_keychain_that_answers_in_bytes_that_are_not_text_is_not_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A push reads the answer as UTF-8 and cannot read this one, so it is not ready,
+    and the line says what the bytes were not as little as it says anything of them."""
+    stubs, planted = _a_machine_whose_first_secret_is_asked_of_a_stand_in(tmp_path)
+    stubs.keychain_answers_with(TOKEN_SERVICE, None, NOT_UTF8)
+    stubs.on_path(monkeypatch)
+
+    readiness = profile_ready.check(
+        profile_of(), hostcreds.subprocess_runner, committed=True
+    )
+
+    found = _missing(readiness)
+    assert list(found) == [TOKEN_ITEM]
+    assert found[TOKEN_ITEM].problem == (
+        f'the keychain answered for the item with service "{TOKEN_SERVICE}" in text '
+        "that is not UTF-8, which a push cannot read either"
+    )
+    assert found[TOKEN_ITEM].fix == UNANSWERED_FIX
+    assert readiness.ready == ALL_ITEMS[1:], "the items after it are still asked"
+    shown = "\n".join([repr(readiness), *readiness.missing_lines()])
+    for hidden in (*planted, "0xff", "invalid start byte", "position"):
+        assert hidden not in shown.lower()
 
 
 # ---------------------------------------------------------------------------

@@ -24,6 +24,7 @@ DUPLICATE_ITEM_STATUS = 45
 # which a locked keychain or a denied access prompt gives. The text of a failed read
 # holds a marker, so a case can say that what the command printed is never repeated.
 ITEM_NOT_FOUND_STATUS = 44
+ITEM_NOT_FOUND_MESSAGE = "The specified item could not be found"
 READ_REFUSED_STATUS = 36
 READ_REFUSED_MESSAGE = (
     "security: SecKeychainSearchCopyNext: User interaction is not allowed."
@@ -31,6 +32,19 @@ READ_REFUSED_MESSAGE = (
 DUPLICATE_ITEM_MESSAGE = (
     "security: SecKeychainItemCreateFromContent (<unknown>): "
     "The specified item already exists in the keychain."
+)
+
+# What a keychain item can hold, as the one rule of the newline reads it: `security`
+# adds one newline to what it prints and a value is what is left when exactly that one
+# is removed, so a password of one newline or one space is a password and only an empty
+# one is not. Each row is what is stored, whether it is a password, and what the row is
+# called. The push, the readiness check and `creds-init` read an item by this rule, and
+# a suite that pins one of them to it takes its rows from here.
+STORED_PASSWORDS: tuple[tuple[str, bool, str], ...] = (
+    ("", False, "an empty password"),
+    ("\n", True, "a password of one newline"),
+    (" ", True, "a password of one space"),
+    ("a password", True, "a password"),
 )
 
 # The options of `add-generic-password` that take a word, and the two that stand alone,
@@ -141,7 +155,7 @@ class FakeKeychain:
                 [],
                 ITEM_NOT_FOUND_STATUS,
                 stdout="",
-                stderr="The specified item could not be found",
+                stderr=ITEM_NOT_FOUND_MESSAGE,
             )
         return subprocess.CompletedProcess([], 0, stdout=value + "\n", stderr="")
 

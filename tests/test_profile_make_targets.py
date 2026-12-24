@@ -25,19 +25,30 @@ profile in it (`profile_select_support.profiles_repo`).
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 import shutil
 import subprocess
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from build_support import command_status
 from docker_stub import StubKit, run
-from profile_ready_support import MacStubs
+from gitfixtures import import_cli
+from profile_ready_support import (
+    ACCOUNTS,
+    AWS_PROFILE,
+    TOKEN,
+    ZAI,
+    ZAI_ACCOUNT,
+    ZAI_SERVICE,
+    MacStubs,
+    stock_the_fixture_profile,
+)
 from profile_select_support import (
     PINNED_PROJECT_NAME,
     PROFILES_VARIABLE,
@@ -61,16 +72,9 @@ SOURCE = "source"
 NEW = "fresh"
 PROFILE = "demo"
 
-# What the fixture profile declares, which a readiness check asks this machine for: two
-# keychain secrets (one with the default service and no account, one with both labels),
-# two GitHub accounts, and one exported AWS session.
-TOKEN = "EXAMPLE_API_TOKEN"
+# What the fixture profile declares is in `profile_ready_support`; the service of its
+# first secret is named for the project.
 TOKEN_SERVICE = f"devcontainer/{PINNED_PROJECT_NAME}/{TOKEN}"
-ZAI = "ZAI_API_KEY"
-ZAI_SERVICE = "example-service"
-ZAI_ACCOUNT = "personal-user"
-ACCOUNTS = ("personal-user", "work-user")
-AWS_PROFILE = "example-dev"
 
 # The make targets this unit adds, and the section of `make help` they belong to.
 NEW_TARGETS = ("profile-init", "profile-validate", "profile-list")
@@ -201,32 +205,7 @@ def test_profile_init_output_validates_and_holds_names_only(tmp_path: Path) -> N
 # ---------------------------------------------------------------------------
 
 
-def _stock(
-    stubs: MacStubs,
-    *,
-    keychain: bool = True,
-    git: Iterable[str] = ACCOUNTS,
-    gh: Iterable[str] = ACCOUNTS,
-    aws: bool = True,
-) -> list[str]:
-    """Make present what the fixture profile names, as far as the case says, and return
-    every value planted, each a sentinel no output may hold."""
-    planted: list[str] = []
-
-    def value(label: str) -> str:
-        planted.append(f"sentinel-{label}-{uuid.uuid4().hex}")
-        return planted[-1]
-
-    if keychain:
-        stubs.keychain_has(TOKEN_SERVICE, None, value("keychain-token"))
-        stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, value("keychain-zai"))
-    for username in git:
-        stubs.git_knows(username, value(f"git-{username}"))
-    for username in gh:
-        stubs.gh_knows(username, value(f"gh-{username}"))
-    if aws:
-        stubs.aws_has_session(AWS_PROFILE, value("aws"))
-    return planted
+_stock = functools.partial(stock_the_fixture_profile, token_service=TOKEN_SERVICE)
 
 
 def _validate(tmp_path: Path, stubs: MacStubs) -> subprocess.CompletedProcess[str]:
@@ -264,9 +243,9 @@ def test_profile_validate_lists_every_missing_keychain_item_with_its_fix_and_exi
     assert "approved" not in done.stdout
     probes = [call.argv for call in stubs.calls("security")]
     assert probes == [
-        ("find-generic-password", "-s", TOKEN_SERVICE),
-        ("find-generic-password", "-s", ZAI_SERVICE, "-a", ZAI_ACCOUNT),
-    ], "each item is asked for by its own service and account, and never with -w"
+        ("find-generic-password", "-w", "-s", TOKEN_SERVICE),
+        ("find-generic-password", "-w", "-s", ZAI_SERVICE, "-a", ZAI_ACCOUNT),
+    ], "each item is read the way a push reads it, by its own service and account"
 
 
 @pytest.mark.parametrize(
@@ -341,9 +320,32 @@ def test_profile_validate_never_prints_a_value(tmp_path: Path, keychain: bool) -
     assert stubs.calls("security"), (
         "the keychain was asked, so the stand-in had a value to print"
     )
-    assert all("-w" not in call.argv for call in stubs.calls("security")), (
-        "an item is looked for and never read"
+    assert all("-w" in call.argv for call in stubs.calls("security")), (
+        "an item is read as a push reads it, and what it holds stays in memory"
     )
+
+
+def test_profile_validate_does_not_approve_an_item_whose_password_is_empty(
+    tmp_path: Path,
+) -> None:
+    """The item is there and its value is an empty line, which the push refuses."""
+    stubs = MacStubs(tmp_path)
+    planted = _stock(stubs, keychain=False)
+    planted.append(f"sentinel-keychain-zai-{uuid.uuid4().hex}")
+    stubs.keychain_has(TOKEN_SERVICE, None, "")
+    stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, planted[-1])
+
+    done = _validate(tmp_path, stubs)
+
+    assert command_status(done) == 1
+    missing = _missing(done)
+    assert list(missing) == [f"secret {TOKEN}"], "the empty item, and nothing else"
+    assert f"make creds-init PROFILE={PROFILE}" in missing[f"secret {TOKEN}"]
+    assert "empty password" in missing[f"secret {TOKEN}"]
+    assert f"READY secret {TOKEN}" not in done.stdout.splitlines()
+    assert "approved" not in done.stdout
+    for value in planted:
+        assert value not in done.stdout + done.stderr + stubs.argv_text()
 
 
 # ---------------------------------------------------------------------------
@@ -431,3 +433,20 @@ def test_help_snapshot_matches_the_regenerated_golden() -> None:
         assert _make(environment, "-n", target).returncode == 0, (
             f"make has no target {target}"
         )
+
+
+def test_the_descriptions_of_the_check_say_an_item_must_hold_a_password() -> None:
+    """An item whose password is empty is not ready, so a description that says the
+    machine must have "a keychain item" says less than the check asks."""
+    golden = MAKE_HELP_FIXTURE.read_text(encoding="utf-8")
+    [row] = [
+        line
+        for line in golden.splitlines()
+        if line.startswith("  make profile-validate ")
+    ]
+
+    assert "keychain passwords" in row
+    assert (
+        "a keychain item that holds a password for each secret"
+        in import_cli()._PROFILE_VALIDATE_DESCRIPTION
+    )

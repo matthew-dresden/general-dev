@@ -19,6 +19,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from command_wait_support import COMMAND_TIMEOUT_VARIABLE
+from devcontainer_config import hostcreds
 from gd_kit.profile import Entry
 from gd_kit.profile.bundles import DEFAULT_BUNDLES
 from profile_push_support import (
@@ -32,6 +34,7 @@ from profile_push_support import (
     push_profile,
     verify_profile,
 )
+from profile_ready_support import NOT_UTF8, MacStubs
 from profile_support import TEMPLATES, profile_module
 
 
@@ -153,6 +156,64 @@ def test_a_session_the_mac_cannot_export_is_named_and_nothing_is_written(
         push_profile(profile_of(), container, mac)
 
     assert _writes(container) == []
+
+
+# The Mac of the next two cases is the production runner over stand-ins of the commands
+# first on PATH (`tests/profile_ready_support.py`), since a deadline and the reading of
+# an answer as text are the runner's.
+
+
+def _a_push_over_stand_ins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stubs: MacStubs
+) -> tuple[FakeContainer, float, Exception]:
+    """The push of the fixture profile with the production runner as its Mac: the
+    container, the deadline the runner is given, and what the push raised."""
+    push = module("profile_push")
+    _, values = a_mac()
+    container = a_container(tmp_path / "container", values)
+    seconds = stubs.on_path(monkeypatch)
+    with pytest.raises(push.PushError) as raised:
+        push.push(
+            profile_of(),
+            templates_dir=TEMPLATES,
+            keychain_project=PROJECT,
+            container=container,
+            mac=hostcreds.subprocess_runner,
+        )
+    return container, seconds, raised.value
+
+
+def test_a_keychain_that_never_answers_stops_the_push_naming_the_secret_and_the_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stubs = MacStubs(tmp_path)
+    stubs.keychain_never_answers(f"devcontainer/{PROJECT}/EXAMPLE_API_TOKEN", None)
+
+    container, seconds, error = _a_push_over_stand_ins(tmp_path, monkeypatch, stubs)
+
+    message = str(error)
+    assert message.startswith("secret EXAMPLE_API_TOKEN: ")
+    assert f"within {seconds:g} seconds" in message
+    assert COMMAND_TIMEOUT_VARIABLE in message, "how to wait longer"
+    assert _writes(container) == [], "nothing is written until every value is in hand"
+
+
+def test_a_keychain_that_answers_in_bytes_that_are_not_text_stops_the_push(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stubs = MacStubs(tmp_path)
+    stubs.keychain_answers_with(
+        f"devcontainer/{PROJECT}/EXAMPLE_API_TOKEN", None, NOT_UTF8
+    )
+
+    container, _, error = _a_push_over_stand_ins(tmp_path, monkeypatch, stubs)
+
+    message = str(error)
+    assert message.startswith("secret EXAMPLE_API_TOKEN: ")
+    assert "UTF-8" in message
+    for quoted in ("0xff", "invalid start byte", "position"):
+        assert quoted not in message.lower(), "nothing of the bytes is repeated"
+    assert _writes(container) == [], "nothing is written until every value is in hand"
 
 
 def test_the_first_failing_step_stops_the_push_naming_its_item(tmp_path: Path) -> None:

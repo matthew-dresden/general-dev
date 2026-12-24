@@ -357,8 +357,9 @@ _PROFILE_INIT_DESCRIPTION = (
 _PROFILE_VALIDATE_DESCRIPTION = (
     "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, "
     "whatever git says of it: that it is valid, and that this machine has everything "
-    "it names: a keychain item for each secret, a git credential and a gh sign-in for "
-    "each account, and an AWS session for the profile it exports. Prints READY <item> "
+    "it names: a keychain item that holds a password for each secret, a git "
+    "credential and a gh sign-in for each account, and an AWS session for the profile "
+    "it exports. Prints READY <item> "
     "on stdout for each item that is there and MISSING <item>: <problem>. Fix: "
     "<command> on stderr for each that is not, then approved: <name> and exit 0 when "
     "nothing is missing, or exit 1 when anything is. Reads each answer in memory and "
@@ -1789,21 +1790,6 @@ def _keychain_specs(profile: Profile) -> tuple[hostcreds.CredentialSpec, ...]:
     )
 
 
-def _minus_one_trailing_newline(text: str) -> str:
-    """`text` with exactly one trailing newline removed, mirroring the resolvers.
-
-    Local because `hostcreds._stdout_value` is private; the rule (strip one,
-    never all) keeps a value that genuinely ends in newline bytes intact.
-    """
-    return text[:-1] if text.endswith("\n") else text
-
-
-# `security find-generic-password`'s exit status for an item that is not there. Any
-# other non-zero status says nothing of whether it is (a locked keychain, a denied
-# access prompt), so it is not "missing".
-_KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
-
-
 class _KeychainItem(enum.Enum):
     """What one read of a keychain item answered."""
 
@@ -1841,10 +1827,10 @@ def _keychain_item(
     """
     result = runner(hostcreds.keychain_find_argv(spec), None)
     if result.returncode == 0:
-        if _minus_one_trailing_newline(result.stdout):
+        if hostcreds.value_of_output(result.stdout):
             return _KeychainItem.PRESENT
         return _KeychainItem.EMPTY
-    if result.returncode == _KEYCHAIN_ITEM_NOT_FOUND_STATUS:
+    if result.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:
         return _KeychainItem.MISSING
     raise _KeychainReadFailed(spec.name, result.returncode)
 
@@ -2045,7 +2031,7 @@ def _run_creds_init(args: argparse.Namespace) -> int:
             )
             return EXIT_USAGE_ERROR
         stdin_name = args.stdin
-        stdin_value = _minus_one_trailing_newline(sys.stdin.read())
+        stdin_value = hostcreds.value_of_output(sys.stdin.read())
         if not stdin_value:
             print(
                 f"ERROR: the value read on stdin for {args.stdin} is empty\n"

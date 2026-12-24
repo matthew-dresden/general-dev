@@ -24,6 +24,7 @@ file wraps at 80 columns and a fact can fall across the break.
 
 from __future__ import annotations
 
+import importlib
 import re
 from functools import cache
 from pathlib import Path
@@ -303,8 +304,24 @@ STALE: list[tuple[str, str, str]] = [
     ),
     (
         "docs/profiles.md",
-        "so it is ready exactly when a push would find it",
-        "a keychain item with an empty password is ready here and a push refuses it",
+        "whose password is empty is ready here",
+        "profile-validate reads the password, and an empty one is not ready",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "whose password is empty is ready here",
+        "profile-validate reads the password, and an empty one is not ready",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "and never reads a value",
+        "profile-validate reads the password of a keychain item in memory and prints "
+        "none of it, so the skill never prints a value",
+    ),
+    (
+        "docs/profiles.md",
+        "The fix of all three is",
+        "a refused read has a fix of its own, which storing the item again is not",
     ),
     (
         "docs/profiles.md",
@@ -484,6 +501,17 @@ def _says(pattern: str, text: str) -> bool:
     """Whether the regular expression `pattern` finds a sentence in `text`, whatever its
     case."""
     return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def test_the_docs_state_the_default_wait_for_a_command_the_code_gives_it() -> None:
+    hostcreds = importlib.import_module("devcontainer_config.hostcreds")
+    default = f"{hostcreds.COMMAND_TIMEOUT_DEFAULT_SECONDS:g}"
+    variable = hostcreds.COMMAND_TIMEOUT_ENV_VAR
+
+    assert _says(
+        rf"`{variable}`, {default} seconds when it is unset",
+        _collapsed("docs/profiles.md"),
+    ), f"docs/profiles.md does not give {default} seconds as the default of {variable}"
 
 
 def test_a_phrase_that_starts_in_lower_case_is_found_at_the_start_of_a_sentence() -> (
@@ -745,6 +773,37 @@ SAYS: list[tuple[str, str]] = [
         r"must raise the range to include 3\.x, since a new major does not arrive "
         r"through a range",
     ),
+    ("docs/profiles.md", r"An item whose password is empty is not ready"),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"an item whose password is empty is not ready",
+    ),
+    (
+        "docs/profiles.md",
+        r"The fix of a refused read is to unlock the keychain or allow the access and "
+        r"run `make profile-validate PROFILE=<name>` again",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"A refused read is fixed by unlocking the keychain or allowing the access, "
+        r"then running `make profile-validate PROFILE=<name>` again",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"and never prints a value: the targets report names, and the skill repeats "
+        r"names only",
+    ),
+    (
+        "docs/profiles.md",
+        r"A command that does not answer is ended after the number of seconds in "
+        r"`HOSTCREDS_COMMAND_TIMEOUT_SECONDS`",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"A keychain that does not answer within the deadline "
+        r"\(`HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, `docs/profiles\.md`\) is not ready, "
+        r"and its fix is a refused read's",
+    ),
 ]
 
 
@@ -773,6 +832,12 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "the credential names a secret may not take",
         r"DYLD_INSERT_LIBRARIES",
         ("docs/environment-files.md",),
+    ),
+    (
+        "the variable that sets how long a command that reads or writes a credential "
+        "is waited for",
+        r"HOSTCREDS_COMMAND_TIMEOUT_SECONDS",
+        ("docs/profiles.md",),
     ),
     (
         "the modes of the files a push writes",

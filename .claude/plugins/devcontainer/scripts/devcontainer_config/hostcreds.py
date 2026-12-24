@@ -43,6 +43,8 @@ from gd_kit.profile import fields, secret_entry
 from gd_kit.profile.model import Profile
 from gd_kit.semver import name_problem
 
+from devcontainer_config.hostprobe import HostProbeError, read_positive_seconds
+
 # The two sources a credential spec may name. Declared once each so the failure that
 # lists the allowed values, the resolver dispatch and the tests all quote identical
 # spellings instead of drifting literals. The keychain source and its two labels are the
@@ -69,6 +71,20 @@ KEYCHAIN_SERVICE_PREFIX = "devcontainer"
 # drifting literals.
 SECURITY_EXECUTABLE = "security"
 AWS_EXECUTABLE = "aws"
+
+# `security find-generic-password`'s exit status for an item that is not there. Any
+# other non-zero status says nothing of whether it is (a locked keychain, an access
+# prompt that was denied), so a caller that separates "missing" from "could not be
+# read" tells them apart by this one.
+KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
+
+# How long `subprocess_runner` waits for a command, in seconds, read from this variable
+# on every call through `hostprobe.read_positive_seconds`. A command can wait on a
+# person for as long as it is let: the keychain's access prompt, for one. The default is
+# long enough for a person to read a prompt and answer it, and not so long that a prompt
+# nobody sees holds a run for good.
+COMMAND_TIMEOUT_ENV_VAR = "HOSTCREDS_COMMAND_TIMEOUT_SECONDS"
+COMMAND_TIMEOUT_DEFAULT_SECONDS = 300.0
 
 # The environment variables an aws-export fragment exports, named once in
 # `gd_kit.profile.secret_entry`, which also reserves them as entry names. Two decisions
@@ -136,8 +152,52 @@ class ResolutionError(HostCredsError):
     FileNotFoundError, translated here); an empty resolved value; and, for
     the aws source, an exit-zero response that is not the JSON object with
     the fields this module needs. The message quotes the command and its
-    stderr, and never its stdout -- stdout is where the secret travels.
+    stderr, and never its stdout -- stdout is where the secret travels. The
+    causes a caller may need to tell apart, a failed command, an empty
+    value, a command that did not answer in time and one whose answer is not
+    text, are the subclasses below.
     """
+
+
+class CommandFailedError(ResolutionError):
+    """A source command exited non-zero. `returncode` is its status, which a caller that
+    must tell one failure from another reads instead of the message."""
+
+    def __init__(self, message: str, returncode: int) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
+class EmptyValueError(ResolutionError):
+    """A source command succeeded and printed an empty value, which is never a resolved
+    credential."""
+
+
+class CommandTimedOutError(ResolutionError):
+    """A command gave no answer within its deadline and was ended.
+
+    The message names the command, which carries labels only, and the seconds it was
+    given, and never what the command had printed, which `argv` and `seconds` let a
+    caller that words its own line do without. `subprocess.TimeoutExpired` holds
+    that, so it is not chained.
+    """
+
+    def __init__(self, argv: Sequence[str], seconds: float) -> None:
+        super().__init__(_command_timed_out_message(argv, seconds))
+        self.argv = tuple(argv)
+        self.seconds = seconds
+
+
+class UndecodableOutputError(ResolutionError):
+    """A command printed something that is not UTF-8 text.
+
+    The message names the command and never a byte, an offset or any text around them:
+    `UnicodeDecodeError` holds the whole of the answer, so it is not chained.
+    """
+
+    def __init__(self, argv: Sequence[str]) -> None:
+        super().__init__(_undecodable_output_message(argv))
+        self.argv = tuple(argv)
 
 
 @dataclass(frozen=True)
@@ -203,16 +263,54 @@ def subprocess_runner(
     UTF-8, errors left strict: a secret must not fail through a
     locale-dependent UnicodeDecodeError path, so the child's bytes decode
     the same way on every host regardless of the ambient locale.
+
+    The child is given `COMMAND_TIMEOUT_ENV_VAR` seconds, and is ended when it has not
+    answered by then. Both failures leave as `ResolutionError`s with a fixed message
+    and no cause, since the exception of the standard library that each would chain
+    holds what the child printed.
+
+    Raises:
+        HostCredsError: the deadline the variable sets is not a positive number. Nothing
+            is run.
+        CommandTimedOutError: the child gave no answer within the deadline.
+        UndecodableOutputError: the child printed bytes that are not UTF-8.
     """
-    return subprocess.run(
-        list(argv),
-        input=stdin,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-        env=env,
-    )
+    seconds = _command_timeout_seconds()
+    try:
+        return subprocess.run(
+            list(argv),
+            input=stdin,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            env=env,
+            timeout=seconds,
+        )
+    except subprocess.TimeoutExpired:
+        raise CommandTimedOutError(argv, seconds) from None
+    except UnicodeDecodeError:
+        raise UndecodableOutputError(argv) from None
+
+
+def _command_timeout_seconds() -> float:
+    """The deadline of a command (`COMMAND_TIMEOUT_ENV_VAR`).
+
+    Read fresh on every call, so a caller that sets the variable before it runs a
+    command observes its own value. `hostprobe.read_positive_seconds` parses and
+    validates it, and its `HostProbeError` leaves as this module's own error, so no
+    exception foreign to this module crosses the runner.
+    """
+    try:
+        return read_positive_seconds(
+            COMMAND_TIMEOUT_ENV_VAR, COMMAND_TIMEOUT_DEFAULT_SECONDS
+        )
+    except HostProbeError as exc:
+        raise HostCredsError(
+            f"ERROR: {exc}\n"
+            f"Set {COMMAND_TIMEOUT_ENV_VAR} to a positive number of seconds, or "
+            f"unset it to use the default of {COMMAND_TIMEOUT_DEFAULT_SECONDS:g}."
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +370,27 @@ def _malformed_output_message(
     )
 
 
+def _command_timed_out_message(argv: Sequence[str], seconds: float) -> str:
+    return (
+        f"ERROR: the command '{shlex.join(argv)}' gave no answer within {seconds:g} "
+        f"seconds, so it was ended\n"
+        f"It may have been waiting for a person, such as a keychain access prompt "
+        f"that nobody answered.\n"
+        f"Set {COMMAND_TIMEOUT_ENV_VAR} to a larger number of seconds to wait "
+        f"longer, then try again."
+    )
+
+
+def _undecodable_output_message(argv: Sequence[str]) -> str:
+    return (
+        f"ERROR: the output of the command '{shlex.join(argv)}' is not UTF-8 text, "
+        f"which is how every command is read\n"
+        f"What it printed is not repeated here: it can carry the secret this call "
+        f"was made to fetch.\n"
+        f"Make whatever the command reads hold UTF-8 text, then try again."
+    )
+
+
 def _invoke(
     name: str,
     source: str,
@@ -295,23 +414,27 @@ def _invoke(
     except FileNotFoundError as exc:
         raise ResolutionError(_missing_binary_message(name, source, argv[0])) from exc
     if result.returncode != 0:
-        raise ResolutionError(
+        raise CommandFailedError(
             _command_failed_message(
                 name, source, argv, result.returncode, result.stderr
-            )
+            ),
+            result.returncode,
         )
     return result
 
 
-def _stdout_value(stdout: str) -> str:
-    """The resolved value: `stdout` minus exactly the one trailing newline.
+def value_of_output(output: str) -> str:
+    """The value `output` holds: `output` minus exactly the one trailing newline.
 
     Each source command prints the value followed by a line terminator;
     removing exactly one trailing newline (rather than rstripping all of
     them) keeps the removal from eating characters that are genuinely part
-    of a value ending in newline bytes.
+    of a value ending in newline bytes. Public because it is the one rule of the
+    newline: the resolvers read a command's output by it, and so does every caller
+    that must agree with them on what is empty (`creds-init`'s probe and the value
+    piped to it).
     """
-    return stdout[:-1] if stdout.endswith("\n") else stdout
+    return output[:-1] if output.endswith("\n") else output
 
 
 def _require_label(spec: CredentialSpec, key: str) -> str:
@@ -338,11 +461,9 @@ def _keychain_item_options(spec: CredentialSpec) -> list[str]:
     """The options that say which keychain item `spec` is: its service and, if any, its
     account.
 
-    The one place an item is addressed, shared by the argv that reads the item and the
-    argv that only asks whether it is there, so the two can never address different
-    items. Only labels appear: the account is omitted entirely when the profile set
-    none, not passed empty, because an empty `-a` matches a different item than no
-    account constraint at all.
+    Only labels appear: the account is omitted entirely when the profile set none, not
+    passed empty, because an empty `-a` matches a different item than no account
+    constraint at all.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label (a hand-built spec;
@@ -359,8 +480,9 @@ def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
     """The `security find-generic-password -w` argv for `spec`, built once.
 
     The single builder for the keychain read argv, used by
-    `resolve_keychain` at push time and by creds-init's pre-store probe
-    (cli), so the two can never drift into addressing different items.
+    `resolve_keychain` (the push, and the readiness check through it) and by
+    creds-init's pre-store probe (cli), so they can never drift into
+    addressing different items.
     Only labels appear on the argv. The password itself never does: it
     travels on stdout alone.
 
@@ -376,19 +498,6 @@ def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
     )
 
 
-def keychain_exists_argv(spec: CredentialSpec) -> tuple[str, ...]:
-    """The `security find-generic-password` argv that asks whether `spec`'s item exists.
-
-    It addresses the item exactly as `keychain_find_argv` does and leaves out `-w`, so
-    the command prints the item's attributes and never its password: a caller that only
-    needs to know the item is there never has the value in hand.
-
-    Raises:
-        HostCredsError: `spec` carries no 'service' label.
-    """
-    return (SECURITY_EXECUTABLE, "find-generic-password", *_keychain_item_options(spec))
-
-
 def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential:
     """The keychain password for `spec`, from `security find-generic-password -w`.
 
@@ -396,18 +505,23 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
     probe address the item through one shared shape instead of two
     hand-rolled copies. The password arrives on stdout, is stripped of the
     CLI's one trailing newline, and is never placed in any argument or
-    message.
+    message. What a push accepts as a password is decided here and nowhere
+    else: the readiness check (`profile_ready`) calls this function, so it can
+    only approve an item a push resolves.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label.
-        ResolutionError: `security` is not on PATH; exits non-zero (the
-            message quotes its stderr); or prints an empty value.
+        CommandFailedError: `security` exits non-zero (the message quotes its
+            stderr; `returncode` is the status, `KEYCHAIN_ITEM_NOT_FOUND_STATUS`
+            for an item that is not there).
+        EmptyValueError: `security` prints an empty value.
+        ResolutionError: `security` is not on PATH.
     """
     argv = keychain_find_argv(spec)
     result = _invoke(spec.name, spec.source, argv, None, runner)
-    value = _stdout_value(result.stdout)
+    value = value_of_output(result.stdout)
     if not value:
-        raise ResolutionError(
+        raise EmptyValueError(
             _empty_value_message(
                 spec.name,
                 spec.source,
@@ -474,9 +588,9 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
     profile = _require_label(spec, AWS_PROFILE_LABEL)
     argv = [AWS_EXECUTABLE, "configure", "export-credentials", "--profile", profile]
     result = _invoke(spec.name, spec.source, argv, None, runner)
-    value = _stdout_value(result.stdout)
+    value = value_of_output(result.stdout)
     if not value:
-        raise ResolutionError(
+        raise EmptyValueError(
             _empty_value_message(
                 spec.name,
                 spec.source,

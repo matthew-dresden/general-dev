@@ -14,6 +14,10 @@ for the case:
   every command and not only where the real one would, so a case that asserts the value
   reached no output is a case about what the code prints, and never about what the
   command happened to leave out.
+- It answers the two ways a case can ask of a keychain that the real one has: an item
+  whose access prompt nobody answers, which never answers until the stand-in ends
+  itself (`keychain_never_answers`, bounded by `command_wait_support`), and an item
+  whose password is bytes that are not UTF-8 (`keychain_answers_with`).
 - It records every call, the argv and the standard input, so a case asserts where a
   value may appear and that no command line carries one.
 - `git` is a wrapper: a `credential fill` is answered here and every other `git` command
@@ -30,15 +34,29 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+import pytest
+from command_wait_support import (
+    COMMAND_TIMEOUT_VARIABLE,
+    deadline_seconds,
+    stand_in_lifetime_seconds,
+)
+from profile_push_support import sentinel
 
 # The commands readiness asks of this machine.
 STUBBED_COMMANDS = ("security", "git", "gh", "aws")
 
+# Two bytes that are not UTF-8, which no text is made of: what a case has `security`
+# print as a password to be read as text.
+NOT_UTF8 = bytes([0xFF, 0xFE])
+
 # What each stand-in exits with for a thing it was not told is present.
 SECURITY_MISSING = 44
+# What `security` exits with when it ends itself after nobody answered its prompt.
+SECURITY_UNANSWERED = 70
 GH_MISSING = 1
 AWS_MISSING = 255
 GIT_MISSING = 128
@@ -55,6 +73,7 @@ _SOURCE = '''#!__INTERPRETER__
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 STATE = Path(__STATE_DIRECTORY__)
@@ -110,6 +129,13 @@ if COMMAND == "security":
     for item in present["security"]:
         if item["service"] == service and \
 (account is None or item["account"] == account):
+            if "lifetime" in item:
+                threading.Event().wait(item["lifetime"])
+                fail(__SECURITY_UNANSWERED__, \
+"security: nobody answered the access prompt")
+            if "raw_hex" in item:
+                sys.stdout.buffer.write(bytes.fromhex(item["raw_hex"]) + b"\\n")
+                sys.exit(0)
             sys.stdout.write(item["value"] + "\\n")
             sys.exit(0)
     fail(__SECURITY_MISSING__, "security: the specified item could not be found")
@@ -127,6 +153,17 @@ if COMMAND == "aws":
     fail(__AWS_MISSING__, "the SSO session has expired or is not valid")
 sys.exit("stand-in: no answer for " + COMMAND)
 '''
+
+
+# What the fixture profile declares, which a readiness check asks this machine for: two
+# keychain secrets (one with the default service and no account, one with both labels),
+# two GitHub accounts, and one exported AWS session.
+TOKEN = "EXAMPLE_API_TOKEN"
+ZAI = "ZAI_API_KEY"
+ZAI_SERVICE = "example-service"
+ZAI_ACCOUNT = "personal-user"
+ACCOUNTS = ("personal-user", "work-user")
+AWS_PROFILE = "example-dev"
 
 
 @dataclass(frozen=True)
@@ -167,7 +204,7 @@ class MacStubs:
         self.bin_dir.mkdir()
         self._state = root / "mac-state"
         self._state.mkdir()
-        self._items: list[dict[str, str | None]] = []
+        self._items: list[dict[str, str | float | None]] = []
         self._answers: dict[str, dict[str, str]] = {"git": {}, "gh": {}, "aws": {}}
         self._home = root / "mac-home"
         self._home.mkdir()
@@ -177,6 +214,7 @@ class MacStubs:
                 .replace(_STATE_MARKER, repr(str(self._state)))
                 .replace(_NAME_MARKER, repr(name))
                 .replace("__SECURITY_MISSING__", str(SECURITY_MISSING))
+                .replace("__SECURITY_UNANSWERED__", str(SECURITY_UNANSWERED))
                 .replace("__GH_MISSING__", str(GH_MISSING))
                 .replace("__AWS_MISSING__", str(AWS_MISSING))
                 .replace("__GIT_MISSING__", str(GIT_MISSING))
@@ -196,6 +234,32 @@ class MacStubs:
         """The keychain holds an item of this service, and of this account when one is
         given."""
         self._items.append({"service": service, "account": account, "value": value})
+        self._write()
+
+    def keychain_never_answers(self, service: str, account: str | None) -> None:
+        """Reading this item waits on an access prompt nobody answers.
+
+        The stand-in ends itself after `stand_in_lifetime_seconds`, so a runner that
+        sets no deadline gets an answer that is not a password, and the case fails on
+        its assertion.
+        """
+        self._items.append(
+            {
+                "service": service,
+                "account": account,
+                "lifetime": stand_in_lifetime_seconds(),
+            }
+        )
+        self._write()
+
+    def keychain_answers_with(
+        self, service: str, account: str | None, answer: bytes
+    ) -> None:
+        """Reading this item prints `answer`, which a case gives as bytes that are not
+        UTF-8."""
+        self._items.append(
+            {"service": service, "account": account, "raw_hex": answer.hex()}
+        )
         self._write()
 
     def git_knows(self, username: str, secret: str) -> None:
@@ -250,3 +314,50 @@ class MacStubs:
         """
         path = os.pathsep.join([str(self.bin_dir), os.environ["PATH"]])
         return {"PATH": path, "HOME": str(self._home), **extra}
+
+    def on_path(self, monkeypatch: pytest.MonkeyPatch) -> float:
+        """Put the stand-ins first on PATH of this process, for a case that runs
+        `hostcreds.subprocess_runner` itself, and give the runner the deadline a case
+        expects of it.
+
+        Returns the deadline in seconds. Nothing of the session's real PATH is reached
+        before a stand-in, so no run can reach the real keychain.
+        """
+        for variable, value in self.environment().items():
+            monkeypatch.setenv(variable, value)
+        seconds = deadline_seconds()
+        monkeypatch.setenv(COMMAND_TIMEOUT_VARIABLE, str(seconds))
+        return seconds
+
+
+def stock_the_fixture_profile(
+    stubs: MacStubs,
+    *,
+    token_service: str,
+    keychain: bool = True,
+    git: Iterable[str] = ACCOUNTS,
+    gh: Iterable[str] = ACCOUNTS,
+    aws: bool = True,
+) -> list[str]:
+    """Make present what the fixture profile names, as far as the case says, and return
+    every value planted, each a sentinel no output may hold.
+
+    `token_service` is the service of the keychain item `EXAMPLE_API_TOKEN` has by
+    default, which is named for the project.
+    """
+    planted: list[str] = []
+
+    def value(label: str) -> str:
+        planted.append(sentinel(label))
+        return planted[-1]
+
+    if keychain:
+        stubs.keychain_has(token_service, None, value("keychain-token"))
+        stubs.keychain_has(ZAI_SERVICE, ZAI_ACCOUNT, value("keychain-zai"))
+    for username in git:
+        stubs.git_knows(username, value(f"git-{username}"))
+    for username in gh:
+        stubs.gh_knows(username, value(f"gh-{username}"))
+    if aws:
+        stubs.aws_has_session(AWS_PROFILE, value("aws"))
+    return planted

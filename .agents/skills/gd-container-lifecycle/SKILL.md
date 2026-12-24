@@ -232,7 +232,11 @@ differently than the target it is about to run.
     `repos/<name>/.git` that holds `gitdir: ./.bare`) is read through its
     branches and its `HEAD`, with no status since it has no work tree, and its
     `.bare` folder, like the folder of a clone made with `--separate-git-dir`,
-    is not reported on its own. A bare repository that no `.git` under the
+    is not reported on its own. What that folder holds besides its `.git`, its
+    git directory and the repositories in it is reported as `UNCOMMITTED`, since
+    no repository tracks it. A `.git` folder that git reads as bare (a clone
+    whose `core.bare` is true) is not read, and ends the guard with status 2. A
+    bare repository that no `.git` under the
     workspace names is reported as `UNCHECKED`, since what it holds is never
     called pushed: the report says the guard cannot look inside it, to look at
     it by hand (it may be the git directory of a clone made with

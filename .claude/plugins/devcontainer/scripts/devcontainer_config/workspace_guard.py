@@ -31,10 +31,17 @@ A bare repository that a `.git` gitfile names is the git directory of the reposi
 that holds the gitfile, and the repository is the one that is checked: the `.bare` of a
 bare clone behind `repos/<name>/.git`, and the folder of a clone made with
 `--separate-git-dir`, are read through the gitfile and are not reported on their own. A
-bare repository has no work tree, so it has no `UNCOMMITTED` check, and its branches and
-its HEAD are checked as those of any repository are. Its remote-tracking refs are what
-says which commits a remote holds, so a bare clone that was never given any holds
-nothing a remote is known to have.
+bare repository has no work tree, so it has no status, and its branches and its HEAD are
+checked as those of any repository are. Its remote-tracking refs are what says which
+commits a remote holds, so a bare clone that was never given any holds nothing a remote
+is known to have.
+
+What the folder of such a repository holds besides its `.git` and its git directory, and
+is not or does not hold a repository the walk found, is reported as `UNCOMMITTED`: no
+repository tracks it, and it goes with the volume. A bare repository is read only
+through a gitfile. A `.git` that is a folder which git reads as bare, as in a clone
+whose `core.bare` is true, has files on disk that no status can show, so the guard
+cannot look there.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked
 worktrees share are reported once, for the first of them that is walked. A finding names
@@ -58,8 +65,9 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from typing import NoReturn
 
 UNCOMMITTED = "uncommitted"
 NO_UPSTREAM = "no-upstream"
@@ -140,7 +148,7 @@ def _git(
     return done
 
 
-def _unreadable(error: OSError) -> None:
+def _unreadable(error: OSError) -> NoReturn:
     """The walk's answer to a folder it cannot list: a repository in it would go
     unchecked."""
     raise GuardError(f"cannot read {error.filename}: {error.strerror}")
@@ -183,6 +191,18 @@ def survey(workspace: str) -> Survey:
     return Survey(tuple(repositories), tuple(bare))
 
 
+def _path_output(done: subprocess.CompletedProcess[str]) -> str:
+    """The path that a git command printed: its output without the newline that ends it,
+    and nothing else, so a name that ends in a space is read as it is."""
+    return done.stdout.removesuffix("\n")
+
+
+def _has_gitfile(repository: str) -> bool:
+    """Whether the `.git` of this folder is a gitfile, which names a git directory, and
+    not a folder."""
+    return os.path.isfile(os.path.join(repository, _GIT_ENTRY))
+
+
 def _is_bare_repository(repository: str) -> bool:
     """Whether git reads the repository of this folder as a bare one, which has no work
     tree."""
@@ -190,18 +210,24 @@ def _is_bare_repository(repository: str) -> bool:
     return answer == "true"
 
 
-def _require_repository(repository: str, *, bare: bool) -> None:
+def _own_git_dir(repository: str) -> str:
+    """The real path of the git directory that the `.git` of this folder names.
+
+    The `.git` is read by itself, which git does not hand to the repository around it,
+    so a `.git` that is not a repository is an error here and never the answer for the
+    one it sits in.
+    """
+    done = _git(repository, _OWN_GIT_DIR, "rev-parse", "--absolute-git-dir")
+    return os.path.realpath(_path_output(done))
+
+
+def _require_repository(repository: str) -> None:
     """Fail unless git reads this folder as a repository of its own.
 
     Git looks for a repository upward from where it is told to run. A `.git` that is not
     one, an empty folder or a gitfile that points nowhere, would send it to the
-    repository around it, and the guard would answer for the wrong one. A work tree is
-    known by its top level, which a bare repository does not have, so the `.git` of a
-    bare one is read by itself, which git does not hand to the repository around it.
+    repository around it, and the guard would answer for the wrong one.
     """
-    if bare:
-        _git(repository, _OWN_GIT_DIR, "rev-parse", "--absolute-git-dir")
-        return
     top = _git(repository, "rev-parse", "--show-toplevel").stdout.strip()
     if os.path.realpath(top) != os.path.realpath(repository):
         raise GuardError(
@@ -216,6 +242,44 @@ def _uncommitted(repository: str) -> list[Finding]:
         return []
     summary = f"{len(changes)} uncommitted change(s)"
     return [Finding(repository, UNCOMMITTED, summary, tuple(changes))]
+
+
+def _is_tracked_by_the_walk(entry: str, git_dir: str, walked: Collection[str]) -> bool:
+    """Whether `entry` is the git directory, or is or holds a repository the walk found,
+    so that a check of its own reads it."""
+    real = os.path.realpath(entry)
+    return real == git_dir or any(
+        path == real or path.startswith(real + os.sep) for path in walked
+    )
+
+
+def _beside_a_bare_repository(
+    repository: str, git_dir: str, walked: Collection[str]
+) -> list[Finding]:
+    """The entries of the folder of a bare repository that no repository tracks.
+
+    A bare repository has no work tree, so a file in its folder is in no commit and in
+    no status, and `git_dir` is the only thing there that git reads. Everything else is
+    reported, except the `.git`, the git directory, and an entry that is or holds a
+    repository the walk found: a linked worktree and a nested clone are checked on their
+    own.
+    """
+    try:
+        names = sorted(os.listdir(repository))
+    except OSError as error:
+        _unreadable(error)
+    stray = [
+        name
+        for name in names
+        if name != _GIT_ENTRY
+        and not _is_tracked_by_the_walk(os.path.join(repository, name), git_dir, walked)
+    ]
+    if not stray:
+        return []
+    summary = (
+        f"{len(stray)} entry(ies) beside a bare repository that no repository tracks"
+    )
+    return [Finding(repository, UNCOMMITTED, summary, tuple(stray))]
 
 
 def _exists(repository: str, ref: str) -> bool:
@@ -328,12 +392,16 @@ def scan(workspace: str) -> Report:
             f"there is no git repository under {workspace}, so nothing was checked and "
             "nothing can be called safe"
         )
+    walked = tuple(os.path.realpath(path) for path in (*repositories, *found.bare))
     git_dirs_read: set[str] = set()
     findings: list[Finding] = []
     for repository in repositories:
-        bare = _is_bare_repository(repository)
-        _require_repository(repository, bare=bare)
-        if not bare:
+        bare = _has_gitfile(repository) and _is_bare_repository(repository)
+        if bare:
+            git_dir = _own_git_dir(repository)
+            findings.extend(_beside_a_bare_repository(repository, git_dir, walked))
+        else:
+            _require_repository(repository)
             findings.extend(_uncommitted(repository))
         shared = _shared_git_dir(repository)
         if shared not in git_dirs_read:

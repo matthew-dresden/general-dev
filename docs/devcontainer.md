@@ -959,15 +959,20 @@ then.
 - A bare clone behind a gitfile is read. With `repos/<name>/.bare` and a
   `repos/<name>/.git` that holds `gitdir: ./.bare`, the folder with the gitfile
   is the repository, and each linked worktree beside it is a repository of its
-  own. A bare repository has no work tree, so it has no `UNCOMMITTED` check,
-  and its branches and its `HEAD` are checked as any repository's are, a branch
-  that worktrees share being reported once. The `.bare` folder is that
-  repository's git directory, as the folder of a clone made with
-  `--separate-git-dir` is its clone's, so neither is reported on its own.
+  own. A bare repository has no work tree, so it has no status, and its
+  branches and its `HEAD` are checked as any repository's are, a branch that
+  worktrees share being reported once. The `.bare` folder is that repository's
+  git directory, as the folder of a clone made with `--separate-git-dir` is its
+  clone's, so neither is reported on its own.
+- What the folder of a bare repository holds besides its `.git`, its git
+  directory and the repositories in it (a linked worktree, a nested clone) is
+  reported as `UNCOMMITTED`, one line to an entry, since no repository tracks it
+  and it goes with the volume.
 - A bare clone's remote-tracking refs say which commits a remote holds. One made
   with `git clone --bare` has none until `remote.origin.fetch` is set and
   fetched, so until then each of its branches is reported as holding commits
-  that no remote ref contains.
+  that no remote ref contains. Each branch also needs its upstream set, or it is
+  reported as having none.
 - It reports `UNCOMMITTED` for a change `git status` shows, tracked or not and
   not ignored. It lists every untracked file whatever `status.showUntrackedFiles`
   says, and every change inside a submodule whatever `diff.ignoreSubmodules` and
@@ -990,11 +995,13 @@ then.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not
   look. It cannot look when there is no git, when a folder cannot be read, when
-  the workspace holds no repository, and when a `.git` is not a repository git
+  the workspace holds no repository, when a `.git` is not a repository git
   reads as the one in its folder, as an empty `.git` folder and a gitfile that
-  points nowhere are not. A workspace that could not be inspected is never
-  reported as clean, so a clean or a rebuild refuses on 2, saying the workspace
-  could not be inspected, and goes on only with `FORCE=1`.
+  points nowhere are not, and when a `.git` folder is one that git reads as
+  bare, as in a clone whose `core.bare` is true, since no status can show the
+  files beside it. A workspace that could not be inspected is never reported as
+  clean, so a clean or a rebuild refuses on 2, saying the workspace could not be
+  inspected, and goes on only with `FORCE=1`.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only.

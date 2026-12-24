@@ -92,6 +92,7 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
+from gd_kit import pathlook
 from gd_kit.profile.model import SCHEMA_VERSION, TOOL_REF_FLOOR
 from gd_kit.runner import CommandError, Runner, run, subprocess_runner
 from gd_kit.semver import series_prefix, version_of
@@ -548,8 +549,15 @@ class _Git:
         missing.
 
         The folder is private to this user, whatever the umask is.
+
+        Raises:
+            ToolRefError: the disk refuses to look up the repository, which is a cache
+                that cannot be used and not one that has no repository yet, or git
+                cannot make it.
         """
-        if (self._repository / "HEAD").is_file():
+        with _using(self._repository.parent):
+            present = pathlook.is_file(self._repository / "HEAD")
+        if present:
             return
         argv = ["git", "init", "--quiet", "--bare", f"--object-format={object_format}"]
         done = self._call("init", [*argv, str(self._repository)])
@@ -932,6 +940,16 @@ class _Cache:
     def entry(self, commit: str) -> Path:
         return self._exports / commit
 
+    def holds(self, commit: str) -> bool:
+        """Whether the cache has the entry of `commit`, which `verify` then checks.
+
+        Raises:
+            ToolRefError: the disk refuses to look up the entry, so the cache cannot be
+                used; an entry that cannot be looked up is not one that is absent.
+        """
+        with _using(self.root):
+            return pathlook.exists(self.entry(commit))
+
     def verify(self, commit: str, manifest: Sequence[_Entry]) -> None:
         """Check the entry of `commit` against `manifest`; the first file that differs
         is named."""
@@ -1084,7 +1102,7 @@ def resolve(
             if not git.is_ancestor(floor, commit):
                 raise _older_than_the_floor(ref)
             manifest = _manifest(git, ref, commit)
-            if cache.entry(commit).exists():
+            if cache.holds(commit):
                 cache.verify(commit, manifest)
             else:
                 cache.export(git, commit, manifest)

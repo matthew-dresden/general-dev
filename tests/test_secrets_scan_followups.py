@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import subprocess
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from devcontainer_config.repo import find_root
@@ -32,6 +34,13 @@ from gitfixtures import (
     stage_text,
 )
 from markdown_blocks import collapse
+from signed_commit_support import (
+    OUTPUT_SETTINGS,
+    commit_signed,
+    set_output_setting,
+    signing_key,
+    verify_with,
+)
 
 # ---------------------------------------------------------------------------
 # a staged typechange (item 17)
@@ -362,6 +371,62 @@ def test_the_message_of_a_commit_is_read_line_by_line_from_one(tmp_path: Path) -
     assert base != rev_parse(root, "HEAD")
 
 
+@pytest.mark.parametrize("setting", OUTPUT_SETTINGS.values(), ids=OUTPUT_SETTINGS)
+def test_a_signed_commit_message_is_numbered_as_written_whatever_git_is_set_to_print(
+    tmp_path: Path, setting: tuple[str, str]
+) -> None:
+    """Only `log.showSignature` changes what the message format prints: it puts the
+    verdict on the signature before the message, which shifts every line number. Git
+    applies `log.decorate` and `color.ui` to a built-in format and not to a message, so
+    their cases guard that and the next case pins the options that keep it so."""
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    key = signing_key(tmp_path / "keys")
+    verify_with(root, key)
+    commit = commit_signed(
+        root, "a.py", f"{uuid.uuid4().hex}\n", "fix: a thing\n\nthe body", key
+    )
+    set_output_setting(root, setting)
+
+    lines = secrets_scan.commit_message_lines(root, commit)
+
+    assert lines == ((1, "fix: a thing"), (2, ""), (3, "the body"))
+
+
+def _git_commands_asked(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The arguments of every `run_git` call the scanner makes from now on, in order,
+    each still run for real."""
+    secrets_scan = import_secrets_scan()
+    asked: list[list[str]] = []
+    run_git = secrets_scan.run_git
+
+    def recording(args: Sequence[str], **kwargs: Any) -> bytes:
+        asked.append(list(args))
+        read: bytes = run_git(args, **kwargs)
+        return read
+
+    monkeypatch.setattr(secrets_scan, "run_git", recording)
+    return asked
+
+
+def test_the_message_is_read_with_the_log_settings_of_the_person_overridden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each option is on the command line ahead of the revision, where git reads it as
+    an option and not as a name."""
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    commit = _commit_with_message(root, "a.py", "fix: a thing")
+    asked = _git_commands_asked(monkeypatch)
+
+    secrets_scan.commit_message_lines(root, commit)
+
+    (words,) = asked
+    before_the_revision = words[: words.index(secrets_scan.END_OF_OPTIONS)]
+    for option in ("--no-show-signature", "--no-decorate", "--no-color"):
+        assert option in before_the_revision, words
+
+
 def _git_output(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
     done = subprocess.run(
         ["git", "-C", str(root), *args],
@@ -407,6 +472,23 @@ def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(
         secrets_scan.commit_message_lines(root, commit)
 
     assert commit in str(raised.value)
+
+
+def test_the_refusal_to_read_a_message_names_the_command_that_ran(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets_scan = import_secrets_scan()
+    root, _base = _history(tmp_path)
+    absent = "1" * len(rev_parse(root, "HEAD"))
+    asked = _git_commands_asked(monkeypatch)
+
+    with pytest.raises(secrets_scan.SecretScanError) as raised:
+        secrets_scan.commit_message_lines(root, absent)
+
+    (words,) = asked
+    assert f"ran 'git {' '.join(words)}'" in str(raised.value)
+    for option in ("--no-show-signature", "--no-decorate", "--no-color"):
+        assert option in str(raised.value)
 
 
 def test_a_commit_that_does_not_exist_is_refused_with_git_s_message(

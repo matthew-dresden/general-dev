@@ -2,11 +2,13 @@
 one.
 
 `log.showSignature` makes `git log` print the verdict on a signed commit before the
-commit, so a case about it needs a commit that carries a signature. The signature is an
-SSH one: `ssh-keygen` makes a key with no passphrase in a folder the case owns, the
-repository is told to verify with that key alone, and `git commit -S<key>` signs with
-it. No real key, no agent, no keychain and no `user.*` setting is touched, and the key
-never leaves the folder the case was given.
+commit, so a case about it needs a commit that carries a signature. `log.decorate` and
+`color.ui` change what `git log` prints too, and `OUTPUT_SETTINGS` names all three.
+
+The signature is an SSH one: `ssh-keygen` makes a key with no passphrase in a folder the
+case owns, the repository is told to verify with that key alone, and `git commit
+-S<key>` signs with it. No real key, no agent, no keychain and no `user.*` setting is
+touched, and the key never leaves the folder the case was given.
 
 `ssh-keygen` is a prerequisite of these cases the way `git` is, so a machine without it
 fails the case naming it and does not skip.
@@ -25,6 +27,14 @@ from profile_select_support import git, subprocess_timeout
 _KEY_TOOL = "ssh-keygen"
 _KEY_FILE = "signing-key"
 _SIGNERS_FILE = "allowed-signers"
+
+# The settings that change what `git log` prints, as `(name, value)` for `git config`.
+# A case takes each one alone, so code that overrides only some of them is caught.
+OUTPUT_SETTINGS: dict[str, tuple[str, str]] = {
+    "show-signature": ("log.showSignature", "true"),
+    "decorate-full": ("log.decorate", "full"),
+    "color-always": ("color.ui", "always"),
+}
 
 
 def signing_key(folder: Path) -> Path:
@@ -80,4 +90,11 @@ def commit_signed(
 def show_signatures(root: Path) -> None:
     """Set `log.showSignature` in the repository at `root`, as a person who signs
     commits may."""
-    git(root, "config", "log.showSignature", "true")
+    set_output_setting(root, OUTPUT_SETTINGS["show-signature"])
+
+
+def set_output_setting(root: Path, setting: tuple[str, str]) -> None:
+    """Set one of `OUTPUT_SETTINGS` in the repository at `root`, where a person who has
+    it plausibly keeps it."""
+    name, value = setting
+    git(root, "config", name, value)

@@ -1918,10 +1918,11 @@ rdc_persist_label() {
 # which the build makes again with the label, so that one is not asked. $1 is the volumes the
 # container mounts, one name per line, as rdc_project_volumes lists them.
 rdc_require_claude_volume_kept() {
-  local mounted="$1" nl=$'\n'
+  local mounted="$1" nl=$'\n' label
   case "${nl}${mounted}${nl}" in
     *"${nl}${CLAUDE_VOLUME}${nl}"*)
-      [ -n "$(rdc_persist_label "$CLAUDE_VOLUME")" ] || return 0
+      label="$(rdc_persist_label "$CLAUDE_VOLUME")"
+      [ -n "$label" ] || return 0
       ;;
   esac
   rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"

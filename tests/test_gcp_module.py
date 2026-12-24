@@ -318,7 +318,7 @@ def test_the_instance_updates_metadata_in_place() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_cloud_init_disables_rootful_daemon_and_only_enables_rootless_one() -> None:
+def test_cloud_init_disables_rootful_and_enables_but_never_starts_rootless() -> None:
     text = _read(_CLOUD_INIT)
     assert "systemctl disable --now docker.service docker.socket" in text
     assert (

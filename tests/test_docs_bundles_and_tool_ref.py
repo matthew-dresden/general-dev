@@ -979,7 +979,7 @@ _ENGINE_REQUIREMENTS = (
 )
 
 
-def test_versions_section_ends_saying_the_engine_ubuntu_is_not_the_containers() -> None:
+def test_versions_section_ends_saying_engine_vm_ubuntu_is_not_the_containers() -> None:
     """The one sentence names no release, because the requirements pages hold the
     number."""
     own_text = _section(_CONTAINER_PAGE, "## Versions").split("\n### ", 1)[0]
@@ -1402,7 +1402,7 @@ def test_profile_reference_splits_the_two_build_rules_and_links_frozen_check() -
     assert "adr/0004-bundles-and-tool-ref.md#consequences" in ci_pinned
 
 
-def test_profile_reference_says_what_each_wording_of_no_bundles_refusal_asks() -> None:
+def test_profile_reference_says_what_each_no_bundles_folder_refusal_asks() -> None:
     """The refusal asks a checkout of a profile that pins nothing, and names the ref and
     what a ref must be for one that pins a `tool_ref`; the page says each, as the code
     words it."""

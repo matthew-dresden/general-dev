@@ -127,7 +127,7 @@ def test_the_paths_are_relative_to_home() -> None:
     assert all(not path.startswith("/") for path in files)
 
 
-def test_each_org_has_https_and_ssh_blocks_hasconfig_reads_the_url_as_written() -> None:
+def test_each_org_has_https_and_ssh_blocks_as_hasconfig_reads_urls_as_written() -> None:
     text = profile_module().render_identity(_profile())[".config/git/profile-identity"]
 
     assert "hasconfig:remote.*.url:https://github.com/example-org/**" in text

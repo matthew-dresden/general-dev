@@ -617,7 +617,7 @@ def test_the_clone_holds_the_branch_that_is_checked_out_and_no_other_local_branc
     )
 
 
-def test_the_guard_finds_a_clone_of_a_pushed_checkout_clean_whatever_other_branches(
+def test_the_guard_finds_a_clone_of_a_pushed_checkout_clean_whatever_its_other_branches(
     tmp_path: Path,
 ) -> None:
     build = Build(tmp_path)

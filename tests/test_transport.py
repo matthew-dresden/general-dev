@@ -2294,7 +2294,7 @@ def test_handshake_passes_the_remaining_deadline_not_the_timeout_to_the_rootless
     assert info_calls[0][1] == pytest.approx(6.0)
 
 
-def test_handshake_raises_timeout_instead_of_probing_rootless_with_no_deadline_left(
+def test_handshake_raises_timeout_instead_of_probing_rootless_with_zero_time_left(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """code_review round 2 (WARN): an exhausted deadline must not reach

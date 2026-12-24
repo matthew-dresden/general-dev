@@ -101,7 +101,7 @@ def test_the_remote_scripts_clone_with_the_image_the_dockerfile_builds_from() ->
     )
 
 
-def test_base_image_is_the_unversioned_ubuntu_tag_the_registry_moves_each_lts() -> None:
+def test_base_image_is_the_unversioned_ubuntu_tag_that_moves_to_each_lts() -> None:
     name, _, tag = _dockerfile_image().rpartition(":")
 
     assert name == _BASE_NAME

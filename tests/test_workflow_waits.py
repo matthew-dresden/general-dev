@@ -412,7 +412,7 @@ def _az_timeout() -> float:
     return read_positive_seconds(_AZ_TIMEOUT_ENV_VAR, _AZ_DEFAULT_TIMEOUT_SECONDS)
 
 
-def test_the_installed_az_rejects_an_unknown_flag_with_the_status_the_check_relies_on(
+def test_the_installed_az_rejects_an_unknown_flag_with_the_parse_check_status(
     tmp_path: Path,
 ) -> None:
     done = subprocess.run(

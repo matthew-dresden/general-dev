@@ -736,7 +736,7 @@ def test_a_tag_ruleset_write_with_no_effect_stops_apply_before_the_repository_wr
     assert live.repository["allow_auto_merge"] is False
 
 
-def test_a_failed_tag_write_is_named_beside_the_branch_ruleset_write_already_made(
+def test_a_failed_tag_ruleset_write_is_named_beside_the_branch_write_already_made(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     declaration = declared(tag=True)

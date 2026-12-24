@@ -196,8 +196,7 @@ def _features_of(path: Path, value: object) -> dict[str, object]:
         if not isinstance(options, dict):
             raise BundleError(
                 f"the bundle file {path} gives the feature {feature_id} options that "
-                "are not a "
-                "JSON object\nWrite {} for a feature that takes none."
+                "are not a JSON object\nWrite {} for a feature that takes none."
             )
     return features
 
@@ -216,10 +215,9 @@ def _pipx_of(path: Path, value: object) -> tuple[str, ...]:
         if not isinstance(tool, str) or not _PACKAGE_NAME.fullmatch(tool):
             raise BundleError(
                 f"the bundle file {path} lists the pipx tool {tool!r}, which is not a "
-                "package "
-                "name\nA tool is its name alone, such as ruff, with no version, "
-                "extras, comma or "
-                "space: the Python feature installs it by that name."
+                "package name\nA tool is its name alone, such as ruff, with no "
+                "version, extras, comma or space: the Python feature installs it by "
+                "that name."
             )
         if tool in tools:
             raise BundleError(
@@ -247,9 +245,8 @@ def _extensions_of(path: Path, value: object) -> tuple[str, ...]:
         ):
             raise BundleError(
                 f"the bundle file {path} lists {entry!r} in `{where}`, which is not an "
-                "extension "
-                f"id\nAn entry is an id such as publisher.name, or an id behind "
-                f"`{EXCLUSION_PREFIX}` to exclude it."
+                "extension id\nAn entry is an id such as publisher.name, or an id "
+                f"behind `{EXCLUSION_PREFIX}` to exclude it."
             )
         if entry in entries:
             raise BundleError(

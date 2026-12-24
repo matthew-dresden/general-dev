@@ -229,8 +229,7 @@ def test_every_job_that_runs_on_a_pull_request_is_a_required_check() -> None:
 
     assert missing == [], (
         "these jobs run on pull_request and are not in config/github-settings.json's "
-        "required "
-        f"checks, so a red one could merge: {missing}"
+        f"required checks, so a red one could merge: {missing}"
     )
 
 

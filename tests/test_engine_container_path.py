@@ -649,9 +649,8 @@ def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
     )
     assert "rd_fail" in seed_env and "rdc_discard_volume" not in container, (
         "a failed write diagnoses, like the clone failure; the volume it leaves is the "
-        "unfinished "
-        "one the script's exit removes (tests/test_build_failures.py runs both "
-        "failures)"
+        "unfinished one the script's exit removes (tests/test_build_failures.py runs "
+        "both failures)"
     )
     assert "RDC_UNFINISHED_VOLUME" in _sh_function_body(
         "rdc_create_volume", container

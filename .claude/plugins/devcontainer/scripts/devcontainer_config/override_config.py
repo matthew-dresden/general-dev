@@ -337,10 +337,9 @@ def engine_patch(engine: EngineEnvironment) -> dict[str, str]:
             f"ERROR: an {engine.kind} engine needs {', '.join(missing)}, "
             "which is empty\n"
             "The container's postCreate reads it to find the store its configuration "
-            "is in. It "
-            "comes from the engine's resolved address block; an azure or gcp engine's "
-            "is in the "
-            "record that `make instance-deploy INSTANCE=<name>` writes.\n"
+            "is in. It comes from the engine's resolved address block; an azure or gcp "
+            "engine's is in the record that `make instance-deploy INSTANCE=<name>` "
+            "writes.\n"
             "What is configured:  make list-instances"
         )
     return {**fixed, **{name: engine.values[name] for name in needed}}
@@ -476,8 +475,7 @@ def _no_bundles_folder(config_dir: str, tool_ref: str | None) -> str:
     if tool_ref:
         needs = (
             f"this profile's tool_ref is '{tool_ref}', and a tool_ref must be {FLOOR}, "
-            "a later "
-            f"release, or a branch or commit that contains {FLOOR}"
+            f"a later release, or a branch or commit that contains {FLOOR}"
         )
     else:
         needs = (
@@ -500,8 +498,7 @@ def _require_aws_for_ec2(engine: EngineEnvironment, bundles: Sequence[str]) -> N
         "profile's bundles "
         f"are {', '.join(bundles) or 'none'}\n"
         "The container's postCreate reads the store of its configuration with the AWS "
-        "CLI, so the "
-        "bundle that installs it cannot be left out.\n"
+        "CLI, so the bundle that installs it cannot be left out.\n"
         f'Add "{AWS_BUNDLE}" to "bundles" in the profile, or leave "bundles" out, '
         "which installs "
         f"{', '.join(DEFAULT_BUNDLES)}."

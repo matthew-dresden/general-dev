@@ -1016,8 +1016,7 @@ def _verify_port_closed(
         poll_clock(poll_seconds)
     raise ForwardError(
         f"the forward daemon's port {port} is still listening after the stop; the "
-        "tunnel "
-        f"is not closed. Find the holding process: lsof -i :{port}"
+        f"tunnel is not closed. Find the holding process: lsof -i :{port}"
     )
 
 

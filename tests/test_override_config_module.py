@@ -248,9 +248,8 @@ def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_its_che
     assert str(raised.value) == (
         f"ERROR: the config folder {tmp_path} has no bundles folder\n"
         "Every build reads the bundle files of its config, so a config without them "
-        "cannot be "
-        f"built: a checkout must hold .devcontainer/bundles, which {floor} and later "
-        "releases do."
+        f"cannot be built: a checkout must hold .devcontainer/bundles, which {floor} "
+        "and later releases do."
     )
 
 

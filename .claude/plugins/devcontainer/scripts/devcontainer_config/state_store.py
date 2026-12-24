@@ -200,10 +200,8 @@ def declared_suffix(root_hcl_text: str) -> str:
     if match is None or not match.group(1):
         raise StateStoreError(
             "no committed state_store_suffix found in remote-instances/root-azure.hcl; "
-            "a missing "
-            "suffix means a fresh bootstrap would mint a new account instead of "
-            "finding the "
-            "existing one"
+            "a missing suffix means a fresh bootstrap would mint a new account instead "
+            "of finding the existing one"
         )
     return match.group(1)
 
@@ -261,11 +259,9 @@ def compose_from_root_hcl(
     if budget < 1:
         raise StateStoreError(
             "remote-instances/root-azure.hcl's state_storage_name_template "
-            f"{template!r} carries "
-            f"{fixed_length} fixed characters plus the {len(suffix)}-character suffix, "
-            "leaving "
-            f"no room for the instance component inside azure's "
-            f"{STORAGE_ACCOUNT_NAME_MAX}-character name law.\n"
+            f"{template!r} carries {fixed_length} fixed characters plus the "
+            f"{len(suffix)}-character suffix, leaving no room for the instance "
+            f"component inside azure's {STORAGE_ACCOUNT_NAME_MAX}-character name law.\n"
             "Shorten the template's fixed parts or the suffix in root-azure.hcl."
         )
     sanitized = sanitize_instance(instance_name)[: min(SANITIZED_INSTANCE_MAX, budget)]
@@ -280,8 +276,7 @@ def compose_from_root_hcl(
         if name not in values:
             raise StateStoreError(
                 "remote-instances/root-azure.hcl's state_storage_name_template "
-                "references "
-                f"local.{name}, which is not one of the composed components "
+                f"references local.{name}, which is not one of the composed components "
                 f"{sorted(values)}"
             )
         return values[name]
@@ -913,9 +908,8 @@ def storage_name_pattern(root: Path) -> re.Pattern[str]:
             except KeyError as exc:
                 raise StateStoreError(
                     "remote-instances/root-azure.hcl's state_storage_name_template "
-                    "references "
-                    f"local.{name}, which is not one of the composed components "
-                    f"{sorted(component_patterns) + ['state_store_suffix']}"
+                    f"references local.{name}, which is not one of the composed "
+                    f"components {sorted(component_patterns) + ['state_store_suffix']}"
                 ) from exc
         position = match.end()
     pieces.append(re.escape(template[position:]))

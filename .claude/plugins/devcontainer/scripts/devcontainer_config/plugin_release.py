@@ -71,8 +71,8 @@ def read_name(manifest: Path) -> str:
     if "version" in parsed:
         raise ReleaseError(
             f"ERROR: {manifest} carries 'version'; remove it. The release tag is the "
-            "plugin's "
-            "version, and a 'version' here would label each release with a stale number"
+            "plugin's version, and a 'version' here would label each release with a "
+            "stale number"
         )
     return str(name)
 

@@ -206,9 +206,8 @@ def _key_material_findings(block: str) -> list[Finding]:
         check="public key material embedded",
         prevents=(
             "the fingerprint pin from meaning anything: without the key material "
-            "embedded "
-            "in the reviewed Dockerfile, a build-time key fetch could be substituted "
-            "by an attacker"
+            "embedded in the reviewed Dockerfile, a build-time key fetch could be "
+            "substituted by an attacker"
         ),
         remedy="Embed AWS's published PGP public key block directly in the install "
         "step.",
@@ -272,8 +271,8 @@ def _download_findings(block: str) -> list[Finding]:
                 check="fetches fail fast on a non-2xx response",
                 found=(
                     f"'{_CURL_FAIL_FLAG}' appears {fail_flag_count} time(s) in the "
-                    "install "
-                    "step, expected at least 2 (package fetch and signature fetch)"
+                    "install step, expected at least 2 (package fetch and signature "
+                    "fetch)"
                 ),
                 prevents=(
                     "a 404 or S3 error page from being silently written to the package "

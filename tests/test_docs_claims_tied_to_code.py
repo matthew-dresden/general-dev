@@ -270,9 +270,8 @@ def test_the_node_requirement_names_the_version_of_the_cli_the_makefile_pins() -
     prerequisites = _section(_ENVIRONMENT_SETUP, "Prerequisites")
     stated = re.search(
         r"version (\d+\.\d+\.\d+) of the CLI, which the Makefile pins, declares that "
-        r"it needs "
-        r"Node\.js (\d+\.\d+) or later \(`npm view @devcontainers/cli@(\d+\.\d+\.\d+) "
-        r"engines`",
+        r"it needs Node\.js (\d+\.\d+) or later \(`npm view "
+        r"@devcontainers/cli@(\d+\.\d+\.\d+) engines`",
         prerequisites,
     )
     assert stated is not None, (

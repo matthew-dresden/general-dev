@@ -68,8 +68,7 @@ class Created:
         return (
             f"created {self.path}, a copy of the profile {self.source}",
             f"next: edit it, run make profile-validate PROFILE={self.name}, then open "
-            "a pull "
-            f'request in the profiles repository titled "{title}"',
+            f'a pull request in the profiles repository titled "{title}"',
         )
 
 

@@ -58,9 +58,8 @@ def test_the_file_takes_no_value_from_the_machine_that_builds() -> None:
 
     assert found == [], (
         f"devcontainer.json reads {sorted(set(found))} from the builder; a name made "
-        "from the "
-        "folder or the host differs between machines, and the container is then not "
-        "the same one"
+        "from the folder or the host differs between machines, and the container is "
+        "then not the same one"
     )
 
 

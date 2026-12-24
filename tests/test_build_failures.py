@@ -124,9 +124,8 @@ def test_a_claude_volume_that_cannot_be_given_to_vscode_leaves_no_workspace_volu
     ]
     assert [line.split()[-1] for line in created] == [CLAUDE_VOLUME], (
         "the workspace volume is made only once the Claude volume is ready, so a "
-        "failure to "
-        "prepare it leaves no half-built workspace volume for the retry to be refused "
-        "for"
+        "failure to prepare it leaves no half-built workspace volume for the retry to "
+        "be refused for"
     )
 
 

@@ -92,10 +92,8 @@ def declared_suffix(root_hcl_text: str) -> str:
     if match is None or not match.group(1):
         raise StateBucketError(
             "no committed state_bucket_suffix found in remote-instances/root.hcl; a "
-            "missing "
-            "suffix means a fresh bootstrap would mint a new bucket instead of finding "
-            "the "
-            "existing one"
+            "missing suffix means a fresh bootstrap would mint a new bucket instead of "
+            "finding the existing one"
         )
     return match.group(1)
 
@@ -197,8 +195,7 @@ def bucket_name(root: Path, instance: str, aws_region: str, runner: Runner) -> s
     except instances.InvalidInstanceNameError as exc:
         raise StateBucketError(
             f"invalid instance name {instance!r}: the bucket probe composes the "
-            "backend "
-            "name from the instance name, so it must be a valid one"
+            "backend name from the instance name, so it must be a valid one"
         ) from exc
     try:
         root_hcl_text = root_hcl_path(root).read_text(encoding="utf-8")
@@ -439,8 +436,7 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
     except json.JSONDecodeError as exc:
         raise StateBucketError(
             "list-object-versions printed output that is not valid JSON for "
-            f"{bucket!r}; "
-            "the bucket cannot be purged safely from it"
+            f"{bucket!r}; the bucket cannot be purged safely from it"
         ) from exc
     versions = payload.get("Versions") if isinstance(payload, dict) else None
     markers = payload.get("DeleteMarkers") if isinstance(payload, dict) else None

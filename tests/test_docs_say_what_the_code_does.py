@@ -109,8 +109,7 @@ STORES_AS_IT_GOES = (
 )
 EMPTY_ITEM_ELSEWHERE_WHY = (
     "the run names an empty item under another account only when the read that follows "
-    "the store "
-    "still finds it, and it says the secret was stored"
+    "the store still finds it, and it says the secret was stored"
 )
 PUSH_WRITES_WHEN = (
     "the third step of a push only resolves values, and the first write is the fourth"
@@ -122,8 +121,7 @@ DEFAULT_WHY = (
 )
 VERSIONS_WHY = (
     "the base and Node are the latest LTS, which is not always the newest release, and "
-    "the build "
-    "log shows Yarn Classic from npm for a Node that ships no Corepack"
+    "the build log shows Yarn Classic from npm for a Node that ships no Corepack"
 )
 OWNERSHIP_WHY = (
     "docs/devcontainer.md lists what the ownership tests fail, and says it once"
@@ -695,8 +693,7 @@ SAYS: list[tuple[str, str]] = [
     (
         "docs/devcontainer.md",
         r"`UNSURE`: kept[^.]*\. No key has this class now\. The class is kept for the "
-        r"next "
-        r"audit[^.]*count stays 0 until a person decides",
+        r"next audit[^.]*count stays 0 until a person decides",
     ),
     (
         "docs/devcontainer.md",

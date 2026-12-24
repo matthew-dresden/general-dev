@@ -104,10 +104,9 @@ def sign_in(
     if environ.get(RUNNER_VARIABLE) != RUNNER_VALUE:
         raise SignInError(
             f"{RUNNER_VARIABLE} is not {RUNNER_VALUE!r}, so this is not a GitHub "
-            "Actions runner "
-            "and git is not signed in. The target signs a fresh runner in and replaces "
-            "nothing "
-            "on a machine that keeps its own credentials. Run it from a workflow step."
+            "Actions runner and git is not signed in. The target signs a fresh runner "
+            "in and replaces nothing on a machine that keeps its own credentials. Run "
+            "it from a workflow step."
         )
     if not token.isprintable() or _ONE_WORD.fullmatch(token) is None:
         raise SignInError(
@@ -138,10 +137,8 @@ def _create(target: Path, document: str) -> None:
     except FileExistsError as error:
         raise SignInError(
             f"{target} exists already, and a sign-in never replaces a credential file. "
-            "A fresh "
-            "runner has none, so this is a runner that was signed in before or a "
-            "machine with "
-            "credentials of its own."
+            "A fresh runner has none, so this is a runner that was signed in before or "
+            "a machine with credentials of its own."
         ) from error
     except OSError as error:
         raise SignInError(

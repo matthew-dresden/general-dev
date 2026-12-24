@@ -962,8 +962,7 @@ def secret_fragment_filename(name: str) -> str:
         raise HostCredsError(
             f"ERROR: cannot name the fragment of {name!r}\n"
             f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot "
-            "be a file "
-            "name in the store directory. Correct the profile, then retry."
+            "be a file name in the store directory. Correct the profile, then retry."
         )
     return f"{name}{FRAGMENT_SUFFIX}"
 
@@ -1043,8 +1042,7 @@ def specs_from_profile(profile: Profile, project: str) -> tuple[CredentialSpec, 
             raise HostCredsError(
                 f"ERROR: the AWS session {exported!r} would be exported as {name}\n"
                 f"That is already the name of {taken[name]}. Rename the AWS profile or "
-                "the "
-                "secret so the two differ by more than punctuation, then retry."
+                "the secret so the two differ by more than punctuation, then retry."
             )
         taken[name] = f"the AWS session {exported!r}"
         spec = CredentialSpec(

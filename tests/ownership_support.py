@@ -345,8 +345,7 @@ def dead_exclusion_problems(
             if entry.startswith(EXCLUSION) and _bare(entry) not in added | others:
                 problems.append(
                     f"{source.name}: {entry} excludes {entry.removeprefix(EXCLUSION)}, "
-                    "which no "
-                    "feature of it adds and no other source lists"
+                    "which no feature of it adds and no other source lists"
                 )
     return problems
 

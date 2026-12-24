@@ -43,8 +43,7 @@ FIX = "git remote set-url origin https://<host>/<owner>/<repo>.git"
 INSTEAD_OF = "git config --show-origin --get-regexp '^url\\..*\\.insteadof$'"
 INSTEAD_OF_LINE = (
     "A url.<base>.insteadOf rule in a git config file can add a password to a URL that "
-    "has none; "
-    f"list the rules and the file of each:  {INSTEAD_OF}"
+    f"has none; list the rules and the file of each:  {INSTEAD_OF}"
 )
 
 # What the refusal of a build that has no credential for origin adds, in shell. A URL of
@@ -91,10 +90,8 @@ PORT_REFUSAL = (
     "ERROR: the URL of origin is not usable: the port of its authority is not a "
     "number\n"
     "A '/', '?' or '#' in a user name or a password ends the authority early, so what "
-    "follows "
-    "its ':' reads as the port. Take any password out of the URL, and write those "
-    "characters of "
-    f"a user name percent-encoded:  {FIX}"
+    "follows its ':' reads as the port. Take any password out of the URL, and write "
+    f"those characters of a user name percent-encoded:  {FIX}"
 )
 MESSAGES: dict[Refusal, str] = {
     PASSWORD: PASSWORD_REFUSAL,

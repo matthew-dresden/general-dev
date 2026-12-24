@@ -121,8 +121,7 @@ def test_instance_reads_the_flag_from_a_variable_rather_than_a_literal(
     assigned = _resource_assignment(_read(_COMPUTE_MAIN), flag)
     assert assigned == f"var.{flag}", (
         f"aws_instance.this must set {flag} from var.{flag} so a deployment's value "
-        "reaches "
-        f"the resource; got {assigned!r}. A literal here is what made destroy "
+        f"reaches the resource; got {assigned!r}. A literal here is what made destroy "
         "impossible."
     )
 
@@ -132,8 +131,7 @@ def test_root_module_forwards_the_flag_to_the_compute_submodule(flag: str) -> No
     forwarded = _module_passthrough(_read(_ROOT_MODULE), flag)
     assert forwarded == f"var.{flag}", (
         f"the compute module block must forward {flag} = var.{flag}, or a deployment "
-        "setting it "
-        f"is silently dropped one layer down; got {forwarded!r}"
+        f"setting it is silently dropped one layer down; got {forwarded!r}"
     )
 
 

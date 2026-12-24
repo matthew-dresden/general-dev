@@ -128,8 +128,7 @@ def test_the_parse_finds_the_known_remote_targets() -> None:
     missing = sorted(_KNOWN_REMOTE_TARGETS - found)
     assert not missing, (
         "these targets are known to reach the remote engine but were not parsed as "
-        "such: "
-        f"{missing}. The parser, not the Makefile, is likely wrong."
+        f"such: {missing}. The parser, not the Makefile, is likely wrong."
     )
 
 

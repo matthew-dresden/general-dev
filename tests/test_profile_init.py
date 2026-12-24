@@ -110,8 +110,7 @@ def test_what_it_prints_is_the_file_and_the_next_step(tmp_path: Path) -> None:
     assert first == f"created {profile_file(root, NEW)}, a copy of the profile {SOURCE}"
     assert second == (
         f"next: edit it, run make profile-validate PROFILE={NEW}, then open a pull "
-        "request in "
-        f'the profiles repository titled "feat({NEW}): add the profile"'
+        f'request in the profiles repository titled "feat({NEW}): add the profile"'
     )
 
 

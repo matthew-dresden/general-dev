@@ -343,10 +343,8 @@ def first_line(text: str) -> str:
 def _not_a_name() -> CollectError:
     return CollectError(
         "a line of the collector's answer is not a name it knows, which means a file "
-        "name in "
-        "the container holds a line break or a character that does not print; rename "
-        "or remove "
-        "that file and run it again"
+        "name in the container holds a line break or a character that does not print; "
+        "rename or remove that file and run it again"
     )
 
 

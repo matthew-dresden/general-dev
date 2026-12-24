@@ -187,8 +187,7 @@ def test_intro_does_not_claim_the_files_carry_secrets() -> None:
     )
     assert _INTRO_CORRECTED_CLAIM_NEEDLE in text, (
         f"{_DOC_RELATIVE_PATH} intro no longer states the corrected claim that the two "
-        "gitignored files carry per-developer identity and configuration that must "
-        "not "
+        "gitignored files carry per-developer identity and configuration that must not "
         f"reach git: expected {_INTRO_CORRECTED_CLAIM_NEEDLE!r}."
     )
 
@@ -203,9 +202,8 @@ def test_claude_callout_does_not_claim_secrets_it_invents() -> None:
     text = _doc_text()
     assert _CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE not in text, (
         f"{_DOC_RELATIVE_PATH} 'Filling them out with Claude' callout still claims "
-        "Claude "
-        f"might invent 'secrets', the same pre-E3 presumption the intro claim retired: "
-        f"{_CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
+        "Claude might invent 'secrets', the same pre-E3 presumption the intro claim "
+        f"retired: {_CALLOUT_RETIRED_SECRETS_CLAIM_NEEDLE!r}"
     )
     assert "invent configuration values" in text, (
         f"{_DOC_RELATIVE_PATH} callout no longer states the corrected warning against "
@@ -319,8 +317,8 @@ def test_shell_env_still_published_for_remote_bootstrap() -> None:
     )
     assert "bootstrap" in text, (
         f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that publishing "
-        "`shell.env` "
-        "lets a remote container bootstrap itself, in the '## Secrets' section."
+        "`shell.env` lets a remote container bootstrap itself, in the '## Secrets' "
+        "section."
     )
 
 
@@ -328,10 +326,9 @@ def test_shell_env_republished_automatically_by_build_and_rebuild() -> None:
     text = _secrets_section_text_normalized()
     assert "build" in text and "rebuild" in text and "newer than" in text, (
         f"{_DOC_RELATIVE_PATH} no longer states the AC-DOC-009 fact that `build` and "
-        "`rebuild` "
-        "publish `shell.env` themselves when it is newer than the stored copy "
-        "(.devcontainer/remote-docker/container.sh republishes automatically on this "
-        "condition)."
+        "`rebuild` publish `shell.env` themselves when it is newer than the stored "
+        "copy (.devcontainer/remote-docker/container.sh republishes automatically on "
+        "this condition)."
     )
 
 
@@ -566,8 +563,7 @@ def test_transport_section_enumeration_matches_the_list() -> None:
     names = _transport_variable_names()
     assert stated_count == len(names), (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section states {word!r} "
-        "variables "
-        f"are optional but the table has {len(names)} row(s): {names!r}."
+        f"variables are optional but the table has {len(names)} row(s): {names!r}."
     )
 
 
@@ -599,8 +595,7 @@ def test_transport_list_documents_devcontainer_transport() -> None:
     )
     assert "`ssh`" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state `ssh` "
-        "as "
-        "DEVCONTAINER_TRANSPORT's other accepted value, the ssh engine transport."
+        "as DEVCONTAINER_TRANSPORT's other accepted value, the ssh engine transport."
     )
     assert "resolve_transport" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not name "
@@ -933,10 +928,8 @@ def _assert_transport_landed_caveat_state(
         stale_caveated = _connect_recipe_mentions_with_landed_caveat(section)
         assert not stale_caveated, (
             f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the "
-            "Makefile's "
-            "`connect` recipe still carrying a 'has not landed' / 'not yet landed' "
-            "caveat "
-            f"within {_MENTION_CAVEAT_WINDOW} characters, while "
+            "Makefile's `connect` recipe still carrying a 'has not landed' / 'not yet "
+            f"landed' caveat within {_MENTION_CAVEAT_WINDOW} characters, while "
             "_connect_recipe_reads_devcontainer_transport() is True against the real "
             f"Makefile; stale-caveated mention(s): {stale_caveated!r}."
         )
@@ -944,10 +937,8 @@ def _assert_transport_landed_caveat_state(
         uncaveated = _connect_recipe_mentions_without_landed_caveat(section)
         assert not uncaveated, (
             f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section mentions the "
-            "Makefile's "
-            "`connect` recipe with no 'has not landed' / 'not yet landed' caveat "
-            "within "
-            f"{_MENTION_CAVEAT_WINDOW} characters, while "
+            "Makefile's `connect` recipe with no 'has not landed' / 'not yet landed' "
+            f"caveat within {_MENTION_CAVEAT_WINDOW} characters, while "
             "_connect_recipe_reads_devcontainer_transport() is False against the real "
             f"Makefile; uncaveated mention(s): {uncaveated!r}."
         )
@@ -960,12 +951,9 @@ def _assert_transport_landed_caveat_state(
     if makefile_reads_variable or resolve_transport_landed:
         assert not stale_phrase_present, (
             f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still contains the "
-            "retired "
-            "'no effect at all' / 'not read by any code' phrasing (AC-FIX-001) even "
-            "though a "
-            "reader has landed; describe the dispatch contract and name both readers "
-            "instead "
-            "of claiming either one has, or has not, landed."
+            "retired 'no effect at all' / 'not read by any code' phrasing (AC-FIX-001) "
+            "even though a reader has landed; describe the dispatch contract and name "
+            "both readers instead of claiming either one has, or has not, landed."
         )
 
     resolve_transport_caveated = _resolve_transport_mentions_with_landed_caveat(section)
@@ -978,19 +966,17 @@ def _assert_transport_landed_caveat_state(
     else:
         assert resolve_transport_caveated, (
             f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section does not state "
-            "that "
-            "transport.resolve_transport has not landed in this repository yet, within "
-            f"{_MENTION_CAVEAT_WINDOW} characters of a `resolve_transport` mention."
+            "that transport.resolve_transport has not landed in this repository yet, "
+            f"within {_MENTION_CAVEAT_WINDOW} characters of a `resolve_transport` "
+            "mention."
         )
         if makefile_reads_variable:
             assert not _resolve_transport_blanket_neither_caveat_present(section), (
                 f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section's "
-                "pending-reader "
-                "caveat still uses blanket 'neither ... has/not yet landed' phrasing, "
-                "but the "
-                "Makefile's `connect` recipe now reads DEVCONTAINER_TRANSPORT; scope "
-                "the "
-                "remaining caveat to `transport.resolve_transport` alone."
+                "pending-reader caveat still uses blanket 'neither ... has/not yet "
+                "landed' phrasing, but the Makefile's `connect` recipe now reads "
+                "DEVCONTAINER_TRANSPORT; scope the remaining caveat to "
+                "`transport.resolve_transport` alone."
             )
 
 
@@ -1005,8 +991,7 @@ def test_connect_recipe_reads_transport_extracts_from_the_real_makefile() -> Non
     body = _connect_recipe_body()
     assert body.strip(), (
         "_connect_recipe_body() returned an empty recipe body; the `connect-start:` "
-        "target "
-        "extraction regex may be stale against the current Makefile."
+        "target extraction regex may be stale against the current Makefile."
     )
     assert _connect_recipe_reads_devcontainer_transport() == (
         "DEVCONTAINER_TRANSPORT" in body
@@ -1415,9 +1400,8 @@ def test_blanket_neither_caveat_pattern_does_not_match_real_section() -> None:
     section = _transport_section_text_normalized()
     assert _BLANKET_NEITHER_CAVEAT_PATTERN.search(section) is None, (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section false-positives "
-        "against "
-        "_BLANKET_NEITHER_CAVEAT_PATTERN on a benign independence clause that makes no "
-        "claim about landed state."
+        "against _BLANKET_NEITHER_CAVEAT_PATTERN on a benign independence clause that "
+        "makes no claim about landed state."
     )
 
 
@@ -1435,9 +1419,8 @@ def test_transport_section_names_no_removed_script() -> None:
     for token in _removed_identifiers():
         assert token not in section, (
             f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still names "
-            f"{token!r}, "
-            "which was deleted at cutover. A reader would look for a script that is "
-            "not there."
+            f"{token!r}, which was deleted at cutover. A reader would look for a "
+            "script that is not there."
         )
 
 
@@ -1471,14 +1454,12 @@ def test_transport_section_documents_the_kind_dispatch_and_fails_fast() -> None:
     )
     assert not re.search(r"unset or the literal `ssh`", section), (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section still scopes a branch "
-        "to the "
-        "literal `ssh` selector, which selects nothing on its own now."
+        "to the literal `ssh` selector, which selects nothing on its own now."
     )
     assert "ssh" in section.lower(), (
         f"{_DOC_RELATIVE_PATH}'s '{_TRANSPORT_HEADING}' section should still mention "
-        "the "
-        "ssh transport, so a caller who exports the guard out of habit learns what it "
-        "guards rather than meeting an unexplained error."
+        "the ssh transport, so a caller who exports the guard out of habit learns what "
+        "it guards rather than meeting an unexplained error."
     )
 
 
@@ -1611,8 +1592,7 @@ def test_repo_section_completeness_gate_fires_on_synthetic_undocumented_variable
     assert "FAKE_TIMEOUT_SECONDS" in undocumented, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' completeness gate did not flag the "
         "synthetic undocumented variable FAKE_TIMEOUT_SECONDS by name; the gate cannot "
-        "be "
-        "trusted to fire the moment a real *_ENV_VAR constant lands on "
+        "be trusted to fire the moment a real *_ENV_VAR constant lands on "
         "devcontainer_config.repo's namespace without a matching table row."
     )
 
@@ -1664,23 +1644,19 @@ def _run_repo_slug_section_assertions() -> None:
         f"{git_remote_timeout_env_var} states its Default cell as {row_default!r}, not "
         f"{expected_default_text.strip('`')!r}, matching devcontainer_config.repo's "
         f"declared GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS ({default_seconds!r}); a table "
-        "cell "
-        "can drift from the surrounding prose without this assertion, since it now "
-        "checks "
-        "the ROW's own cell rather than the section as a whole (test_review WARN round "
-        "2)."
+        "cell can drift from the surrounding prose without this assertion, since it "
+        "now checks the ROW's own cell rather than the section as a whole (test_review "
+        "WARN round 2)."
     )
     assert expected_default_text in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not state "
         f"{expected_default_text} as {git_remote_timeout_env_var}'s default anywhere "
-        "in its "
-        "prose, matching devcontainer_config.repo's declared "
+        "in its prose, matching devcontainer_config.repo's declared "
         f"GIT_REMOTE_TIMEOUT_DEFAULT_SECONDS ({default_seconds!r})."
     )
     assert "repo_slug" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name `repo_slug` "
-        "as "
-        f"{git_remote_timeout_env_var}'s derivation."
+        f"as {git_remote_timeout_env_var}'s derivation."
     )
     assert "read_positive_seconds" in section, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section does not name "
@@ -1815,17 +1791,15 @@ def _assert_repo_section_state_neutral(section: str) -> None:
     work_unit_match = _REPO_WORK_UNIT_ID_PATTERN.search(section)
     assert work_unit_match is None, (
         f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names a work-unit "
-        "identifier "
-        f"({work_unit_match.group(0)!r}); operator documentation describes the system, "
-        "not the backlog task that produced it."
+        f"identifier ({work_unit_match.group(0)!r}); operator documentation describes "
+        "the system, not the backlog task that produced it."
     )
     for phrase in _REPO_FORBIDDEN_TRANSIENT_PHRASES:
         assert phrase not in section, (
             f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section still contains the "
             f"transient-state phrase {phrase!r}; every remaining sentence in this "
-            "section "
-            "must be true both before and after devcontainer_config.repo declares "
-            "repo_slug."
+            "section must be true both before and after devcontainer_config.repo "
+            "declares repo_slug."
         )
 
 
@@ -1858,12 +1832,10 @@ def _assert_repo_section_attributes_transform_to_repo_slug(section: str) -> None
     for reference in _REPO_STALE_TRANSFORM_ATTRIBUTIONS:
         assert reference not in section, (
             f"{_DOC_RELATIVE_PATH}'s '{_REPO_HEADING}' section names {reference!r} as "
-            "the "
-            "git-remote transform's owner. The state bucket name is composed from the "
-            "instance name root.hcl derives, and the "
-            "basename()-plus-trimsuffix('.git') "
-            "transform now lives only in devcontainer_config.repo.repo_slug; attribute "
-            "the transform there."
+            "the git-remote transform's owner. The state bucket name is composed from "
+            "the instance name root.hcl derives, and the "
+            "basename()-plus-trimsuffix('.git') transform now lives only in "
+            "devcontainer_config.repo.repo_slug; attribute the transform there."
         )
     for reference in _REPO_ATTRIBUTED_MODULE_REFERENCES:
         assert reference in section, (

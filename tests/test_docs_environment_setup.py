@@ -346,8 +346,7 @@ def _runbook_init_file_list() -> set[str]:
     )
     assert names, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_PRIVATE_FILES_SECTION_HEADING!r} section lists "
-        "no "
-        "backticked bullet items; the file-list extraction may be stale."
+        "no backticked bullet items; the file-list extraction may be stale."
     )
     return set(names)
 
@@ -411,8 +410,7 @@ def test_runbook_make_targets_exist_in_the_makefile() -> None:
     missing = sorted(named - defined)
     assert not missing, (
         f"{_RUNBOOK_RELATIVE_PATH} names make target(s) {missing!r} that the root "
-        "Makefile "
-        f"does not define. Defined targets read: {sorted(defined)!r}."
+        f"Makefile does not define. Defined targets read: {sorted(defined)!r}."
     )
 
 
@@ -461,8 +459,7 @@ def test_creds_init_output_claims_quoted_in_the_runbook_appear_in_cli_source(
     section = _section_text_normalized(_STORE_SECTION_HEADING)
     assert runbook_needle in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_STORE_SECTION_HEADING!r} section no longer "
-        "quotes "
-        f"the `creds-init` summary {runbook_needle!r} (claim {claim_id!r})."
+        f"quotes the `creds-init` summary {runbook_needle!r} (claim {claim_id!r})."
     )
     source = _cli_text()
     assert cli_needle in source, (
@@ -515,8 +512,7 @@ def test_secrets_section_states_both_provider_keys_as_optional(
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert needle in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section is missing "
-        "the "
-        f"provider-key fact {fact_id!r}: expected to find {needle!r}."
+        f"the provider-key fact {fact_id!r}: expected to find {needle!r}."
     )
 
 
@@ -530,11 +526,9 @@ def test_secrets_section_does_not_claim_one_expected_entry() -> None:
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert _SECRETS_RETIRED_ONE_KEY_CLAIM not in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section still "
-        "carries "
-        f"the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the zai and "
-        "openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both optional "
-        "per "
-        "provider."
+        f"carries the retired one-key claim ({_SECRETS_RETIRED_ONE_KEY_CLAIM!r}): the "
+        "zai and openrouter providers read ZAI_API_KEY and OPENROUTER_API_KEY, both "
+        "optional per provider."
     )
 
 
@@ -566,8 +560,7 @@ def test_flag_documentation_appears_in_runbook_and_producing_source(
             origin = "the root Makefile"
         assert flag in text, (
             f"flag {flag!r} is missing from {origin}; the runbook's flag documentation "
-            "and "
-            "the producing source must carry the same spelling."
+            "and the producing source must carry the same spelling."
         )
 
 
@@ -592,13 +585,12 @@ def test_stdin_metavar_form_is_declared_in_cli_and_quoted_in_the_makefile_help()
     makefile = _makefile_text()
     assert "CREDS_INIT_ARGS='--stdin NAME'" in makefile, (
         "the Makefile's creds-init help line no longer quotes CREDS_INIT_ARGS='--stdin "
-        "NAME'; "
-        "the automation spelling it teaches must keep matching cli.py's declaration."
+        "NAME'; the automation spelling it teaches must keep matching cli.py's "
+        "declaration."
     )
     assert "$(CREDS_INIT_ARGS)" in makefile, (
         "the Makefile's creds-init recipe no longer passes $(CREDS_INIT_ARGS) through "
-        "to "
-        "devcontainer_config.cli; the documented automation path would be dead."
+        "to devcontainer_config.cli; the documented automation path would be dead."
     )
 
 
@@ -633,9 +625,8 @@ def test_keychain_service_convention_matches_hostcreds_default() -> None:
     ).replace("<NAME>", name)
     assert service == expected, (
         f"hostcreds default keychain service is {service!r} but the runbook's "
-        "convention "
-        f"{_KEYCHAIN_SERVICE_TEMPLATE!r} resolves to {expected!r} for project "
-        f"{repo.PROJECT_NAME!r}, credential {name!r}."
+        f"convention {_KEYCHAIN_SERVICE_TEMPLATE!r} resolves to {expected!r} for "
+        f"project {repo.PROJECT_NAME!r}, credential {name!r}."
     )
 
 
@@ -681,8 +672,7 @@ def test_named_sibling_doc_sections_exist(relative_path: str, heading: str) -> N
     text = _read_repo_text(relative_path)
     assert heading in text, (
         f"{_RUNBOOK_RELATIVE_PATH} refers readers to {relative_path}'s {heading!r} "
-        "section, "
-        "which no longer exists under that heading."
+        "section, which no longer exists under that heading."
     )
 
 
@@ -706,14 +696,13 @@ def test_init_creates_exactly_the_two_gitignored_files_the_runbook_lists() -> No
     )
     assert documented == created, (
         f"{_RUNBOOK_RELATIVE_PATH} step 2 lists {sorted(documented)!r} but the init "
-        "recipe "
-        f"creates {sorted(created)!r}; the two must be the same two gitignored files."
+        f"recipe creates {sorted(created)!r}; the two must be the same two gitignored "
+        "files."
     )
     section = _section_text_normalized(_PRIVATE_FILES_SECTION_HEADING)
     assert "two gitignored files" in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_PRIVATE_FILES_SECTION_HEADING!r} section no "
-        "longer "
-        "states the count of two its own list is pinned against."
+        "longer states the count of two its own list is pinned against."
     )
 
 
@@ -730,16 +719,14 @@ def test_expiry_notice_quoted_in_troubleshooting_matches_render_env_fragment() -
     section = _section_text_normalized(_TROUBLESHOOTING_SECTION_HEADING)
     assert _EXPIRY_NOTICE_TEMPLATE in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section no "
-        "longer "
-        f"quotes the expiry notice {_EXPIRY_NOTICE_TEMPLATE!r}."
+        f"longer quotes the expiry notice {_EXPIRY_NOTICE_TEMPLATE!r}."
     )
     rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
     expected_notice = _expected_expiry_notice(_EXPIRING_CREDENTIAL_NAME)
     assert expected_notice in rendered, (
         f"render_env_fragment no longer emits {expected_notice!r}; the runbook's "
         "troubleshooting section quotes that notice verbatim as the symptom of an "
-        "expired "
-        f"AWS credential. Rendered fragment read: {rendered!r}."
+        f"expired AWS credential. Rendered fragment read: {rendered!r}."
     )
 
 
@@ -755,8 +742,8 @@ def test_expiry_notice_names_the_profile_so_the_command_it_prints_works() -> Non
     section = _section_text_normalized(_TROUBLESHOOTING_SECTION_HEADING)
     assert _EXPIRY_NOTICE_OMISSION not in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section "
-        "still says "
-        f"the notice {_EXPIRY_NOTICE_OMISSION!r}, which the fragment no longer does."
+        f"still says the notice {_EXPIRY_NOTICE_OMISSION!r}, which the fragment no "
+        "longer does."
     )
     rendered = _rendered_expiring_fragment(_EXPIRING_CREDENTIAL_NAME)
     expected_notice = _expected_expiry_notice(_EXPIRING_CREDENTIAL_NAME)
@@ -785,8 +772,7 @@ def test_build_output_claims_quoted_in_the_runbook_appear_in_the_source_printing
     section = _section_text_normalized(_BUILD_SECTION_HEADING)
     assert runbook_needle in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_BUILD_SECTION_HEADING!r} section no longer "
-        "quotes "
-        f"the build output {runbook_needle!r} (claim {claim_id!r})."
+        f"quotes the build output {runbook_needle!r} (claim {claim_id!r})."
     )
     assert source_needle in _read_repo_text(source_path), (
         f"{source_path} no longer prints {source_needle!r}, which "
@@ -807,16 +793,14 @@ def test_keychain_abort_message_quoted_in_troubleshooting_matches_hostcreds() ->
     section = _section_text_normalized(_TROUBLESHOOTING_SECTION_HEADING)
     assert _KEYCHAIN_ABORT_TEMPLATE in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_TROUBLESHOOTING_SECTION_HEADING!r} section no "
-        "longer "
-        f"quotes the keychain abort {_KEYCHAIN_ABORT_TEMPLATE!r}."
+        f"longer quotes the keychain abort {_KEYCHAIN_ABORT_TEMPLATE!r}."
     )
     source = _hostcreds_source_text()
     assert "cannot resolve {name} from the {source} source" in source, (
         f"{_HOSTCREDS_RELATIVE_PATH} no longer builds its resolver failures from the "
         "'cannot resolve {name} from the {source} source' template, which the "
-        "runbook's "
-        "troubleshooting section quotes as `cannot resolve <NAME> from the keychain "
-        "source`."
+        "runbook's troubleshooting section quotes as `cannot resolve <NAME> from the "
+        "keychain source`."
     )
 
 
@@ -849,8 +833,7 @@ def test_credential_name_and_reserved_name_claims_match_the_profile_loader() -> 
     pattern_match = re.search(r"A credential name matches `([^`]+)`", section)
     assert pattern_match is not None, (
         f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection "
-        "no "
-        "longer states the credential name pattern with 'A credential name matches'."
+        "no longer states the credential name pattern with 'A credential name matches'."
     )
     documented_pattern = pattern_match.group(1)
     secret_entry = importlib.import_module("gd_kit.profile.secret_entry")
@@ -864,8 +847,8 @@ def test_credential_name_and_reserved_name_claims_match_the_profile_loader() -> 
     )
     assert reserved_match is not None, (
         f"{_CREDENTIAL_RULES_RELATIVE_PATH}'s {_CREDENTIAL_RULES_HEADING!r} subsection "
-        "no longer "
-        "enumerates the reserved credential names with 'Reserved names are refused'."
+        "no longer enumerates the reserved credential names with 'Reserved names are "
+        "refused'."
     )
     documented_reserved = set(re.findall(r"`([^`]+)`", reserved_match.group(1)))
     enforced_reserved = set(secret_entry.RESERVED_SECRET_NAMES)
@@ -881,8 +864,7 @@ def test_the_secrets_step_links_to_the_credential_rules_and_does_not_restate_the
     section = _section_text_normalized(_SECRETS_SECTION_HEADING)
     assert _CREDENTIAL_RULES_LINK in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section does not "
-        "link to "
-        f"{_CREDENTIAL_RULES_LINK}, where the credential name rules are."
+        f"link to {_CREDENTIAL_RULES_LINK}, where the credential name rules are."
     )
     enforced = importlib.import_module("gd_kit.profile.secret_entry")
     restated = sorted(
@@ -892,8 +874,8 @@ def test_the_secrets_step_links_to_the_credential_rules_and_does_not_restate_the
     )
     assert not restated, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_SECRETS_SECTION_HEADING!r} section restates "
-        "reserved "
-        f"names {restated!r}, which {_CREDENTIAL_RULES_RELATIVE_PATH} states once."
+        f"reserved names {restated!r}, which {_CREDENTIAL_RULES_RELATIVE_PATH} states "
+        "once."
     )
 
 
@@ -917,9 +899,8 @@ def test_the_runbook_commits_the_profile_before_the_first_target_that_selects_it
     section = _section_text_normalized(_STORE_SECTION_HEADING)
     assert _NO_COMMIT_REFUSAL in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_STORE_SECTION_HEADING!r} section does not say "
-        "that the "
-        f"selection stops with {_NO_COMMIT_REFUSAL!r} until a commit touches the "
-        "profile."
+        f"that the selection stops with {_NO_COMMIT_REFUSAL!r} until a commit touches "
+        "the profile."
     )
     assert _NO_COMMIT_REFUSAL in _read_repo_text(_PROFILE_SELECT_RELATIVE_PATH), (
         f"{_PROFILE_SELECT_RELATIVE_PATH} no longer says {_NO_COMMIT_REFUSAL!r}, which "
@@ -1053,17 +1034,13 @@ def test_the_runbook_says_which_python_the_suite_runs_on_and_how_the_lock_is_kep
     ):
         assert claim in section, (
             f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section "
-            "does not say "
-            f"{claim}: it must name the interpreter file with the version it requests, "
-            "the "
-            "tracked lock, the targets that run through `uv run`, and the `uv lock` "
-            "step after an "
-            "edit of the dependencies."
+            f"does not say {claim}: it must name the interpreter file with the version "
+            "it requests, the tracked lock, the targets that run through `uv run`, and "
+            "the `uv lock` step after an edit of the dependencies."
         )
     assert "the Makefile's targets" not in section, (
         f"{_RUNBOOK_RELATIVE_PATH}'s {_PREREQUISITES_SECTION_HEADING!r} section says "
-        "the "
-        "Makefile's targets read the interpreter file, but only the targets that run "
-        "through "
-        "`uv run` do: the `uvx` lint targets ignore it and others run the host python3."
+        "the Makefile's targets read the interpreter file, but only the targets that "
+        "run through `uv run` do: the `uvx` lint targets ignore it and others run the "
+        "host python3."
     )

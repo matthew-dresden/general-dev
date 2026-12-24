@@ -1002,8 +1002,7 @@ def test_stop_raises_when_the_port_never_closes(tmp_path: Path) -> None:
     assert "lsof" in str(exc_info.value)
     assert forwards.read_record("x") is not None, (
         "a stop that could not verify the tunnel closed must leave the record in "
-        "place: "
-        "the failure is the report, and the record is what a retry works from"
+        "place: the failure is the report, and the record is what a retry works from"
     )
 
 

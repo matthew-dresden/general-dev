@@ -914,8 +914,7 @@ def test_test_recipe_guards_every_prerequisite_tool_before_pytest() -> None:
     )
     loop_tools = _guard_loop_tools(text, recipe)
     assert loop_tools == tools, (
-        "the guard loop must iterate exactly the tools named in the PREREQUISITES "
-        "row, "
+        "the guard loop must iterate exactly the tools named in the PREREQUISITES row, "
         f"in the same order: loop={loop_tools!r} row={tools!r}"
     )
 

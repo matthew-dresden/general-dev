@@ -199,8 +199,8 @@ def _profiles_dir_problems(profiles_dir: str | None) -> list[str]:
             "It is the root of the git repository that holds your profiles, where a "
             "profile is\n"
             f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Set it in the environment, "
-            "for "
-            f"example:\n  export {PROFILES_DIR_ENV}=<path to your profiles repository>"
+            f"for example:\n  export {PROFILES_DIR_ENV}=<path to your profiles "
+            "repository>"
         ]
     if not profiles_dir.isprintable():
         return [
@@ -270,8 +270,8 @@ def _unreadable(folder: Path, error: OSError) -> ProfileSelectError:
         f"ERROR: cannot read {folder}: {error.strerror or type(error).__name__}\n"
         f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
         f"{PROFILES_FOLDER}/<name>/{PROFILE_FILENAME}. Make the folder readable and "
-        "the folders "
-        f"above it searchable, or point {PROFILES_DIR_ENV} at your profiles repository."
+        f"the folders above it searchable, or point {PROFILES_DIR_ENV} at your "
+        "profiles repository."
     )
 
 
@@ -483,8 +483,8 @@ def _require_git_repository(runner: Runner, root: Path) -> None:
         f"ERROR: {PROFILES_DIR_ENV}={quoted(str(root))} is not inside a git "
         "repository\n"
         "A container records the git ref of its profile and a build refuses a profile "
-        "that is "
-        "not committed and pushed, so the profiles repository must be a clone.\n"
+        "that is not committed and pushed, so the profiles repository must be a "
+        "clone.\n"
         f"Point {PROFILES_DIR_ENV} at the root of that clone."
     )
 
@@ -529,8 +529,7 @@ def _refuse_a_file_that_is_not_the_committed_one(
             f"ERROR: {path} differs from the committed file although git status shows "
             "no change\n"
             "A skip-worktree or assume-unchanged flag hides an edit from git status, "
-            "and a "
-            "symbolic link is not the file committed. The container records the "
+            "and a symbolic link is not the file committed. The container records the "
             "profile's git "
             "ref, which does not describe this file.\n" + way_out
         )
@@ -552,8 +551,7 @@ def _no_upstream_advice(runner: Runner, root: Path) -> str:
     if _is_detached(runner, root):
         return (
             "The profiles repository is on a detached HEAD, which has no upstream: "
-            "check out a "
-            "branch (git -C <repository> checkout <branch>), push it with "
+            "check out a branch (git -C <repository> checkout <branch>), push it with "
             f"git -C <repository> push --set-upstream origin <branch>, or {force}"
         )
     return (
@@ -612,8 +610,8 @@ def _refuse_unsaved_changes(runner: Runner, root: Path, name: str) -> None:
         raise ProfileSelectError(
             f"ERROR: {pathspec} has commits that are not pushed\n{commits}\n"
             "The container records the profile's git ref, which others cannot fetch "
-            "until it is "
-            f"pushed.\nPush them, or build deliberately anyway: {FORCE_ENV}={FORCE_ON}"
+            "until it is pushed.\nPush them, or build deliberately anyway: "
+            f"{FORCE_ENV}={FORCE_ON}"
         )
 
 
@@ -640,9 +638,8 @@ def _profile_commit(runner: Runner, root: Path, name: str) -> str:
         raise ProfileSelectError(
             f"ERROR: {pathspec} has no commit yet, so there is no ref to record\n"
             "A container records the commit that holds its profile, and no commit "
-            "holds this "
-            f"folder. {FORCE_ENV}={FORCE_ON} does not change that. Commit the "
-            "profile:\n"
+            f"holds this folder. {FORCE_ENV}={FORCE_ON} does not change that. Commit "
+            "the profile:\n"
             f"  git -C <repository> add {pathspec}\n"
             "  git -C <repository> commit"
         )
@@ -749,8 +746,7 @@ def locate(
             f"ERROR: the folder {quoted(name)} holds a profile called "
             f"{quoted(loaded.name)}\n"
             f"A profile is named by the folder that holds {PROFILE_FILENAME}, not by a "
-            "link to "
-            "another folder. Name the profile by its own folder."
+            "link to another folder. Name the profile by its own folder."
         )
     return Located(root, path, loaded)
 

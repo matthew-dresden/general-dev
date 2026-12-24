@@ -81,10 +81,8 @@ def merged_features(
                 as_id = "" if held_id == feature_id else f" as {held_id}"
                 raise BundleError(
                     f"{bundle.path} lists the feature {feature_id}, which {holder} "
-                    "already "
-                    f"installs{as_id}\nA feature belongs to the core or to one bundle, "
-                    "at one "
-                    "tag. Take it out of one of the two."
+                    f"already installs{as_id}\nA feature belongs to the core or to one "
+                    "bundle, at one tag. Take it out of one of the two."
                 )
             features[feature_id] = options
             owners[untagged(feature_id)] = (feature_id, bundle.path)
@@ -202,8 +200,8 @@ def merged_settings(
                     f"the setting {key} has different values in {owners[key]} and "
                     f"{bundle.path}\n"
                     "A setting is set by one source, or by every source that sets it "
-                    "to the same "
-                    "value. Take it out of one of the two, or make the values equal."
+                    "to the same value. Take it out of one of the two, or make the "
+                    "values equal."
                 )
     return settings
 

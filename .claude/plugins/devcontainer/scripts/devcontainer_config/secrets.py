@@ -159,8 +159,8 @@ class HostCredsValueDetector:
                     "ERROR: hostcreds_values contains a blank name\n"
                     f"Index {index} has an empty or whitespace-only credential name.\n"
                     "A blank name cannot name the credential a finding reports. Remove "
-                    "the "
-                    "blank entry from the hostcreds values passed to source_detectors."
+                    "the blank entry from the hostcreds values passed to "
+                    "source_detectors."
                 )
             if not value.strip():
                 raise SecretScanError(
@@ -168,10 +168,9 @@ class HostCredsValueDetector:
                     f"Index {index} (name {name!r}) has an empty or whitespace-only "
                     "value.\n"
                     "A blank value is a substring of nearly every scanned line, "
-                    "turning the "
-                    "hostcreds-value detector into a permanent denial. Remove the "
-                    "blank entry "
-                    "from the hostcreds values passed to source_detectors."
+                    "turning the hostcreds-value detector into a permanent denial. "
+                    "Remove the blank entry from the hostcreds values passed to "
+                    "source_detectors."
                 )
 
     def find(self, line: str) -> str | None:
@@ -208,10 +207,8 @@ class ShellEnvLineDetector:
                     "ERROR: shell_env_lines contains a blank entry\n"
                     f"Index {index} is blank or whitespace-only.\n"
                     "A blank entry would compare equal to every scanned line, turning "
-                    "the "
-                    "shell-env-line detector into a permanent denial. Remove the blank "
-                    "entry "
-                    "from the shell.env lines passed to source_detectors."
+                    "the shell-env-line detector into a permanent denial. Remove the "
+                    "blank entry from the shell.env lines passed to source_detectors."
                 )
 
     def find(self, line: str) -> str | None:
@@ -519,8 +516,7 @@ def _folders_a_profile_cannot_be(root: Path, usable: Collection[str]) -> list[st
         except OSError as exc:
             raise SecretScanError(
                 f"ERROR: {_folder_label(name)} cannot be read, so the scan cannot tell "
-                "whether it "
-                f"holds a profile: {exc.strerror or type(exc).__name__}\n"
+                f"whether it holds a profile: {exc.strerror or type(exc).__name__}\n"
                 "Make the folder readable, or move it out of the repository "
                 f"{profile_select.PROFILES_DIR_ENV} names, then retry."
             ) from exc

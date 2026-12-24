@@ -1853,8 +1853,7 @@ def test_publish_never_places_material_in_argv(
         assert reference.startswith("file://") and "BEGIN" not in reference
     assert runner.document_modes and set(runner.document_modes) == {0o600}, (
         "each document holds a TLS private key and must not be readable by other "
-        "users: "
-        f"{[oct(mode) for mode in runner.document_modes]}"
+        f"users: {[oct(mode) for mode in runner.document_modes]}"
     )
     for document in runner.documents():
         assert "BEGIN" in str(document["Value"])
@@ -2426,8 +2425,7 @@ def test_key_vault_write_document_is_private_and_removed(
 
     assert runner.file_modes == [0o600], (
         "the --file document holds TLS material and must not be readable by other "
-        "users: "
-        f"{[oct(mode) for mode in runner.file_modes]}"
+        f"users: {[oct(mode) for mode in runner.file_modes]}"
     )
 
 

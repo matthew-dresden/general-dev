@@ -199,8 +199,7 @@ _PASSWORD_REFUSAL = _message(
     "it:  "
     f"{_SET_ORIGIN}",
     "A url.<base>.insteadOf rule in a git config file can add a password to a URL that "
-    "has none; "
-    f"list the rules and the file of each:  {_LIST_REWRITES}",
+    f"has none; list the rules and the file of each:  {_LIST_REWRITES}",
 )
 
 # What a URL of origin with white space or a control character in it is told. Nothing of
@@ -216,10 +215,8 @@ _UNUSABLE_REFUSAL = _message(
 _PORT_REFUSAL = _message(
     "the URL of origin is not usable: the port of its authority is not a number",
     "A '/', '?' or '#' in a user name or a password ends the authority early, so what "
-    "follows its "
-    "':' reads as the port. Take any password out of the URL, and write those "
-    "characters of a "
-    f"user name percent-encoded:  {_SET_ORIGIN}",
+    "follows its ':' reads as the port. Take any password out of the URL, and write "
+    f"those characters of a user name percent-encoded:  {_SET_ORIGIN}",
 )
 
 # What a standard input that is not UTF-8 text is told.
@@ -665,10 +662,8 @@ def _not_on_origin(ref: str, remote: Remote) -> ToolRefError:
     elif _HEXADECIMAL.fullmatch(ref):
         what = (
             "It is neither a tag nor a branch there, and it is not a full commit id: a "
-            "commit is "
-            f"given as {' or '.join(map(str, _OBJECT_FORMATS))} lower-case "
-            "hexadecimal digits, and "
-            f"is built only with {_DEV_FLAG}."
+            f"commit is given as {' or '.join(map(str, _OBJECT_FORMATS))} lower-case "
+            f"hexadecimal digits, and is built only with {_DEV_FLAG}."
         )
         listing = "git ls-remote origin"
     else:
@@ -696,8 +691,7 @@ def _needs_dev(ref: str, kind: str) -> ToolRefError:
         _message(
             first,
             f"A profile pins a release tag such as {FLOOR}. To build from a branch or "
-            "a commit "
-            f"while developing the tooling:  {_DEV_COMMAND}",
+            f"a commit while developing the tooling:  {_DEV_COMMAND}",
         )
     )
 
@@ -707,9 +701,8 @@ def _not_a_release_tag(ref: str) -> ToolRefError:
         _message(
             f"tool_ref '{ref}' is a tag on origin, but not a release tag",
             f"A profile pins a release tag, {RELEASE_PREFIX}<major>.<minor>.<patch>, "
-            "such as "
-            f"{FLOOR}. To build from any other tag while developing the tooling:  "
-            f"{_DEV_COMMAND}",
+            f"such as {FLOOR}. To build from any other tag while developing the "
+            f"tooling:  {_DEV_COMMAND}",
         )
     )
 
@@ -866,8 +859,7 @@ def _require_private(folder: Path) -> None:
         raise ToolRefError(
             _message(
                 f"the tool cache folder {folder} can be written by its group or by "
-                "others "
-                f"(mode {stat.S_IMODE(status.st_mode):04o})",
+                f"others (mode {stat.S_IMODE(status.st_mode):04o})",
                 "A build runs what the cache holds as root, so only the user who runs "
                 "the build "
                 "may write it.",

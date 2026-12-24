@@ -81,8 +81,7 @@ def _fill(
     )
     remedy = (
         f"Sign {username} in to {host} on this machine (for example run git ls-remote "
-        "on one of "
-        "its private repositories, or gh auth login), then retry."
+        "on one of its private repositories, or gh auth login), then retry."
     )
     if done.returncode != 0:
         raise GitCredsError(

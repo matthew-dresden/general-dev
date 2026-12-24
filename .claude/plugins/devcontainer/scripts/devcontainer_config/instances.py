@@ -785,8 +785,7 @@ def sanitize_gcp_name(name: str) -> str:
         raise InvalidGCPNameError(
             f"ERROR: invalid gcp resource name {name!r}\n"
             f"The sanitized form {sanitized!r} is {len(sanitized)} characters, above "
-            "the "
-            f"{GCP_NAME_MAX_LENGTH} bound this repository pins so the platform's "
+            f"the {GCP_NAME_MAX_LENGTH} bound this repository pins so the platform's "
             "derived names built from it stay legal.\n"
             f"Choose a shorter instance name (at most {GCP_NAME_MAX_LENGTH} characters "
             "after sanitizing)."
@@ -1435,8 +1434,8 @@ def resolve(root: Path, *, local_backend_active: bool) -> Resolution:
                 instance=None,
                 warning=(
                     f"WARNING: {INSTANCE_ENV_VAR}={instance_arg!r} is set but the "
-                    "local "
-                    "backend is active; it names nothing on this backend and is unused."
+                    "local backend is active; it names nothing on this backend and is "
+                    "unused."
                 ),
             )
         return Resolution(instance=None)

@@ -290,21 +290,18 @@ _PROFILE_ALLOW_UNSAVED_HELP = (
 _PROFILE_OVERRIDE_DESCRIPTION = (
     "Reads what `devcontainer read-configuration` printed on stdin and prints on "
     "stdout the configuration a build gives `devcontainer up` as its override: the "
-    "workspace volume and folder, the container name and the project, profile and "
-    "ref labels, the Claude state volume and CLAUDE_CONFIG_DIR, and what the "
-    "bootstrap of the engine kind reads. It "
-    "also sets the features to the core of the base and the bundles the profile "
-    "lists, read from the bundles folder of CONFIG_DIR, in place of the base's "
-    "own, installs the pipx tools of the bundles through the Python feature, "
-    "merges the extensions and the settings of the bundles into the base's, "
-    "passes the bundles to the image build as the argument GD_BUNDLES, which "
-    "gates the Dockerfile steps of the bundles no feature installs, "
-    "and records the bundles and the tool_ref in the container's "
-    "environment. The settings are KEY=VALUE arguments: PROFILE_FILE, PROFILE_REF, "
-    "ENGINE_KIND "
-    "(local, ec2, ssh, azure or gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and "
-    "the DEVCONTAINER_* values of the engine kind. Prints nothing to stdout and "
-    "exits 1 on any refusal."
+    "workspace volume and folder, the container name and the project, profile and ref "
+    "labels, the Claude state volume and CLAUDE_CONFIG_DIR, and what the bootstrap of "
+    "the engine kind reads. It also sets the features to the core of the base and the "
+    "bundles the profile lists, read from the bundles folder of CONFIG_DIR, in place "
+    "of the base's own, installs the pipx tools of the bundles through the Python "
+    "feature, merges the extensions and the settings of the bundles into the base's, "
+    "passes the bundles to the image build as the argument GD_BUNDLES, which gates the "
+    "Dockerfile steps of the bundles no feature installs, and records the bundles and "
+    "the tool_ref in the container's environment. The settings are KEY=VALUE "
+    "arguments: PROFILE_FILE, PROFILE_REF, ENGINE_KIND (local, ec2, ssh, azure or "
+    "gcp), CONFIG_DIR, CONTAINER_WORKSPACES_ROOT and the DEVCONTAINER_* values of the "
+    "engine kind. Prints nothing to stdout and exits 1 on any refusal."
 )
 
 _PROFILE_OVERRIDE_SETTINGS_HELP = "a setting, as KEY=VALUE"
@@ -329,12 +326,10 @@ _TOOL_RESOLVE_DESCRIPTION = (
     "the checkout's own. The URL of origin is read from standard input, as `git remote "
     "get-url origin` prints it, so that its user-info is never an argument of any "
     "process; a password in it is refused. A tag is accepted; a branch or a commit "
-    "only "
-    "with --dev. The ref must be on origin and must contain the oldest release this "
-    "tool "
-    "builds from. Prints TOOL_REF, "
-    "TOOL_KIND, TOOL_COMMIT and TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to "
-    "stdout and exits 1 on any refusal."
+    "only with --dev. The ref must be on origin and must contain the oldest release "
+    "this tool builds from. Prints TOOL_REF, TOOL_KIND, TOOL_COMMIT and "
+    "TOOL_CONFIG_ROOT as KEY=VALUE lines; prints nothing to stdout and exits 1 on any "
+    "refusal."
 )
 
 _PROFILE_LIST_DESCRIPTION = (
@@ -349,31 +344,22 @@ _PROFILE_LIST_DESCRIPTION = (
 _PROFILE_INIT_DESCRIPTION = (
     "Writes the profile PROFILE names as a copy of the profile FROM names, as "
     "profiles/<PROFILE>/profile.json under GD_PROFILES_DIR, and prints the file and "
-    "the next "
-    "step: edit it, check it with profile-validate, and open a pull request in the "
-    "profiles "
-    "repository. Refuses a PROFILE that is outside the name grammar, is reserved, or "
-    "already "
-    "exists, and a FROM that does not exist or is not a valid profile. Writes nothing "
-    "else and "
-    "asks this machine for nothing. Prints nothing to stdout and exits 1 on any "
-    "refusal."
+    "the next step: edit it, check it with profile-validate, and open a pull request "
+    "in the profiles repository. Refuses a PROFILE that is outside the name grammar, "
+    "is reserved, or already exists, and a FROM that does not exist or is not a valid "
+    "profile. Writes nothing else and asks this machine for nothing. Prints nothing to "
+    "stdout and exits 1 on any refusal."
 )
 
 _PROFILE_VALIDATE_DESCRIPTION = (
     "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, "
-    "whatever git "
-    "says of it: that it is valid, and that this machine has everything it names: a "
-    "keychain "
-    "item for each secret, a git credential and a gh sign-in for each account, and an "
-    "AWS "
-    "session for the profile it exports. Prints READY <item> on stdout for each item "
-    "that is "
-    "there and MISSING <item>: <problem>. Fix: <command> on stderr for each that is "
-    "not, then "
-    "approved: <name> and exit 0 when nothing is missing, or exit 1 when anything is. "
-    "Reads each "
-    "answer in memory and prints no value."
+    "whatever git says of it: that it is valid, and that this machine has everything "
+    "it names: a keychain item for each secret, a git credential and a gh sign-in for "
+    "each account, and an AWS session for the profile it exports. Prints READY <item> "
+    "on stdout for each item that is there and MISSING <item>: <problem>. Fix: "
+    "<command> on stderr for each that is not, then approved: <name> and exit 0 when "
+    "nothing is missing, or exit 1 when anything is. Reads each answer in memory and "
+    "prints no value."
 )
 
 _CREDS_INIT_DESCRIPTION = (
@@ -395,13 +381,11 @@ _CREDS_INIT_STDIN_HELP = (
 
 _CI_GIT_CREDENTIALS_DESCRIPTION = (
     "On a GitHub Actions runner, read one token from stdin (one trailing newline "
-    "stripped) and "
-    "write it to ~/.git-credentials as the credential of each account the profile in "
-    "--profile-file names, then point git at that file with the store helper. The "
-    "token rides "
-    "stdin, never argv, and is printed nowhere. Refuses outside GitHub Actions and "
-    "refuses to "
-    "replace a credential file that exists; prints the file and the account names."
+    "stripped) and write it to ~/.git-credentials as the credential of each account "
+    "the profile in --profile-file names, then point git at that file with the store "
+    "helper. The token rides stdin, never argv, and is printed nowhere. Refuses "
+    "outside GitHub Actions and refuses to replace a credential file that exists; "
+    "prints the file and the account names."
 )
 
 _PROFILE_FILE_HELP = (
@@ -413,35 +397,27 @@ _PROFILE_COMMANDS = (
         "profile-push",
         "Write what a profile declares into a running container.",
         "Make the container hold what the profile declares: its secrets, its exported "
-        "AWS "
-        "sessions, its git and gh accounts, its AWS config and its Claude settings. "
-        "Every "
-        "value is resolved on this machine before anything is written, and travels on "
-        "stdin "
-        "only. Prints 'wrote <item>' or 'removed <item>' for each change and never a "
-        "value; "
-        "exits 1 naming the item that failed.",
+        "AWS sessions, its git and gh accounts, its AWS config and its Claude "
+        "settings. Every value is resolved on this machine before anything is written, "
+        "and travels on stdin only. Prints 'wrote <item>' or 'removed <item>' for each "
+        "change and never a value; exits 1 naming the item that failed.",
     ),
     (
         "profile-verify",
         "Check a running container against what a profile declares.",
         "Check each item the profile declares inside the container, and that the "
-        "container "
-        "holds nothing the profile does not declare. Prints 'PASS <item>' on stdout "
-        "and "
-        "'FAIL <item>: <problem>' on stderr, never a value, and exits 1 when any check "
-        "failed.",
+        "container holds nothing the profile does not declare. Prints 'PASS <item>' on "
+        "stdout and 'FAIL <item>: <problem>' on stderr, never a value, and exits 1 "
+        "when any check failed.",
     ),
     (
         "profile-diff",
         "Print what a push of a profile would change in a running container.",
         "Print one line for each difference between what the profile declares and what "
-        "the "
-        "container holds: '+' for what a push would add, '~' for what it would change "
-        "and '-' "
-        "for what it would remove, then the section and the name. Changes nothing, "
-        "prints "
-        "no value, and exits 0 whether or not there is a difference.",
+        "the container holds: '+' for what a push would add, '~' for what it would "
+        "change and '-' for what it would remove, then the section and the name. "
+        "Changes nothing, prints no value, and exits 0 whether or not there is a "
+        "difference.",
     ),
 )
 
@@ -1860,10 +1836,8 @@ def _keychain_read_failed_message(name: str, status: int, again: str) -> str:
     return (
         f"ERROR: reading {name} from the keychain failed (status {status})\n"
         "The keychain would not say whether the item is there (a locked keychain or an "
-        "access "
-        "prompt that was denied can do that), so nothing was stored over it, and what "
-        "security "
-        "printed is not repeated here.\n"
+        "access prompt that was denied can do that), so nothing was stored over it, "
+        "and what security printed is not repeated here.\n"
         f"Unlock the keychain or allow the access, then re-run '{again}'."
     )
 
@@ -1880,10 +1854,9 @@ def _stored_but_not_read_back_message(name: str, status: int, again: str) -> str
         f"ERROR: {name} was stored, but reading it back from the keychain failed "
         f"(status {status})\n"
         "The keychain would not answer the read that checks the store (a locked "
-        "keychain or an "
-        "access prompt that was denied can do that), so the value is in the keychain "
-        "and the run "
-        "could not confirm it, and what security printed is not repeated here.\n"
+        "keychain or an access prompt that was denied can do that), so the value is in "
+        "the keychain and the run could not confirm it, and what security printed is "
+        "not repeated here.\n"
         f"Unlock the keychain or allow the access, then re-run '{again}': it reads "
         f"{name} as "
         "present."
@@ -1906,20 +1879,13 @@ def _empty_item_under_another_account_message(
         f"ERROR: {spec.name} was stored, but the keychain still answers with an empty "
         "password\n"
         "The profile names no account for it, so the item is found by its service "
-        "alone, and an "
-        f"item under another account than '{spec.name}', the account the store writes, "
-        "holds the "
-        f"empty password. The update reaches only the account '{spec.name}', so that "
-        "item is "
-        "still there.\n"
+        f"alone, and an item under another account than '{spec.name}', the account the "
+        "store writes, holds the empty password. The update reaches only the account "
+        f"'{spec.name}', so that item is still there.\n"
         f"'security find-generic-password -s {service}' asks as the read did, without "
-        "the "
-        "password, so it prints the attributes of the item the read found, its account "
-        "among "
-        "them. Remove that item with "
-        f"'security delete-generic-password -s {service} -a <that account>', then "
-        "re-run "
-        f"'{again}'."
+        "the password, so it prints the attributes of the item the read found, its "
+        "account among them. Remove that item with 'security delete-generic-password "
+        f"-s {service} -a <that account>', then re-run '{again}'."
     )
 
 
@@ -2051,8 +2017,7 @@ def _run_creds_init(args: argparse.Namespace) -> int:
                 "declare "
                 "as a keychain secret\n"
                 "Only a secret in the profile's secrets section can be stored this "
-                "way; an "
-                "exported AWS session resolves at push time.\n"
+                "way; an exported AWS session resolves at push time.\n"
                 "Check the name against the profile, then retry.",
                 file=sys.stderr,
             )

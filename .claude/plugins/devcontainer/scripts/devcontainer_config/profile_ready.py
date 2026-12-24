@@ -273,8 +273,7 @@ def _git(runner: GitRunner, root: Path, *args: str) -> subprocess.CompletedProce
     except CommandError as error:
         raise ReadinessError(
             f"{error}\nThe profiles repository cannot be asked whether the profile is "
-            "committed "
-            "without it. Install it, then run the check again."
+            "committed without it. Install it, then run the check again."
         ) from error
 
 

@@ -770,8 +770,7 @@ def _ensure_port_free(port: int, context_name: str) -> None:
             f"ERROR: local port {port} recorded for docker context {context_name!r} is "
             "already in use\n"
             "A foreign process is bound to this port. This module never silently moves "
-            "a "
-            "recorded port to a different value: doing so would strand every docker "
+            "a recorded port to a different value: doing so would strand every docker "
             "context and configuration that already recorded it.\n"
             f"Free port {port} (identify the process holding it, then stop it), then "
             "retry."
@@ -1055,8 +1054,7 @@ def _use_context(runner: CommandRunner, context_name: str) -> None:
             f"ERROR: docker context use {context_name!r} failed\n"
             f"{result.stderr.strip()}\n"
             "The context was created or updated successfully; only activating it "
-            "failed. Run "
-            f"'docker context use {context_name}' by hand, then retry."
+            f"failed. Run 'docker context use {context_name}' by hand, then retry."
         )
 
 
@@ -1525,10 +1523,8 @@ def diagnose_handshake_failure(
             "certificate name mismatch\n"
             f"{stderr.strip()}\n"
             f"The server certificate must carry {certs.SERVER_SAN}: TLS validates the "
-            "name "
-            "the client used through the loopback forward (127.0.0.1), never the "
-            "instance's "
-            "own hostname or private address.\n"
+            "name the client used through the loopback forward (127.0.0.1), never the "
+            "instance's own hostname or private address.\n"
             f"Reissue it: {reissue}"
         )
     return (
@@ -1561,8 +1557,7 @@ def _ensure_api_version_floor(observed_api_version: str, context_name: str) -> N
             f"{context_name!r} "
             f"is below the required floor of {DOCKER_API_VERSION_FLOOR}\n"
             "mTLS on a TCP listener with a rootless daemon (spec Section 6) requires "
-            "at "
-            f"least API version {DOCKER_API_VERSION_FLOOR}.\n"
+            f"at least API version {DOCKER_API_VERSION_FLOOR}.\n"
             "Upgrade the docker engine on the instance, then retry."
         )
 
@@ -1842,8 +1837,7 @@ def _establish_forward(
         raise TransportError(
             "ERROR: the session process was launched without a readable stdout pipe\n"
             "This is a bug in default_process_launcher, which must always pipe stdout "
-            "so "
-            "wait_ready can observe the session-manager-plugin's readiness "
+            "so wait_ready can observe the session-manager-plugin's readiness "
             "announcement."
         )
     session_output: IO[bytes] = process.stdout
@@ -2049,8 +2043,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "connect",
         help=(
             "Establish the SSM forward and create/update the docker context carrying "
-            "the TLS "
-            f"material (opt-in: {DEVCONTAINER_TRANSPORT_ENV_VAR}={TRANSPORT_SSM})."
+            "the TLS material (opt-in: "
+            f"{DEVCONTAINER_TRANSPORT_ENV_VAR}={TRANSPORT_SSM})."
         ),
     )
     connect_parser.add_argument(

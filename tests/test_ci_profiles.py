@@ -188,8 +188,8 @@ def test_workflow_builds_a_profile_that_selects_some_bundles_and_pins_nothing() 
     )
     assert set(profile.bundles) < set(BUNDLES), (
         f"{BUNDLES_PROFILE} must leave a bundle out, or the verification has no bundle "
-        "to find "
-        "absent, and select a bundle, or it proves nothing of what a bundle installs"
+        "to find absent, and select a bundle, or it proves nothing of what a bundle "
+        "installs"
     )
     assert set(BUNDLES) - set(DEFAULT_BUNDLES) <= set(profile.bundles), (
         "a bundle that is not in the default is one whose pins and login-shell path no "
@@ -212,9 +212,8 @@ def test_workflow_builds_a_profile_pinned_to_the_floor_with_default_bundles() ->
     assert profile.bundles == DEFAULT_BUNDLES
     assert document.get("bundles") == list(DEFAULT_BUNDLES), (
         "the profile lists the bundles the release it pins shipped files for, because "
-        "the default "
-        "is this checkout's and a later release may move it to a bundle that release "
-        "lacks"
+        "the default is this checkout's and a later release may move it to a bundle "
+        "that release lacks"
     )
 
 

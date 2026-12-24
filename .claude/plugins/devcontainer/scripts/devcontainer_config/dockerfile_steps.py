@@ -107,8 +107,8 @@ def require_steps(dockerfile: Path, selected: Iterable[str]) -> None:
         raise DockerfileError(
             f"{dockerfile} has no step gated by: {listing}\n"
             "A bundle whose tool the Dockerfile installs has a step that begins with "
-            "its gate, "
-            f"{_GATE_FORM}. Add the step, or take the bundle out of the profile."
+            f"its gate, {_GATE_FORM}. Add the step, or take the bundle out of the "
+            "profile."
         )
 
 
@@ -215,10 +215,7 @@ def _require_declaration(
     ):
         raise DockerfileError(
             f"{dockerfile}: the step at line {first_step.line} uses {BUILD_ARG}, so "
-            "the file "
-            f"needs {ARG_DECLARATION}, declared once, after the FROM of that stage and "
-            "before "
-            "the step\nThe empty default means a build that is given no bundles "
-            "installs none "
-            "of what its steps install."
+            f"the file needs {ARG_DECLARATION}, declared once, after the FROM of that "
+            "stage and before the step\nThe empty default means a build that is given "
+            "no bundles installs none of what its steps install."
         )

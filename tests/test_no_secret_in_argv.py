@@ -108,8 +108,7 @@ def test_no_shell_script_passes_a_parameter_value_in_argv(script: Path) -> None:
     ]
     assert not offenders, (
         f"{script.name} passes a parameter value as an argument, exposing it in the "
-        "process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"process table and in any error this repository reports: {offenders}\n"
         "Pass it on stdin as a --cli-input-json document instead, the way "
         "devcontainer_config.certs.write_parameter does."
     )
@@ -140,8 +139,8 @@ def test_no_shell_script_asks_the_aws_cli_to_read_the_document_from_stdin() -> N
         for call in _put_parameter_invocations(script.read_text(encoding="utf-8")):
             assert "/dev/stdin" not in call, (
                 f"{script.name} passes the document on stdin, which the aws CLI v2 "
-                "cannot "
-                f"read; write it to a private file and pass file://<path>: {call}"
+                "cannot read; write it to a private file and pass file://<path>: "
+                f"{call}"
             )
 
 
@@ -169,8 +168,7 @@ def test_no_shell_script_passes_a_keyvault_value_in_argv(script: Path) -> None:
     ]
     assert not offenders, (
         f"{script.name} passes a secret value as an argument, exposing it in the "
-        "process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"process table and in any error this repository reports: {offenders}\n"
         "Write it to a private file and pass --file <path> instead, the way "
         "devcontainer_config.certs.KeyVaultClient.write_secret does."
     )
@@ -217,8 +215,7 @@ def test_no_shell_script_passes_a_secret_manager_value_in_argv(script: Path) -> 
     ]
     assert not offenders, (
         f"{script.name} passes a secret value as an argument, exposing it in the "
-        "process "
-        f"table and in any error this repository reports: {offenders}\n"
+        f"process table and in any error this repository reports: {offenders}\n"
         "Write it to a private file and pass --data-file=<path> instead, the way "
         "devcontainer_config.certs.SecretManagerClient.write_secret does."
     )

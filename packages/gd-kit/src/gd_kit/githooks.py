@@ -37,13 +37,18 @@ already there, which is what makes a second install idempotent instead of an
 unconditional rewrite. It refuses to overwrite a hook that does not carry a known
 authorship marker: a developer's own pre-commit hook is their work, and clobbering it to
 install a security control is the kind of surprise that gets the control uninstalled.
-Only two marker lines are known, each a whole line and exactly as written: the one this
-module writes, and the one the release before the move wrote under the module's earlier
-name, so a hook that release left behind is upgraded rather than refused. A marker is
-not recognized by its shape: another tool's `# Written by <module>; do not hand-edit.`
-line, an indented copy of ours, or a line with anything added is not ours, and the hook
-that holds it stays untouched. `hooks_status` answers the same "does this match"
-question without ever writing, so a drift check cannot itself introduce drift. A hook
+The marker lines known to one call are a closed set, each a whole line and exactly as
+written: the one this module writes, and the earlier marker lines the caller gives
+(`earlier_markers`, `--earlier-marker`), so that a hook an earlier writer left behind is
+upgraded rather than refused. The kit knows no earlier writer of its own and names no
+consumer: which names earlier releases of a repository used is that repository's to
+say. A marker the caller gives is one non-blank line with no line break, or it is
+refused before anything is written, since an empty one would match the blank lines of
+any hook. A marker is not recognized by its shape: another tool's `# Written by
+<module>; do not hand-edit.` line, an indented copy of ours, or a line with anything
+added is not ours, and the hook that holds it stays untouched. `hooks_status` answers
+the same "does this match" question without ever writing, so a drift check cannot
+itself introduce drift. A hook
 already on disk is not guaranteed to be valid UTF-8, it is a developer's own file until
 the marker says otherwise, so both functions read it through `_read_hook_text`, which
 turns an undecodable file into a `GitHooksError` instead of letting a bare
@@ -112,20 +117,48 @@ _MODULE_NAME = "gd_kit.githooks"
 # text.
 _AUTHOR_MARKER = f"# Written by {_MODULE_NAME}; do not hand-edit."
 
-# The marker the release before the move wrote, under the module's earlier name. A hook
-# that release left behind carries exactly this line, so it is recognized and upgraded.
-_EARLIER_AUTHOR_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 
-# Every marker line that makes a hook ours to rewrite: a closed set, compared against
-# whole lines exactly. Nothing else qualifies, however much it resembles one, because a
-# foreign tool's hook is not ours to overwrite.
-_KNOWN_AUTHOR_MARKERS = frozenset({_AUTHOR_MARKER, _EARLIER_AUTHOR_MARKER})
+def _require_marker_lines(earlier_markers: tuple[str, ...]) -> None:
+    """Refuse an `earlier_markers` that is not a tuple of one-line, non-blank markers.
+
+    A marker is compared against whole lines of a hook, so one that is empty or only
+    whitespace would match the blank lines of any hook, and one that holds a line break
+    could match no line at all. A bare string is a sequence of one-character markers, so
+    it is refused rather than read as one.
+
+    Raises:
+        GitHooksError: if `earlier_markers` is a string, or a marker in it is not a
+            single line (by `str.splitlines`, which is how a hook is split into lines)
+            with something other than whitespace in it.
+    """
+    if isinstance(earlier_markers, str):
+        raise GitHooksError(
+            "ERROR: earlier markers must be a tuple of lines, not one string\n"
+            "install_hooks would read each character of a string as a marker line.\n"
+            "Pass a tuple, one whole marker line for each earlier writer."
+        )
+    for marker in earlier_markers:
+        if marker.splitlines() != [marker] or not marker.strip():
+            raise GitHooksError(
+                f"ERROR: earlier marker {marker!r} is not one non-blank line\n"
+                "A marker is recognized as a whole line of a hook, so one that is "
+                "empty or only whitespace would match the blank lines of any hook, "
+                "and one with a line break could match no line.\n"
+                "Pass each earlier marker as the exact text of one line, without a "
+                "line break."
+            )
 
 
-def _carries_a_known_marker(text: str) -> bool:
-    """Whether some whole line of `text` is one of the marker lines this module
-    recognizes."""
-    return any(line in _KNOWN_AUTHOR_MARKERS for line in text.splitlines())
+def _carries_a_known_marker(text: str, earlier_markers: tuple[str, ...]) -> bool:
+    """Whether some whole line of `text` is the marker this module writes or one of
+    `earlier_markers`.
+
+    The known markers are a closed set, compared against whole lines exactly. Nothing
+    else qualifies, however much it resembles one, because a foreign tool's hook is not
+    ours to overwrite.
+    """
+    known = {_AUTHOR_MARKER, *earlier_markers}
+    return any(line in known for line in text.splitlines())
 
 
 _HOOK_TEMPLATE = (
@@ -250,27 +283,34 @@ def _read_hook_text(path: Path, *, then: str) -> str | None:
         ) from exc
 
 
-def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
+def install_hooks(
+    root: Path, *, install_target: str, earlier_markers: tuple[str, ...] = ()
+) -> tuple[Path, ...]:
     """Write both hooks under `root`'s `.git/hooks`, executable; the paths written.
 
     `install_target` is the repository's make target that runs this install:
     the hooks name it, and the remedies below tell the operator to re-run it.
+    `earlier_markers` are the marker lines an earlier writer of these hooks put in
+    them, each a whole line, so that a hook that writer left behind is upgraded; the kit
+    knows none of its own.
 
     Idempotent: a hook already holding exactly the content
     `hook_body` would render is left untouched rather than rewritten, so a
     second install leaves byte-identical content and a byte-identical
     mtime.
 
-    Refuses to overwrite a hook that does not carry this module's
-    authorship marker (see the module docstring): a hook this module never
+    Refuses to overwrite a hook that carries neither this module's authorship marker
+    nor one of `earlier_markers` (see the module docstring): a hook this module never
     wrote is a developer's own work, not this control's to replace.
 
     Raises:
         GitHooksError: if `install_target` is not a plain make target name; if
-            `.git/hooks` cannot be created or written to; if an existing
-            hook's content cannot be decoded as UTF-8; or if an existing
-            hook's content lacks the authorship marker.
+            `earlier_markers` is not a tuple of one-line, non-blank markers; if
+            `.git/hooks` cannot be created or written to; if an existing hook's
+            content cannot be decoded as UTF-8; or if an existing hook's content
+            carries no known authorship marker.
     """
+    _require_marker_lines(earlier_markers)
     bodies = {
         name: hook_body(name, install_target=install_target) for name in HOOK_NAMES
     }
@@ -295,7 +335,7 @@ def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
             if existing == expected:
                 written.append(path)
                 continue
-            if not _carries_a_known_marker(existing):
+            if not _carries_a_known_marker(existing, earlier_markers):
                 raise GitHooksError(
                     f"ERROR: {path} was not written by {_MODULE_NAME}\n"
                     "install_hooks refuses to overwrite a hook it did not author, "
@@ -326,7 +366,9 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
 
     Read-only: this never writes, so running it to look for
     drift cannot itself introduce drift. A missing hook counts as not
-    matching, the same as one whose content has been edited.
+    matching, the same as one whose content has been edited. It takes no earlier
+    markers, because a hook that carries one is not what `install_hooks` would write
+    and so reads as drift.
 
     Raises:
         GitHooksError: if `install_target` is not a plain make target name, or
@@ -645,6 +687,16 @@ def _parser() -> argparse.ArgumentParser:
             help="the make target of this repository that runs the install; the hooks "
             "name it",
         )
+    install.add_argument(
+        "--earlier-marker",
+        action="append",
+        default=[],
+        dest="earlier_markers",
+        metavar="LINE",
+        help="a marker line an earlier writer put in its hooks, exactly as that line "
+        "reads, so a hook that carries it is upgraded and not refused; give it once "
+        "for each such line",
+    )
     for command in (install, check, pre_push):
         command.add_argument(
             "--root",
@@ -655,11 +707,13 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _install(root: Path, install_target: str) -> int:
+def _install(root: Path, install_target: str, earlier_markers: tuple[str, ...]) -> int:
     # Asked first, so a git that cannot answer stops the command before a hook is
     # written.
     note = _hooks_path_note(root)
-    for path in install_hooks(root, install_target=install_target):
+    for path in install_hooks(
+        root, install_target=install_target, earlier_markers=earlier_markers
+    ):
         print(f"installed {path.relative_to(root)}")
     if note is not None:
         print(note)
@@ -692,7 +746,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         root = repository_root(arguments.root or Path.cwd(), error_type=GitHooksError)
         if arguments.command == _COMMAND_INSTALL:
-            return _install(root, arguments.install_target)
+            return _install(
+                root, arguments.install_target, tuple(arguments.earlier_markers)
+            )
         if arguments.command == _COMMAND_CHECK:
             return _check(root, arguments.install_target)
         return _pre_push(root)

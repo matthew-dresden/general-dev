@@ -1908,8 +1908,15 @@ hooks-run-push: lint
 # and the drift check read it: the check compares what is installed with what that target writes.
 HOOKS_INSTALL_TARGET := hooks-install
 
+# The kit names no consumer either, so the marker line an earlier hook writer of this repository
+# put in hooks that may still be on disk is passed here as `--earlier-marker`: a hook that carries
+# exactly that line is upgraded, not refused as a developer's own. It stays one argument because it
+# is in single quotes, which the shell expands nothing in, and it holds a `#` and a `;` that the
+# shell would otherwise read; make hands a `#` in a recipe line to the shell as it is. The drift
+# check below takes none, since a hook that carries it is not what the install writes and reads as
+# drift.
 hooks-install:
-	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target $(HOOKS_INSTALL_TARGET)
+	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.githooks install --install-target $(HOOKS_INSTALL_TARGET) --earlier-marker '# Written by devcontainer_config.githooks; do not hand-edit.'
 
 # Report whether the installed hooks are the ones hooks-install writes. The module command,
 # `python3 -m gd_kit.githooks check`, prints `<hook>: match` or `<hook>: drift` for each hook and

@@ -34,7 +34,8 @@ Each module has one job. The import name is `gd_kit`.
   There is no ignore list.
 - `githooks`: Pre-commit and pre-push hook content, installation that refuses to
   overwrite a hook it did not write, and the push-range derivation the pre-push
-  hook needs. The make target that installs the hooks is the caller's.
+  hook needs. The make target that installs the hooks is the caller's, and so
+  are the marker lines of an earlier writer's hooks: the kit names no consumer.
 - `github_settings`: A declared repository and its branch and tag rulesets,
   verified against the live repository and applied to it.
 - `nesting`: The one limit on how deeply parsed JSON may nest, 32 levels, and
@@ -91,6 +92,11 @@ stated, and every page that gives a module command an exit code links here.
 
 - `python3 -m gd_kit.githooks install --install-target <target>`: Writes the
   pre-commit and pre-push hooks, and refuses a hook the kit did not write.
+  `--earlier-marker <line>`, given once for each line, names a marker line that
+  an earlier writer put in its hooks, so a hook that carries exactly that line
+  is upgraded and not refused. The kit knows no earlier marker of its own, and a
+  line that is empty, only whitespace or more than one line is refused before
+  anything is written.
 - `python3 -m gd_kit.githooks check --install-target <target>`: Prints
   `<hook>: match` or `<hook>: drift` for each hook, and writes nothing.
 - `python3 -m gd_kit.githooks pre-push`: Reads git's pre-push standard input,
@@ -151,7 +157,10 @@ path to the scripts directory alone. The kit's tests are in this repository's
 `make hooks-install` and `make hooks-check` run the kit's install and check
 commands, and both read the install target from the one Makefile variable
 `HOOKS_INSTALL_TARGET`, so the hooks name the target that wrote them and the
-check compares against that name. What only this repository knows stays in
+check compares against that name. `make hooks-install` also passes, as
+`--earlier-marker`, the one marker line an earlier hook writer of this
+repository put in hooks that may still be on disk, so such a hook is upgraded;
+the kit names that consumer nowhere. What only this repository knows stays in
 `devcontainer_config`. `plugin_release` reads the plugin name from
 `.claude-plugin/plugin.json`, derives the prefix `<name>--v`, and refuses a
 manifest that carries a `version`. `secrets` builds the two detectors that need

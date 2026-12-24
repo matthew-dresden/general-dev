@@ -1210,7 +1210,11 @@ Every linter runs with its rules intact.
 
 Installing is idempotent: a second `make hooks-install` leaves the hooks
 byte-identical, and it refuses to overwrite a hook it did not write, in case a
-developer already has their own pre-commit or pre-push hook.
+developer already has their own pre-commit or pre-push hook. A hook counts as
+written by it when it carries the kit's marker line, or the earlier marker line
+`make hooks-install` passes to the kit (see [the kit
+page](gd-kit.md#how-this-repository-consumes-it)); a hook with the earlier line
+is upgraded.
 
 To check for drift, whether an installed hook still matches what
 `make hooks-install` would write, without rewriting it, run:

@@ -54,10 +54,10 @@ _ZERO_SHA = "0" * 40
 # here passes one.
 _INSTALL_TARGET = "hooks-install"
 
-# The marker line the kit writes into a hook, and the one the release before the move
-# wrote under the earlier name of the module. The kit does not know the second: a caller
-# that has such hooks to upgrade passes it, and the cases that need it import it from
-# here.
+# The marker line the kit writes into a hook, and the marker line an earlier hook writer
+# of this repository put in hooks that may still be on disk. The kit does not know the
+# second: a caller that has such hooks to upgrade passes it, and the cases that need it
+# import it from here.
 CURRENT_MARKER = "# Written by gd_kit.githooks; do not hand-edit."
 EARLIER_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 

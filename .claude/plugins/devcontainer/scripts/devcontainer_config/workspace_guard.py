@@ -39,12 +39,13 @@ is known to have.
 
 What the folder of such a repository holds besides its `.git`, its git directory and the
 repositories the walk found in it, at any depth, is reported as `UNCOMMITTED`: no
-repository tracks it, and it goes with the volume. A folder that only holds a repository
-is read entry by entry, so a file beside a linked worktree or a nested clone is named by
-its path from the folder of the bare repository. A bare repository is read only through
-a gitfile. A `.git` that is a folder or a symlink to one, which git reads as bare, as in
-a clone whose `core.bare` is true, has files on disk that no status can show, so the
-guard cannot look there.
+repository tracks it, and it goes with the volume. A link is an entry and is not
+followed, and a folder that holds only empty folders has nothing to lose, so it is not
+reported. A folder that only holds a repository is read entry by entry, so a file beside
+a linked worktree or a nested clone is named by its path from the folder of the bare
+repository. A bare repository is read only through a gitfile. A `.git` that is a folder
+or a symlink to one, which git reads as bare, as in a clone whose `core.bare` is true,
+has files on disk that no status can show, so the guard cannot look there.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked
 worktrees share are reported once, for the first of them that is walked. A finding names
@@ -283,6 +284,23 @@ def _entries_of(folder: str, prefix: str) -> list[tuple[str, str]]:
     ]
 
 
+def _holds_a_file_or_link(entry: str) -> bool:
+    """Whether `entry` is a file, a link or anything but a folder, or is a folder that
+    holds one at any depth. A folder that holds only folders has nothing in it to
+    lose."""
+    pending = [entry]
+    while pending:
+        current = pending.pop()
+        if os.path.islink(current) or not os.path.isdir(current):
+            return True
+        try:
+            names = os.listdir(current)
+        except OSError as error:
+            _unreadable(error)
+        pending.extend(os.path.join(current, name) for name in names)
+    return False
+
+
 def _stray_entries(folder: str, git_dir: str, walked: Collection[str]) -> list[str]:
     """The entries under `folder` that no repository tracks, each named by its path from
     `folder`, in the order of their path components.
@@ -291,8 +309,9 @@ def _stray_entries(folder: str, git_dir: str, walked: Collection[str]) -> list[s
     reads those, and a repository is checked on its own. A folder that only holds a
     repository is not one of those, so it is read in turn, and a file beside the
     repository in it is named. A link is one entry and is not followed, since what it
-    points at is read where it is. The folders are read with a stack of the entries that
-    are left, so that no depth of folders is too deep to read.
+    points at is read where it is. A folder that holds no file and no link at any depth
+    is not an entry. The folders are read with a stack of the entries that are left, so
+    that no depth of folders is too deep to read.
     """
     stray: list[str] = []
     pending = _entries_of(folder, "")
@@ -305,7 +324,8 @@ def _stray_entries(folder: str, git_dir: str, walked: Collection[str]) -> list[s
             if not os.path.islink(entry):
                 pending.extend(_entries_of(entry, f"{name}/"))
             continue
-        stray.append(name)
+        if _holds_a_file_or_link(entry):
+            stray.append(name)
     return stray
 
 

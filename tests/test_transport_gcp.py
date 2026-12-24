@@ -16,6 +16,11 @@ rather than a stubbed probe; and the SIGTERM stop is a real signal to this
 process, armed only once the supervise loop's own handler is provably
 installed and bounded by a deadline guard.
 
+Every test runs in a scratch repository with a known origin that is also the working
+directory, because each `main` finds its root there and names the context after that
+root's origin; the expected names come from `tests/repo_origin_support.py`, as in
+`tests/test_transport.py`.
+
 The argv pins are deliberate and load-bearing: the gcloud vector is pinned
 element-for-element (no credential flag, no shell string, and no ssh element
 anywhere -- this transport shares nothing with the ssh one), and the
@@ -42,12 +47,12 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from conftest import _repo_root
-from devcontainer_config import certs, instances
+from devcontainer_config import certs, instances, repo
 from devcontainer_config.hostprobe import CommandResult
+from repo_origin_support import context_name, enter_origin_repo
 
-_CONTEXT = "general-dev-gcpvm"
 _NAME = "gcpvm"
+_CONTEXT = context_name(_NAME)
 _ZONE = "us-east1-b"
 _PROJECT = "proj-123456"
 
@@ -78,6 +83,23 @@ def _docker_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return docker_config
 
 
+@pytest.fixture(autouse=True)
+def _origin_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A scratch repository whose origin names the context prefix, made the working
+    directory.
+
+    Every `main` of the module finds its root from the working directory
+    (`repo.find_root(Path.cwd())`) and derives the context name of an instance from
+    that root's origin, so without this it reads the checkout the suite runs from.
+    """
+    return enter_origin_repo(tmp_path, monkeypatch)
+
+
+def _root() -> Path:
+    """The root the code under test finds from the working directory."""
+    return repo.find_root(Path.cwd())
+
+
 def _issue_client_material(instance: str) -> None:
     """A real CA and client certificate for `instance`, via real openssl calls.
 
@@ -99,7 +121,7 @@ def _write_engine_address(instance: str) -> None:
     slice must tolerate, exactly as the azure record's extra keys are.
     """
     instances.write_engine_address(
-        _repo_root(),
+        _root(),
         instance,
         {
             "instance_name": instance,
@@ -1120,7 +1142,7 @@ def _checksum_fixture(
 def test_gcp_material_record_values_reads_the_quadruple() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
 
     assert transport_gcp.gcp_material_record_values(record, instance=_NAME) == (
         _NAME,
@@ -1167,7 +1189,7 @@ def test_guest_attribute_argv_pins_the_format_flag() -> None:
 def test_read_guest_attribute_trims_and_answers_absent() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
 
     present = _GcloudFake({_attribute_command("tls-checksum"): _gcp_ok("TRUE\n")})
     assert (
@@ -1199,7 +1221,7 @@ def test_read_guest_attribute_trims_and_answers_absent() -> None:
 def test_read_guest_attribute_raises_a_real_failure_with_the_command() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake(
         {_attribute_command("tls-checksum"): _gcp_err("ERROR: zone does not exist")}
     )
@@ -1213,7 +1235,7 @@ def test_read_guest_attribute_raises_a_real_failure_with_the_command() -> None:
 def test_read_published_checksum_pins_the_access_argv_and_trims() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake({_checksum_secret_command(): _gcp_ok(f"{_CHECKSUM}\n")})
 
     assert (
@@ -1226,7 +1248,7 @@ def test_read_published_checksum_pins_the_access_argv_and_trims() -> None:
 def test_read_published_checksum_refuses_a_missing_secret_naming_the_publish() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake(
         {_checksum_secret_command(): _gcp_err("ERROR: ... not found: 404.")}
     )
@@ -1238,7 +1260,7 @@ def test_read_published_checksum_refuses_a_missing_secret_naming_the_publish() -
 def test_applied_checksum_matches_answers_true_false_and_drifted() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
 
     assert transport_gcp.applied_checksum_matches(
         record, _checksum_fixture(), instance=_NAME
@@ -1254,7 +1276,7 @@ def test_applied_checksum_matches_answers_true_false_and_drifted() -> None:
 def test_wait_applied_checksum_returns_the_checksum_once_applied() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     # The attribute flips to the published checksum on the third poll; the
     # flip is decided by the poll count, never by time.
     polls = {"count": 0}
@@ -1293,7 +1315,7 @@ def test_wait_applied_checksum_returns_the_checksum_once_applied() -> None:
 def test_wait_applied_checksum_times_out_naming_the_budget_and_the_vm_error() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake(
         {
             _checksum_secret_command(): _gcp_ok(_CHECKSUM),
@@ -1329,7 +1351,7 @@ def test_wait_timeout_strips_control_bytes_from_the_vm_error_attribute() -> None
     """
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     poisoned = "\x1b[31;1mpoisoned\x1b[0m fetch failed: 403\x07\x9f"
     runner = _GcloudFake(
         {
@@ -1368,7 +1390,7 @@ def test_wait_applied_checksum_stops_immediately_on_an_expired_session() -> None
     stops on the first read instead of burning the deadline."""
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake(
         {
             _checksum_secret_command(): _gcp_err(
@@ -1394,7 +1416,7 @@ def test_wait_applied_checksum_stops_immediately_on_an_expired_session() -> None
 def test_wait_provisioned_returns_on_the_true_marker() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     runner = _GcloudFake({_attribute_command("provisioned"): _gcp_ok("TRUE\n")})
 
     transport_gcp.wait_provisioned(
@@ -1405,7 +1427,7 @@ def test_wait_provisioned_returns_on_the_true_marker() -> None:
 def test_wait_provisioned_polls_past_absence_and_times_out() -> None:
     transport_gcp = _import_transport_gcp()
     _write_engine_address(_NAME)
-    record = instances.engine_address(_repo_root(), _NAME)
+    record = instances.engine_address(_root(), _NAME)
     polls = {"count": 0}
 
     def absent_then_present(argv: tuple[str, ...]) -> subprocess.CompletedProcess[str]:

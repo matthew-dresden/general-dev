@@ -32,6 +32,7 @@ from conftest import _repo_root
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
+from repo_origin_support import context_name, origin_repo
 
 READINESS_LINE = (
     f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc over SSM.\n"
@@ -159,27 +160,8 @@ def _child_argv() -> tuple[str, ...]:
 
 
 def _git_root(tmp_path: Path) -> Path:
-    """A scratch git checkout whose origin slug names the general-dev contexts."""
-    import subprocess
-
-    from gitfixtures import generated_root, init_repo
-
-    root = generated_root(tmp_path)
-    init_repo(root)
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "remote",
-            "add",
-            "origin",
-            "https://example.invalid/org/general-dev.git",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return root
+    """A scratch git checkout with the origin `tests/repo_origin_support.py` fixes."""
+    return origin_repo(tmp_path)
 
 
 def _record(
@@ -1169,25 +1151,7 @@ def test_main_rejects_unknown_commands_and_wrong_argument_counts(
 def test_main_list_exits_zero_for_a_known_down_forward_and_one_for_a_failed_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import subprocess as sp
-
-    from gitfixtures import generated_root, init_repo
-
-    root = generated_root(tmp_path)
-    init_repo(root)
-    sp.run(
-        [
-            "git",
-            "-C",
-            str(root),
-            "remote",
-            "add",
-            "origin",
-            "https://example.invalid/org/general-dev.git",
-        ],
-        check=True,
-        capture_output=True,
-    )
+    root = _git_root(tmp_path)
     (root / "remote-instances" / "x").mkdir(parents=True)
     monkeypatch.chdir(root)
     assert forwards.main(["list"]) == 0, "a known-down forward is a valid answer"
@@ -1860,16 +1824,16 @@ def test_open_forward_iap_kind_refuses_a_zone_flag_that_disagrees_with_the_recor
     assert spawner.argv is None, "the mismatch must precede the spawn"
 
 
-def test_open_forward_iap_kind_requires_the_zone() -> None:
+def test_open_forward_iap_kind_requires_the_zone(tmp_path: Path) -> None:
     spawner = _Spawner(pid=_fake_pid(787))
 
     with pytest.raises(ForwardError, match="requires the zone"):
         forwards.open_forward(
             "unused-for-iap",
-            "general-dev-x",
+            context_name("x"),
             "",
             "",
-            Path("."),
+            origin_repo(tmp_path),
             kind=forwards.KIND_IAP,
             spawner=spawner,
             poll_clock=lambda _seconds: None,

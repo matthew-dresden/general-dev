@@ -484,6 +484,13 @@ def test_a_signed_commit_not_on_origin_is_one_commit_whatever_git_is_set_to_prin
     assert re.fullmatch(plain_line, listed[0]), repr(listed[0])
 
 
+def test_a_signing_key_is_refused_when_the_build_makes_no_commit_to_sign(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(ValueError, match="signed_with.*unpushed_commit"):
+        RemoteBuild(tmp_path, "ssh", signed_with=tmp_path / "keys" / "unused-key")
+
+
 @pytest.mark.parametrize(
     "force", FORCE_VALUES_THAT_ARE_NOT_ONE, ids=["0", "true", "yes", "empty"]
 )

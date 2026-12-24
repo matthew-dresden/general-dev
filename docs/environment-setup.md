@@ -113,12 +113,17 @@ name and `make keybindings` all assume it.
   - Time limit: `make test` and `make coverage` give each test, its fixtures
     included, `PYTEST_TIMEOUT` seconds, and `make help` lists the default. A
     test that runs longer fails by name with the stack of where it was waiting,
-    and the run goes on with the tests after it. Set another limit on the
-    command line (`make test PYTEST_TIMEOUT=300`) or in the environment. A
-    `pytest` run by hand has no limit unless the variable is set. The value is a
-    positive number of seconds: `0`, a negative number, `nan` or a word stops the
-    run with a usage error that names the variable, and no value turns the limit
-    off, so set a very large number to make it one that no test reaches.
+    and the run goes on with the tests after it. The limit ends a wait in Python
+    code, in a test or a fixture, such as a subprocess wait, a socket or a thread
+    join; it cannot end a call that never returns to Python (a blocking C call),
+    a child started with `os.system`, code that blocks or ignores SIGALRM or
+    catches `BaseException` in a loop, or a hang while pytest collects the tests.
+    Set another limit on the command line (`make test PYTEST_TIMEOUT=300`) or in
+    the environment. A `pytest` run by hand has no limit unless the variable is
+    set. The value is a positive number of seconds: `0`, a negative number, `nan`
+    or a word stops the run with a usage error that names the variable, and no
+    value turns the limit off, so set a very large number to make it one that no
+    test reaches.
 - zsh
   - Install: ships with macOS
   - Verify: `zsh --version`

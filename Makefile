@@ -296,8 +296,10 @@ PYTEST_WORKERS ?= auto
 # The seconds each test may run, its fixtures included, before pytest-timeout fails it by name,
 # prints where it was waiting and runs the rest. It is exported because the plugin reads this
 # variable itself, so a person or a runner sets another on the command line (`make test
-# PYTEST_TIMEOUT=300`) or in the environment. A `pytest` run by hand has no limit unless it is set.
-# 1800 is more than 5 times the slowest test measured (334 s: Python 3.14, 4 workers, load average 38 to 53 on 18 cores) and more than 3 times the 498 s the longest of the last 12 green CI runs took for the whole suite.
+# PYTEST_TIMEOUT=300`) or in the environment. A `pytest` run by hand has no limit unless it is
+# set. 1800 is above both figures measured: the slowest test took 334 s (Python 3.14, 4 workers, a
+# loaded 18-core machine), and the longest whole-suite step of the 12 green runs of main measured
+# on 2026-12-24 took 498 s.
 export PYTEST_TIMEOUT ?= 1800
 # E3-F2-S2-T5 AC-DOC-001 / AC-FUNC-001: the `test` target's host prerequisite
 # tools and each one's install command, defined once so the PREREQUISITES

@@ -94,14 +94,18 @@ FOUND_REPORT = (
 
 
 def a_container(
-    build: Build, *, guard: tuple[int, str, str] = (0, CLEAN_REPORT, "")
+    build: Build,
+    *,
+    guard: tuple[int, str, str] = (0, CLEAN_REPORT, ""),
+    mounts_claude: bool = True,
 ) -> None:
     """Answer as an engine does that holds the profile's container, running, with its
     volumes.
 
     The container is there until it is removed (`rm -f`), and the workspace volume is
     there until it is removed. The persist volume is labeled, and the guard answers as
-    `guard` says: its status, what it prints and what it says on stderr.
+    `guard` says: its status, what it prints and what it says on stderr. The Claude
+    volume exists whether or not the container mounts it (`mounts_claude`).
     """
     docker = build.kit.docker
     docker.answer(
@@ -115,9 +119,10 @@ def a_container(
     docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="running\n")
     docker.answer("inspect", CONTAINER, NAME_FORMAT, stdout=f"/{CONTAINER_NAME}\n")
     docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
+    claude_mount = f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n" if mounts_claude else ""
     mounts = (
         f"{WORKSPACE_VOLUME} /workspaces\n"
-        f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n"
+        f"{claude_mount}"
         f"{SERVER_VOLUME} {SERVER_DIR}\n"
         "vscode-extensions-cache-general-dev "
         "/home/vscode/.vscode-server/extensionsCache\n"
@@ -572,6 +577,31 @@ def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
         "refusal"
     )
     assert [line for line in stages(build) if line.startswith("rm ")] == []
+    assert_nothing_was_touched(build, done)
+
+
+@pytest.mark.parametrize(
+    ("mounted", "label"),
+    [
+        pytest.param(True, "other", id="mounted, another label"),
+        pytest.param(False, "", id="not mounted, no label"),
+        pytest.param(False, "other", id="not mounted, another label"),
+    ],
+)
+def test_a_rebuild_of_a_container_refuses_a_claude_volume_it_cannot_keep_first(
+    tmp_path: Path, mounted: bool, label: str
+) -> None:
+    build = Build(tmp_path)
+    a_container(build, mounts_claude=mounted)
+    build.kit.docker.answer(
+        "volume", "inspect", PERSIST_LABEL_FORMAT, CLAUDE_VOLUME, stdout=f"{label}\n"
+    )
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert CLAUDE_VOLUME in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr, done.stderr
     assert_nothing_was_touched(build, done)
 
 

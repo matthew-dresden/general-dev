@@ -2552,6 +2552,32 @@ def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
     assert shown.out == ""
 
 
+def test_a_failing_call_that_has_an_option_before_its_subcommand_names_the_subcommand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The guard asks `git --git-dir=.git rev-parse --absolute-git-dir` of each
+    repository, so the first word after the repository is an option, and the message
+    names the subcommand, which is the first word that is not one."""
+    world = seeded(tmp_path)
+    real: _RunGit = guard().run_in_own_group
+
+    def fail_on_the_option(
+        argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if "--absolute-git-dir" in argv:
+            return completed("", 128, "fatal: made to fail by the case")
+        return real(argv, **options)
+
+    monkeypatch.setattr(guard(), "run_in_own_group", fail_on_the_option)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert f"git rev-parse failed in {world.clone}" in shown.err, shown.err
+    assert "--git-dir" not in shown.err, "an option is not the name of the call"
+
+
 # ---------------------------------------------------------------------------
 # 16. a git call that does not answer ends the guard, and does not hang the target
 # ---------------------------------------------------------------------------

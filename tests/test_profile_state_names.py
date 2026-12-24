@@ -7,7 +7,8 @@ but a person or another tool can leave the older form that puts a token in the u
 `make verify-container` run exactly then: before the first push, and against a
 container someone has been in. So a user part that is not a GitHub user name is never
 printed. The state holds the word `(unrecognized)` in its place, and so does every
-report built from the state: the diff, the verify output and the state itself.
+report built from the state: the diff, the verify output and the state itself. The same
+holds for the name of an account in `gh`'s `hosts.yml`, which is a key there.
 
 Only the lines for `github.com` are read. A token of another service can fit the
 user-name grammar (a GitLab access token is 26 characters of letters, digits and one
@@ -41,6 +42,8 @@ from profile_support import TEMPLATES
 
 UNRECOGNIZED = "(unrecognized)"
 UNDECLARED_SECTION = "git.accounts"
+GH_SECTION = "gh.accounts"
+GH_HOSTS = ".config/gh/hosts.yml"
 GITHUB_MAX_NAME = 39
 
 
@@ -95,8 +98,9 @@ def _pushed_once(
     """A container the fixture profile was pushed into, with a Mac's worth of values
     behind it.
 
-    One push serves the module: each case adds a line to the credentials file and the
-    fixture below puts the file back as the push wrote it.
+    One push serves the module: each case adds a line to the credentials file or an
+    account to `hosts.yml`, and the fixture below puts both files back as the push wrote
+    them.
     """
     profile = profile_of()
     mac, values = a_mac()
@@ -110,9 +114,10 @@ def pushed(
     _pushed_once: tuple[Profile, FakeContainer],
 ) -> Iterator[tuple[Profile, FakeContainer]]:
     profile, container = _pushed_once
-    written = container.read(".git-credentials")
+    written = {name: container.read(name) for name in (".git-credentials", GH_HOSTS)}
     yield profile, container
-    container.write(".git-credentials", written)
+    for name, text in written.items():
+        container.write(name, text)
 
 
 def _with_credential_line(container: FakeContainer, user: str) -> str:
@@ -224,6 +229,81 @@ def test_every_unrecognized_user_part_is_one_entry_and_the_names_beside_it_stay(
         "old-user",
         UNRECOGNIZED,
     }
+    assert first not in repr(state)
+    assert second not in repr(state)
+
+
+# ---------------------------------------------------------------------------
+# the name of an account in hosts.yml
+# ---------------------------------------------------------------------------
+
+
+def _with_gh_account(container: FakeContainer, name: str) -> str:
+    """The container's `hosts.yml` signed in as one more account, named `name`, and the
+    token of that account."""
+    token = sentinel("gh-account-token")
+    block = f"    users:\n        {name}:\n            oauth_token: {token}\n"
+    container.write(
+        GH_HOSTS, container.read(GH_HOSTS).replace("    users:\n", block, 1)
+    )
+    return token
+
+
+@pytest.mark.parametrize("shape", sorted(TOKEN_SHAPES))
+def test_a_token_as_the_name_of_a_gh_account_is_in_no_report(
+    pushed: tuple[Profile, FakeContainer], shape: str
+) -> None:
+    profile, container = pushed
+    name = TOKEN_SHAPES[shape]()
+    token = _with_gh_account(container, name)
+
+    reports = {
+        "profile-diff": _diff_text(profile, container),
+        "verify-container": _verify_text(profile, container),
+        "state": _state_text(profile, container),
+    }
+
+    for report, text in reports.items():
+        assert name not in text, f"the {report} output holds the name"
+        assert token not in text, f"the {report} output holds the account's token"
+    assert f"- {GH_SECTION} {UNRECOGNIZED}" in reports["profile-diff"].splitlines()
+    assert (
+        f"FAIL {GH_SECTION} {UNRECOGNIZED}: is in the container and the profile does "
+        "not declare it"
+    ) in reports["verify-container"].splitlines()
+
+
+@pytest.mark.parametrize("label", sorted(A_NAME))
+def test_the_name_of_a_gh_account_that_is_a_user_name_still_prints(
+    pushed: tuple[Profile, FakeContainer], label: str
+) -> None:
+    profile, container = pushed
+    user = A_NAME[label]
+    token = _with_gh_account(container, user)
+
+    diff_text = _diff_text(profile, container)
+    verify_text = _verify_text(profile, container)
+
+    assert f"- {GH_SECTION} {user}" in diff_text.splitlines()
+    assert f"FAIL {GH_SECTION} {user}: " in verify_text
+    assert UNRECOGNIZED not in diff_text + verify_text
+    assert token not in diff_text + verify_text
+
+
+def test_every_unrecognized_gh_account_is_one_entry_and_the_names_beside_it_stay(
+    pushed: tuple[Profile, FakeContainer],
+) -> None:
+    profile, container = pushed
+    first = TOKEN_SHAPES["ghp"]()
+    second = TOKEN_SHAPES["ghr"]()
+    for name in (first, second, "old-user"):
+        _with_gh_account(container, name)
+
+    state = module("profile_state").collect(
+        profile, container, module("profile_push").settings_for(profile, TEMPLATES)
+    )
+
+    assert state.gh_accounts == {"personal-user", "work-user", "old-user", UNRECOGNIZED}
     assert first not in repr(state)
     assert second not in repr(state)
 

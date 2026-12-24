@@ -27,12 +27,17 @@ from devcontainer_config import certs, instances
 from legacy_store_support import (
     AWS_ACCESS_DENIED,
     AWS_THROTTLED,
+    AZ_FORBIDDEN,
+    AZ_NOT_LOGGED_IN,
     FakeAws,
+    FakeAz,
     instance_name,
     seed_instance,
+    write_azure_record,
 )
 
 _EC2 = instances.ENGINE_KIND_EC2
+_AZURE = instances.ENGINE_KIND_AZURE
 _SSH = instances.ENGINE_KIND_SSH
 
 
@@ -220,6 +225,207 @@ def test_ec2_without_a_region_stops_before_any_command_runs(tmp_path: Path) -> N
     root, name = _repository(tmp_path, _EC2)
 
     with pytest.raises(ops.LegacyRemovalError, match="region"):
+        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerThatMustNotRun())
+
+
+# ---------------------------------------------------------------------------
+# Azure: a Key Vault secret, which a delete moves to the vault's deleted state
+# ---------------------------------------------------------------------------
+
+
+def _azure_instance(tmp_path: Path) -> tuple[Path, str, str]:
+    """A scaffolded azure instance with its address record, and its vault's name."""
+    root, name = _repository(tmp_path, _AZURE)
+    vault = f"vault-{uuid.uuid4().hex[:8]}"
+    write_azure_record(root, name, vault)
+    return root, name, vault
+
+
+def _azure_store(vault: str) -> tuple[str, set[str]]:
+    """The legacy secret and the secrets beside it that must survive, look-alikes
+    included."""
+    legacy = _name_of(_AZURE, vault)
+    others = {
+        "shell-env",
+        *certs.AZURE_PUBLISHABLE.values(),
+        f"{legacy}-old",
+        f"old-{legacy}",
+        legacy[:-1],
+    }
+    return legacy, others
+
+
+def _verbs(az: FakeAz) -> list[str]:
+    return [call[3] for call in az.calls]
+
+
+def test_azure_removes_the_secret_and_a_second_run_finds_it_in_the_deleted_state(
+    tmp_path: Path,
+) -> None:
+    """The vault keeps a deleted secret until it purges it, and lists no value of it.
+
+    The second run is the case the deleted state makes: the name is reserved, the
+    listing has no such secret, and that is the removal done, not a failure.
+    """
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+    az = FakeAz(vault, {legacy, *others})
+
+    first = ops.remove_legacy_entry(root, name, region=None, runner=az)
+    second = ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    assert first.outcome == ops.LEGACY_REMOVED
+    assert second.outcome == ops.LEGACY_ABSENT
+    assert first.entry == second.entry == legacy
+    assert az.active == others, "no active secret but the entry is gone"
+    assert az.deleted == {legacy: az.purge_date}, "deleted, and not purged"
+    assert _verbs(az) == ["list", "delete", "list", "list"], (
+        "the first run lists, deletes and lists again to check; the second only lists"
+    )
+    assert az.purge_date in first.report(), "the report says until when it is kept"
+    assert second.report() == f"{_AZURE}: {_store_of(_AZURE)} entry {legacy}: absent"
+
+
+def test_azure_a_secret_that_was_never_there_is_absent_and_nothing_is_deleted(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    _, others = _azure_store(vault)
+    az = FakeAz(vault, others)
+
+    removal = ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    assert removal.outcome == ops.LEGACY_ABSENT
+    assert _verbs(az) == ["list"]
+    assert az.active == others and az.deleted == {}
+
+
+def test_azure_addresses_only_the_exact_secret_of_this_instance_vault(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+    az = FakeAz(vault, {legacy, *others})
+
+    ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    deletes = [call for call in az.calls if call[3] == "delete"]
+    assert deletes == [
+        (
+            "az",
+            "keyvault",
+            "secret",
+            "delete",
+            "--vault-name",
+            vault,
+            "--name",
+            legacy,
+            "--query",
+            "scheduledPurgeDate",
+            "--output",
+            "tsv",
+        )
+    ], "one delete, of the one name, printing the purge date and no value"
+    assert az.active == others
+    assert all(call[:4] != ("az", "keyvault", "secret", "show") for call in az.calls), (
+        "no secret is read"
+    )
+
+
+def test_azure_a_listing_that_returns_look_alikes_never_makes_one_of_them_the_entry(
+    tmp_path: Path,
+) -> None:
+    """The filter names the entry whole, and the answer is read whole as well: a vault
+    that listed every name containing it would still have only the entry removed."""
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+
+    only_look_alikes = FakeAz(
+        vault, others, lists_every_name_that_contains_the_filter=True
+    )
+    absent = ops.remove_legacy_entry(root, name, region=None, runner=only_look_alikes)
+    assert absent.outcome == ops.LEGACY_ABSENT
+    assert _verbs(only_look_alikes) == ["list"], "a look-alike is never deleted"
+
+    with_the_entry = FakeAz(
+        vault, {legacy, *others}, lists_every_name_that_contains_the_filter=True
+    )
+    removed = ops.remove_legacy_entry(root, name, region=None, runner=with_the_entry)
+    assert removed.outcome == ops.LEGACY_REMOVED
+    assert with_the_entry.active == others
+
+
+def test_azure_a_secret_the_vault_still_lists_after_the_delete_is_a_failure(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+    az = FakeAz(vault, {legacy, *others}, keeps_listing_after_delete=True)
+
+    with pytest.raises(ops.LegacyRemovalError, match="still listed") as raised:
+        ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    message = str(raised.value)
+    assert vault in message and legacy in message and name in message
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        pytest.param(AZ_FORBIDDEN, id="forbidden"),
+        pytest.param(AZ_NOT_LOGGED_IN, id="not signed in"),
+    ],
+)
+def test_azure_a_failure_of_the_listing_stops_with_its_cause_and_is_never_absent(
+    tmp_path: Path, stderr: str
+) -> None:
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+    az = FakeAz(vault, {legacy, *others}, failing_with=stderr)
+
+    with pytest.raises(ops.LegacyRemovalError) as raised:
+        ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    assert stderr.splitlines()[0] in str(raised.value), "the cause is in the message"
+    assert az.active == {legacy, *others}
+    assert _verbs(az) == ["list"], "nothing is deleted after a listing that failed"
+
+
+def test_azure_a_failure_of_the_delete_stops_with_its_cause(tmp_path: Path) -> None:
+    ops = _ops()
+    root, name, vault = _azure_instance(tmp_path)
+    legacy, others = _azure_store(vault)
+    az = FakeAz(vault, {legacy, *others}, delete_failing_with=AZ_FORBIDDEN)
+
+    with pytest.raises(ops.LegacyRemovalError) as raised:
+        ops.remove_legacy_entry(root, name, region=None, runner=az)
+
+    assert "Forbidden" in str(raised.value)
+    assert az.active == {legacy, *others}
+    assert _verbs(az) == ["list", "delete"], "no verification of a delete that failed"
+
+
+def test_azure_a_machine_without_the_az_cli_stops_naming_it(tmp_path: Path) -> None:
+    ops = _ops()
+    root, name, _ = _azure_instance(tmp_path)
+
+    with pytest.raises(ops.LegacyRemovalError, match="az"):
+        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerWithoutTheCli())
+
+
+def test_azure_without_an_address_record_names_the_deploy_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name = _repository(tmp_path, _AZURE)
+
+    with pytest.raises(ops.LegacyRemovalError, match="make instance-deploy"):
         ops.remove_legacy_entry(root, name, region=None, runner=_RunnerThatMustNotRun())
 
 

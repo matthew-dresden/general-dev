@@ -7,17 +7,35 @@ clone of the real origin and failed in any clone whose origin has another name. 
 tests keep that from coming back. They read the test files as text and parse them, so
 they depend on no repository, on no origin and on no working directory.
 
-Two patterns are refused. A call to a function that derives a name from the origin
-(`PREFIX_DERIVING_CALLS`, which a test keeps equal to what the package source shows)
-that is given the real checkout, as `_repo_root()`, `find_root(Path(__file__)...)`, the
-working directory (`Path.cwd()`, `Path(".")`) or a name assigned from one: a test takes
-its root from `tests/repo_origin_support.py` instead. And, in the transport test modules
-(`LITERAL_FREE_MODULES`), which build their expected names from that module, a string
-that starts with the pinned project name and a dash: the expected name comes from
+Two patterns are refused, and no others. A call to a function that derives a name from
+the origin (`PREFIX_DERIVING_CALLS`, which a test keeps equal to what the package source
+shows) that is given the real checkout: `_repo_root()` (unless the module defines a
+`_repo_root` that takes a parameter, a scratch repository builder), `Path(...)` of an
+expression that mentions `__file__`, `find_root` of one, the working directory
+(`Path.cwd()`, `os.getcwd()`, `Path(".")`) or a name assigned from any of them. A test
+takes its root from `tests/repo_origin_support.py` instead. And, in the transport test
+modules (`LITERAL_FREE_MODULES`), which build their expected names from that module, a
+string that starts with the pinned project name and a dash: the expected name comes from
 `repo_origin_support.context_name`.
 
 A call that hands the real checkout to a function that never reads its origin, as
 `instances.write_engine_address`, whose `root` is documented as unused, is not refused.
+
+What it cannot see: a real checkout that reaches the call through an alias or a helper
+(`from conftest import _repo_root as where`, a function that returns it), a fixture, a
+`parametrize` value, a walrus, a `for` or `with` target, `functools.partial`,
+`os.environ`, or `monkeypatch.chdir` followed by `main()`. A literal prefix is looked
+for in the three transport modules only. Running the suite in a clone whose origin has
+another name finds what this does not.
+
+What it refuses that is legal, so that a person who meets a false positive knows why:
+`Path.cwd()` after `enter_origin_repo` (the guard does not know a scratch repository was
+entered; pass the root that `enter_origin_repo` returned), `root / Path(".")`, a
+`Path(__file__)` that names a folder of test data, an unrelated function that shares a
+name with a listed one (`state`, `cleanup`, `scaffold`) given `Path(".")`, and a name
+assigned from the real checkout in one statement and from a scratch root in a later one
+(a name stays refused in its whole function, whatever the order). None of them occurs in
+the suite today.
 """
 
 from __future__ import annotations
@@ -98,16 +116,30 @@ def _callee(call: ast.Call) -> str | None:
     return None
 
 
+def _arguments(call: ast.Call) -> list[ast.expr]:
+    """Every argument of `call`, positional and keyword."""
+    return [*call.args, *(keyword.value for keyword in call.keywords)]
+
+
+def _takes_a_parameter(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return bool(
+        function.args.posonlyargs or function.args.args or function.args.kwonlyargs
+    )
+
+
 def _real_checkout_calls(tree: ast.Module) -> frozenset[str]:
     """The names a module calls to get the checkout the suite runs from: `_repo_root`
-    of `tests/conftest.py`, unless the module defines a function of that name itself,
-    as a module that builds a scratch repository under the same name does."""
-    defined = {
+    of `tests/conftest.py`, unless the module defines a function of that name that
+    takes a parameter, as a module that builds a scratch repository under the same name
+    does. One that takes nothing, as the `_repo_root` of three other modules, gives the
+    real checkout just the same."""
+    builders = {
         node.name
         for node in tree.body
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and _takes_a_parameter(node)
     }
-    return frozenset({"_repo_root"} - defined)
+    return frozenset({"_repo_root"} - builders)
 
 
 def _is_current_directory_path(call: ast.Call) -> bool:
@@ -120,25 +152,27 @@ def _is_current_directory_path(call: ast.Call) -> bool:
     return isinstance(argument, ast.Constant) and argument.value in ("", ".")
 
 
+def _mentions_file(call: ast.Call) -> bool:
+    """Whether an argument of `call` mentions `__file__`, the path of the test file."""
+    return any(
+        isinstance(inner, ast.Name) and inner.id == "__file__"
+        for argument in _arguments(call)
+        for inner in ast.walk(argument)
+    )
+
+
 def _is_real_checkout_call(node: ast.AST, calls: frozenset[str]) -> bool:
     """A call of one of `calls`, one that names the working directory (`Path.cwd()`,
-    `os.getcwd()`, `Path(".")`), which is the checkout the suite was started from unless
-    a test entered another, or `find_root` of an argument that mentions `__file__`."""
+    `os.getcwd()`, `Path(".")`), `Path` of an argument that mentions `__file__`, which
+    is how a test climbs from its own file to the checkout, or `find_root` of one."""
     if not isinstance(node, ast.Call):
         return False
     name = _callee(node)
     if name in calls or name in _WORKING_DIRECTORY_CALLS:
         return True
     if name == "Path":
-        return _is_current_directory_path(node)
-    if name != "find_root":
-        return False
-    arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
-    return any(
-        isinstance(inner, ast.Name) and inner.id == "__file__"
-        for argument in arguments
-        for inner in ast.walk(argument)
-    )
+        return _is_current_directory_path(node) or _mentions_file(node)
+    return name == "find_root" and _mentions_file(node)
 
 
 def _mentions_real_checkout(
@@ -231,10 +265,9 @@ class _RealCheckoutCalls(ast.NodeVisitor):
     def visit_Call(self, node: ast.Call) -> None:
         name = _callee(node)
         if name in _DERIVING_NAMES:
-            arguments = [*node.args, *(keyword.value for keyword in node.keywords)]
             if any(
                 _mentions_real_checkout(argument, self._calls, self._scopes[-1])
-                for argument in arguments
+                for argument in _arguments(node)
             ):
                 self.findings.append(
                     Finding(

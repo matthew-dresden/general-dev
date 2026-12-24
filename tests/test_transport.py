@@ -47,8 +47,9 @@ A docker context is named after the origin of the root the code is given, so eve
 expected name here comes from `tests/repo_origin_support.py` (`context_name`) and every
 root from the `origin_root` fixture, a scratch repository with a known origin that is
 also the working directory, since `main` finds its root there. No test gives the
-checkout the suite runs from to a function that derives a name from it, which
-`tests/test_origin_independence.py` enforces.
+checkout the suite runs from to a function that derives a name from it:
+`tests/test_origin_independence.py` fails on the shapes its docstring lists and says
+which it cannot see, which only a run in a clone whose origin has another name finds.
 """
 
 from __future__ import annotations

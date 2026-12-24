@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from gd_kit.conventional import Level, release_level
+from gd_kit.gitcmd import PLAIN_LOG_OPTIONS
 from gd_kit.runner import Runner, run_checked
 
 Version = tuple[int, int, int]
@@ -267,13 +268,23 @@ def subjects_since(
     """The subject of every commit on HEAD after `latest` that `path_filter` admits.
 
     Before a release exists, every commit counts. With no filter the command line
-    carries no `--`, so it is the plain history walk.
+    carries no `--`, so it is the plain history walk. `PLAIN_LOG_OPTIONS` are on the
+    command line, so a person's `log.showSignature` does not put the verdict on a signed
+    commit ahead of its subject, where it would be read as a subject of its own.
 
     Raises:
         CommandError: git is missing or cannot read the history.
     """
     revisions = "HEAD" if latest is None else f"refs/tags/{latest.tag}..HEAD"
-    command = ["git", "-C", str(root), "log", "--format=%s", revisions]
+    command = [
+        "git",
+        "-C",
+        str(root),
+        "log",
+        "--format=%s",
+        *PLAIN_LOG_OPTIONS,
+        revisions,
+    ]
     specs = path_filter.pathspecs()
     if specs:
         command += ["--", *specs]

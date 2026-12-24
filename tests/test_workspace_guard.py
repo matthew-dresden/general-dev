@@ -5,9 +5,10 @@ holds work which exists nowhere else. The decision is
 `devcontainer_config.workspace_guard`: it walks every directory that holds a `.git` (a
 directory or a gitfile, so worktrees and submodules count), and reports an uncommitted
 change, a branch with no upstream, a commit that no remote ref contains, on a branch
-or on a detached HEAD, and a stash. It runs inside the container, from its source on
-the standard input of `docker exec -i ... python3 -`, so what runs is the copy in this
-checkout and never the one the container was built with.
+or on a detached HEAD, a stash, and a tag whose commit no remote-tracking ref
+contains. It runs inside the container, from its source on the standard input of
+`docker exec -i ... python3 -`, so what runs is the copy in this checkout and never
+the one the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
@@ -2228,6 +2229,305 @@ def test_a_failing_reflog_is_an_error_not_a_clean_pass(
     shown = capsys.readouterr()
     assert code == 2, "a stash that could not be read is never reported as absent"
     assert f"git reflog failed in {world.clone}" in shown.err
+    assert shown.out == ""
+
+
+# ---------------------------------------------------------------------------
+# 15. a tag whose commit no remote-tracking ref contains is lost with the volume
+#
+# The guard reads no network, so it cannot ask a remote which tags it holds. A tag is
+# unpushed when the commit it names, the peeled one for an annotated tag, is contained
+# by no remote-tracking ref.
+# ---------------------------------------------------------------------------
+
+
+def tag(
+    root: Path, name: str, target: str = "HEAD", *, annotated: bool = False
+) -> None:
+    """A lightweight tag, or with `annotated` an annotated one, on `target`."""
+    arguments = ["tag", "-a", "-m", f"annotated {name}"] if annotated else ["tag"]
+    git(root, *arguments, name, target)
+
+
+def a_commit_no_branch_holds(
+    root: Path, subject: str, *names: str, annotated: bool = False
+) -> str:
+    """A commit on top of HEAD that no branch holds, tagged with each of `names`, and
+    HEAD put back on the branch it was on: the tags are the only refs that reach it."""
+    branch = branch_of(root)
+    git(root, "checkout", "--quiet", "--detach")
+    commit = commit_text(root, f"{uuid.uuid4().hex}.txt", "x\n", subject)
+    for name in names:
+        tag(root, name, annotated=annotated)
+    git(root, "checkout", "--quiet", branch)
+    return commit
+
+
+def many_tags_on_one_commit(root: Path, count: int, scratch: Path) -> list[str]:
+    """`count` lightweight tags on one commit that no branch holds, made with one
+    `git update-ref --stdin` whose instructions are read from a file in `scratch`; the
+    names, in the order git lists them."""
+    commit = a_commit_no_branch_holds(root, "work that only the tags hold")
+    names = sorted(f"tag-{number:05d}" for number in range(count))
+    instructions = scratch / f"instructions-{uuid.uuid4().hex}.txt"
+    instructions.write_text(
+        "".join(f"create refs/tags/{name} {commit}\n" for name in names),
+        encoding="utf-8",
+    )
+    with instructions.open(encoding="utf-8") as handle:
+        subprocess.run(
+            ["git", "-C", str(root), "update-ref", "--stdin"],
+            stdin=handle,
+            check=True,
+            capture_output=True,
+            timeout=_timeout(),
+        )
+    return names
+
+
+class _RecordedRun:
+    """`subprocess.run`, recording every call it is given before it makes it."""
+
+    def __init__(self, real: _RunGit) -> None:
+        self._real = real
+        self.calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def __call__(
+        self, argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        self.calls.append((list(argv), dict(options)))
+        return self._real(argv, **options)
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+def test_a_tag_whose_commit_no_remote_ref_contains_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], annotated: bool
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0", annotated=annotated)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), line
+    assert "tag" in line.removeprefix(f"{world.clone}: "), line
+    assert "v1.0" in shown.out
+    assert shown.err == ""
+    report = scan(world.workspace)
+    assert pairs(report) == [("general-dev", guard().UNPUSHED_TAG)]
+    (finding,) = report.findings
+    assert finding.details == ("v1.0",)
+
+
+def test_every_tag_no_remote_ref_contains_is_named_and_no_other(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    tag(world.clone, "z-on-a-pushed-commit")
+    a_commit_no_branch_holds(
+        world.clone, "first release", "a-annotated", annotated=True
+    )
+    tag(world.clone, "c-nested", "a-annotated", annotated=True)
+    a_commit_no_branch_holds(world.clone, "second release", "b-lightweight")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 1, [item.summary for item in report.findings]
+    (finding,) = report.findings
+    assert finding.details == ("a-annotated", "b-lightweight", "c-nested")
+    assert finding.summary.startswith("3 tag(s)"), finding.summary
+
+
+@pytest.mark.parametrize("annotated", [False, True], ids=["lightweight", "annotated"])
+@pytest.mark.parametrize("target", ["HEAD", "HEAD~1"], ids=["tip", "ancestor-of-tip"])
+def test_a_tag_on_a_commit_a_remote_tracking_ref_contains_is_not_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], annotated: bool, target: str
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "second.txt", "second\n", "second")
+    git(world.clone, "push", "origin", "HEAD")
+    tag(world.clone, "v1.0", target, annotated=annotated)
+    assert "v1.0" in git(world.clone, "tag", "--list").split()
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+    assert "v1.0" not in shown.out
+
+
+def test_a_tag_on_a_commit_only_a_second_remote_holds_is_not_a_finding(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    mirror = bare_origin(tmp_path)
+    git(world.clone, "remote", "add", "mirror", str(mirror))
+    commit_text(world.clone, "work.txt", "work\n", "work that only the mirror holds")
+    git(world.clone, "push", "mirror", "HEAD:refs/heads/mirrored")
+    tag(world.clone, "v1.0")
+
+    report = scan(world.workspace)
+
+    assert report.findings == (), (
+        "a remote-tracking ref of the mirror contains the commit, whatever the remote "
+        "is called"
+    )
+
+
+def test_a_tag_on_a_commit_a_local_branch_holds_is_a_finding_besides_the_branchs(
+    tmp_path: Path,
+) -> None:
+    world = seeded(tmp_path)
+    commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
+    tag(world.clone, "v1.0")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 2, [item.summary for item in report.findings]
+    assert {finding.kind for finding in report.findings} == {
+        guard().UNPUSHED,
+        guard().UNPUSHED_TAG,
+    }
+
+
+def test_a_tag_in_a_repository_with_no_remote_is_a_finding_as_its_commits_are(
+    tmp_path: Path,
+) -> None:
+    """A repository with no remote has no remote-tracking ref, so the branch checks
+    already call every commit of it unpushed; the tag is held to the same measure."""
+    root = generated_root(tmp_path)
+    init_repo(root)
+    commit_text(root, "a.txt", "a\n", "the only commit")
+    tag(root, "v1.0")
+
+    report = scan(root)
+
+    assert len(report.findings) == 3, [item.summary for item in report.findings]
+    assert {finding.kind for finding in report.findings} == {
+        guard().NO_UPSTREAM,
+        guard().UNPUSHED,
+        guard().UNPUSHED_TAG,
+    }
+
+
+def test_a_tag_that_names_no_commit_is_not_judged(tmp_path: Path) -> None:
+    """A tree has no commit for a remote-tracking ref to contain, so a tag on one says
+    nothing about whether work is held; the commit tag beside it is still found."""
+    world = seeded(tmp_path)
+    tree = git(world.clone, "rev-parse", "HEAD^{tree}").strip()
+    git(world.clone, "tag", "-a", "-m", "a tree", "a-tree", tree)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+
+    report = scan(world.workspace)
+
+    assert len(report.findings) == 1, [item.summary for item in report.findings]
+    (finding,) = report.findings
+    assert finding.details == ("v1.0",)
+
+
+def test_the_number_of_git_calls_does_not_grow_with_the_number_of_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def scanned(count: int) -> tuple[int, tuple[str, ...]]:
+        world = seeded(tmp_path)
+        names = many_tags_on_one_commit(world.clone, count, tmp_path)
+        with monkeypatch.context() as patch:
+            recorded = _RecordedRun(subprocess.run)
+            patch.setattr(guard().subprocess, "run", recorded)
+            report = scan(world.workspace)
+        assert len(report.findings) == 1, [item.summary for item in report.findings]
+        (finding,) = report.findings
+        assert finding.details == tuple(names), "every tag is named, in git's order"
+        return len(recorded.calls), finding.details
+
+    few_calls, few = scanned(3)
+    many_calls, many = scanned(300)
+
+    assert (len(few), len(many)) == (3, 300)
+    assert many_calls == few_calls, "the tags are asked for together, not one by one"
+
+
+def test_tags_that_worktrees_share_are_reported_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    linked = world.workspace / "linked"
+    git(world.clone, "worktree", "add", "--detach", str(linked))
+    assert git(linked, "tag", "--list") == git(world.clone, "tag", "--list")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{world.clone}: "), "the first work tree that is walked"
+    assert shown.out.count("v1.0") == 1
+
+
+def test_a_tag_in_a_bare_clone_behind_a_gitfile_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    add_worktree(layout, "work")
+    tree = git(layout.bare, "rev-parse", f"{layout.branch}^{{tree}}").strip()
+    commit = git(
+        layout.bare, "commit-tree", tree, "-p", layout.branch, "-m", "release"
+    ).strip()
+    git(layout.bare, "tag", "v1.0", commit)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    (line,) = finding_lines(shown.out)
+    assert line.startswith(f"{layout.project}: "), line
+    assert "v1.0" in shown.out
+    assert shown.err == ""
+
+
+def test_a_tag_of_a_bare_clone_that_has_no_remote_tracking_ref_is_a_finding(
+    tmp_path: Path,
+) -> None:
+    """The clone `git clone --bare` makes has no remote-tracking ref, so its branch
+    commits are unpushed in the guard's eyes, and so is a tag on one."""
+    layout = unfetched_bare_clone(tmp_path)
+    git(layout.bare, "tag", "v1.0", layout.branch)
+
+    report = scan(layout.workspace)
+
+    tags = [finding for finding in report.findings if finding.details == ("v1.0",)]
+    assert len(tags) == 1, [item.summary for item in report.findings]
+    assert tags[0].kind == guard().UNPUSHED_TAG
+
+
+@pytest.mark.parametrize("word", ["refs/tags", "rev-list"])
+def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    word: str,
+) -> None:
+    world = seeded(tmp_path)
+    a_commit_no_branch_holds(world.clone, "release work", "v1.0")
+    real: _RunGit = subprocess.run
+
+    def fail_on_word(
+        argv: Sequence[str], **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[:1] == ["git"] and word in argv:
+            return completed("", 128, "fatal: made to fail by the case")
+        return real(argv, **options)
+
+    monkeypatch.setattr(guard().subprocess, "run", fail_on_word)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, "a tag that could not be read is never reported as absent"
+    assert f"failed in {world.clone}" in shown.err
     assert shown.out == ""
 
 

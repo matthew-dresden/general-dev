@@ -391,6 +391,15 @@ _SPELLINGS_OF_A_PARSE = {
         "import json.decoder\nvalue = json.decoder.JSONDecoder().decode(text)\n"
     ),
     "raw_decode on any decoder": "value, end = decoder.raw_decode(text)\n",
+    "loads taken now and called later": (
+        "import json\nparse = json.loads\nvalue = parse(text)\n"
+    ),
+    "loads handed to another function": (
+        "import json\nvalues = list(map(json.loads, texts))\n"
+    ),
+    "loads, by name, handed to another function": (
+        "from json import loads\nvalues = list(map(loads, texts))\n"
+    ),
 }
 
 # What looks like a parse and is not, so that the check is not satisfied by flagging

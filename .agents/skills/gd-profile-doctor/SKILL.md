@@ -30,11 +30,12 @@ Pushing a profile sections.
   - What this skill runs: `make profile-validate PROFILE=<name>`
   - Notes: Validates the file as it stands, then lists every missing keychain
     item, account sign-in or AWS session with its fix. A profile that is not
-    valid is reported before this machine is asked anything. It looks a
-    keychain item up and never reads it, so an item whose password is empty
-    is ready here and a push refuses it; `make creds-init PROFILE=<name>`
-    stores over one under the account it stores under, and can name one under
-    another account (`docs/environment-files.md`, Host credentials). For a
+    valid is reported before this machine is asked anything. It reads a
+    keychain item's password in memory, as a push does, and drops it, so an
+    item whose password is empty is not ready, and neither is a read the
+    keychain refuses; `make creds-init PROFILE=<name>` stores over an empty
+    one under the account it stores under, and can name one under another
+    account (`docs/environment-files.md`, Host credentials). For a
     profile whose folder no commit has touched, the fix line of a keychain item
     says to commit the folder first, since `creds-init` refuses a folder no
     commit touched.

@@ -6,19 +6,19 @@ same questions first, all of them, and lists each one that fails with the comman
 fixes it, so a developer repairs a machine in one pass and does not find the next
 missing item one failed push at a time:
 
-- each keychain secret the profile declares has its item in the keychain;
+- each keychain secret the profile declares has its item in the keychain, holding a
+  password;
 - the git credential helper answers for each account that gets a credential;
 - `gh` is signed in as each account, when the profile signs `gh` in;
 - `aws` has a session for the profile it exports.
 
 The profile is checked by the same functions the push resolves with, `gitcreds` and
-`hostcreds`, so an item is ready exactly when a push would resolve it. The one
-difference is the keychain, where a push reads the value and a check only asks whether
-the item is there, with `hostcreds.keychain_exists_argv`, which leaves out `-w`. An
-answer that holds a value, a token, a password or a session, is read in memory to see
-that it came and dropped, and nothing of it is printed: a line names the item and what
-is wrong with it, and a message the helpers raise is never repeated, since it may quote
-a command's output.
+`hostcreds`, so an item is ready exactly when a push would resolve it: a keychain item
+is read with `hostcreds.resolve_keychain`, so one whose password is empty, which a push
+refuses, is not ready. An answer that holds a value, a token, a password or a session,
+is read in memory to see that it came and dropped, and nothing of it is printed: a line
+names the item and what is wrong with it, and a message the helpers raise is never
+repeated, since it may quote a command's output.
 
 Every command runs through one injected `hostcreds.Runner`, so the suites fake it and no
 test reaches a real keychain, credential helper, `gh` or `aws`. A command that is not
@@ -143,10 +143,21 @@ def _keychain_probe(
         where += f', account "{account}"'
 
     def ask(runner: hostcreds.Runner) -> str | None:
-        done = runner(hostcreds.keychain_exists_argv(spec), None)
-        return (
-            None if done.returncode == 0 else f"the keychain holds no item with {where}"
-        )
+        try:
+            # The credential it returns holds the password and is not bound, so it is
+            # dropped here.
+            hostcreds.resolve_keychain(spec, runner)
+        except hostcreds.EmptyValueError:
+            return f"the keychain item with {where} holds an empty password"
+        except hostcreds.CommandFailedError as failed:
+            if failed.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:
+                return f"the keychain holds no item with {where}"
+            return (
+                f"the keychain would not say whether the item with {where} is there "
+                f"(status {failed.returncode}; a locked keychain or an access prompt "
+                "that was denied can do that)"
+            )
+        return None
 
     return Probe(
         secret_item(spec.name), creds_init_fix(profile, committed=committed), ask

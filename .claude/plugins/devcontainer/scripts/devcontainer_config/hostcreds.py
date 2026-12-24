@@ -70,6 +70,12 @@ KEYCHAIN_SERVICE_PREFIX = "devcontainer"
 SECURITY_EXECUTABLE = "security"
 AWS_EXECUTABLE = "aws"
 
+# `security find-generic-password`'s exit status for an item that is not there. Any
+# other non-zero status says nothing of whether it is (a locked keychain, an access
+# prompt that was denied), so a caller that separates "missing" from "could not be
+# read" tells them apart by this one.
+KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
+
 # The environment variables an aws-export fragment exports, named once in
 # `gd_kit.profile.secret_entry`, which also reserves them as entry names. Two decisions
 # here share them: an aws-export credential whose name is itself one of these three
@@ -136,8 +142,24 @@ class ResolutionError(HostCredsError):
     FileNotFoundError, translated here); an empty resolved value; and, for
     the aws source, an exit-zero response that is not the JSON object with
     the fields this module needs. The message quotes the command and its
-    stderr, and never its stdout -- stdout is where the secret travels.
+    stderr, and never its stdout -- stdout is where the secret travels. The
+    two causes a caller may need to tell apart, a failed command and an empty
+    value, are the subclasses below.
     """
+
+
+class CommandFailedError(ResolutionError):
+    """A source command exited non-zero. `returncode` is its status, which a caller that
+    must tell one failure from another reads instead of the message."""
+
+    def __init__(self, message: str, returncode: int) -> None:
+        super().__init__(message)
+        self.returncode = returncode
+
+
+class EmptyValueError(ResolutionError):
+    """A source command succeeded and printed an empty value, which is never a resolved
+    credential."""
 
 
 @dataclass(frozen=True)
@@ -295,10 +317,11 @@ def _invoke(
     except FileNotFoundError as exc:
         raise ResolutionError(_missing_binary_message(name, source, argv[0])) from exc
     if result.returncode != 0:
-        raise ResolutionError(
+        raise CommandFailedError(
             _command_failed_message(
                 name, source, argv, result.returncode, result.stderr
-            )
+            ),
+            result.returncode,
         )
     return result
 
@@ -338,11 +361,9 @@ def _keychain_item_options(spec: CredentialSpec) -> list[str]:
     """The options that say which keychain item `spec` is: its service and, if any, its
     account.
 
-    The one place an item is addressed, shared by the argv that reads the item and the
-    argv that only asks whether it is there, so the two can never address different
-    items. Only labels appear: the account is omitted entirely when the profile set
-    none, not passed empty, because an empty `-a` matches a different item than no
-    account constraint at all.
+    Only labels appear: the account is omitted entirely when the profile set none, not
+    passed empty, because an empty `-a` matches a different item than no account
+    constraint at all.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label (a hand-built spec;
@@ -359,8 +380,9 @@ def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
     """The `security find-generic-password -w` argv for `spec`, built once.
 
     The single builder for the keychain read argv, used by
-    `resolve_keychain` at push time and by creds-init's pre-store probe
-    (cli), so the two can never drift into addressing different items.
+    `resolve_keychain` (the push, and the readiness check through it) and by
+    creds-init's pre-store probe (cli), so they can never drift into
+    addressing different items.
     Only labels appear on the argv. The password itself never does: it
     travels on stdout alone.
 
@@ -376,19 +398,6 @@ def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
     )
 
 
-def keychain_exists_argv(spec: CredentialSpec) -> tuple[str, ...]:
-    """The `security find-generic-password` argv that asks whether `spec`'s item exists.
-
-    It addresses the item exactly as `keychain_find_argv` does and leaves out `-w`, so
-    the command prints the item's attributes and never its password: a caller that only
-    needs to know the item is there never has the value in hand.
-
-    Raises:
-        HostCredsError: `spec` carries no 'service' label.
-    """
-    return (SECURITY_EXECUTABLE, "find-generic-password", *_keychain_item_options(spec))
-
-
 def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential:
     """The keychain password for `spec`, from `security find-generic-password -w`.
 
@@ -396,18 +405,23 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
     probe address the item through one shared shape instead of two
     hand-rolled copies. The password arrives on stdout, is stripped of the
     CLI's one trailing newline, and is never placed in any argument or
-    message.
+    message. What a push accepts as a password is decided here and nowhere
+    else: the readiness check of `make profile-validate` calls this function,
+    so it can only approve an item a push resolves.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label.
-        ResolutionError: `security` is not on PATH; exits non-zero (the
-            message quotes its stderr); or prints an empty value.
+        CommandFailedError: `security` exits non-zero (the message quotes its
+            stderr; `returncode` is the status, `KEYCHAIN_ITEM_NOT_FOUND_STATUS`
+            for an item that is not there).
+        EmptyValueError: `security` prints an empty value.
+        ResolutionError: `security` is not on PATH.
     """
     argv = keychain_find_argv(spec)
     result = _invoke(spec.name, spec.source, argv, None, runner)
     value = _stdout_value(result.stdout)
     if not value:
-        raise ResolutionError(
+        raise EmptyValueError(
             _empty_value_message(
                 spec.name,
                 spec.source,
@@ -476,7 +490,7 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
     result = _invoke(spec.name, spec.source, argv, None, runner)
     value = _stdout_value(result.stdout)
     if not value:
-        raise ResolutionError(
+        raise EmptyValueError(
             _empty_value_message(
                 spec.name,
                 spec.source,

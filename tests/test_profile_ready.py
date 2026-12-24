@@ -218,29 +218,6 @@ def test_each_keychain_item_is_read_with_the_argv_the_push_reads_it_with() -> No
     )
 
 
-def test_the_existence_argv_addresses_the_item_the_read_argv_does() -> None:
-    profile = profile_of()
-    specs = [
-        spec
-        for spec in hostcreds.specs_from_profile(profile, PROJECT_NAME)
-        if spec.source == hostcreds.SOURCE_KEYCHAIN
-    ]
-
-    assert len(specs) == 2, "one spec has an account and one has none"
-    for spec in specs:
-        reads = hostcreds.keychain_find_argv(spec)
-        exists = hostcreds.keychain_exists_argv(spec)
-        assert "-w" in reads
-        assert exists == tuple(word for word in reads if word != "-w")
-
-
-def test_the_existence_argv_needs_a_service() -> None:
-    spec = CredentialSpec(name="X", source=hostcreds.SOURCE_KEYCHAIN, labels={})
-
-    with pytest.raises(hostcreds.HostCredsError, match="'service'"):
-        hostcreds.keychain_exists_argv(spec)
-
-
 @pytest.mark.parametrize("complete", [True, False], ids=["ready", "not ready"])
 def test_no_value_reaches_a_result_a_line_or_a_command_line(complete: bool) -> None:
     mac, values = _mac()

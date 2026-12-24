@@ -974,17 +974,21 @@ checked before it is committed. Nothing is built, pushed or recorded from the
 file, so the refusal of an unsaved profile that
 [the selection](#selecting-a-profile) makes for a build does not apply, and no
 container is needed. An item is asked of the same helper a push resolves it
-with, so it is ready when a push would find it, except for a keychain item
-whose password is empty, which the first item below says.
+with, so it is ready exactly when a push would resolve it.
 
 - Each keychain secret in `secrets`: the keychain holds the item, found by its
-  service and by its account when the secret names one. The item is looked up
-  and never read, so the password is not in hand, and an item whose password is
-  empty is ready here. A push refuses it, naming the item, and the same
-  `make creds-init PROFILE=<name>` that stores a missing item stores over an
-  empty one under the account it stores under, since it treats an empty
-  password as missing. An empty one under another account is not the item it
-  updates, and what the run does then is in
+  service and by its account when the secret names one, and its password is not
+  empty. The password is read in memory, as a push reads it, and dropped, so a
+  macOS keychain access prompt can appear once for each item, as it can for a
+  push. An item whose password is empty is not ready, and neither is a read that
+  the keychain refuses, such as a locked keychain or a prompt that was denied:
+  it says nothing of whether the item is there, so its line gives the status of
+  the read instead of saying the item is missing. The fix of all three is
+  `make creds-init PROFILE=<name>`, which stores over an empty item under the
+  account it stores under, since it treats an empty password as missing, and
+  stops at a refused read, telling the developer to unlock the keychain or allow
+  the access. An empty item under another account is not the item it updates,
+  and what the run does then is in
   [how it stores](environment-files.md#host-credentials-hostcreds). The fix
   line of an item says to commit the profile folder first when no commit has
   touched it, since `creds-init` selects the profile as a build does and

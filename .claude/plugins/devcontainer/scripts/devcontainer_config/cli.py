@@ -1798,12 +1798,6 @@ def _minus_one_trailing_newline(text: str) -> str:
     return text[:-1] if text.endswith("\n") else text
 
 
-# `security find-generic-password`'s exit status for an item that is not there. Any
-# other non-zero status says nothing of whether it is (a locked keychain, a denied
-# access prompt), so it is not "missing".
-_KEYCHAIN_ITEM_NOT_FOUND_STATUS = 44
-
-
 class _KeychainItem(enum.Enum):
     """What one read of a keychain item answered."""
 
@@ -1844,7 +1838,7 @@ def _keychain_item(
         if _minus_one_trailing_newline(result.stdout):
             return _KeychainItem.PRESENT
         return _KeychainItem.EMPTY
-    if result.returncode == _KEYCHAIN_ITEM_NOT_FOUND_STATUS:
+    if result.returncode == hostcreds.KEYCHAIN_ITEM_NOT_FOUND_STATUS:
         return _KeychainItem.MISSING
     raise _KeychainReadFailed(spec.name, result.returncode)
 

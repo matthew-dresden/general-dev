@@ -303,8 +303,13 @@ STALE: list[tuple[str, str, str]] = [
     ),
     (
         "docs/profiles.md",
-        "so it is ready exactly when a push would find it",
-        "a keychain item with an empty password is ready here and a push refuses it",
+        "whose password is empty is ready here",
+        "profile-validate reads the password, and an empty one is not ready",
+    ),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        "whose password is empty is ready here",
+        "profile-validate reads the password, and an empty one is not ready",
     ),
     (
         "docs/profiles.md",
@@ -744,6 +749,11 @@ SAYS: list[tuple[str, str]] = [
         "docs/environment-setup.md",
         r"must raise the range to include 3\.x, since a new major does not arrive "
         r"through a range",
+    ),
+    ("docs/profiles.md", r"An item whose password is empty is not ready"),
+    (
+        ".agents/skills/gd-profile-doctor/SKILL.md",
+        r"an item whose password is empty is not ready",
     ),
 ]
 

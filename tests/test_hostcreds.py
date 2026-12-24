@@ -60,6 +60,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+from keychain_support import ITEM_NOT_FOUND_STATUS
 
 if TYPE_CHECKING:
     # Type-only: erased at runtime, so the TDD RED gate's stash of this
@@ -377,6 +378,60 @@ def test_resolve_nonzero_exit_quotes_stderr_never_stdout(
     assert stderr in message
     assert "44" in message
     assert leak not in message
+
+
+@pytest.mark.parametrize(
+    ("spec_labels", "source"),
+    [
+        ({"service": "devcontainer/x/GITHUB_TOKEN"}, "keychain"),
+        ({"profile": "default"}, "aws-export"),
+    ],
+    ids=["keychain", "aws-export"],
+)
+@pytest.mark.parametrize("status", [1, 36, 44])
+def test_resolve_nonzero_exit_is_a_command_failure_that_carries_the_status(
+    spec_labels: dict[str, str], source: str, status: int
+) -> None:
+    hc = _import_hostcreds()
+    spec = hc.CredentialSpec(name="THE_NAME", source=source, labels=spec_labels)
+    runner = _FakeRunner()
+    runner.queue(_err("stderr text", returncode=status))
+
+    with pytest.raises(hc.CommandFailedError) as excinfo:
+        hc.resolve(spec, runner)
+    assert excinfo.value.returncode == status
+    assert isinstance(excinfo.value, hc.ResolutionError)
+    assert not isinstance(excinfo.value, hc.EmptyValueError)
+
+
+def test_the_not_found_status_is_the_one_security_exits_with() -> None:
+    """44 is what `security find-generic-password` exits with for a missing item, as the
+    double the `creds-init` suites share states it, without importing this module."""
+    hc = _import_hostcreds()
+
+    assert hc.KEYCHAIN_ITEM_NOT_FOUND_STATUS == ITEM_NOT_FOUND_STATUS
+
+
+@pytest.mark.parametrize(
+    ("spec_labels", "source", "stdout"),
+    [
+        ({"service": "s"}, "keychain", "\n"),
+        ({"profile": "default"}, "aws-export", "\n"),
+    ],
+    ids=["keychain", "aws-export"],
+)
+def test_resolve_an_empty_value_is_an_empty_value_failure_not_a_command_failure(
+    spec_labels: dict[str, str], source: str, stdout: str
+) -> None:
+    hc = _import_hostcreds()
+    spec = hc.CredentialSpec(name="THE_NAME", source=source, labels=spec_labels)
+    runner = _FakeRunner()
+    runner.queue(_ok(stdout))
+
+    with pytest.raises(hc.EmptyValueError) as excinfo:
+        hc.resolve(spec, runner)
+    assert isinstance(excinfo.value, hc.ResolutionError)
+    assert not isinstance(excinfo.value, hc.CommandFailedError)
 
 
 @pytest.mark.parametrize(

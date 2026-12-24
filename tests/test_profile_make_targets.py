@@ -35,6 +35,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import pytest
+from build_support import command_status
 from docker_stub import StubKit, run
 from profile_ready_support import MacStubs
 from profile_select_support import (
@@ -71,11 +72,6 @@ ZAI_ACCOUNT = "personal-user"
 ACCOUNTS = ("personal-user", "work-user")
 AWS_PROFILE = "example-dev"
 
-# make's exit status for a recipe that failed, and the line that says what the command
-# exited with.
-MAKE_FAILED = 2
-_ERROR_LINE = re.compile(r"\] Error (\d+)\s*$", re.MULTILINE)
-
 # The make targets this unit adds, and the section of `make help` they belong to.
 NEW_TARGETS = ("profile-init", "profile-validate", "profile-list")
 
@@ -93,19 +89,6 @@ def _make(
         environment,
         cwd=_ROOT,
     )
-
-
-def _command_status(done: subprocess.CompletedProcess[str]) -> int:
-    """The status the command behind a failed target exited with, from make's `Error N`
-    line."""
-    assert done.returncode == MAKE_FAILED, (
-        f"make exited {done.returncode}, not {MAKE_FAILED}: {done.stderr[-400:]!r}"
-    )
-    found = _ERROR_LINE.findall(done.stderr)
-    assert len(found) == 1, (
-        f"make printed no single `Error N` line: {done.stderr[-400:]!r}"
-    )
-    return int(found[0])
 
 
 def _tree(root: Path) -> set[str]:
@@ -165,7 +148,7 @@ def test_profile_init_refuses_an_existing_name_and_a_bad_name(tmp_path: Path) ->
 
     taken = _init(stubs, root, NEW, SOURCE)
 
-    assert _command_status(taken) == 1
+    assert command_status(taken) == 1
     assert f"'{NEW}'" in taken.stderr
     assert "already exists" in taken.stderr
     assert taken.stdout == ""
@@ -176,7 +159,7 @@ def test_profile_init_refuses_an_existing_name_and_a_bad_name(tmp_path: Path) ->
     for name in BAD_NAMES:
         refused = _init(stubs, root, name, SOURCE)
 
-        assert _command_status(refused) == 1, f"{name!r} was not refused"
+        assert command_status(refused) == 1, f"{name!r} was not refused"
         assert "PROFILE" in refused.stderr, (
             f"{name!r} was refused without naming the variable"
         )
@@ -271,7 +254,7 @@ def test_profile_validate_lists_every_missing_keychain_item_with_its_fix_and_exi
 
     done = _validate(tmp_path, stubs)
 
-    assert _command_status(done) == 1
+    assert command_status(done) == 1
     missing = _missing(done)
     assert list(missing) == [f"secret {TOKEN}", f"secret {ZAI}"], (
         "every missing item, in order"
@@ -304,7 +287,7 @@ def test_profile_validate_names_an_account_that_is_not_signed_in(
 
     done = _validate(tmp_path, stubs)
 
-    assert _command_status(done) == 1
+    assert command_status(done) == 1
     missing = _missing(done)
     assert list(missing) == [item], (
         "the account that is not signed in, and nothing else"
@@ -321,7 +304,7 @@ def test_profile_validate_names_an_exported_aws_session_that_has_expired(
 
     done = _validate(tmp_path, stubs)
 
-    assert _command_status(done) == 1
+    assert command_status(done) == 1
     missing = _missing(done)
     assert list(missing) == [f"aws export {AWS_PROFILE}"]
     assert (

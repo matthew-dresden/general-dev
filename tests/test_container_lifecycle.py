@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -42,6 +41,7 @@ from build_support import (
     WORKSPACE_VOLUME,
     Build,
     base_configuration,
+    command_status,
     container_sh,
     engine_changes,
     head_of,
@@ -191,21 +191,6 @@ def stages(build: Build) -> list[str]:
     """What the run did to the engine, in order, as the words of each call after the
     context."""
     return [line.removeprefix("--context stub-local ") for _, line in build.timeline()]
-
-
-# The line make prints for a recipe that failed, which carries the status the script
-# itself ended with: make exits 2 whatever that was.
-_ERROR_LINE = re.compile(r"\] Error (\d+)\s*$", re.MULTILINE)
-
-
-def printed_status(done: subprocess.CompletedProcess[str]) -> int:
-    """The status the script behind a failed target ended with, from make's `Error N`
-    line."""
-    found = _ERROR_LINE.findall(done.stderr)
-    assert len(found) == 1, (
-        f"make printed no single `Error N` line: {done.stderr[-400:]!r}"
-    )
-    return int(found[0])
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +564,7 @@ def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
 
     done = build.make("rebuild", FORCE="1")
 
-    assert printed_status(done) == 1, done.stderr[-800:]
+    assert command_status(done) == 1, done.stderr[-800:]
     assert CLAUDE_VOLUME in done.stderr, done.stderr
     assert "devcontainer.persist" in done.stderr, done.stderr
     assert removals(build, "volume") == [], (
@@ -822,7 +807,7 @@ def test_any_other_refusal_to_remove_the_image_still_stops_the_teardown(
 
     done = build.make(target)
 
-    assert printed_status(done) == 1, done.stderr[-800:]
+    assert command_status(done) == 1, done.stderr[-800:]
     assert "dependent child images" in done.stderr, "docker's own reason is shown"
     assert removed_images(build) == [IMAGE], "the image was held, so it was asked for"
     assert "already gone" not in done.stdout

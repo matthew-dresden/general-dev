@@ -27,6 +27,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -40,6 +41,12 @@ from build_support import (
     feature_basename,
     read_features,
     static_features,
+)
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
 )
 from gd_kit.profile.bundles import BUNDLES, DOCKERFILE_STEPS
 
@@ -467,6 +474,19 @@ def test_a_bundle_file_that_is_not_json_is_refused_naming_the_file(
 
     assert str(folder / "aws.json") in message
     assert "JSON" in message
+
+
+@over_deep_documents
+def test_a_bundle_file_nested_too_deeply_is_refused_naming_the_file(
+    tmp_path: Path, shape: str, depth: int
+) -> None:
+    marker = uuid.uuid4().hex
+    folder = _folder(tmp_path, aws=deep_text(shape, depth, json.dumps(marker)))
+    module = _reader()
+
+    message = refusal(lambda: module.read_bundles(folder, ["aws"]), module.BundleError)
+
+    names_the_file_and_nothing_in_it(message, folder / "aws.json", marker)
 
 
 def test_a_bundle_file_that_is_not_utf8_text_is_refused_naming_the_file(

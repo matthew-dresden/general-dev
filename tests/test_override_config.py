@@ -21,6 +21,7 @@ import json
 import shutil
 import subprocess
 import sys
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from build_support import (
     core_features,
     feature_basename,
 )
+from deep_json import deep_text, names_the_file_and_nothing_in_it, over_deep_documents
 from devcontainer_config.hostprobe import read_positive_seconds
 from gd_kit.profile.bundles import (
     BUNDLES,
@@ -430,6 +432,33 @@ def test_a_base_configuration_without_configuration_fails(
     assert "configuration" in done.stderr and "read-configuration" in done.stderr, (
         "the message names what was expected and the command that makes it: "
         f"{done.stderr!r}"
+    )
+
+
+@over_deep_documents
+def test_a_configuration_nested_too_deeply_is_one_error_and_no_override(
+    tmp_path: Path, shape: str, depth: int
+) -> None:
+    """`devcontainer read-configuration` echoes what `devcontainer.json` holds, so a
+    file an operator nested deeply reaches this command as one nested as deeply.
+
+    The override carries every key it does not name through unchanged, and the text of
+    it is made by a dump that gives up on a document far shallower than a parser reads,
+    so the command refuses the input and does not ask the dump to survive it."""
+    marker = uuid.uuid4().hex
+    here = uuid.uuid4().hex
+    customizations = {**core_customizations(), "deep": here}
+    stdin = json.dumps(base_configuration(customizations=customizations)).replace(
+        json.dumps(here), deep_text(shape, depth, json.dumps(marker))
+    )
+
+    done = run_override(stdin, settings_for(a_profile(tmp_path)))
+
+    assert done.returncode == 1, (done.returncode, done.stderr[-300:])
+    assert done.stdout == "", "a failure prints no half of an override"
+    assert "Traceback" not in done.stderr, done.stderr[-300:]
+    names_the_file_and_nothing_in_it(
+        done.stderr.strip(), "what `devcontainer read-configuration` printed", marker
     )
 
 

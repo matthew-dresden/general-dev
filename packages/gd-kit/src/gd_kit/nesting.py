@@ -11,6 +11,13 @@ build, it asks `nests_too_deeply`, and a document that does is refused with the 
 message below. The check keeps its own stack, so it cannot overflow itself, and the
 limit is the same on every Python.
 
+A caller that has the text of a document and not yet the document calls `parse_json`,
+which is `json.loads` with that check behind it. A text nested past the limit is refused
+with `TooDeepError` whether the parser read it or gave up on it first, since on one
+interpreter it reads a hundred thousand levels and on another it stops far sooner, and a
+text that is not JSON at all is still the parser's own `json.JSONDecodeError`, which the
+caller words for itself.
+
 `MAX_NESTING_DEPTH` is far above any depth the documents the kit reads reach, and the
 tests hold that. A valid profile is at most four levels deep (the document, a section, a
 group whose entries the author names, and one entry: `github.accounts.<user>.name`); the
@@ -21,7 +28,9 @@ GitHub gives for the same ruleset is compared with it level for level.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Mapping
+from typing import Any
 
 # The deepest a list, tuple or object may nest. The document itself is the first level.
 MAX_NESTING_DEPTH = 32
@@ -69,3 +78,34 @@ def nests_too_deeply(document: object) -> bool:
     """Whether `document` nests more than `MAX_NESTING_DEPTH` levels, found without
     recursion."""
     return nesting_depth(document, MAX_NESTING_DEPTH) > MAX_NESTING_DEPTH
+
+
+class TooDeepError(ValueError):
+    """A document nested past `MAX_NESTING_DEPTH`. The message names the document and
+    holds no part of it."""
+
+
+def parse_json(text: str, name: str) -> Any:
+    """The JSON in `text`, which `name` stands for in an error, and no deeper than
+    `MAX_NESTING_DEPTH`.
+
+    What is returned is what `json.loads` returns, so a caller that then copies, dumps
+    or shows it cannot overflow the stack on a document it did not build. A parser that
+    gives up on a document, with a `RecursionError`, is refused in the same words as one
+    that reads it and is found too deep afterwards, and no part of the document is put
+    in the message. A `RecursionError` that comes from a caller whose own stack is
+    nearly full, on a document that is shallow, is reported as nested too deeply as
+    well, since the parser's error does not say which of the two ran out.
+
+    Raises:
+        json.JSONDecodeError: `text` is not JSON.
+        TooDeepError: `text` is nested more than `MAX_NESTING_DEPTH` levels.
+    """
+    refusal = f"{name} is {TOO_DEEP}"
+    try:
+        parsed = json.loads(text)
+    except RecursionError as error:
+        raise TooDeepError(refusal) from error
+    if nests_too_deeply(parsed):
+        raise TooDeepError(refusal)
+    return parsed

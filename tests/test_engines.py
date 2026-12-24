@@ -44,6 +44,14 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from deep_json import (
+    READER_DEPTHS,
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+    result_of,
+)
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 
 
@@ -320,6 +328,25 @@ def test_read_kind_fails_fast_on_an_unparsable_manifest_naming_the_file(
     message = str(exc_info.value)
     assert str(manifest) in message
     assert "Expecting value" in message
+
+
+@over_deep_documents
+def test_read_kind_fails_fast_on_a_manifest_nested_too_deeply_naming_the_file(
+    tmp_path: Path, shape: str, depth: int
+) -> None:
+    instances = _import_instances()
+    root = generated_root(tmp_path)
+    name = _instance_name()
+    marker = uuid.uuid4().hex
+    manifest = root / "remote-instances" / name / "engine.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(
+        lambda: instances.read_kind(root, name), instances.EngineManifestError
+    )
+
+    names_the_file_and_nothing_in_it(message, manifest, marker)
 
 
 def test_read_kind_rejects_an_invalid_name(tmp_path: Path) -> None:
@@ -693,6 +720,28 @@ def test_resolve_instance_ssh_block_is_the_nine_engine_lines_without_ec2_rows(
     assert "TERRAGRUNT_DIR" not in out
     assert "STATE_KEY" not in out
     assert "PARAMETER_PREFIX" not in out
+
+
+def test_resolve_instance_reports_a_manifest_nested_too_deeply_and_exits_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    marker = uuid.uuid4().hex
+    manifest = root / "remote-instances" / name / "engine.json"
+    manifest.parent.mkdir(parents=True)
+    levels = READER_DEPTHS["a million levels"]
+    manifest.write_text(
+        deep_text("objects", levels, json.dumps(marker)), encoding="utf-8"
+    )
+    _clear_resolution_env(monkeypatch)
+
+    exit_code = result_of(lambda: run_cli(monkeypatch, root, ["resolve-instance"]))
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert captured.out == ""
+    names_the_file_and_nothing_in_it(captured.err, manifest, marker)
 
 
 def test_resolve_instance_azure_block_is_the_five_lines_without_ec2_rows(

@@ -51,6 +51,12 @@ from conftest import (
     _valid_local_payload,
     _valid_remote_payload,
 )
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    result_of,
+)
 from devcontainer_config import render as render_module
 from devcontainer_config import repo
 from markdown_blocks import collapse
@@ -253,6 +259,30 @@ def test_verify_all_finds_unparsable_json(tmp_path: Path, relative: str) -> None
     assert matching, f"no finding named the unparsable {relative}: {findings}"
     assert "parses as JSON" in matching[0].check
     assert not matching[0].check.startswith("consistency")
+
+
+@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])
+@over_deep_documents
+def test_verify_all_finds_json_nested_too_deeply(
+    tmp_path: Path, relative: str, shape: str, depth: int
+) -> None:
+    """A private JSON file nested past the limit is one completeness finding that names
+    the file, as a file that does not parse is, and no `RecursionError` ends the
+    pass."""
+    verify = _import_verify()
+    root = _rendered_root(tmp_path, _valid_local_payload())
+    marker = uuid.uuid4().hex
+    (root / relative).write_text(
+        deep_text(shape, depth, json.dumps(marker)), encoding="utf-8"
+    )
+
+    findings = result_of(lambda: verify.verify_all(root))
+
+    matching = [finding for finding in findings if relative in finding.found]
+    assert len(matching) == 1, f"expected one finding for {relative}: {findings}"
+    names_the_file_and_nothing_in_it(matching[0].found, relative, marker)
+    assert matching[0].check.startswith("completeness")
+    assert marker not in repr(findings), "a finding repeats what the file held"
 
 
 @pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])
@@ -637,7 +667,7 @@ def test_end_to_end_zero_then_three_findings(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-011: report-only, standard-library-only.
+# AC-FUNC-011: report-only, nothing imported beyond the standard library and the kit.
 # ---------------------------------------------------------------------------
 
 
@@ -660,7 +690,11 @@ def test_verify_module_has_no_write_path() -> None:
         )
 
 
-def test_verify_module_imports_only_stdlib_and_local_package() -> None:
+def test_verify_module_imports_only_stdlib_the_kit_and_local_package() -> None:
+    """Nothing is imported from outside the standard library, this package and
+    `gd_kit`, the repository's own package, which is standard-library-only
+    (`tests/test_gd_kit_package.py` holds it to that) and which `repo`, imported here,
+    already needs. The kit is where the one bounded parse of JSON lives."""
     verify = _import_verify()
     source = Path(verify.__file__ or "").read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -673,9 +707,11 @@ def test_verify_module_imports_only_stdlib_and_local_package() -> None:
             assert node.module is not None
             external_imports.append(node.module.split(".")[0])
 
+    allowed = set(sys.stdlib_module_names) | {"gd_kit"}
     for module_name in external_imports:
-        assert module_name in sys.stdlib_module_names, (
-            f"verify.py imports {module_name!r}, which is outside the standard library"
+        assert module_name in allowed, (
+            f"verify.py imports {module_name!r}, which is outside the standard "
+            "library and the kit"
         )
 
 

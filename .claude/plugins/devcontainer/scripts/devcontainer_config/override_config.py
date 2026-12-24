@@ -39,13 +39,14 @@ and adds what only a build for one profile knows:
 
 The command is `python3 -m devcontainer_config.cli profile-override KEY=VALUE...` with
 `devcontainer read-configuration`'s output on standard input and the override on
-standard output. The settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`,
-`CONFIG_DIR` and `CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is
-made from, named as the container's own environment names them.
-`CONTAINER_WORKSPACES_ROOT` is one absolute path with no comma, quote or control
-character, because it is written into the workspace mount. Nothing here reads a value: a
-profile holds names only, and the environment of an engine holds the names of its
-stores.
+standard output. That output echoes `devcontainer.json`, so it is refused, in one error,
+when it nests past the limit of `gd_kit.nesting`, as any file an operator owns is. The
+settings are `PROFILE_FILE`, `PROFILE_REF`, `ENGINE_KIND`, `CONFIG_DIR` and
+`CONTAINER_WORKSPACES_ROOT`, and the values an engine kind's patch is made from, named
+as the container's own environment names them. `CONTAINER_WORKSPACES_ROOT` is one
+absolute path with no comma, quote or control character, because it is written into the
+workspace mount. Nothing here reads a value: a profile holds names only, and the
+environment of an engine holds the names of its stores.
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.profile import load_profile
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
@@ -141,6 +143,9 @@ _OWNED_LABELS = frozenset(
 )
 
 _READ_CONFIGURATION = "devcontainer read-configuration --workspace-folder <checkout>"
+
+# What the refusal of a text nested past the limit calls it.
+_READ_CONFIGURATION_NAME = "what `devcontainer read-configuration` printed"
 
 
 class OverrideConfigError(RuntimeError):
@@ -259,9 +264,14 @@ def _workspaces_root_problems(value: str | None) -> list[str]:
 def configuration_of(read_configuration_output: str) -> JsonObject:
     """The resolved configuration inside what `devcontainer read-configuration` printed.
 
+    The command echoes what `devcontainer.json` holds, and the override carries the keys
+    it does not name through unchanged, so the text is held to the nesting limit of a
+    file an operator owns. A dump of the override gives up on a document far shallower
+    than a parser reads.
+
     Raises:
-        OverrideConfigError: the text is not JSON, or is not an object that holds an
-            object under `configuration`.
+        OverrideConfigError: the text is not JSON, is nested past the limit, or is not
+            an object that holds an object under `configuration`.
     """
     refusal = OverrideConfigError(
         "ERROR: standard input is not what `devcontainer read-configuration` prints\n"
@@ -271,9 +281,13 @@ def configuration_of(read_configuration_output: str) -> JsonObject:
         "profile-override"
     )
     try:
-        document = json.loads(read_configuration_output)
+        document = parse_json(read_configuration_output, _READ_CONFIGURATION_NAME)
     except json.JSONDecodeError as error:
         raise refusal from error
+    except TooDeepError as error:
+        raise OverrideConfigError(
+            f"ERROR: {error}\nFlatten the config in devcontainer.json, then retry."
+        ) from error
     configuration = (
         document.get("configuration") if isinstance(document, dict) else None
     )

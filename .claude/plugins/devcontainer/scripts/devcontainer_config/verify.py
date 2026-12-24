@@ -12,7 +12,7 @@ Three classes of finding, each with a distinct remedy:
 
 * **Completeness** -- each of `repo.PRIVATE_FILES` exists, is readable, and
   parses in its own format: `shell.env` is read as text, the JSON file
-  additionally parses as JSON.
+  additionally parses as JSON and is not nested past `gd_kit.nesting`'s limit.
 * **No placeholders** -- reuses the `<[^<>]*>` shape from the placeholder
   scan in the `make init` target in `_PLACEHOLDER_PATTERN`, rather than a
   second definition, so the two scans cannot disagree about the shape of a
@@ -39,6 +39,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from gd_kit.nesting import TooDeepError, parse_json
 
 from . import repo
 
@@ -172,6 +174,27 @@ def _json_parse_finding(relative: str, exc: json.JSONDecodeError) -> Finding:
         ),
         remedy=(
             f"Fix the JSON syntax in {relative} at {exc}, or re-render it via "
+            "gd-env-setup-local."
+        ),
+    )
+
+
+def _json_depth_finding(relative: str, exc: TooDeepError) -> Finding:
+    """A private file that exists but is nested past `gd_kit.nesting.MAX_NESTING_DEPTH`.
+
+    Distinct from `_json_parse_finding`'s syntax-error case, so the operator knows to
+    flatten the document and not to look for a stray comma. The file is not parsed
+    further, so no later check reads it, and what it held is not repeated.
+    """
+    return Finding(
+        check=f"completeness: {relative} is not nested too deeply",
+        found=str(exc),
+        prevents=(
+            "the container startup step that loads this file, and every "
+            "consistency check that reads it"
+        ),
+        remedy=(
+            f"Flatten {relative} to fewer levels, or re-render it via "
             "gd-env-setup-local."
         ),
     )
@@ -393,11 +416,11 @@ def verify_all(root: Path) -> list[Finding]:
     Returns every finding rather than the first (AC-FUNC-009), so one pass
     over the result corrects the whole configuration, the same way answer
     validation reports every failing field at once. A file that cannot be
-    read, a JSON file that does not parse, or a JSON file that parses but is
-    not an object, is reported once by the completeness check and skipped by
-    every later check that needs its content: there is nothing further
-    those checks could say about it, and none of them may assume the
-    document they were handed is a mapping.
+    read, a JSON file that does not parse or is nested too deeply, or a JSON
+    file that parses but is not an object, is reported once by the
+    completeness check and skipped by every later check that needs its
+    content: there is nothing further those checks could say about it, and
+    none of them may assume the document they were handed is a mapping.
     """
     findings: list[Finding] = []
     texts: dict[str, str] = {}
@@ -414,9 +437,12 @@ def verify_all(root: Path) -> list[Finding]:
         if text is None:
             continue
         try:
-            document = json.loads(text)
+            document = parse_json(text, relative)
         except json.JSONDecodeError as exc:
             findings.append(_json_parse_finding(relative, exc))
+            continue
+        except TooDeepError as exc:
+            findings.append(_json_depth_finding(relative, exc))
             continue
         if not isinstance(document, dict):
             findings.append(_json_type_finding(relative, document))

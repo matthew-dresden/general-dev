@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from gd_kit.nesting import TooDeepError, parse_json
 from gd_kit.profile.model import Profile, RenderError
 from gd_kit.profile.redaction import REDACTED, credential_kind
 from gd_kit.profile.render_agents import CLAUDE_SETTINGS_PATH, render_claude_settings
@@ -161,7 +162,8 @@ def load_provider_template(templates_dir: Path, provider: str) -> dict[str, obje
     """The template of `provider`: `<templates_dir>/<provider>.json`, a JSON object.
 
     Raises:
-        PushError: the file cannot be read, is not JSON, or is not a JSON object.
+        PushError: the file cannot be read, is not JSON, is nested too deeply, or is not
+            a JSON object.
     """
     path = templates_dir / f"{provider}.json"
     try:
@@ -173,11 +175,13 @@ def load_provider_template(templates_dir: Path, provider: str) -> dict[str, obje
             f"Restore it from the repository, then run it again"
         ) from error
     try:
-        loaded = json.loads(text)
+        loaded = parse_json(text, f"the Claude provider template {path}")
     except json.JSONDecodeError as error:
         raise PushError(
             f"the Claude provider template {path} is not valid JSON: {error}"
         ) from error
+    except TooDeepError as error:
+        raise PushError(str(error)) from error
     if not isinstance(loaded, dict):
         raise PushError(f"the Claude provider template {path} must be a JSON object")
     return loaded

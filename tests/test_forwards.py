@@ -24,11 +24,18 @@ import json
 import os
 import signal
 import subprocess
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from conftest import _repo_root
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+)
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
@@ -1071,7 +1078,7 @@ def test_record_round_trips_through_json(tmp_path: Path) -> None:
     _record(tmp_path, "x", pid=_fake_pid(4242), port=51368)
     record = forwards.read_record("x")
     assert record is not None
-    again = ForwardRecord.from_json(record.to_json())
+    again = ForwardRecord.from_json(record.to_json(), forwards.record_path("x"))
     assert again == record
 
 
@@ -1081,6 +1088,20 @@ def test_malformed_record_raises_instead_of_reading_as_absent(tmp_path: Path) ->
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(ForwardError, match="not valid JSON"):
         forwards.read_record("x")
+
+
+@over_deep_documents
+def test_record_nested_too_deeply_raises_naming_the_file(
+    shape: str, depth: int
+) -> None:
+    marker = uuid.uuid4().hex
+    path = forwards.record_path("x")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(lambda: forwards.read_record("x"), ForwardError)
+
+    names_the_file_and_nothing_in_it(message, path, marker)
 
 
 # ---------------------------------------------------------------------------
@@ -1265,12 +1286,13 @@ def test_record_round_trips_engine_kind_and_defaults_old_records_to_ssm() -> Non
         started_at="2026-10-01T12:00:00+00:00",
         engine_kind=instances.ENGINE_KIND_SSH,
     )
-    again = ForwardRecord.from_json(record.to_json())
+    source = forwards.record_path("x")
+    again = ForwardRecord.from_json(record.to_json(), source)
     assert again == record
 
     payload = json.loads(record.to_json())
     del payload["engine_kind"]
-    old = ForwardRecord.from_json(json.dumps(payload))
+    old = ForwardRecord.from_json(json.dumps(payload), source)
     assert old.engine_kind == forwards.KIND_SSM, (
         "a record written before the field existed must read back as the ssm kind"
     )

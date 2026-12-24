@@ -17,11 +17,20 @@ import json
 import os
 import subprocess
 import sys
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 import gd_kit
 import pytest
+from deep_json import (
+    READER_DEPTHS,
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+    result_of,
+)
 from devcontainer_config import plugin_release
 from devcontainer_config.plugin_release import (
     MANIFEST_RELATIVE,
@@ -72,6 +81,19 @@ def test_read_name_of_a_json_array_is_an_error(tmp_path: Path) -> None:
     path.write_text("[]", encoding="utf-8")
     with pytest.raises(ReleaseError, match="must hold a JSON object"):
         read_name(path)
+
+
+@over_deep_documents
+def test_read_name_of_a_manifest_nested_too_deeply_is_an_error_naming_it(
+    tmp_path: Path, shape: str, depth: int
+) -> None:
+    marker = uuid.uuid4().hex
+    path = _manifest(generated_root(tmp_path))
+    path.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(lambda: read_name(path), ReleaseError)
+
+    names_the_file_and_nothing_in_it(message, path, marker)
 
 
 @pytest.mark.parametrize(
@@ -193,6 +215,27 @@ def test_main_reports_a_manifest_error_on_stderr_and_exits_one(
     assert code == 1
     assert captured.out == ""
     assert "'version'" in captured.err
+
+
+def test_main_reports_a_manifest_nested_too_deeply_on_stderr_and_exits_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = generated_root(tmp_path)
+    marker = uuid.uuid4().hex
+    path = _manifest(root)
+    levels = READER_DEPTHS["a million levels"]
+    path.write_text(deep_text("objects", levels, json.dumps(marker)), encoding="utf-8")
+    runner = FakeRunner(tags=[LATEST])
+
+    code = result_of(
+        lambda: plugin_release.main(["--root", str(root)], env={}, runner=runner)
+    )
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    names_the_file_and_nothing_in_it(captured.err, path, marker)
+    assert runner.calls == []
 
 
 def test_main_reports_a_failing_command_on_stderr_and_exits_one(

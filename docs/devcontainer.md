@@ -1009,9 +1009,10 @@ then.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only, and
-  it starts git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and
-  `GIT_NAMESPACE`, so a process that has set one of them cannot turn each
-  folder into the repository that it names.
+  it starts git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`,
+  `GIT_NAMESPACE` and `GIT_INDEX_FILE`, so a process that has set one of them
+  cannot turn each folder into the repository that it names, or have each
+  status read an index that hides a change.
 - `make check PROFILE=<name>` runs the guard alone, and starts a stopped
   container to do it. It behaves the same on a local and a remote engine.
 - When it refuses, the message lists the findings and offers two ways on: push

@@ -56,8 +56,9 @@ It runs inside the container, from its source on the standard input of
 `docker exec -i ... python3 -`, so what runs is the copy in the checkout that asked and
 never the one the container was built with. It therefore imports the standard library
 and nothing else, and a test pins that. It starts git without `GIT_DIR`,
-`GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_NAMESPACE`, so a process that has set one of
-them cannot turn each folder into the repository that it names.
+`GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_NAMESPACE` and `GIT_INDEX_FILE`, so a process
+that has set one of them cannot turn each folder into the repository that it names, or
+have each status read an index that hides a change.
 
 The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
 when the guard could not look: no git, a folder it cannot read, a workspace with no
@@ -95,10 +96,17 @@ _BARE_FOLDERS = ("objects", "refs")
 # gitfile, and nothing around it.
 _OWN_GIT_DIR = f"--git-dir={_GIT_ENTRY}"
 
-# The variables that name the repository, the work tree or the namespace that git acts
-# on. Git is started without them, so that what the process around the guard has set
-# cannot make every folder the one repository it names.
-_REPOSITORY_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE")
+# The variables that name the repository, the work tree, the namespace or the index that
+# git acts on. Git is started without them, so that what the process around the guard
+# has set cannot make every folder the one repository it names, or every status read
+# the one index.
+_REPOSITORY_VARIABLES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_INDEX_FILE",
+)
 
 # What the status is asked for on the command line, which outranks the repository's own
 # settings.

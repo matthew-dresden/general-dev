@@ -550,8 +550,9 @@ def test_the_apply_bullet_says_the_path_reaches_the_command_in_the_environment()
     assert "The command refuses a variable that is not set or is empty" in bullet
     assert "`--backup <path>` takes the path itself" in bullet
     assert (
-        "A path that holds a make function call is evaluated by make when it is "
-        "given as an argument, so give such a path in the environment"
+        "A path that holds a function call, such as `$(shell ...)`, is evaluated by "
+        "`make` when it is given as an argument, so give such a path in the "
+        "environment"
     ) in bullet
     assert "because make expands a variable given as an argument" in bullet
 
@@ -570,8 +571,9 @@ def test_the_module_says_how_the_backup_path_is_given() -> None:
         "and runs nothing"
     ) in module
     assert (
-        "A path that holds a make function call is evaluated by make when it is "
-        "given as an argument, so give such a path in the environment"
+        "A path that holds a function call, such as `$(shell ...)`, is evaluated by "
+        "`make` when it is given as an argument, so give such a path in the "
+        "environment"
     ) in module
     assert "python3 -m gd_kit.github_settings apply" in module
     assert "--backup-env <NAME>" in module

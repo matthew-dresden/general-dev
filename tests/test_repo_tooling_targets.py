@@ -251,8 +251,9 @@ def test_the_github_apply_comment_says_the_path_is_read_from_the_environment() -
         "the comment must say make expands a dollar sign in an argument"
     )
     assert (
-        "A path that holds a make function call is evaluated by make when it is "
-        "given as an argument, so give such a path in the environment"
+        "A path that holds a function call, such as `$(shell ...)`, is evaluated by "
+        "`make` when it is given as an argument, so give such a path in the "
+        "environment"
     ) in comment
     assert "refuses a path that is not set or is empty" in comment
 

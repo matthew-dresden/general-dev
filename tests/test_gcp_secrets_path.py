@@ -246,6 +246,13 @@ def _fake_resolver_bin(tmp_path: Path) -> str:
         f"  printf '%s\\n' {_RESOLVER_PREFIX}\n"
         "  exit 0\n"
         "fi\n"
+        # The removal of the legacy entry runs after the publish; what it does and
+        # when is pinned in tests/test_push_secrets_legacy_removal.py, so here it
+        # only has to succeed without reaching a store.
+        'if [ "$1" = "-m" ] && [ "$2" = "devcontainer_config.cli" ]'
+        ' && [ "$3" = "instance-legacy-remove" ]; then\n'
+        "  exit 0\n"
+        "fi\n"
         f'exec "{real_python}" "$@"\n',
         encoding="utf-8",
     )

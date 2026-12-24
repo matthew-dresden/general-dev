@@ -64,6 +64,8 @@ CONTAINER_NAME = f"{PROJECT}-{PROFILE}"
 IMAGE = "vsc-general-dev-image"
 IMAGE_ID = "sha256:0f3c"
 WORKSPACE = f"/workspaces/{PROJECT}"
+# What an engine says when it cannot be reached, which a call it fails is refused for.
+DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
 CLAUDE_STATE = "/home/vscode/.claude-state"
 SERVER_VOLUME = "vscode-server-general-dev"
 SERVER_DIR = "/home/vscode/.vscode-server/bin"
@@ -611,6 +613,27 @@ def test_a_rebuild_of_a_container_refuses_a_claude_volume_it_cannot_keep_first(
     assert_nothing_was_touched(build, done)
 
 
+def test_a_rebuild_whose_label_lookup_of_the_claude_volume_fails_removes_nothing(
+    tmp_path: Path,
+) -> None:
+    build = Build(tmp_path)
+    a_container(build)
+    build.kit.docker.answer(
+        "volume",
+        "inspect",
+        PERSIST_LABEL_FORMAT,
+        CLAUDE_VOLUME,
+        returncode=1,
+        stderr=DAEMON_DOWN,
+    )
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert command_status(done) == 1, done.stderr[-800:]
+    assert "not reachable" in done.stderr, done.stderr
+    assert_nothing_was_touched(build, done)
+
+
 # ---------------------------------------------------------------------------
 # 11b. a rebuild of a profile that pins its tooling resolves the ref before it
 # destroys anything
@@ -761,7 +784,6 @@ IMAGE_IN_USE = (
     f"Error response from daemon: conflict: unable to delete {IMAGE_ID} "
     "(cannot be forced) - image has dependent child images\n"
 )
-DAEMON_DOWN = "Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n"
 
 
 def image_gone(build: Build) -> None:

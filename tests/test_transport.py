@@ -1484,12 +1484,14 @@ def _issue_client_material(root: Path, instance: str) -> certs.CertPaths:
     return paths
 
 
-def test_context_name_for_names_the_instance_after_the_origin_of_the_root(
+def test_context_name_for_joins_the_prefix_of_the_root_and_the_instance(
     origin_root: Path,
 ) -> None:
     """AC-FUNC-002: `context_name_for` delegates to
     `devcontainer_config.instances.docker_context`, never a literal, so the name is
-    `<repo-slug>-<instance>` for the origin of the root it is given."""
+    the prefix of the root it is given, as `context_name` writes it, then the instance.
+    That the prefix follows the origin is pinned by
+    `tests/test_instances.py::test_docker_context_is_repo_slug_and_name`."""
     transport = _import_transport()
 
     assert transport.context_name_for("sandbox", origin_root) == _SANDBOX_CONTEXT

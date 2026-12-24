@@ -1,0 +1,265 @@
+"""Every test has a time limit, read from one environment variable.
+
+A test that stops making progress holds the whole run, and nothing says which test it
+was. `pytest-timeout` ends a test that runs past `PYTEST_TIMEOUT` seconds: it fails that
+test by name, prints where the test was waiting, and runs the tests after it. The
+Makefile exports one default for the variable, `make test` and `make coverage` take it
+from there, and a person or a runner sets its own on the command line or in the
+environment.
+
+The cases pin five things. The dev group installs the plugin and `pyproject.toml` makes
+pytest refuse to run without it. The Makefile has one default, and no recipe that runs
+pytest names a limit of its own, which would win over the variable. The recipes hand
+pytest the default or the caller's value. `make help` says what the variable is and
+what its default is, and the setup guide names it. And a real pytest run, in a child
+process over a scratch test that waits for ever, ends that test at the limit and
+reports it: serially, with `-n 2` and under `--cov`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import signal
+import subprocess
+import sys
+import tomllib
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import _makefile_text
+from devcontainer_config.hostprobe import read_positive_seconds
+from devcontainer_config.repo import find_root
+from test_makefile_contract import _help_recipe_body, _pytest_recipe_body, _run_make
+from workflow_steps import write_stub
+
+_ROOT = find_root(Path(__file__).resolve().parent)
+
+# The variable pytest-timeout reads and the Makefile exports, and the plugin's name.
+_LIMIT_ENV_VAR = "PYTEST_TIMEOUT"
+_PLUGIN = "pytest-timeout"
+
+# The limit a scratch run gets, small so that the case ends quickly. The case waits for
+# a scratch run for `_WAIT_ENV_VAR` seconds, which is the bound that fails it when the
+# limit does not end the test that waits. `_MAKE_ENV_VAR` bounds `make`. Each is read
+# through the shared reader, as every timeout of this suite is.
+_CHILD_LIMIT_ENV_VAR = "TIME_LIMIT_TEST_CHILD_LIMIT_SECONDS"
+_DEFAULT_CHILD_LIMIT_SECONDS = 1.0
+_WAIT_ENV_VAR = "TIME_LIMIT_TEST_TIMEOUT_SECONDS"
+_DEFAULT_WAIT_SECONDS = 60.0
+_MAKE_ENV_VAR = "TIME_LIMIT_TEST_MAKE_TIMEOUT_SECONDS"
+
+
+def _pyproject() -> dict[str, Any]:
+    return tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _makefile_default() -> str:
+    match = re.search(
+        rf"^export {_LIMIT_ENV_VAR} \?= (\S+)\s*$", _makefile_text(), re.MULTILINE
+    )
+    assert match is not None, f"the Makefile has no `export {_LIMIT_ENV_VAR} ?=` line"
+    return match.group(1)
+
+
+# ---------------------------------------------------------------------------
+# The configuration
+# ---------------------------------------------------------------------------
+
+
+def test_the_dev_group_installs_the_plugin() -> None:
+    dev = _pyproject()["dependency-groups"]["dev"]
+    assert any(re.match(rf"{_PLUGIN}\b", str(entry)) for entry in dev), (
+        f"the dev group lacks {_PLUGIN}: {dev}"
+    )
+
+
+def test_pytest_refuses_to_run_without_the_plugin_and_pins_its_method() -> None:
+    options = _pyproject()["tool"]["pytest"]["ini_options"]
+    assert _PLUGIN in str(options.get("required_plugins", "")).split(), (
+        "pytest would run with no limit if the plugin were missing: name it in "
+        f"`required_plugins`: {options}"
+    )
+    assert options.get("timeout_method") == "signal", (
+        "the `thread` method ends the whole run with os._exit, so no test after the "
+        f"slow one runs and a serial run names nothing: {options}"
+    )
+
+
+def test_the_makefile_has_one_default_that_is_a_positive_number() -> None:
+    default = float(_makefile_default())
+    assert default > 0, f"the default limit is {default}"
+
+
+@pytest.mark.parametrize("target", ["test", "coverage"])
+def test_no_recipe_names_a_limit_of_its_own(target: str) -> None:
+    recipe = _pytest_recipe_body(_makefile_text(), target)
+    assert _LIMIT_ENV_VAR not in recipe, (
+        f"the {target} recipe sets {_LIMIT_ENV_VAR} itself: {recipe!r}"
+    )
+    assert "--timeout" not in recipe, (
+        f"the {target} recipe hands pytest a limit that wins over {_LIMIT_ENV_VAR}: "
+        f"{recipe!r}"
+    )
+
+
+def test_make_help_names_the_variable_and_says_its_default() -> None:
+    row = re.search(
+        rf'row "{_LIMIT_ENV_VAR}=<seconds>"\s+""\s+"([^"]*)"',
+        _help_recipe_body(_makefile_text()),
+    )
+    assert row is not None, f"make help has no OPTIONS row for {_LIMIT_ENV_VAR}"
+    assert f"Default {_makefile_default()}" in row.group(1), (
+        "the row does not say the default"
+    )
+
+
+def test_the_setup_guide_names_the_variable() -> None:
+    guide = (_ROOT / "docs" / "environment-setup.md").read_text(encoding="utf-8")
+    assert _LIMIT_ENV_VAR in guide, (
+        f"docs/environment-setup.md does not say what {_LIMIT_ENV_VAR} is"
+    )
+
+
+# ---------------------------------------------------------------------------
+# What a recipe hands pytest
+# ---------------------------------------------------------------------------
+
+# Appends the limit it was started with to the file named by STUB_LOG.
+_UV_STUB = 'echo "${PYTEST_TIMEOUT-unset}" >> "$STUB_LOG"'
+
+
+@pytest.mark.parametrize("target", ["test", "coverage"])
+@pytest.mark.parametrize("callers_limit", [None, "7"], ids=["default", "callers"])
+def test_a_recipe_hands_pytest_the_default_or_the_callers_limit(
+    tmp_path: Path, target: str, callers_limit: str | None
+) -> None:
+    log = tmp_path / "limits.log"
+    log.write_text("", encoding="utf-8")
+    stub = write_stub(tmp_path / "stubs", "uv", _UV_STUB)
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in (_LIMIT_ENV_VAR, "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
+    }
+    if callers_limit is not None:
+        env[_LIMIT_ENV_VAR] = callers_limit
+    env["PATH"] = f"{stub.parent}{os.pathsep}{env['PATH']}"
+    env["STUB_LOG"] = str(log)
+
+    done = _run_make(target, env=env, timeout_env_var=_MAKE_ENV_VAR)
+
+    expected = _makefile_default() if callers_limit is None else callers_limit
+    assert log.read_text(encoding="utf-8").split() == [expected], (
+        f"`make {target}` did not run pytest with {_LIMIT_ENV_VAR}={expected}:\n"
+        f"{done.stdout}{done.stderr}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# A real run
+# ---------------------------------------------------------------------------
+
+_SCRATCH_FILE = "test_scratch.py"
+_WAITING_TEST = "test_waits_for_something_that_never_happens"
+_WAITING_FUNCTION = "wait_for_something_that_never_happens"
+_FINISHING_TEST = "test_finishes_at_once"
+
+_SCRATCH_SOURCE = f"""\
+import threading
+
+
+def {_WAITING_FUNCTION}():
+    threading.Event().wait()
+
+
+def {_WAITING_TEST}():
+    {_WAITING_FUNCTION}()
+
+
+def {_FINISHING_TEST}():
+    assert True
+"""
+
+
+def _run_pytest(
+    scratch: Path, arguments: Sequence[str], limit: float
+) -> tuple[int, str]:
+    """`pytest` over the scratch test, with `limit` in the limit variable, in a child
+    process of its own: its status and everything it printed.
+
+    The child runs under this repository's pytest configuration, and with none of the
+    variables of the run around it that would change what it does. It runs in a session
+    of its own, so that when it fails to end at the limit its whole group, workers
+    included, is killed and the case fails, instead of leaving processes behind.
+    """
+    wait = read_positive_seconds(_WAIT_ENV_VAR, _DEFAULT_WAIT_SECONDS)
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.startswith(("PYTEST_", "COV_CORE_", "COVERAGE_"))
+    }
+    env[_LIMIT_ENV_VAR] = str(limit)
+    env["COVERAGE_FILE"] = str(scratch / ".coverage")
+    argv = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-c",
+        str(_ROOT / "pyproject.toml"),
+        f"--rootdir={scratch}",
+        "--tb=short",
+        *arguments,
+        str(scratch / _SCRATCH_FILE),
+    ]
+    with subprocess.Popen(
+        argv,
+        cwd=scratch,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    ) as child:
+        try:
+            printed, _ = child.communicate(timeout=wait)
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            printed, _ = child.communicate(timeout=wait)
+            pytest.fail(
+                f"pytest was still running {wait:g}s after it was given a limit of "
+                f"{limit:g}s: the limit did not end the test that waits.\n{printed}"
+            )
+    return child.returncode, printed
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(["-n", "0"], id="serial"),
+        pytest.param(["-n", "2"], id="xdist"),
+        pytest.param(["-n", "2", "--cov=.", "--cov-report="], id="coverage"),
+    ],
+)
+def test_a_test_that_waits_for_ever_fails_by_name_with_its_stack_and_the_rest_runs(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    (tmp_path / _SCRATCH_FILE).write_text(_SCRATCH_SOURCE, encoding="utf-8")
+    limit = read_positive_seconds(_CHILD_LIMIT_ENV_VAR, _DEFAULT_CHILD_LIMIT_SECONDS)
+
+    status, printed = _run_pytest(tmp_path, arguments, limit)
+
+    assert status == pytest.ExitCode.TESTS_FAILED, printed
+    assert f"FAILED {_SCRATCH_FILE}::{_WAITING_TEST}" in printed, printed
+    assert f">{limit}s" in printed, f"the limit is not in the report: {printed}"
+    assert re.search(rf"\bin {_WAITING_FUNCTION}\b", printed), (
+        f"no stack of the waiting thread: {printed}"
+    )
+    assert re.search(r"\b1 failed, 1 passed\b", printed), (
+        f"the test after the slow one did not run: {printed}"
+    )

@@ -18,8 +18,13 @@ or a copy, a dump or a repr that does: the profile validator, the Claude setting
 renderer, and the GitHub settings loader and its comparison of live answers.
 `gd_kit.secrets_scan` scans lines of text and walks no parsed data, and the redaction
 helpers, the field checks and `desired_state` read strings and records, so none of them
-is here; the last case fails when a function of the kit starts to call itself and is not
-known.
+is here; the last case of the kit fails when a function of the kit starts to call itself
+and is not known.
+
+The readers of JSON files in `devcontainer_config` are held to the same limit by the
+parse the kit gives them. Their own cases are in the test file of each reader, and the
+last two cases here fail when a module that reads a file parses it with `json.loads`
+itself, or when a module not known to parse what a tool printed starts to call it.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import devcontainer_config
 import pytest
 from deep_json import deep_text, refusal, says_nested_too_deeply
 from gd_kit.runner import Runner
@@ -290,3 +296,91 @@ def _recursive_functions() -> set[str]:
 
 def test_the_kit_has_no_recursive_function_that_is_not_known() -> None:
     assert _recursive_functions() == set(_RECURSIVE)
+
+
+# ---------------------------------------------------------------------------
+# no reader of a file in devcontainer_config parses it without the limit
+# ---------------------------------------------------------------------------
+
+_PLUGIN_SOURCE = Path(devcontainer_config.__file__).resolve().parent
+
+# The modules that read the text of a JSON file. Each parses it with
+# `gd_kit.nesting.parse_json` and never with `json.loads`, so a file nested past the
+# limit is one error and not a `RecursionError`.
+_FILE_READERS = (
+    "bundles",
+    "forwards",
+    "instances",
+    "plugin_release",
+    "profile_push",
+    "render",
+    "verify",
+)
+
+# Every other module that calls `json.loads`, with what it parses. None of it is a file
+# an operator owns: it is what a tool the plugin ran printed, or standard input piped
+# from one, so how deep it nests is the tool's doing. A module is added here after
+# reading what it parses, and a module that reads a file is added to `_FILE_READERS`
+# instead.
+_TOOL_ANSWERS = {
+    "certs": "what `aws ssm` answers",
+    "hostcreds": "what `aws configure export-credentials` prints, and the copy of it "
+    "the push stored",
+    "hostprobe": "what `docker context inspect` and the aws identity probe print",
+    "instance_ops": "what `aws ssm describe-parameters` and `az vm show` print",
+    "override_config": "what `devcontainer read-configuration` prints, piped in",
+    "state_bucket": "what the cloud CLI prints for a bucket listing and a deletion",
+    "state_store": "what `az storage account list` prints",
+    "transport": "what `aws ssm`, `docker version` and `docker info` print",
+    "transport_azure": "what `az` and `docker version` print",
+    "transport_gcp": "what `docker version` prints",
+    "transport_ssh": "what `docker version` and `docker info` print",
+}
+
+
+def _tree_of(module: str) -> ast.Module:
+    return ast.parse((_PLUGIN_SOURCE / f"{module}.py").read_text(encoding="utf-8"))
+
+
+def _parses_json_itself(tree: ast.Module) -> bool:
+    """Whether the module calls `json.load` or `json.loads`."""
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "json"
+        and node.func.attr in {"load", "loads"}
+        for node in ast.walk(tree)
+    )
+
+
+def _calls_the_bounded_parse(tree: ast.Module) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "parse_json"
+        for node in ast.walk(tree)
+    )
+
+
+@pytest.mark.parametrize("module", _FILE_READERS)
+def test_a_module_that_reads_a_json_file_parses_it_with_the_bounded_parse(
+    module: str,
+) -> None:
+    tree = _tree_of(module)
+
+    assert _calls_the_bounded_parse(tree), f"{module} does not call parse_json"
+    assert not _parses_json_itself(tree), f"{module} calls json.loads itself"
+
+
+def test_a_module_that_parses_json_itself_parses_what_a_tool_answered() -> None:
+    parsing = {
+        path.stem
+        for path in sorted(_PLUGIN_SOURCE.glob("*.py"))
+        if _parses_json_itself(ast.parse(path.read_text(encoding="utf-8")))
+    }
+
+    assert parsing == set(_TOOL_ANSWERS), (
+        f"parse JSON and are not listed: {sorted(parsing - set(_TOOL_ANSWERS))}; "
+        f"are listed and do not: {sorted(set(_TOOL_ANSWERS) - parsing)}"
+    )

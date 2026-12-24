@@ -41,6 +41,7 @@ import os
 import re
 import stat
 import subprocess
+import uuid
 from pathlib import Path
 from types import ModuleType
 
@@ -51,6 +52,12 @@ from conftest import (
     _generated_dir,
     _valid_local_payload,
     _valid_remote_payload,
+)
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
 )
 from devcontainer_config import answers as answers_module
 from devcontainer_config import repo
@@ -483,6 +490,25 @@ def test_render_devcontainer_env_json_raises_when_example_unparsable() -> None:
         match=re.escape(repo.example_for(repo.DEVCONTAINER_ENV_JSON)),
     ):
         render.render_devcontainer_env_json(validated, "{not valid json")
+
+
+@over_deep_documents
+def test_render_devcontainer_env_json_raises_when_example_nested_too_deeply(
+    shape: str, depth: int
+) -> None:
+    render = _import_render()
+    validated = answers_module.ensure_valid(_valid_local_payload())
+    marker = uuid.uuid4().hex
+    example = deep_text(shape, depth, json.dumps(marker))
+
+    message = refusal(
+        lambda: render.render_devcontainer_env_json(validated, example),
+        render.RenderError,
+    )
+
+    names_the_file_and_nothing_in_it(
+        message, repo.example_for(repo.DEVCONTAINER_ENV_JSON), marker
+    )
 
 
 def test_render_devcontainer_env_json_raises_when_container_env_missing() -> None:

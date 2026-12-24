@@ -51,6 +51,12 @@ from conftest import (
     _valid_local_payload,
     _valid_remote_payload,
 )
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    result_of,
+)
 from devcontainer_config import render as render_module
 from devcontainer_config import repo
 from markdown_blocks import collapse
@@ -253,6 +259,30 @@ def test_verify_all_finds_unparsable_json(tmp_path: Path, relative: str) -> None
     assert matching, f"no finding named the unparsable {relative}: {findings}"
     assert "parses as JSON" in matching[0].check
     assert not matching[0].check.startswith("consistency")
+
+
+@pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])
+@over_deep_documents
+def test_verify_all_finds_json_nested_too_deeply(
+    tmp_path: Path, relative: str, shape: str, depth: int
+) -> None:
+    """A private JSON file nested past the limit is one completeness finding that names
+    the file, as a file that does not parse is, and no `RecursionError` ends the
+    pass."""
+    verify = _import_verify()
+    root = _rendered_root(tmp_path, _valid_local_payload())
+    marker = uuid.uuid4().hex
+    (root / relative).write_text(
+        deep_text(shape, depth, json.dumps(marker)), encoding="utf-8"
+    )
+
+    findings = result_of(lambda: verify.verify_all(root))
+
+    matching = [finding for finding in findings if relative in finding.found]
+    assert len(matching) == 1, f"expected one finding for {relative}: {findings}"
+    names_the_file_and_nothing_in_it(matching[0].found, relative, marker)
+    assert matching[0].check.startswith("completeness")
+    assert marker not in repr(findings), "a finding repeats what the file held"
 
 
 @pytest.mark.parametrize("relative", [repo.DEVCONTAINER_ENV_JSON])

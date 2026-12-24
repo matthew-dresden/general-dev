@@ -11,9 +11,16 @@ fails, naming the path, when it is missing or is not a JSON object.
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import pytest
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+)
 from devcontainer_config.repo import find_root
 from gd_kit.profile import Profile
 from profile_push_support import (
@@ -146,6 +153,22 @@ def test_a_template_that_is_not_a_json_object_fails_naming_the_path(
 
     assert str(tmp_path / "anthropic-oauth.json") in str(raised.value)
     assert problem in str(raised.value)
+
+
+@over_deep_documents
+def test_a_template_nested_too_deeply_fails_naming_the_path(
+    tmp_path: Path, shape: str, depth: int
+) -> None:
+    push = module("profile_push")
+    marker = uuid.uuid4().hex
+    path = tmp_path / "anthropic-oauth.json"
+    path.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(
+        lambda: push.load_provider_template(tmp_path, "anthropic-oauth"), push.PushError
+    )
+
+    names_the_file_and_nothing_in_it(message, path, marker)
 
 
 def test_a_template_the_profile_cannot_render_fails_naming_the_provider(

@@ -24,11 +24,18 @@ import json
 import os
 import signal
 import subprocess
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from conftest import _repo_root
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+)
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
@@ -1099,6 +1106,20 @@ def test_malformed_record_raises_instead_of_reading_as_absent(tmp_path: Path) ->
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(ForwardError, match="not valid JSON"):
         forwards.read_record("x")
+
+
+@over_deep_documents
+def test_record_nested_too_deeply_raises_naming_the_file(
+    shape: str, depth: int
+) -> None:
+    marker = uuid.uuid4().hex
+    path = forwards.record_path("x")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(lambda: forwards.read_record("x"), ForwardError)
+
+    names_the_file_and_nothing_in_it(message, path, marker)
 
 
 # ---------------------------------------------------------------------------

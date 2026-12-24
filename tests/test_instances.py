@@ -40,6 +40,12 @@ from types import ModuleType
 
 import pytest
 from conftest import FakeRunner
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+)
 from gitfixtures import generated_root, import_cli, init_repo, run_cli
 
 
@@ -622,6 +628,25 @@ def test_engine_address_malformed_json_names_the_file(
     message = str(exc_info.value)
     assert str(path) in message
     assert "Expecting value" in message
+
+
+@over_deep_documents
+def test_engine_address_nested_too_deeply_fails_fast_naming_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shape: str, depth: int
+) -> None:
+    instances = _import_instances()
+    monkeypatch.setenv(instances.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    root = generated_root(tmp_path)
+    marker = uuid.uuid4().hex
+    path = instances.engine_address_path("sandbox")
+    path.parent.mkdir(parents=True)
+    path.write_text(deep_text(shape, depth, json.dumps(marker)), encoding="utf-8")
+
+    message = refusal(
+        lambda: instances.engine_address(root, "sandbox"), instances.EngineAddressError
+    )
+
+    names_the_file_and_nothing_in_it(message, path, marker)
 
 
 def test_engine_address_rejects_a_non_object_payload(

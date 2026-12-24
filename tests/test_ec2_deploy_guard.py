@@ -2,11 +2,12 @@
 placeholder.
 
 A placeholder is text such as `<ec2-instance-id>`: a document's way to say "a value goes
-here". The first deploy of an instance once sent that very text to the cloud as the
-instance id. The harness of `tests/ec2_deploy_support.py` ends every run it makes with a
-check over every call its stand-ins recorded, and these cases show that the check can
-fail: that it names a placeholder wherever it sits in an argument, that it covers both
-stand-ins, that every run ends with it, and that a call with real values passes it.
+here". A cloud command that is given one, as the instance id of a first deploy for
+example, asks about a value nobody chose. The harness of `tests/ec2_deploy_support.py`
+ends every run it makes with a check over every call its stand-ins recorded, and these
+cases show that the check can fail: that it names a placeholder wherever it sits in an
+argument, that it covers both stand-ins, that every run ends with it, that a call with
+real values passes it, and that a call no rule answers is a failure.
 """
 
 from __future__ import annotations
@@ -93,4 +94,5 @@ def test_an_aws_call_no_rule_answers_fails_with_a_status_of_its_own(
 
     status = _call(deploy, "aws", "iam", "list-roles")
 
-    assert status == UNANSWERED, "a call the case did not expect is never a success"
+    assert status != 0, "a call the case did not expect is never a success"
+    assert status == UNANSWERED, "it fails with the status of its own"

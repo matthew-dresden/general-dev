@@ -1,18 +1,17 @@
 """A remote target that is missing the instance id, the region or the profile stops with
 the remedy and sends no request, because none of the three has a default.
 
-`config.env` once assigned all three when nothing else set them: the text
-`<ec2-instance-id>` as the instance id, `us-east-1` as the region and `default` as the
-profile. A default turns "nothing is recorded" into a request with a value nobody chose.
+`config.env` assigns none of the three when nothing else sets them. A default turns
+"nothing is recorded" into a request with a value nobody chose: placeholder text as the
+instance id, or a region and a profile that may hold no instance at all.
 
-- The id default is armed whenever the resolver has not just run in the process. The
-  resolver clears the id when none is recorded, which is why a script that resolves for
-  itself stops with the remedy; but a script that inherits a resolution made earlier
+- The id has no default so that the guard which names the remedy is the one that runs.
+  The resolver clears the id when none is recorded, which is why a script that resolves
+  for itself stops with the remedy; a script that inherits a resolution made earlier
   (every step of a deploy does) or one that names no instance at all (`connect-start`
-  with no `INSTANCE`) never meets that clearing, and the guard that names the remedy
-  passed with the placeholder.
-- The region and the profile defaults replace a value that was set in one terminal and
-  forgotten in the next by one that may hold no instance at all.
+  with no `INSTANCE`) never meets that clearing, and meets the guard alone.
+- The region and the profile are the settings of this machine: one exported in a
+  terminal or kept in `shell.env`, never one chosen for the user.
 
 The profile has no default either, because no code path works without it: every `aws`
 call of the transport, the forwards and the publish names `--profile` (an argument the

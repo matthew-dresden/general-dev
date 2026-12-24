@@ -7,7 +7,7 @@ resolution is done. The apply then creates the instance and the recipe records i
 and the steps that follow (the install of the TLS material, the publish of the secrets)
 are processes of their own that inherit that state. They must resolve the instance
 again, read the id the deploy has just written, and use it; a first deploy that sends a
-stand-in for the id to the cloud ends in an error after the instance exists and bills.
+stand-in for the id to the cloud ends in an error after the instance exists.
 
 Each case runs the real recipe over a disposable checkout with stand-ins for
 `terragrunt` and `aws` (`tests/ec2_deploy_support.py`), and ends with the guard that no

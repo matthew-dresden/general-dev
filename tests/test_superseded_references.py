@@ -10,9 +10,12 @@ command.
 
 This module scans every file `git ls-files` lists, and every path it lists, for each
 term in `tests/data/superseded-references.txt`, except itself and that data file. There
-is no carve-out: a test that must assert a removal reads the term through
-`tests/superseded_terms.py` and spells none of it, as `tests/test_ssh_removal.py` does
-with its own list.
+is one carve-out, and it is one file for two terms: `devcontainer_config/legacy.py`, the
+registry of the store entries an earlier release published, may spell the terms
+`_LEGACY_TERMS` lists, because removing those entries cannot be written without their
+names. No other file may, a test included: a test that must assert a removal reads the
+term through `tests/superseded_terms.py`, or reads a legacy name from the registry, and
+spells none of it, as `tests/test_ssh_removal.py` does with its own list.
 
 The terms are data, so adding one is an edit to the file and no edit here. An entry
 whose word survives in something else (the schema of a profile, a local variable of the
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 
@@ -50,6 +54,12 @@ _SELF = "tests/test_superseded_references.py"
 _DATA = "tests/data/superseded-references.txt"
 _TIMEOUT_ENV_VAR = "SUPERSEDED_REFERENCES_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
+
+# The one carve-out: the file that may spell two of the terms, and which two. It is the
+# registry of the store entries earlier releases published, whose removal needs the
+# names. A term joins the set only when that registry names it, and no file joins it.
+_LEGACY_MODULE = ".claude/plugins/devcontainer/scripts/devcontainer_config/legacy.py"
+_LEGACY_TERMS = frozenset({"aws-profile-map-file", "profile-map-secret"})
 
 # A scan that read next to nothing would pass on nothing, so the number of files it must
 # have read is a floor well under what the repository holds.
@@ -91,14 +101,28 @@ def _scanned_texts() -> tuple[tuple[str, str], ...]:
     return tuple(texts)
 
 
+def _is_carved_out(path: str, term: str) -> bool:
+    """True when `path` may hold `term`: the legacy registry, for the terms it names."""
+    return path == _LEGACY_MODULE and term in _LEGACY_TERMS
+
+
+def _hits_by_term_in(
+    texts: Iterable[tuple[str, str]],
+) -> dict[str, tuple[str, ...]]:
+    """For each term, each `path:line: term: text` of a file in `texts` that holds it,
+    the carve-out aside."""
+    found: dict[str, list[str]] = {term.name: [] for term in load_terms()}
+    for name, text in texts:
+        for hit in hits_in(text):
+            if not _is_carved_out(name, hit.term):
+                found[hit.term].append(f"{name}:{hit}")
+    return {term: tuple(lines) for term, lines in found.items()}
+
+
 @cache
 def _hits_by_term() -> dict[str, tuple[str, ...]]:
     """For each term, each `path:line: term: text` of a tracked file that holds it."""
-    found: dict[str, list[str]] = {term.name: [] for term in load_terms()}
-    for name, text in _scanned_texts():
-        for hit in hits_in(text):
-            found[hit.term].append(f"{name}:{hit}")
-    return {term: tuple(lines) for term, lines in found.items()}
+    return _hits_by_term_in(_scanned_texts())
 
 
 @pytest.mark.parametrize(
@@ -139,6 +163,70 @@ def test_the_scan_reads_the_repository_and_not_nothing() -> None:
     assert not {_SELF, _DATA} & names, "the scan reads the two files it must leave out"
     assert ".devcontainer/remote-docker/container.sh" in names
     assert "Makefile" in names
+
+
+# ---------------------------------------------------------------------------
+# The one carve-out: a file and two terms, and nothing wider
+# ---------------------------------------------------------------------------
+
+
+def test_the_legacy_registry_is_tracked_and_spells_exactly_the_terms_carved_out() -> (
+    None
+):
+    assert _LEGACY_MODULE in _tracked_paths(), (
+        f"{_LEGACY_MODULE} is not tracked, so the carve-out names a file that is not "
+        "there"
+    )
+    text = (_ROOT / _LEGACY_MODULE).read_text(encoding="utf-8")
+
+    spelled = {hit.term for hit in hits_in(text)}
+
+    assert spelled == _LEGACY_TERMS, (
+        "the registry must spell every term the carve-out covers, and no other: "
+        f"spelled {sorted(spelled)}, carved out {sorted(_LEGACY_TERMS)}"
+    )
+
+
+@pytest.mark.parametrize("term", sorted(_LEGACY_TERMS))
+def test_a_carved_out_name_is_no_hit_in_the_registry_and_a_hit_in_every_other_file(
+    term: str,
+) -> None:
+    line = term_named(term).superseded + "\n"
+
+    in_the_registry = _hits_by_term_in([(_LEGACY_MODULE, line)])
+    elsewhere = _hits_by_term_in(
+        [("tests/test_something.py", line), ("docs/something.md", line)]
+    )
+
+    assert in_the_registry[term] == ()
+    assert [hit.split(":", 1)[0] for hit in elsewhere[term]] == [
+        "tests/test_something.py",
+        "docs/something.md",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/test_legacy_entries.py",
+        "packages/gd-kit/src/gd_kit/legacy.py",
+        f"{_LEGACY_MODULE}.bak",
+        f"x/{_LEGACY_MODULE}",
+        "legacy.py",
+    ],
+)
+def test_a_file_that_only_resembles_the_registry_is_not_carved_out(path: str) -> None:
+    for term in sorted(_LEGACY_TERMS):
+        assert not _is_carved_out(path, term)
+
+
+def test_the_registry_may_not_spell_a_term_the_carve_out_does_not_cover() -> None:
+    uncovered = [term for term in load_terms() if term.name not in _LEGACY_TERMS]
+
+    assert uncovered, "every term is carved out, so nothing is left to refuse"
+    for term in uncovered:
+        found = _hits_by_term_in([(_LEGACY_MODULE, term.superseded + "\n")])
+        assert found[term.name], f"the registry may spell {term.name}"
 
 
 # ---------------------------------------------------------------------------

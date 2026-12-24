@@ -29,7 +29,7 @@ from pathlib import Path
 import pytest
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
-from gitfixtures import generated_root, hermetic_git_env, init_repo
+from gitfixtures import commit_text, generated_root, hermetic_git_env, init_repo
 from test_githooks import import_githooks
 
 _TIMEOUT_ENV_VAR = "GITHOOKS_HOOKS_PATH_TEST_TIMEOUT_SECONDS"
@@ -342,6 +342,27 @@ def test_check_keeps_its_drift_lines_and_exit_one_beside_the_note(
     note = _note_after(lines, [f"{name}: drift" for name in _HOOKS])
     assert code == 1
     assert f"run only if the hooks of {other} run them" in note
+
+
+def test_a_directory_git_runs_with_no_hooks_path_set_is_named_without_a_setting(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A linked worktree runs the hooks of the repository it was added from, with
+    `core.hooksPath` unset, so there is a directory to name and no origin to give."""
+    githooks = import_githooks()
+    main_checkout = _repository(tmp_path)
+    commit_text(main_checkout, "README.md", "base\n", "base commit")
+    linked = _directory(tmp_path) / "linked"
+    _git(main_checkout, "worktree", "add", "-q", "-b", "side", str(linked))
+
+    code = githooks.main(_check_argv(linked))
+
+    captured = capsys.readouterr()
+    note = _note_after(captured.out.splitlines(), [f"{n}: drift" for n in _HOOKS])
+    assert code == 1
+    assert captured.err == ""
+    assert f"git runs the hooks of {main_checkout / '.git' / 'hooks'}," in note
+    assert "core.hooksPath is" not in note
 
 
 # ---------------------------------------------------------------------------

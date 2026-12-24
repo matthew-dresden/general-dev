@@ -265,10 +265,21 @@ def render_all(raw_answers: dict[str, Any], root: Path, home: Path) -> dict[str,
     raises before any file content is produced, and checks every example is
     present (AC-FUNC-003) before rendering any of them, so a render either
     produces both files' content or none of it.
+
+    Raises:
+        RenderError: the payload is invalid, an example is absent, or an example's
+            path is one the disk refuses to look up, which is named as that and not
+            reported as absent.
     """
     validated = answers_module.ensure_valid(raw_answers)
 
-    absent = repo.missing_examples(root)
+    try:
+        absent = repo.missing_examples(root)
+    except OSError as error:
+        raise RenderError(
+            f"the example files under {root} cannot be looked up, so nothing can be "
+            f"rendered from them: {error}"
+        ) from error
     if absent:
         raise RenderError(
             "these example files are missing, so nothing can be rendered from "

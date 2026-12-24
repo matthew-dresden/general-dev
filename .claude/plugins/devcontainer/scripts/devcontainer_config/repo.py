@@ -18,6 +18,7 @@ import subprocess
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from gd_kit import pathlook
 from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
 
 from devcontainer_config import tool_ref
@@ -307,9 +308,14 @@ def missing_examples(root: Path) -> list[str]:
     `render` must refuse before writing either private file if
     even one committed example is missing, rather than leaving a partially
     rendered configuration behind; this is what lets it check that up front.
+
+    Raises:
+        OSError: an example's path is one the disk refuses to look up (a folder this
+            user may not search, a name too long). That is not an absent example, so
+            it is not listed as one.
     """
     return [
         example_for(relative)
         for relative in PRIVATE_FILES
-        if not (root / example_for(relative)).is_file()
+        if not pathlook.is_file(root / example_for(relative))
     ]

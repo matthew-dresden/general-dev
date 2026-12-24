@@ -682,6 +682,9 @@ _VOLUME = f"general-dev-{SSH_PROFILE}"
         pytest.param(
             "[ERROR] the engine does not answer\n", 1, False, id="the-removal-fails"
         ),
+        pytest.param(
+            f"[DONE] {NOTHING_LEFT}\n", 1, False, id="the-removal-fails-after-its-line"
+        ),
     ],
 )
 def test_the_last_ssh_step_fails_unless_the_removal_found_nothing_left(

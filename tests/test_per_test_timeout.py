@@ -171,6 +171,10 @@ _WAITING_TEST = "test_waits_for_something_that_never_happens"
 _WAITING_FUNCTION = "wait_for_something_that_never_happens"
 _FINISHING_TEST = "test_finishes_at_once"
 
+# Two ways a session runs its tests: in one process, and in two worker processes.
+_SERIAL = pytest.param(["-n", "0"], id="serial")
+_XDIST = pytest.param(["-n", "2"], id="xdist")
+
 _SCRATCH_SOURCE = f"""\
 import threading
 
@@ -226,33 +230,59 @@ def _in_a_group_of_its_own(
             _kill_group(child)
 
 
-def _run_pytest(
-    scratch: Path, arguments: Sequence[str], limit: float
-) -> tuple[int, str]:
-    """`pytest` over the scratch test, with `limit` in the limit variable, in a child
-    process of its own: its status and everything it printed.
+# The suite's own conftest, which a child loads as a plugin of this name: the scratch
+# folder has none, and this one is what refuses a limit that is not a number of seconds.
+_SUITE_CONFTEST = "conftest"
 
-    The child runs under this repository's pytest configuration, and with none of the
-    variables of the run around it that would change what it does. It runs in a session
-    of its own, so that when it fails to end at the limit its whole group, workers
-    included, is killed and the case fails, instead of leaving processes behind. It
-    keeps its base temporary directory under the scratch folder. By default a session
-    with workers uses the shared root of this user's pytest runs, and pytest removes the
-    old runs there when the session ends, which takes as long as those runs are large
-    and is no part of what the case checks.
+
+def _import_path() -> str:
+    """The directories a child imports the suite's conftest and what it imports from:
+    the suite's own folder, and the `pythonpath` of the pytest configuration, which a
+    child applies only after it has loaded the plugins it was told to."""
+    configured = _pyproject()["tool"]["pytest"]["ini_options"]["pythonpath"]
+    return os.pathsep.join(
+        [
+            str(Path(__file__).resolve().parent),
+            *(str(_ROOT / entry) for entry in configured),
+        ]
+    )
+
+
+def _run_pytest(
+    scratch: Path, source: str, arguments: Sequence[str], limit: str | None
+) -> tuple[int, str]:
+    """`pytest` over a scratch test with the source `source`, with `limit` in the limit
+    variable or the variable unset when `limit` is `None`, in a child process of its
+    own: its status and everything it printed.
+
+    The child runs under this repository's pytest configuration and with this suite's
+    conftest, and with none of the variables of the run around it that would change
+    what it does. It runs in a session of its own, so that when it fails to end at the
+    limit its whole group, workers included, is killed and the case fails, instead of
+    leaving processes behind. It keeps its base temporary directory under the scratch
+    folder. By default a session with workers uses the shared root of this user's
+    pytest runs, and pytest removes the old runs there when the session ends, which
+    takes as long as those runs are large and is no part of what the case checks.
     """
     wait = read_positive_seconds(_WAIT_ENV_VAR, _DEFAULT_WAIT_SECONDS)
+    (scratch / _SCRATCH_FILE).write_text(source, encoding="utf-8")
     env = {
         name: value
         for name, value in os.environ.items()
         if not name.startswith(("PYTEST_", "COV_CORE_", "COVERAGE_"))
     }
-    env[_LIMIT_ENV_VAR] = str(limit)
+    if limit is not None:
+        env[_LIMIT_ENV_VAR] = limit
     env["COVERAGE_FILE"] = str(scratch / ".coverage")
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [_import_path(), env.get("PYTHONPATH")])
+    )
     argv = [
         sys.executable,
         "-m",
         "pytest",
+        "-p",
+        _SUITE_CONFTEST,
         "-p",
         "no:cacheprovider",
         "-c",
@@ -270,8 +300,9 @@ def _run_pytest(
             _kill_group(child)
             printed, _ = child.communicate(timeout=wait)
             pytest.fail(
-                f"pytest was still running {wait:g}s after it was given a limit of "
-                f"{limit:g}s: the limit did not end the test that waits.\n{printed}"
+                f"pytest was still running {wait:g}s after it was started with "
+                f"{_LIMIT_ENV_VAR}={limit!r}: the limit did not end the test that "
+                f"waits.\n{printed}"
             )
     return child.returncode, printed
 
@@ -279,18 +310,17 @@ def _run_pytest(
 @pytest.mark.parametrize(
     "arguments",
     [
-        pytest.param(["-n", "0"], id="serial"),
-        pytest.param(["-n", "2"], id="xdist"),
+        _SERIAL,
+        _XDIST,
         pytest.param(["-n", "2", "--cov=.", "--cov-report="], id="coverage"),
     ],
 )
 def test_a_test_that_waits_for_ever_fails_by_name_with_its_stack_and_the_rest_runs(
     tmp_path: Path, arguments: list[str]
 ) -> None:
-    (tmp_path / _SCRATCH_FILE).write_text(_SCRATCH_SOURCE, encoding="utf-8")
     limit = read_positive_seconds(_CHILD_LIMIT_ENV_VAR, _DEFAULT_CHILD_LIMIT_SECONDS)
 
-    status, printed = _run_pytest(tmp_path, arguments, limit)
+    status, printed = _run_pytest(tmp_path, _SCRATCH_SOURCE, arguments, str(limit))
 
     assert status == pytest.ExitCode.TESTS_FAILED, printed
     assert f"FAILED {_SCRATCH_FILE}::{_WAITING_TEST}" in printed, printed
@@ -301,6 +331,62 @@ def test_a_test_that_waits_for_ever_fails_by_name_with_its_stack_and_the_rest_ru
     assert re.search(r"\b1 failed, 1 passed\b", printed), (
         f"the test after the slow one did not run: {printed}"
     )
+
+
+# ---------------------------------------------------------------------------
+# A limit that is not a number of seconds
+# ---------------------------------------------------------------------------
+
+_PASSING_SOURCE = "def test_passes():\n    assert True\n"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("0", id="zero"),
+        pytest.param("-5", id="negative"),
+        pytest.param("nan", id="nan"),
+        pytest.param("inf", id="infinite"),
+        pytest.param("abc", id="word"),
+        pytest.param("", id="empty"),
+        pytest.param("300s", id="with-a-unit"),
+    ],
+)
+def test_a_limit_that_is_not_a_positive_number_is_refused_by_name(
+    tmp_path: Path, value: str
+) -> None:
+    status, printed = _run_pytest(tmp_path, _PASSING_SOURCE, ["-n", "0"], value)
+
+    assert status == pytest.ExitCode.USAGE_ERROR, printed
+    assert f"{_LIMIT_ENV_VAR}={value!r}" in printed, printed
+    assert "positive number of seconds" in printed, printed
+    assert "Traceback" not in printed, printed
+    assert "INTERNALERROR" not in printed, printed
+    assert not re.search(r"\b\d+ passed\b", printed), (
+        f"a test ran under a limit that was refused: {printed}"
+    )
+
+
+def test_a_bad_limit_is_refused_before_a_worker_starts(tmp_path: Path) -> None:
+    status, printed = _run_pytest(tmp_path, _PASSING_SOURCE, ["-n", "2"], "abc")
+
+    assert status == pytest.ExitCode.USAGE_ERROR, printed
+    assert f"{_LIMIT_ENV_VAR}='abc'" in printed, printed
+    assert "Traceback" not in printed, printed
+    assert not re.search(r"\b\d+ passed\b", printed), printed
+
+
+@pytest.mark.parametrize("arguments", [_SERIAL, _XDIST])
+@pytest.mark.parametrize(
+    "limit", [pytest.param(None, id="unset"), pytest.param("300", id="seconds")]
+)
+def test_a_run_with_no_limit_or_a_positive_one_goes_on_to_run_its_tests(
+    tmp_path: Path, arguments: list[str], limit: str | None
+) -> None:
+    status, printed = _run_pytest(tmp_path, _PASSING_SOURCE, arguments, limit)
+
+    assert status == pytest.ExitCode.OK, printed
+    assert re.search(r"\b1 passed\b", printed), printed
 
 
 # ---------------------------------------------------------------------------

@@ -2603,9 +2603,11 @@ def _no_setting_from_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
 # the suites give a stand-in that never answers, so a guard that sets no deadline gets
 # an answer from it and the case fails on its assertion in place of never ending. It
 # records its process id, so that a case can say the guard ended it. When it is given a
-# fifo it also starts a child, which stays in its process group and waits as long as it
-# does: the child holds the write end of the fifo, so that the read end says when the
-# child is gone, and records its own process id after it has opened it.
+# fifo it also starts a child, which stays in its process group and waits longer than it
+# does, so that a guard that ends only the `git` it started, and waits for it to end,
+# still finds the child running. The child holds the write end of the fifo, so that the
+# read end says when the child is gone, and records its own process id after it has
+# opened it.
 _HANGING_GIT = """#!__INTERPRETER__
 import os
 import sys
@@ -2619,6 +2621,7 @@ LIFETIME = __LIFETIME__
 EXIT_AFTER_THE_LIFETIME = __EXIT__
 CHILD_FIFO = __CHILD_FIFO__
 CHILD_PID_FILE = __CHILD_PID_FILE__
+CHILD_LIFETIME = __CHILD_LIFETIME__
 
 words = sys.argv[1:]
 after_the_repository = words[2:] if words[:1] == ["-C"] else words
@@ -2628,7 +2631,7 @@ if subcommand == HANGS_ON:
         writer = os.open(CHILD_FIFO, os.O_WRONLY)
         with open(CHILD_PID_FILE, "w", encoding="utf-8") as handle:
             handle.write(str(os.getpid()))
-        threading.Event().wait(LIFETIME)
+        threading.Event().wait(CHILD_LIFETIME)
         os._exit(0)
     with open(PID_FILE, "w", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
@@ -2643,6 +2646,9 @@ os.execv(REAL, [REAL, *words])
 
 # What the stand-in exits with when it waited its whole lifetime, which no git does.
 _EXIT_OF_A_GIT_THAT_WAITED_IT_OUT = 97
+
+# How many times the lifetime of the stand-in its child waits, which is more than once.
+_CHILD_LIFETIME_FACTOR = 2
 
 
 @dataclass(frozen=True)
@@ -2690,6 +2696,10 @@ def a_git_that_hangs_on(
         .replace("__EXIT__", repr(_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT))
         .replace("__CHILD_FIFO__", repr(str(child_fifo or "")))
         .replace("__CHILD_PID_FILE__", repr(str(child_pid_file or "")))
+        .replace(
+            "__CHILD_LIFETIME__",
+            repr(stand_in_lifetime_seconds() * _CHILD_LIFETIME_FACTOR),
+        )
     )
     executable = folder / "git"
     executable.write_text(script, encoding="utf-8")

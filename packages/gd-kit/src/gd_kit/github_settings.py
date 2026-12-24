@@ -50,9 +50,10 @@ comes from `--backup <path>` or from `--backup-env NAME`, the name of an environ
 variable that holds it, and exactly one is required. `make github-apply` passes the
 second, so the path is never written into shell text, and a path that holds shell
 syntax, such as a quote or a semicolon, is one path and runs nothing. A path that holds
-a make function call is evaluated by make when it is given as an argument, so give such
-a path in the environment. A variable that is not set or is empty is refused, naming it,
-with exit status 2, before anything is sent to GitHub or written. `apply` reports
+a function call, such as `$(shell ...)`, is evaluated by `make` when it is given as an
+argument, so give such a path in the environment. A variable that is not set or is
+empty is refused, naming it, with exit status 2, before anything is sent to GitHub or
+written. `apply` reports
 each step the moment it completes, and when a step fails it says which writes
 were already made, which write it had sent when it failed, whose outcome is unknown, and
 where the backup is, because a failure half way leaves GitHub in a state somebody has to

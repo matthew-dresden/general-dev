@@ -248,10 +248,10 @@ The targets that act on the declaration:
   as shell text, so a path with shell syntax, such as a quote or a semicolon, is
   one path and runs nothing. The command refuses a variable that is not set or
   is empty, naming it, and `--backup <path>` takes the path itself for a caller
-  that is not make. A path that holds a make function call is evaluated by make
-  when it is given as an argument, so give such a path in the environment, and
-  likewise a path that holds a dollar sign, because make expands a variable
-  given as an argument. It refuses to turn
+  that is not make. A path that holds a function call, such as `$(shell ...)`,
+  is evaluated by `make` when it is given as an argument, so give such a path in
+  the environment, and likewise a path that holds a dollar sign, because make
+  expands a variable given as an argument. It refuses to turn
   auto-merge on unless the declared branch ruleset is active, includes
   `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check,
   because auto-merge would otherwise merge a pull request that nothing

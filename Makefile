@@ -1663,8 +1663,9 @@ github-verify:
 # not a guard here, refuses a path that is not set or is empty. Give it as an argument
 # (`make github-apply RULESET_BACKUP=<path>`) or in the environment; make expands a `$` in an
 # argument before the recipe runs and passes an environment value as it is. A path that holds a
-# make function call is evaluated by make when it is given as an argument, so give such a path
-# in the environment. It changes the real repository: run it only when that is meant.
+# function call, such as `$(shell ...)`, is evaluated by `make` when it is given as an argument,
+# so give such a path in the environment. It changes the real repository: run it only when that
+# is meant.
 github-apply:
 	@PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m gd_kit.github_settings apply --config $(GITHUB_SETTINGS_FILE) --backup-env RULESET_BACKUP
 

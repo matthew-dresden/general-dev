@@ -5,7 +5,8 @@
 and never rewrites it, so each has to render through `render_claude_settings` for a
 profile that uses its provider, and the `bedrock` template must not set the three
 variables the profile owns. A push reads the template of the profile's own provider and
-fails, naming the path, when it is missing or is not a JSON object.
+fails, naming the path, when it is missing, is not JSON, is nested too deeply or is not
+a JSON object, and `docs/profiles.md` says so.
 """
 
 from __future__ import annotations
@@ -22,7 +23,9 @@ from deep_json import (
     refusal,
 )
 from devcontainer_config.repo import find_root
+from gd_kit.nesting import MAX_NESTING_DEPTH
 from gd_kit.profile import Profile
+from markdown_blocks import blocks, collapse
 from profile_push_support import (
     a_container,
     a_mac,
@@ -169,6 +172,25 @@ def test_a_template_nested_too_deeply_fails_naming_the_path(
     )
 
     names_the_file_and_nothing_in_it(message, path, marker)
+
+
+def test_the_profile_reference_lists_every_refusal_of_a_template() -> None:
+    """The page says when a push stops for the template, and that is every case the
+    loader refuses: missing, not JSON, nested too deeply, not an object. The limit is
+    stated once, in the schema reference, and this sentence links to it."""
+    page = find_root(Path(__file__).resolve().parent) / "docs" / "profiles.md"
+    found = [
+        flat
+        for flat in map(collapse, blocks(page.read_text(encoding="utf-8")))
+        if "A push stops, naming the path," in flat
+    ]
+
+    assert len(found) == 1, f"{page} has {len(found)} blocks that say when a push stops"
+    for refusal_of_the_loader in ("is missing", "is not JSON", "is not a JSON object"):
+        assert refusal_of_the_loader in found[0], found[0]
+    assert "is nested too deeply" in found[0], found[0]
+    assert "(#schema-reference)" in found[0], "the limit is linked and not repeated"
+    assert str(MAX_NESTING_DEPTH) not in found[0], found[0]
 
 
 def test_a_template_the_profile_cannot_render_fails_naming_the_provider(

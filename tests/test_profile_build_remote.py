@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -43,6 +44,13 @@ from docker_stub import Call, StubKit, command_timeout
 from gitfixtures import commit_text
 from profile_select_support import git, profiles_repo, pushed, valid_documents
 from python_stand_in import StandInPython
+from signed_commit_support import (
+    OUTPUT_SETTINGS,
+    commit_signed,
+    set_output_setting,
+    signing_key,
+    verify_with,
+)
 from superseded_terms import hits_in
 
 ORIGIN = "https://git.example.invalid/team/general-dev.git"
@@ -100,6 +108,8 @@ class RemoteBuild:
         branch_on_origin: bool = True,
         tag_like_the_branch: bool = False,
         unpushed_commit: bool = False,
+        signed_with: Path | None = None,
+        output_setting: tuple[str, str] | None = None,
         shell_env: bool = True,
         seed_fails: bool = False,
         clone_fails: bool = False,
@@ -152,9 +162,21 @@ class RemoteBuild:
                 head_of(self.root),
             )
         if unpushed_commit:
-            commit_text(
-                self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT
-            )
+            if signed_with is None:
+                commit_text(
+                    self.root, UNPUSHED_FILE, UNPUSHED_SUBJECT + "\n", UNPUSHED_SUBJECT
+                )
+            else:
+                verify_with(self.root, signed_with)
+                commit_signed(
+                    self.root,
+                    UNPUSHED_FILE,
+                    UNPUSHED_SUBJECT + "\n",
+                    UNPUSHED_SUBJECT,
+                    signed_with,
+                )
+        if output_setting is not None:
+            set_output_setting(self.root, output_setting)
         git(
             self.root,
             "config",
@@ -423,6 +445,43 @@ def test_a_remote_build_refuses_commits_that_are_not_on_origin(
         "it stopped before it made or removed anything"
     )
     assert build.kit.devcontainer.calls() == [], "it stopped before the CLI was reached"
+
+
+def _listed_commits(stderr: str) -> list[str]:
+    """The lines a refusal lists between its sentence about origin and the way to push,
+    stripped of their indent."""
+    lines = stderr.splitlines()
+    first = next(
+        n for n, line in enumerate(lines) if "would simply not be in it:" in line
+    )
+    last = next(n for n, line in enumerate(lines) if "Push them:" in line)
+    return [line.strip() for line in lines[first + 1 : last] if line.strip()]
+
+
+@pytest.mark.parametrize("setting", OUTPUT_SETTINGS.values(), ids=OUTPUT_SETTINGS)
+def test_a_signed_commit_not_on_origin_is_one_commit_whatever_git_is_set_to_print(
+    tmp_path: Path, setting: tuple[str, str]
+) -> None:
+    build = RemoteBuild(
+        tmp_path,
+        "ssh",
+        unpushed_commit=True,
+        signed_with=signing_key(tmp_path / "keys"),
+        output_setting=setting,
+    )
+
+    plain_line = rf"[0-9a-f]{{7,64}} {re.escape(UNPUSHED_SUBJECT)}"
+    shown = git(build.root, "log", "--oneline", f"origin/{build.branch}..HEAD")
+    assert not re.fullmatch(plain_line + "\n", shown), (
+        "the setting is not in effect, so this case would pass for any code"
+    )
+    assert build.done.returncode != 0
+    assert f"1 commit(s) are not on origin/{build.branch}" in build.done.stderr, (
+        build.done.stderr
+    )
+    listed = _listed_commits(build.done.stderr)
+    assert len(listed) == 1, listed
+    assert re.fullmatch(plain_line, listed[0]), repr(listed[0])
 
 
 @pytest.mark.parametrize(

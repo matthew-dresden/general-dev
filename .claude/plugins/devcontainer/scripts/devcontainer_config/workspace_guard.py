@@ -242,7 +242,7 @@ def _require_repository(repository: str) -> None:
     one, an empty folder or a gitfile that points nowhere, would send it to the
     repository around it, and the guard would answer for the wrong one.
     """
-    top = _git(repository, "rev-parse", "--show-toplevel").stdout.strip()
+    top = _path_output(_git(repository, "rev-parse", "--show-toplevel"))
     if os.path.realpath(top) != os.path.realpath(repository):
         raise GuardError(
             f"the .git in {repository} is not a repository git reads: it answers with "
@@ -389,7 +389,7 @@ def _unchecked(repository: str) -> Finding:
 
 def _shared_git_dir(repository: str) -> str:
     """The git directory that linked worktrees of one repository share."""
-    common = _git(repository, "rev-parse", "--git-common-dir").stdout.strip()
+    common = _path_output(_git(repository, "rev-parse", "--git-common-dir"))
     return os.path.realpath(os.path.join(repository, common))
 
 

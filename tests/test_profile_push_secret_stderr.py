@@ -1,7 +1,8 @@
 """What a failed step of the push says, and that it never says a value.
 
 A step that fails names its item and its exit status and quotes the first line of the
-container's stderr. One step does not quote it: a tool may echo what it was given and
+container's stderr, or the marker of a withheld text when that line has the shape of a
+credential. One step does not quote it: a tool may echo what it was given and
 nothing in the push can tell whether this one did, so the `gh` sign-in, whose
 `gh auth login --with-token` is given the token, reports its item and its exit status
 and no message at all.
@@ -203,7 +204,7 @@ def test_a_failed_gh_sign_in_reports_its_item_and_exit_status_only(
     message, values = _failed_push(tmp_path, _sign_in, said)
 
     assert re.fullmatch(rf"gh sign-in \S+ failed \(exit {FAILED_EXIT}\)", message), (
-        "the sign-in runs a tool on the token, so nothing of what it said is quoted"
+        "the sign-in's tool may echo the token, so nothing of what it said is quoted"
     )
     assert ECHO not in message
     assert not said_in(values, message)
@@ -211,12 +212,12 @@ def test_a_failed_gh_sign_in_reports_its_item_and_exit_status_only(
 
 class _Kind(NamedTuple):
     """One kind of step of a plan: which steps are of it, whether a value is on their
-    standard input, and whether the command is a tool that is given the value."""
+    standard input, and whether the command is a tool that may echo the value."""
 
     name: str
     selects: Callable[[Any], bool]
     carries_a_value: bool
-    runs_a_tool: bool
+    tool_may_echo_value: bool
 
 
 FRAGMENTS = ".hostcreds/"
@@ -402,7 +403,7 @@ def test_a_failed_step_leaves_no_value_in_a_message_a_log_or_an_exception(
         said = container.done[-1]
         status = f"{step.item} failed (exit {said.returncode})"
         assert said.returncode != 0 and said.stderr.strip()
-        if kind.runs_a_tool:
+        if kind.tool_may_echo_value:
             assert _held_by(prepared.values, said.stderr) == planted, (
                 "the tool did say the token it was given, so only the push keeps it out"
             )

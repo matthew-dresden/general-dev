@@ -558,18 +558,19 @@ A push has four steps, and nothing in the container changes before the fourth.
 
 A value travels on standard input and never on a command line. A failed step
 names its item and its exit status and quotes the first line of its standard
-error. The one exception is the `gh` sign-in, the only step that runs a tool on
-a value: `gh auth login --with-token` is given the token, and a tool may echo
-what it was given, so that step reads `<item> failed (exit N)` with no cause,
-and the cause is found by looking in the container with
-`make exec PROFILE=<name>`.
+error, or `<redacted>` when that line has the shape of a credential, such as a
+GitHub token. That check is a second layer and cannot recognize an opaque
+value. The one exception is the `gh` sign-in, the only step whose command is a
+tool that may echo the value it is given: `gh auth login --with-token` is given
+the token, so that step reads `<item> failed (exit N)` with no cause, and the
+cause is found by looking in the container with `make exec PROFILE=<name>`.
 
-Every other step quotes its first line, because it runs no tool on a value. The
-write of a credential fragment and of `~/.git-credentials` is the push's own
-script, which copies its standard input to a file with `cat` and prints none of
-it, so what it says names a path, a mode or an error and never a value. A
-root-owned `~/.hostcreds`, a full disk and a stopped container each read
-differently as a result.
+Every other step quotes its first line, because its command is the push's own
+script or is given no value. The write of a credential fragment and of
+`~/.git-credentials` is that script, which copies its standard input to a file
+with `cat` and prints none of it, so what it says names a path, a mode or an
+error and never a value. A root-owned `~/.hostcreds`, a full disk and a stopped
+container each read differently as a result.
 
 ### What a push writes
 
@@ -807,10 +808,8 @@ and no value is ever on its command line.
   A build runs it as its last step on every engine, and `make up PROFILE=<name>`
   runs it for a container that exists. A value the keychain does not hold stops
   it, naming the item and the command that stores it,
-  `make creds-init PROFILE=<name>`. A step that fails in the container names
-  its item and quotes the first line of its error, except the `gh` sign-in,
-  which reads `<item> failed (exit N)`, as
-  [Pushing a profile](#pushing-a-profile) says.
+  `make creds-init PROFILE=<name>`. What a step that fails in the container
+  says is in [Pushing a profile](#pushing-a-profile).
 - `make verify-container PROFILE=<name>` is `profile-verify`. It prints `PASS`
   and the item for each check that holds to standard output, `FAIL`, the item
   and the problem for each that does not to standard error, and the target

@@ -31,6 +31,9 @@ PLACEHOLDER_ARGUMENTS = (
     "--instance-ids=<ec2-instance-id>",
     "<region>",
     "<sso-profile>",
+    "<INSTANCE_ID>",
+    "<instance_id>",
+    "<Id>",
 )
 
 
@@ -72,6 +75,25 @@ def test_a_call_given_real_values_passes_the_guard(tmp_path: Path) -> None:
         "--region",
         deploy.identity.region,
     )
+
+    deploy.assert_no_placeholder()
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param('id="${REMOTE_ID}"; echo "$id"', id="parameter-expansion"),
+        pytest.param('echo "$(cat /etc/hostname)"', id="command-substitution"),
+        pytest.param("cat < /etc/hostname", id="redirect"),
+    ],
+)
+def test_a_shell_script_argument_is_not_a_placeholder(
+    tmp_path: Path, script: str
+) -> None:
+    """A send-command script may hold an expansion or a redirect, which the shell on
+    the instance fills in; the guard looks for text a person is left to fill in."""
+    deploy = Ec2Deploy(tmp_path)
+    _call(deploy, "aws", "ssm", "send-command", "--parameters", f"commands={script}")
 
     deploy.assert_no_placeholder()
 

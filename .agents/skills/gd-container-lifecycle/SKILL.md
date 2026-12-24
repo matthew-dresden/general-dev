@@ -244,8 +244,9 @@ differently than the target it is about to run.
     `devcontainer.persist` label is not the expected one (none on a workspace
     volume, `claude` on the Claude state volume) is never removed, with
     `FORCE=1` or without it, and a build refuses a volume with the name of the
-    Claude state volume that lacks the label before it keeps it, whatever
-    `FORCE` says. The Claude state volume holds Claude's login and its history,
+    Claude state volume that lacks the label before it keeps it, as a clean and
+    a rebuild refuse it before they remove anything, whatever `FORCE` says. The
+    Claude state volume holds Claude's login and its history,
     and no work that exists nowhere else, so a clean removes it without asking.
   - Satisfied properly by: Push from inside the container, from each repository
     the finding names: `make exec PROFILE=<name>` (a shell as the container

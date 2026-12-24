@@ -549,9 +549,10 @@ make rebuild PROFILE=<name>    # clean, then build
 - Both block until the container is actually up, through the image build *and*
   postCreate, and exit non-zero if either fails, so they are safe to script.
 - `rebuild` checks everything the build needs before destroying anything: the
-  tools, `shell.env`, the configuration, the profile and the credential for
-  origin, so a missing one cannot leave you with neither a container nor a
-  way to create one.
+  tools, `shell.env`, the configuration, the profile, the credential for origin
+  and the label of a Claude state volume that is left with no container, so a
+  check that fails cannot leave you with neither a container nor a way to
+  create one.
 - `rebuild` says which volumes it removed and which it kept.
 
 What `build` does:

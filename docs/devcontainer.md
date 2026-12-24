@@ -1027,8 +1027,8 @@ it refuses a profile that has a container.
   belongs to something else, and the message names the `docker volume rm` that
   removes it if it is yours.
 - A volume with the name of the Claude state volume that lacks the label is
-  refused by a build before it is kept, whatever `FORCE` says, and by a clean
-  before anything is removed.
+  refused by a build before it is kept, and by a clean or a rebuild before
+  anything is removed, whatever `FORCE` says.
 
 ## Git credentials
 

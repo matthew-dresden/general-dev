@@ -1996,7 +1996,9 @@ rdc_require_persist_label() {
 # volume, which holds the clone of the checkout and whatever was committed or changed in it. It is
 # removed only with FORCE=1 (decision D19). The Claude volume holds Claude's login and its history,
 # not work that exists nowhere else, so a clean takes it unasked. Every check comes before the first
-# removal, so a refusal leaves both volumes as they were.
+# removal, so a refusal leaves both volumes as they were. The label of the Claude volume is one of
+# them for a rebuild too, which leaves the volume: the build that follows keeps it and refuses one
+# that lacks the label (rdc_ensure_claude_volume), and by then the workspace volume would be gone.
 rdc_remove_orphans() {
   local persist="$1" target="$2" workspace_held=0 claude_held=0 removed=""
   if docker volume inspect "$WORKSPACE_VOLUME" > /dev/null 2>&1; then
@@ -2009,9 +2011,7 @@ rdc_remove_orphans() {
   if [ "$workspace_held" -eq 1 ]; then
     rdc_require_persist_label "$WORKSPACE_VOLUME" workspace ""
   fi
-  if [ "$claude_held" -eq 1 ]; then
-    rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
-  fi
+  rdc_require_persist_label "$CLAUDE_VOLUME" "Claude state" "${CLAUDE_VOLUME_LABEL#*=}"
   if [ "$workspace_held" -eq 1 ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail "Profile '${PROFILE:-<none>}' has no container, and its workspace volume '${WORKSPACE_VOLUME}' is still there" \
       "The unpushed-work guard runs inside the container, and there is no container, so nothing has" \

@@ -17,10 +17,14 @@ The rows are driven through `cli.main` with a fake docker runner, the seam
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 import uuid
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -270,11 +274,25 @@ REFUSED_FOLDERS = {
     "upper case and looks like a credential": _UPPER_CASE_CREDENTIAL_SHAPED,
 }
 
-# What the PROFILE column says for a folder whose name must not be printed as it is: one
-# that holds a character that does not print is quoted, and one that looks like a
-# credential is withheld, as every other message of a profile does.
+# The folders a failure must name without printing the name as it is: a printable name
+# the schema refuses, one with an escape sequence, one with a line break that would
+# start a second failure, and one that looks like a credential.
+_ESCAPE_SEQUENCE = "red\x1b[31mtext"
+_FORGED_FAILURE = "x\nERROR: forged line"
+NAMED_IN_A_FAILURE = {
+    "printable": "Mixed",
+    "escape sequence": _ESCAPE_SEQUENCE,
+    "line break that starts a second failure": _FORGED_FAILURE,
+    "looks like a credential": _CREDENTIAL_SHAPED,
+}
+
+# What a listing says for a folder whose name must not be printed as it is: one that
+# holds a character that does not print is quoted, and one that looks like a credential
+# is withheld, as every other message of a profile does.
 _SHOWN_AS = {
     _CONTROL_CHARACTER: repr(_CONTROL_CHARACTER),
+    _ESCAPE_SEQUENCE: repr(_ESCAPE_SEQUENCE),
+    _FORGED_FAILURE: repr(_FORGED_FAILURE),
     _CREDENTIAL_SHAPED: REDACTED,
     _UPPER_CASE_CREDENTIAL_SHAPED: REDACTED,
 }
@@ -341,7 +359,7 @@ def _listing_with_no_container(
 
 
 def test_every_refused_kind_here_is_a_name_the_schema_refuses_and_says_why() -> None:
-    for kind, folder in REFUSED_FOLDERS.items():
+    for kind, folder in (*REFUSED_FOLDERS.items(), *NAMED_IN_A_FAILURE.items()):
         assert name_problems(folder), f"{kind}: the schema accepts {folder!r}"
     assert len(name_problems(_UPPER_CASE_CREDENTIAL_SHAPED)) == 2, (
         "one name can have two problems, and the row gives both"
@@ -501,6 +519,75 @@ def test_a_folder_the_disk_will_not_look_into_fails_the_listing_whatever_it_is_c
     assert PROFILES_VARIABLE in err
     assert str(entry) in err
     assert "Permission denied" in err
+
+
+@contextmanager
+def _a_profile_file_that_links_to_itself(entry: Path) -> Iterator[None]:
+    """`entry/profile.json` as a link to itself, which the disk refuses to look up for
+    every user, root included. Git stores such a link, so a cloned profiles repository
+    can hold one."""
+    profile_file = entry / "profile.json"
+    profile_file.unlink()
+    profile_file.symlink_to(profile_file.name)
+    yield
+
+
+def _one_failure_that_names_the_folder_safely(
+    profiles: Path, folder: str, reason: int, listing: tuple[int, str, str]
+) -> None:
+    """`listing` is a failure that names `profiles/<folder>` as a person may read it
+    and says why the disk refused (`reason`, an `errno`), in one `ERROR:` line."""
+    code, out, err = listing
+    shown = _SHOWN_AS.get(folder, folder)
+    assert code == 1, err
+    assert out == ""
+    assert PROFILES_VARIABLE in err
+    assert f"cannot read {profiles / 'profiles' / shown}: {os.strerror(reason)}" in err
+    if shown != folder:
+        assert folder not in err, "the name is printed as it is"
+    assert [char for char in err if not char.isprintable() and char != "\n"] == [], (
+        "a character that does not print reaches the terminal"
+    )
+    assert len([line for line in err.splitlines() if line.startswith("ERROR:")]) == 1, (
+        "a name that holds a line break starts a failure of its own"
+    )
+
+
+@pytest.mark.parametrize(
+    "folder", list(NAMED_IN_A_FAILURE.values()), ids=list(NAMED_IN_A_FAILURE)
+)
+def test_a_folder_whose_profile_file_cannot_be_looked_up_is_named_as_a_listing_shows_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+) -> None:
+    """A link that loops is refused to root as well, so this case needs no `chmod`."""
+    profiles = _profiles_holding(tmp_path, folder)
+
+    with _a_profile_file_that_links_to_itself(profiles / "profiles" / folder):
+        listing = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
+
+    _one_failure_that_names_the_folder_safely(profiles, folder, errno.ELOOP, listing)
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+@pytest.mark.parametrize(
+    "folder", list(NAMED_IN_A_FAILURE.values()), ids=list(NAMED_IN_A_FAILURE)
+)
+def test_a_folder_the_disk_will_not_search_is_named_as_a_listing_shows_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+    mode: int,
+) -> None:
+    profiles = _profiles_holding(tmp_path, folder)
+
+    with _with_mode(profiles / "profiles" / folder, mode):
+        listing = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
+
+    _one_failure_that_names_the_folder_safely(profiles, folder, errno.EACCES, listing)
 
 
 def test_a_folder_with_no_profile_file_has_no_row_whatever_it_is_called(

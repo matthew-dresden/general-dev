@@ -1375,9 +1375,10 @@ that means.
     cannot update in place, so the next `make instance-deploy` replaces the
     instance and needs `CONFIRM=replace` (see
     [provider/azure/README.md](../provider/azure/README.md)).
-  - What dies if you proceed: the current EC2 instance and its volumes, and with
-    them every container on that engine and the cloned checkout in its volume;
-    unpushed work goes with it.
+  - What dies if you proceed: the instance the plan replaces (on the EC2 kind
+    the current instance and its volumes, on the azure kind the virtual machine
+    the plan lists), and with it every container on that engine and the cloned
+    checkout in its volume; unpushed work goes with it.
   - Deploy converges the fresh instance it creates, but it cannot bring data
     back.
   - Fix: push anything worth keeping from the container first (`make exec

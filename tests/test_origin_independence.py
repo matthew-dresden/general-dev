@@ -22,9 +22,8 @@ A call that hands the real checkout to a function that never reads its origin, a
 from __future__ import annotations
 
 import ast
-import importlib
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,10 +31,12 @@ import pytest
 from devcontainer_config import repo
 
 _TESTS_DIR = Path(__file__).resolve().parent
+_PACKAGE_DIR = Path(repo.__file__).resolve().parent
+_PACKAGE_NAME = repo.__name__.rsplit(".", 1)[0]
 
 # The functions, as `module.function`, that derive a name from the URL of the origin of
-# the root they are given. `test_every_function_the_guard_names_exists` fails when one
-# is renamed or removed, so this list cannot go stale unseen.
+# the root they are given. A test below fails when one is added to, renamed in or
+# removed from the package without this list following, so it cannot go stale unseen.
 PREFIX_DERIVING_CALLS: tuple[str, ...] = (
     "devcontainer_config.repo.repo_slug",
     "devcontainer_config.instances.docker_context_prefix",
@@ -321,16 +322,114 @@ def test_the_guard_reads_the_test_files_it_is_about() -> None:
     assert Path(__file__).name in names
 
 
-@pytest.mark.parametrize("qualified", PREFIX_DERIVING_CALLS)
-def test_every_function_the_guard_names_exists(qualified: str) -> None:
-    module_name, function_name = qualified.rsplit(".", 1)
+def _functions_that_derive_a_name_from_a_root(sources: Mapping[str, str]) -> set[str]:
+    """`devcontainer_config.<module>.<function>` of every public module-level function
+    of `sources` (module name to source text) that takes a `root` and, by the names of
+    the calls it makes, reaches `repo_slug`.
 
-    module = importlib.import_module(module_name)
+    A function reaches `repo_slug` when it calls it, or calls a function that has the
+    name of one that does, found over and over until no function joins. A name that two
+    functions share can therefore add a function to the set, never leave a real one
+    out.
+    """
+    trees = {module: ast.parse(text) for module, text in sources.items()}
+    calls_of: dict[str, set[str]] = {}
+    for tree in trees.values():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                calls_of.setdefault(node.name, set()).update(
+                    name
+                    for call in ast.walk(node)
+                    if isinstance(call, ast.Call)
+                    and (name := _callee(call)) is not None
+                )
+    reaching = {"repo_slug"}
+    changed = True
+    while changed:
+        changed = False
+        for name, called in calls_of.items():
+            if name not in reaching and called & reaching:
+                reaching.add(name)
+                changed = True
+    return {
+        f"{_PACKAGE_NAME}.{module}.{node.name}"
+        for module, tree in trees.items()
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        and node.name in reaching
+        and not node.name.startswith("_")
+        and "root"
+        in {
+            argument.arg
+            for argument in [
+                *node.args.posonlyargs,
+                *node.args.args,
+                *node.args.kwonlyargs,
+            ]
+        }
+    }
 
-    assert callable(getattr(module, function_name, None)), (
-        f"{qualified} is not a function: the guard names it as one that derives a "
-        "context name from an origin"
+
+def test_the_guard_names_every_function_that_derives_a_name_from_a_root() -> None:
+    sources = {
+        path.stem: path.read_text(encoding="utf-8")
+        for path in sorted(_PACKAGE_DIR.glob("*.py"))
+    }
+
+    derived = _functions_that_derive_a_name_from_a_root(sources)
+
+    named = set(PREFIX_DERIVING_CALLS)
+    assert derived == named, (
+        "PREFIX_DERIVING_CALLS must list exactly the public functions of "
+        f"{_PACKAGE_NAME} that take a root and reach repo_slug. Add: "
+        f"{sorted(derived - named)}. Remove: {sorted(named - derived)}."
     )
+
+
+def test_a_function_that_calls_repo_slug_with_a_root_is_one_that_derives_a_name() -> (
+    None
+):
+    sources = {"one": "def name_of(root):\n    return repo_slug(root)\n"}
+
+    assert _functions_that_derive_a_name_from_a_root(sources) == {
+        "devcontainer_config.one.name_of"
+    }
+
+
+def test_a_function_that_calls_one_that_derives_a_name_derives_one_too() -> None:
+    sources = {
+        "one": "def inner(root):\n    return repo_slug(root)\n",
+        "two": "def outer(root):\n    return inner(root)\n",
+        "three": "def outermost(root):\n    return outer(root)\n",
+    }
+
+    assert _functions_that_derive_a_name_from_a_root(sources) == {
+        "devcontainer_config.one.inner",
+        "devcontainer_config.two.outer",
+        "devcontainer_config.three.outermost",
+    }
+
+
+def test_a_call_made_through_a_module_is_found_by_the_name_it_calls() -> None:
+    sources = {"one": "def f(root):\n    return repo.repo_slug(root)\n"}
+
+    assert _functions_that_derive_a_name_from_a_root(sources) == {
+        "devcontainer_config.one.f"
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(path):\n    return repo_slug(path)\n",
+        "def _f(root):\n    return repo_slug(root)\n",
+        "def f(root):\n    return str(root)\n",
+        "class C:\n    def f(self, root):\n        return repo_slug(root)\n",
+    ],
+    ids=["takes-no-root", "private", "never-reaches-it", "a-method"],
+)
+def test_other_functions_are_not_ones_that_derive_a_name(source: str) -> None:
+    assert _functions_that_derive_a_name_from_a_root({"one": source}) == set()
 
 
 def _flagged_lines(source: str, *, literal_free: bool = False) -> list[int]:
@@ -356,11 +455,34 @@ def _flagged_lines(source: str, *, literal_free: bool = False) -> list[int]:
         'repo.repo_slug(Path(str(_repo_root())) / "x")\n',
         "repo.repo_slug(find_root(Path(__file__).resolve().parent))\n",
         "repo.repo_slug(repo.find_root(Path(__file__)))\n",
+        'repo.repo_slug(Path("."))\n',
+        "repo.repo_slug(Path())\n",
+        'repo.repo_slug(Path(""))\n',
+        "repo.repo_slug(Path.cwd())\n",
+        "repo.repo_slug(os.getcwd())\n",
+        "repo.repo_slug(repo.find_root(Path.cwd()))\n",
+        'instances.docker_context(find_root(Path.cwd()), "x")\n',
+        'forwards.open_forward("i", "c", "", "", Path("."), kind=k)\n',
+        "instance_ops.scaffold(_repo_root(), name)\n",
+        "containers.list_containers(_repo_root(), context)\n",
     ],
     ids=lambda source: source.strip()[:60],
 )
 def test_the_real_checkout_given_to_a_deriving_function_is_found(source: str) -> None:
     assert _flagged_lines(source) == [1]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'def test_x() -> None:\n    here = Path(".")\n    repo.repo_slug(here)\n',
+        "def test_x() -> None:\n    here = Path.cwd()\n    repo.repo_slug(here)\n",
+        "def test_x() -> None:\n    here = os.getcwd()\n    repo.repo_slug(here)\n",
+    ],
+    ids=["a-dot", "cwd", "getcwd"],
+)
+def test_a_name_assigned_from_the_working_directory_is_followed(source: str) -> None:
+    assert len(_flagged_lines(source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -406,7 +528,9 @@ def test_a_name_assigned_from_the_real_checkout_is_followed(source: str) -> None
         'transport.context_name_for("sandbox", origin_root)\n',
         'transport.context_name_for("sandbox", root=origin_root)\n',
         'instances.docker_context(find_root(tmp_path), "x")\n',
-        'instances.docker_context(find_root(Path.cwd()), "x")\n',
+        'instances.docker_context(Path("docs"), "x")\n',
+        'instances.docker_context(Path(str(origin_root)), "x")\n',
+        'instances.docker_context(Path("a") / "b", "x")\n',
         'instances.write_engine_address(_repo_root(), "x", record)\n',
         "instances.engine_address(_repo_root(), name)\n",
         "scan(_repo_root())\n",

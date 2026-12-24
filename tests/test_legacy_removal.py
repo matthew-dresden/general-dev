@@ -26,7 +26,13 @@ import pytest
 from devcontainer_config import certs, instances
 from legacy_store_support import (
     AWS_ACCESS_DENIED,
+    AWS_FAILURE_QUOTING_A_404,
+    AWS_FAILURE_QUOTING_NOT_FOUND,
+    AWS_FAILURE_WITH_A_NOTFOUND_CODE,
     AWS_THROTTLED,
+    AZ_FAILURE_QUOTING_A_404,
+    AZ_FAILURE_QUOTING_NOT_FOUND,
+    AZ_FAILURE_WITH_A_NOTFOUND_CODE,
     AZ_FORBIDDEN,
     AZ_NOT_LOGGED_IN,
     GCP_PERMISSION_DENIED,
@@ -184,6 +190,13 @@ def test_ec2_addresses_only_the_exact_parameter_of_this_instance(
     [
         pytest.param(AWS_ACCESS_DENIED, "AccessDeniedException", id="access denied"),
         pytest.param(AWS_THROTTLED, "ThrottlingException", id="throttled"),
+        pytest.param(AWS_FAILURE_QUOTING_A_404, "InternalFailure", id="quotes a 404"),
+        pytest.param(
+            AWS_FAILURE_QUOTING_NOT_FOUND, "ServiceUnavailable", id="quotes not found"
+        ),
+        pytest.param(
+            AWS_FAILURE_WITH_A_NOTFOUND_CODE, "EndpointNotFound", id="a NotFound code"
+        ),
     ],
 )
 def test_ec2_a_real_failure_stops_with_its_cause_and_is_never_absent(
@@ -375,6 +388,9 @@ def test_azure_a_secret_the_vault_still_lists_after_the_delete_is_a_failure(
     [
         pytest.param(AZ_FORBIDDEN, id="forbidden"),
         pytest.param(AZ_NOT_LOGGED_IN, id="not signed in"),
+        pytest.param(AZ_FAILURE_QUOTING_A_404, id="quotes a 404"),
+        pytest.param(AZ_FAILURE_QUOTING_NOT_FOUND, id="quotes not found"),
+        pytest.param(AZ_FAILURE_WITH_A_NOTFOUND_CODE, id="a NotFound code"),
     ],
 )
 def test_azure_a_failure_of_the_listing_stops_with_its_cause_and_is_never_absent(
@@ -393,16 +409,27 @@ def test_azure_a_failure_of_the_listing_stops_with_its_cause_and_is_never_absent
     assert _verbs(az) == ["list"], "nothing is deleted after a listing that failed"
 
 
-def test_azure_a_failure_of_the_delete_stops_with_its_cause(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        pytest.param(AZ_FORBIDDEN, id="forbidden"),
+        pytest.param(AZ_FAILURE_QUOTING_A_404, id="quotes a 404"),
+        pytest.param(AZ_FAILURE_QUOTING_NOT_FOUND, id="quotes not found"),
+        pytest.param(AZ_FAILURE_WITH_A_NOTFOUND_CODE, id="a NotFound code"),
+    ],
+)
+def test_azure_a_failure_of_the_delete_stops_with_its_cause(
+    tmp_path: Path, stderr: str
+) -> None:
     ops = _ops()
     root, name, vault = _azure_instance(tmp_path)
     legacy, others = _azure_store(vault)
-    az = FakeAz(vault, {legacy, *others}, delete_failing_with=AZ_FORBIDDEN)
+    az = FakeAz(vault, {legacy, *others}, delete_failing_with=stderr)
 
     with pytest.raises(ops.LegacyRemovalError) as raised:
         ops.remove_legacy_entry(root, name, region=None, runner=az)
 
-    assert "Forbidden" in str(raised.value)
+    assert stderr.splitlines()[0] in str(raised.value), "the cause is in the message"
     assert az.active == {legacy, *others}
     assert _verbs(az) == ["list", "delete"], "no verification of a delete that failed"
 

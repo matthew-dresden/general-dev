@@ -45,6 +45,30 @@ AZ_SECRET_NOT_FOUND = (
     "If you recently deleted this secret you may be able to recover it using the "
     "correct recovery command."
 )
+# Failures whose text holds a word that reads like an absent entry: an HTTP status, the
+# words themselves, an error code that ends in them. None of them says that the entry is
+# not there, and none may be read as if it did.
+AWS_FAILURE_QUOTING_A_404 = (
+    "An error occurred (InternalFailure) when calling the DeleteParameter operation: "
+    "the gateway answered HTTP 404 for the request"
+)
+AWS_FAILURE_QUOTING_NOT_FOUND = (
+    "An error occurred (ServiceUnavailable) when calling the DeleteParameter "
+    "operation: the endpoint was not found in the route table"
+)
+AWS_FAILURE_WITH_A_NOTFOUND_CODE = (
+    "An error occurred (EndpointNotFound) when calling the DeleteParameter "
+    "operation: no endpoint answered"
+)
+AZ_FAILURE_QUOTING_A_404 = (
+    "ERROR: (BadGateway) the gateway answered HTTP 404 for the request"
+)
+AZ_FAILURE_QUOTING_NOT_FOUND = (
+    "ERROR: (ServiceUnavailable) the endpoint was not found in the route table"
+)
+AZ_FAILURE_WITH_A_NOTFOUND_CODE = (
+    "ERROR: (EndpointNotFound) no endpoint answered the request"
+)
 AZ_FORBIDDEN = (
     "(Forbidden) Caller is not authorized to perform action on resource.\n"
     "Action: 'Microsoft.KeyVault/vaults/secrets/readMetadata/action'"

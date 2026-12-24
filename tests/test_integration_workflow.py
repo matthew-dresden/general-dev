@@ -21,8 +21,9 @@ they pin what makes the build a build of the repository's own targets:
   machine's for the host of origin, which the one sign-in wrote, whichever profile asks.
   A job runs on a machine of its own, so each job signs in once;
 - both jobs check out the head branch of the pull request from the repository it is in,
-  because a build clones origin and a detached merge commit is on origin only as a pull
-  ref;
+  each for a reason of its own: the guard of the local build reports a detached merge
+  commit as unpushed work, and the build on the SSH engine clones origin, which holds a
+  merge commit only as a pull ref;
 - the SSH job prepares the build, then builds, verifies, checks and removes `ci-ssh`
   with the forward open, names no image and sets no variable that a step does not need,
   runs its removals even when a step failed, and fails when a step failed. Its last step

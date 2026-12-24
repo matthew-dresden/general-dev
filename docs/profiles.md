@@ -1163,16 +1163,18 @@ can build.
 (the list is in [GitHub settings](gd-kit.md#github-settings)).
 `ssh-engine-integration` exercises the SSH engine, and then builds `ci-ssh` on
 it. `profile-build` builds `ci-local`, `ci-bundles` and `ci-pinned`, in that
-order, on the runner's own docker, and a pull request has no other test of the
-build of a profile into a real container.
+order, on the runner's own docker. A pull request has no test of the build of a
+profile into a real container besides these two jobs.
 
 Both jobs check out the head branch of the pull request, from the repository it
 is in, and not the detached merge commit that `actions/checkout` checks out by
-default. The [unpushed-work guard](devcontainer.md#guarding-unpushed-work) that
-`make check PROFILE=<name>` runs reports a commit that no remote ref of the
-clone holds as unpushed work, and a detached merge commit is one, while a
-branch whose upstream is on origin is carried into the container as a pushed
-branch. A build on an SSH engine clones origin and needs the branch there with
+default, each for a reason of its own. `profile-build` builds on the local
+engine, where the [unpushed-work
+guard](devcontainer.md#guarding-unpushed-work) that `make check PROFILE=<name>`
+runs reports a commit that no remote ref of the clone holds as unpushed work.
+A detached merge commit is one, while a branch whose upstream is on origin is
+carried into the container as a pushed branch. A build on an SSH engine, which
+`ssh-engine-integration` makes, clones origin and needs the branch there with
 nothing unpushed ([Creating the
 container](devcontainer.md#creating-the-container)), and origin holds a merge
 commit only as a pull ref. Outside a pull request the action's defaults apply.

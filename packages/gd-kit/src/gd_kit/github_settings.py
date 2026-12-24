@@ -66,7 +66,7 @@ touches the network. The repository comes from `--repo`, else `GITHUB_REPOSITORY
 gh resolves it from the checkout it runs in.
 
     python3 -m gd_kit.github_settings verify --config config/github-settings.json
-    python3 -m gd_kit.github_settings apply --config config/github-settings.json
+    python3 -m gd_kit.github_settings apply --config config/github-settings.json \
         --backup <path>
 """
 

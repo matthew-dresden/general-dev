@@ -81,12 +81,13 @@ have each status read an index that hides a change.
 Every git call is given a deadline, `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` seconds, or
 `DEFAULT_GIT_TIMEOUT_SECONDS` when the variable is not set, since one call that never
 answers would otherwise hold the make target that runs the guard for good. A call that
-does not answer in time is ended, and the guard ends with 2, naming the repository and
-the git subcommand and none of what git had printed. The variable is a positive whole
-number: any other value is refused by name before git is run. `docker exec` carries
-nothing of the environment of the machine that runs it into the container, so
-`devcontainer_config.cli` hands the variable over with `-e`, and `SETTING_ENV_VARS`
-names each variable it hands over.
+does not answer in time is ended with everything it started, since git runs as the
+leader of a process group of its own and the whole group is ended, and the guard ends
+with 2, naming the repository and the git subcommand and none of what git had printed.
+The variable is a positive whole number: any other value is refused by name before git
+is run. `docker exec` carries nothing of the environment of the machine that runs it
+into the container, so `devcontainer_config.cli` hands the variable over with `-e`, and
+`SETTING_ENV_VARS` names each variable it hands over.
 
 The report is cut at a limit, the number in `WORKSPACE_GUARD_REPORT_LIMIT`, or
 `DEFAULT_REPORT_LIMIT` when the variable is not set. Like the deadline it is a positive
@@ -112,7 +113,9 @@ that could not be looked at is never reported as clean.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import signal
 import subprocess
 import sys
 from collections.abc import Collection, Mapping, Sequence
@@ -281,6 +284,40 @@ def _subcommand(arguments: Sequence[str]) -> str:
     return next(word for word in arguments if not word.startswith("-"))
 
 
+def run_in_own_group(
+    argv: Sequence[str], *, env: Mapping[str, str], timeout: int
+) -> subprocess.CompletedProcess[str]:
+    """Run `argv` as the leader of a process group of its own, for at most `timeout`
+    seconds, and return what it printed.
+
+    `subprocess.run` ends only the process it started when the deadline passes, so a
+    helper that process had started would go on running. Here the whole group is ended,
+    and the leader is waited for, when the deadline passes and on any other way out. The
+    pipes are not read again after that, since a helper that left the group could hold
+    them open for good.
+
+    Raises:
+        subprocess.TimeoutExpired: `argv` did not end within `timeout` seconds.
+    """
+    with subprocess.Popen(
+        argv,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    ) as leader:
+        try:
+            stdout, stderr = leader.communicate(timeout=timeout)
+        except BaseException:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(leader.pid, signal.SIGKILL)
+            leader.wait()
+            raise
+        return subprocess.CompletedProcess(argv, leader.returncode, stdout, stderr)
+
+
 @dataclass(frozen=True)
 class Git:
     """`git -C <repository> <arguments>`, each call given `timeout_seconds`."""
@@ -304,13 +341,9 @@ class Git:
         }
         subcommand = _subcommand(arguments)
         try:
-            done = subprocess.run(
+            done = run_in_own_group(
                 [_GIT, "-C", repository, *arguments],
                 env=environment,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                check=False,
                 timeout=self.timeout_seconds,
             )
         except subprocess.TimeoutExpired:

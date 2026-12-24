@@ -1915,7 +1915,7 @@ _RunGit = Callable[..., subprocess.CompletedProcess[str]]
 
 
 def _git_failing_on(subcommand: str, real: _RunGit) -> _RunGit:
-    """A `subprocess.run` that answers `git -C <repository> <subcommand>` with an exit
+    """A `run_in_own_group` that answers `git -C <repository> <subcommand>` with an exit
     of 128 and runs every other command as it is."""
 
     def run(argv: Sequence[str], **options: object) -> subprocess.CompletedProcess[str]:
@@ -1942,7 +1942,9 @@ def test_a_git_command_that_fails_after_the_repo_was_read_is_an_error_not_a_clea
     world = seeded(tmp_path)
     commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
     monkeypatch.setattr(
-        guard().subprocess, "run", _git_failing_on(subcommand, subprocess.run)
+        guard(),
+        "run_in_own_group",
+        _git_failing_on(subcommand, guard().run_in_own_group),
     )
 
     code = guard().main([str(world.workspace)])
@@ -2240,7 +2242,7 @@ def test_a_failing_reflog_is_an_error_not_a_clean_pass(
     world = seeded(tmp_path)
     stash(world.clone, "set aside before lunch")
     monkeypatch.setattr(
-        guard().subprocess, "run", _git_failing_on("reflog", subprocess.run)
+        guard(), "run_in_own_group", _git_failing_on("reflog", guard().run_in_own_group)
     )
 
     code = guard().main([str(world.workspace)])
@@ -2305,7 +2307,7 @@ def many_tags_on_one_commit(root: Path, count: int, scratch: Path) -> list[str]:
 
 
 class _RecordedRun:
-    """`subprocess.run`, recording every call it is given before it makes it."""
+    """`run_in_own_group`, recording every call it is given before it makes it."""
 
     def __init__(self, real: _RunGit) -> None:
         self._real = real
@@ -2453,8 +2455,8 @@ def test_the_number_of_git_calls_does_not_grow_with_the_number_of_tags(
         world = seeded(tmp_path)
         names = many_tags_on_one_commit(world.clone, count, tmp_path)
         with monkeypatch.context() as patch:
-            recorded = _RecordedRun(subprocess.run)
-            patch.setattr(guard().subprocess, "run", recorded)
+            recorded = _RecordedRun(guard().run_in_own_group)
+            patch.setattr(guard(), "run_in_own_group", recorded)
             report = scan(world.workspace)
         assert len(report.findings) == 1, [item.summary for item in report.findings]
         (finding,) = report.findings
@@ -2531,7 +2533,7 @@ def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
 ) -> None:
     world = seeded(tmp_path)
     a_commit_no_branch_holds(world.clone, "release work", "v1.0")
-    real: _RunGit = subprocess.run
+    real: _RunGit = guard().run_in_own_group
 
     def fail_on_word(
         argv: Sequence[str], **options: object
@@ -2540,7 +2542,7 @@ def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
             return completed("", 128, "fatal: made to fail by the case")
         return real(argv, **options)
 
-    monkeypatch.setattr(guard().subprocess, "run", fail_on_word)
+    monkeypatch.setattr(guard(), "run_in_own_group", fail_on_word)
 
     code = guard().main([str(world.workspace)])
 
@@ -2774,8 +2776,8 @@ def test_a_deadline_that_is_not_a_positive_whole_number_is_refused_before_git_ru
 ) -> None:
     world = seeded(tmp_path)
     monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, raw)
-    recorded = _RecordedRun(subprocess.run)
-    monkeypatch.setattr(guard().subprocess, "run", recorded)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
 
     code = guard().main([str(world.workspace)])
 
@@ -2854,8 +2856,8 @@ def test_every_git_call_is_given_the_deadline_the_variable_sets(
     workspace = workspace_of(tmp_path)
     seconds = _deadline() + 5
     monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(seconds))
-    recorded = _RecordedRun(subprocess.run)
-    monkeypatch.setattr(guard().subprocess, "run", recorded)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
 
     guard().main([str(workspace)])
 
@@ -2878,8 +2880,8 @@ def test_every_git_call_is_given_the_default_deadline_when_the_variable_is_unset
     assert default > 0
     workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
     monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
-    recorded = _RecordedRun(subprocess.run)
-    monkeypatch.setattr(guard().subprocess, "run", recorded)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
 
     guard().main([str(workspace)])
 
@@ -3168,8 +3170,8 @@ def test_a_report_limit_that_is_not_a_positive_whole_number_is_refused_before_gi
 ) -> None:
     world = seeded(tmp_path)
     monkeypatch.setenv(REPORT_LIMIT_VARIABLE, raw)
-    recorded = _RecordedRun(subprocess.run)
-    monkeypatch.setattr(guard().subprocess, "run", recorded)
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
 
     code = guard().main([str(world.workspace)])
 

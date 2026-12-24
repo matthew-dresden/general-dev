@@ -49,7 +49,9 @@ Each module has one job. The import name is `gd_kit`.
   deeply, more than 32 levels` and holds no part of the document. A text that
   is not JSON is still the parser's `json.JSONDecodeError`, which the caller
   words for itself. Every reader of a JSON file in `devcontainer_config` calls
-  it, and keeps its own error type and its own words around the message.
+  it, and so does the reader of what `devcontainer read-configuration` prints,
+  which echoes `devcontainer.json`. Each keeps its own error type and its own
+  words around the message.
 - `profile`: Container profiles: a `profile.json` read into a typed, frozen
   profile and validated completely, the pure renderers from a profile to the
   text of the files a container is built with, and the comparison of a profile

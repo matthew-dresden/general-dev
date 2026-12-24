@@ -1362,7 +1362,9 @@ PROFILE=<name>` followed by it. It runs, in this order:
    `python3 -m devcontainer_config.cli profile-override`, which reads the
    resolved `devcontainer.json` on standard input and prints the override. The
    configuration is read from this checkout's `.devcontainer`, or from the export
-   of the profile's `tool_ref`.
+   of the profile's `tool_ref`. That output echoes `devcontainer.json`, so the
+   command refuses it with one error, and no stack trace, when it nests past
+   [the limit on nesting](profiles.md#schema-reference).
 4. On an EC2, azure or gcp engine, `shell.env` is published to the engine's store
    when this machine's copy is newer than the published one, so the container
    bootstraps from the file as it is now. An SSH engine has no store.

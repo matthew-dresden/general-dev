@@ -8,8 +8,8 @@ checks and removes the `ci-ssh` profile on it. `profile-build` builds the CI pro
 the only test of that path on the local engine a pull request gets. These cases read the
 YAML and run nothing, apart from the sign-in target the one sign-in step of a job runs
 and the step that looks for what the SSH job's removal left, which runs against a
-stand-in `make`, and they pin what makes the build a build of the repository's own
-targets:
+stand-in `make` and against what the real removal printed over a stand-in docker, and
+they pin what makes the build a build of the repository's own targets:
 
 - it is `make` and nothing else, in order: the install of the devcontainer CLI at the
   version the Makefile pins, the private files, the git sign-in, and then for each
@@ -24,9 +24,11 @@ targets:
   because a build clones origin and a detached merge commit is on origin only as a pull
   ref;
 - the SSH job prepares the build, then builds, verifies, checks and removes `ci-ssh`
-  with the forward open, names no image, runs its removals even when a step failed, and
-  fails when a step failed. Its last step removes again and fails unless there was
-  nothing left to remove, which is how a leftover container or volume fails the job;
+  with the forward open, names no image and sets no variable that a step does not need,
+  runs its removals even when a step failed, and fails when a step failed. Its last step
+  removes again and fails unless there was nothing left to remove, which is how a
+  leftover container or volume fails the job. The removal says so only when it removed
+  no container and no volume, whichever of them the engine held;
 - every step says `shell: bash`, no step sleeps, and each job has its own timeout, an
   integer in the job's own key and nowhere else, and a read-only token. The SSH job's is
   more than the bound of a lifecycle probe, since an image build does not fit in that;
@@ -43,17 +45,20 @@ from __future__ import annotations
 import re
 import subprocess
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
 from acting_targets import ACTING_TARGETS
+from build_support import Build, engine_changes
 from devcontainer_config import ci_signin, repo
 from devcontainer_config.profile_checks import git_usernames
 from gd_kit.profile import Profile, load_profile
 from gd_kit.profile.render_git import CREDENTIALS_PATH
 from markdown_blocks import collapse
+from test_container_lifecycle import a_container, orphan_volumes
 from workflow_steps import (
     MakeCommand,
     load_workflow,
@@ -120,6 +125,29 @@ SSH_PROFILE_TARGETS = (
     "clean",
     "clean",
 )
+
+# What each of those steps needs and no more, by the target it runs: the variables of
+# its make command and the variables its environment adds to the one every step of the
+# job has, which is the job's own. Nothing else is set for a step, so no step can carry
+# a value, an image tag included, that these do not name.
+SSH_JOB_ENVIRONMENT = {"LOCAL_DOCKER_CONTEXT": "default"}
+_PROFILE_ARGUMENT = {"PROFILE": SSH_PROFILE}
+_PROFILE_FOLDER = {PROFILES_VARIABLE: PROFILES_FOLDER_EXPRESSION}
+SSH_STEP_NEEDS: dict[str, tuple[dict[str, str], dict[str, str]]] = {
+    CLI_INSTALL_TARGET: ({}, {}),
+    "init": ({}, {}),
+    SIGN_IN_TARGET: (
+        _PROFILE_ARGUMENT,
+        {**_PROFILE_FOLDER, TOKEN_VARIABLE: TOKEN_SECRET},
+    ),
+    "build": ({**_PROFILE_ARGUMENT, "FORCE": "1"}, _PROFILE_FOLDER),
+    "verify-container": (_PROFILE_ARGUMENT, _PROFILE_FOLDER),
+    "check": (_PROFILE_ARGUMENT, _PROFILE_FOLDER),
+    "clean": (
+        {**_PROFILE_ARGUMENT, "CONFIRM": "destroy", "FORCE": "1"},
+        _PROFILE_FOLDER,
+    ),
+}
 
 # The bound the SSH job had while it only probed the engine's lifecycle. An image build
 # does not fit in it.
@@ -564,7 +592,9 @@ def test_the_profiles_folder_the_workflow_names_is_where_the_profiles_are() -> N
 
 
 _IMAGE_REFERENCE = re.compile(r"[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*")
-_IMAGE_VARIABLE = re.compile(r"IMAGE|TAG")
+# The name of a variable a script sets, on a command (`BASE=value make ...`) as much as
+# of its own.
+_ASSIGNMENT = re.compile(r"(?:^|[\s(])([A-Za-z_][A-Za-z0-9_]*)=", re.MULTILINE)
 
 
 def _ssh_sequence() -> list[tuple[str, dict[str, str], dict[str, Any]]]:
@@ -631,65 +661,46 @@ def test_the_ssh_build_is_forced_removals_always_run_and_no_failure_is_hidden() 
     ] == []
 
 
-def test_no_step_of_the_ssh_profile_names_an_image_or_holds_more_than_it_needs() -> (
-    None
-):
-    for _target, variables, step in _ssh_sequence():
+def test_no_step_of_the_ssh_profile_names_an_image() -> None:
+    for _target, _variables, step in _ssh_sequence():
         words = step["run"].split()
         assert "docker" not in words, step["name"]
         assert [w for w in words if _IMAGE_REFERENCE.fullmatch(w)] == [], step["name"]
-        assert [v for v in variables if _IMAGE_VARIABLE.search(v)] == [], step["name"]
-        assert set(step.get("env", {})) <= {PROFILES_VARIABLE, TOKEN_VARIABLE}, (
-            f"{step['name']} sets a variable besides the profile folder and the token"
+
+
+def test_each_step_of_the_ssh_profile_holds_exactly_the_variables_it_needs() -> None:
+    for target, variables, step in _ssh_sequence():
+        make_variables, step_environment = SSH_STEP_NEEDS[target]
+        name = step["name"]
+
+        assert variables == make_variables, f"{name}: the variables of its command"
+        assert _step_environment(SSH_JOB, step) == {
+            **SSH_JOB_ENVIRONMENT,
+            **step_environment,
+        }, f"{name}: the workflow's, the job's and the step's environment"
+        assert set(_ASSIGNMENT.findall(step["run"])) <= {*make_variables, "out"}, (
+            f"{name} assigns a variable that its command does not take"
         )
 
 
+# A stand-in `make` that prints what a removal printed on each stream, exits as it did,
+# and keeps what it was asked.
 _MAKE_STUB = """\
 echo "make $*" >> "$STUB_LOG"
 cat "$STUB_OUTPUT"
+cat "$STUB_ERRORS" >&2
 exit "${STUB_STATUS:-0}"
 """
 
-_VOLUME = f"general-dev-{SSH_PROFILE}"
 
+def _run_last_ssh_step(
+    tmp_path: Path, *, stdout: str, stderr: str = "", status: int = 0
+) -> subprocess.CompletedProcess[str]:
+    """The last step of the SSH job, run as Actions runs it over a `make` that prints
+    `stdout` and `stderr` and exits with `status`.
 
-@pytest.mark.parametrize(
-    ("output", "status", "passes"),
-    [
-        pytest.param(
-            f"[INFO] no container for profile '{SSH_PROFILE}'\n[DONE] {NOTHING_LEFT}\n",
-            0,
-            True,
-            id="nothing-left",
-        ),
-        pytest.param(
-            f"[INFO] removing container {_VOLUME}\n"
-            f"[DONE] torn down {_VOLUME}; volumes removed: {_VOLUME}; kept: none\n",
-            0,
-            False,
-            id="a-container-was-left",
-        ),
-        pytest.param(
-            f"[INFO] no container for profile '{SSH_PROFILE}'\n"
-            f"[INFO] removing orphaned workspace volume {_VOLUME}, FORCE=1 skipped "
-            "the unpushed-work guard\n"
-            f"[DONE] removed the orphaned volumes: {_VOLUME}\n",
-            0,
-            False,
-            id="a-volume-was-left",
-        ),
-        pytest.param("", 0, False, id="the-removal-says-nothing"),
-        pytest.param(
-            "[ERROR] the engine does not answer\n", 1, False, id="the-removal-fails"
-        ),
-        pytest.param(
-            f"[DONE] {NOTHING_LEFT}\n", 1, False, id="the-removal-fails-after-its-line"
-        ),
-    ],
-)
-def test_the_last_ssh_step_fails_unless_the_removal_found_nothing_left(
-    tmp_path: Path, output: str, status: int, passes: bool
-) -> None:
+    The `make` is asked for the removal of the profile and for nothing else.
+    """
     *_, (_target, _variables, step) = _ssh_sequence()
     stubs = tmp_path / "stubs"
     write_stub(stubs, "make", _MAKE_STUB)
@@ -697,8 +708,10 @@ def test_the_last_ssh_step_fails_unless_the_removal_found_nothing_left(
     home.mkdir()
     log = tmp_path / "calls.log"
     log.write_text("", encoding="utf-8")
-    printed = tmp_path / "output"
-    printed.write_text(output, encoding="utf-8")
+    printed = tmp_path / "stdout"
+    printed.write_text(stdout, encoding="utf-8")
+    errors = tmp_path / "stderr"
+    errors.write_text(stderr, encoding="utf-8")
 
     done = run_script(
         step,
@@ -707,16 +720,80 @@ def test_the_last_ssh_step_fails_unless_the_removal_found_nothing_left(
         env={
             "STUB_LOG": str(log),
             "STUB_OUTPUT": str(printed),
+            "STUB_ERRORS": str(errors),
             "STUB_STATUS": str(status),
         },
     )
 
-    assert (done.returncode == 0) == passes, (done.stdout, done.stderr)
-    assert output in done.stdout, "the step does not show what the removal printed"
-    assert bool(done.stderr) != passes, "a failure says so on standard error"
     assert log.read_text(encoding="utf-8").splitlines() == [
         f"make clean PROFILE={SSH_PROFILE} CONFIRM=destroy FORCE=1"
     ]
+    return done
+
+
+@pytest.mark.parametrize(
+    ("output", "status"),
+    [
+        pytest.param("", 0, id="the-removal-says-nothing"),
+        pytest.param("[ERROR] the engine does not answer\n", 1, id="the-removal-fails"),
+        pytest.param(
+            f"[DONE] {NOTHING_LEFT}\n", 1, id="the-removal-fails-after-its-line"
+        ),
+    ],
+)
+def test_the_last_ssh_step_fails_when_the_removal_fails_or_says_nothing(
+    tmp_path: Path, output: str, status: int
+) -> None:
+    done = _run_last_ssh_step(tmp_path, stdout=output, status=status)
+
+    assert done.returncode != 0, (done.stdout, done.stderr)
+    assert output in done.stdout, "the step does not show what the removal printed"
+    assert done.stderr, "a failure says so on standard error"
+
+
+def _nothing_held(build: Build) -> None:
+    """The engine holds no container and no volume of the profile, which is the case
+    the stand-in docker answers with no rule."""
+
+
+# What an engine can hold of the profile when the removal runs, and whether the removal
+# then has nothing to remove: a container with its volumes, each of the profile's two
+# volumes without one, and both.
+_ENGINE_STATES = [
+    pytest.param(_nothing_held, True, id="nothing-held"),
+    pytest.param(a_container, False, id="a-container"),
+    pytest.param(
+        partial(orphan_volumes, claude=None), False, id="the-workspace-volume"
+    ),
+    pytest.param(
+        partial(orphan_volumes, workspace=None), False, id="the-claude-volume"
+    ),
+    pytest.param(orphan_volumes, False, id="both-volumes"),
+]
+
+
+@pytest.mark.parametrize(("hold", "nothing_to_remove"), _ENGINE_STATES)
+def test_the_real_removal_says_nothing_is_left_only_when_it_removed_nothing(
+    tmp_path: Path, hold: Callable[[Build], None], nothing_to_remove: bool
+) -> None:
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    build = Build(engine)
+    hold(build)
+
+    removal = build.make("clean", FORCE="1")
+
+    assert removal.returncode == 0, removal.stderr[-600:]
+    assert (engine_changes(build.kit) == []) == nothing_to_remove, (
+        "the stand-in engine does not hold what the case says it does"
+    )
+    assert (NOTHING_LEFT in removal.stdout + removal.stderr) == nothing_to_remove, (
+        f"the removal's own words: {removal.stdout!r}"
+    )
+
+    done = _run_last_ssh_step(tmp_path, stdout=removal.stdout, stderr=removal.stderr)
+
+    assert (done.returncode == 0) == nothing_to_remove, (done.stdout, done.stderr)
 
 
 def test_the_line_the_last_ssh_step_looks_for_is_one_the_removal_prints() -> None:

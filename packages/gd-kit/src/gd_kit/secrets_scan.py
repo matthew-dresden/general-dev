@@ -1148,8 +1148,16 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
             refused rather than skipped, for the reason `staged_blob` gives: a scan that
             declines to read content would report it clean.
     """
+    arguments = [
+        "log",
+        "-1",
+        "--format=format:%B",
+        *PLAIN_LOG_OPTIONS,
+        END_OF_OPTIONS,
+        commit,
+    ]
     stdout = run_git(
-        ["log", "-1", "--format=format:%B", *PLAIN_LOG_OPTIONS, END_OF_OPTIONS, commit],
+        arguments,
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (
@@ -1160,7 +1168,7 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
         ),
         failure_message=lambda stderr: (
             f"ERROR: cannot read the message of commit {commit}\n"
-            f"commit_message_lines ran 'git log -1 --format=format:%B {commit}' in "
+            f"commit_message_lines ran 'git {' '.join(arguments)}' in "
             f"{root} and git reported: {stderr}\n"
             f"Confirm {commit} exists in this repository."
         ),

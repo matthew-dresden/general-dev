@@ -804,6 +804,26 @@ SAYS: list[tuple[str, str]] = [
         r"\(`HOSTCREDS_COMMAND_TIMEOUT_SECONDS`, `docs/profiles\.md`\) is not ready, "
         r"and its fix is a refused read's",
     ),
+    (
+        "docs/devcontainer.md",
+        r"A call that does not answer is ended, and the guard ends with status 2 and a "
+        r"message that names the repository and the git subcommand and holds nothing "
+        r"that git printed",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"`DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard\.py` is what it is when "
+        r"the variable is not set",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"so that the guard refuses it by name and does not use the default in silence",
+    ),
+    (
+        "docs/environment-files.md",
+        r"`WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` - Default: "
+        r"`DEFAULT_GIT_TIMEOUT_SECONDS` - Defined in: `workspace_guard\.py`",
+    ),
 ]
 
 
@@ -865,6 +885,17 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "that a profile with no `python` bundle has no Python formatter",
         r"no Python formatter",
         ("docs/profiles.md",),
+    ),
+    (
+        "what the variable of the guard's git deadline does",
+        r"`WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "the default of the guard's git deadline as a number, which the constant "
+        "`DEFAULT_GIT_TIMEOUT_SECONDS` holds and no document repeats",
+        r"WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS`?[^.]{0,120}\b\d+\b",
+        (),
     ),
 ]
 

@@ -164,6 +164,7 @@ import enum
 import getpass
 import inspect
 import json
+import os
 import re
 import shlex
 import signal
@@ -317,8 +318,11 @@ _WORKSPACE_GUARD_DESCRIPTION = (
     "branch with no upstream, each commit that no remote ref contains, each "
     "stash and each tag whose commit no remote ref contains. It prints the "
     "report on stdout and names repositories and paths, never file contents. "
+    f"Each of {', '.join(workspace_guard.SETTING_ENV_VARS)} that is set in this "
+    "process is handed to the guard with `docker exec -e`. "
     "Exits 0 when everything is pushed, 1 when something is not and 2 when the "
-    "workspace could not be looked at; any other status is docker's own."
+    "workspace could not be looked at, a git call did not answer in time or a "
+    "setting was refused; any other status is docker's own."
 )
 
 _TOOL_RESOLVE_DESCRIPTION = (
@@ -1446,9 +1450,22 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     a fake there. What the guard printed is passed on as it came and the status is the
     guard's own, so the caller tells a finding (1) from a workspace that could not be
     looked at (2) and from docker failing to run it at all.
+
+    Each of `workspace_guard.SETTING_ENV_VARS` that is set in this process is handed to
+    the guard with `docker exec -e`, an empty one too, so the guard refuses it by name
+    instead of using its default in silence.
     """
+    settings = {
+        name: os.environ[name]
+        for name in workspace_guard.SETTING_ENV_VARS
+        if name in os.environ
+    }
     container = profile_state.DockerExec(
-        ("docker",), args.container, args.user, hostcreds.subprocess_runner
+        ("docker",),
+        args.container,
+        args.user,
+        hostcreds.subprocess_runner,
+        environment=settings,
     )
     done = container(
         ["python3", "-", args.workspace], inspect.getsource(workspace_guard)

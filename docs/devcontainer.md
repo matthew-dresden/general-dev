@@ -1018,7 +1018,8 @@ then.
   is only on this Mac is not in the container and is not flagged.
 - Its exit status says which case it is: 0 when everything is pushed, 1 when
   something is not, an `UNCHECKED` repository included, and 2 when it could not
-  look. It cannot look when there is no git, when a folder cannot be read, when
+  look. It cannot look when there is no git, when a git call does not answer in
+  time, when a setting is refused, when a folder cannot be read, when
   the workspace holds no repository, when a `.git` is not a repository git
   reads as the one in its folder, as an empty `.git` folder and a gitfile that
   points nowhere are not, and when a `.git` that is a folder or a symlink to one
@@ -1027,6 +1028,22 @@ then.
   inspected is never reported as clean, so a clean or a rebuild refuses on 2,
   saying the workspace could not be inspected, and goes on only with
   `FORCE=1`.
+- Each git call has a deadline, so a repository that git cannot read does not
+  hold a clean or a rebuild for good. A call that does not answer is ended, and
+  the guard ends with status 2 and a message that names the repository and the
+  git subcommand and holds nothing that git printed.
+  `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline in whole seconds, and
+  `DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard.py` is what it is when the
+  variable is not set. A value that is not a positive whole number is refused,
+  with status 2 and the name of the variable, before any git call. The whole
+  `docker exec` also has the deadline of the host runner
+  ([Checking this machine](profiles.md#checking-this-machine) names it).
+- `docker exec` carries no variable of this machine into the container, so the
+  command that starts the guard hands it each of its variables that is set in
+  the environment of the `make` command, as `docker exec -e`, one that is set to
+  nothing included, so that the guard refuses it by name and does not use the
+  default in silence. A clean, a rebuild and `make check PROFILE=<name>` all
+  start it so.
 - It runs inside the container, from its source on the standard input of
   `docker exec`, so what runs is the copy in the checkout that asked and not the
   one the container was built with. It imports the standard library only, and

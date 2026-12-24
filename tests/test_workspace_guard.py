@@ -135,7 +135,7 @@ def branch_of(root: Path) -> str:
 
 def scan(root: Path) -> Report:
     """The report of the guard over `root`."""
-    report: Report = guard().scan(str(root))
+    report: Report = guard().scan(str(root), guard().DEFAULT_GIT_TIMEOUT_SECONDS)
     return report
 
 

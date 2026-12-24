@@ -78,8 +78,18 @@ and nothing else, and a test pins that. It starts git without `GIT_DIR`,
 that has set one of them cannot turn each folder into the repository that it names, or
 have each status read an index that hides a change.
 
+Every git call is given a deadline, `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` seconds, or
+`DEFAULT_GIT_TIMEOUT_SECONDS` when the variable is not set, since one call that never
+answers would otherwise hold the make target that runs the guard for good. A call that
+does not answer in time is ended, and the guard ends with 2, naming the repository and
+the git subcommand and none of what git had printed. The variable is a positive whole
+number: any other value is refused by name before git is run. `docker exec` carries
+nothing of the environment of the machine that runs it into the container, so
+`devcontainer_config.cli` hands the variable over with `-e`.
+
 The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
-when the guard could not look: no git, a folder it cannot read, a workspace with no
+when the guard could not look: no git, a git call that did not answer in time, a setting
+that is not a positive whole number, a folder it cannot read, a workspace with no
 repository in it, a repository git does not read as the one in its folder. A workspace
 that could not be looked at is never reported as clean.
 """
@@ -89,7 +99,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -103,6 +113,13 @@ UNCHECKED = "unchecked"
 EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
+
+# The variable that sets how many seconds one git call may take, and what it is when the
+# variable is not set. `SETTING_ENV_VARS` are the variables of the environment of this
+# process that `devcontainer_config.cli` hands to the container.
+GIT_TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS"
+DEFAULT_GIT_TIMEOUT_SECONDS = 60
+SETTING_ENV_VARS = (GIT_TIMEOUT_ENV_VAR,)
 
 _GIT = "git"
 _GIT_ENTRY = ".git"
@@ -175,34 +192,114 @@ class Report:
     findings: tuple[Finding, ...]
 
 
-def _git(
-    repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
-) -> subprocess.CompletedProcess[str]:
-    """`git -C <repository> <arguments>`, started without `_REPOSITORY_VARIABLES`; a
-    status outside `accept` is a `GuardError`."""
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        if name not in _REPOSITORY_VARIABLES
-    }
+@dataclass(frozen=True)
+class Settings:
+    """What the person who runs the guard can set."""
+
+    git_timeout_seconds: int
+
+
+def _whole_number(text: str) -> int | None:
+    """`text` as a number when it is digits and nothing else, and None when it is not:
+    no sign, no space, no fraction, no exponent, no digit of another script, and no more
+    digits than the interpreter reads."""
+    if not (text.isascii() and text.isdecimal()):
+        return None
     try:
-        done = subprocess.run(
-            [_GIT, "-C", repository, *arguments],
-            env=environment,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-        )
-    except OSError as error:
-        raise GuardError(f"git could not be run in {repository}: {error}") from error
-    if done.returncode not in accept:
-        said = done.stderr.strip().splitlines()
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _positive_whole_number(
+    variable: str, environment: Mapping[str, str], default: int
+) -> int:
+    """The positive whole number that `variable` holds in `environment`, `default` when
+    it is not set. A variable that is set to nothing is set, and is refused."""
+    text = environment.get(variable)
+    if text is None:
+        return default
+    number = _whole_number(text)
+    if number is None or number < 1:
         raise GuardError(
-            f"git {arguments[0]} failed in {repository} (exit {done.returncode}): "
-            f"{said[0] if said else 'it said nothing'}"
+            f"{variable} is set to something that is not a positive whole number; set "
+            f"it to one, or unset it to use the default of {default}"
         )
-    return done
+    return number
+
+
+def settings_from(environment: Mapping[str, str]) -> Settings:
+    """The settings that `environment` holds, with the defaults for those it does not.
+
+    Raises:
+        GuardError: a setting is not a positive whole number, which names the variable.
+    """
+    return Settings(
+        git_timeout_seconds=_positive_whole_number(
+            GIT_TIMEOUT_ENV_VAR, environment, DEFAULT_GIT_TIMEOUT_SECONDS
+        )
+    )
+
+
+def _subcommand(arguments: Sequence[str]) -> str:
+    """The git subcommand of `arguments`: the first word that is not an option, since a
+    call may be given `--git-dir=...` before it."""
+    return next(word for word in arguments if not word.startswith("-"))
+
+
+@dataclass(frozen=True)
+class Git:
+    """`git -C <repository> <arguments>`, each call given `timeout_seconds`."""
+
+    timeout_seconds: int
+
+    def __call__(
+        self, repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
+    ) -> subprocess.CompletedProcess[str]:
+        """Run git, started without `_REPOSITORY_VARIABLES`.
+
+        Raises:
+            GuardError: git could not be run, did not answer in time, or ended with a
+                status outside `accept`. A call that did not answer is ended, and the
+                message holds none of what git had printed.
+        """
+        environment = {
+            name: value
+            for name, value in os.environ.items()
+            if name not in _REPOSITORY_VARIABLES
+        }
+        subcommand = _subcommand(arguments)
+        try:
+            done = subprocess.run(
+                [_GIT, "-C", repository, *arguments],
+                env=environment,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                check=False,
+                timeout=self.timeout_seconds,
+            )
+        except subprocess.TimeoutExpired:
+            raise GuardError(
+                f"git {subcommand} did not answer in {repository} within "
+                f"{self.timeout_seconds} second(s); set {GIT_TIMEOUT_ENV_VAR} to a "
+                "larger number to wait longer"
+            ) from None
+        except OverflowError:
+            raise GuardError(
+                f"{GIT_TIMEOUT_ENV_VAR} is more seconds than this system can wait for"
+            ) from None
+        except OSError as error:
+            raise GuardError(
+                f"git could not be run in {repository}: {error}"
+            ) from error
+        if done.returncode not in accept:
+            said = done.stderr.strip().splitlines()
+            raise GuardError(
+                f"git {subcommand} failed in {repository} (exit {done.returncode}): "
+                f"{said[0] if said else 'it said nothing'}"
+            )
+        return done
 
 
 def _unreadable(error: OSError) -> NoReturn:
@@ -260,32 +357,32 @@ def _has_gitfile(repository: str) -> bool:
     return os.path.isfile(os.path.join(repository, _GIT_ENTRY))
 
 
-def _is_bare_repository(repository: str) -> bool:
+def _is_bare_repository(git: Git, repository: str) -> bool:
     """Whether git reads the repository of this folder as a bare one, which has no work
     tree."""
-    answer = _git(repository, "rev-parse", "--is-bare-repository").stdout.strip()
+    answer = git(repository, "rev-parse", "--is-bare-repository").stdout.strip()
     return answer == "true"
 
 
-def _own_git_dir(repository: str) -> str:
+def _own_git_dir(git: Git, repository: str) -> str:
     """The real path of the git directory that the `.git` of this folder names.
 
     The `.git` is read by itself, which git does not hand to the repository around it,
     so a `.git` that is not a repository is an error here and never the answer for the
     one it sits in.
     """
-    done = _git(repository, _OWN_GIT_DIR, "rev-parse", "--absolute-git-dir")
+    done = git(repository, _OWN_GIT_DIR, "rev-parse", "--absolute-git-dir")
     return os.path.realpath(_path_output(done))
 
 
-def _require_repository(repository: str) -> None:
+def _require_repository(git: Git, repository: str) -> None:
     """Fail unless git reads this folder as a repository of its own.
 
     Git looks for a repository upward from where it is told to run. A `.git` that is not
     one, an empty folder or a gitfile that points nowhere, would send it to the
     repository around it, and the guard would answer for the wrong one.
     """
-    top = _path_output(_git(repository, "rev-parse", "--show-toplevel"))
+    top = _path_output(git(repository, "rev-parse", "--show-toplevel"))
     if os.path.realpath(top) != os.path.realpath(repository):
         raise GuardError(
             f"the .git in {repository} is not a repository git reads: it answers with "
@@ -293,8 +390,8 @@ def _require_repository(repository: str) -> None:
         )
 
 
-def _uncommitted(repository: str) -> list[Finding]:
-    changes = _git(repository, *_STATUS_ARGUMENTS).stdout.splitlines()
+def _uncommitted(git: Git, repository: str) -> list[Finding]:
+    changes = git(repository, *_STATUS_ARGUMENTS).stdout.splitlines()
     if not changes:
         return []
     summary = f"{len(changes)} uncommitted change(s)"
@@ -380,9 +477,9 @@ def _beside_a_bare_repository(
     return [Finding(repository, UNCOMMITTED, summary, tuple(stray))]
 
 
-def _exists(repository: str, ref: str) -> bool:
+def _exists(git: Git, repository: str, ref: str) -> bool:
     return (
-        _git(
+        git(
             repository, "rev-parse", "--verify", "--quiet", ref, accept=(0, 1)
         ).returncode
         == 0
@@ -390,7 +487,7 @@ def _exists(repository: str, ref: str) -> bool:
 
 
 def _in_no_remote_ref(
-    repository: str, *tips: str, also_not: Sequence[str] = ()
+    git: Git, repository: str, *tips: str, also_not: Sequence[str] = ()
 ) -> list[str]:
     """One line for each commit of `tips` that no remote ref, and no `also_not`, holds.
 
@@ -399,7 +496,7 @@ def _in_no_remote_ref(
     container, would otherwise print the verdict on each signed commit as lines of its
     own.
     """
-    done = _git(
+    done = git(
         repository,
         "log",
         "--no-show-signature",
@@ -412,9 +509,9 @@ def _in_no_remote_ref(
     return done.stdout.splitlines()
 
 
-def _branches(repository: str) -> list[Finding]:
+def _branches(git: Git, repository: str) -> list[Finding]:
     fields = "%(refname)%09%(refname:short)%09%(upstream)%09%(upstream:short)"
-    rows = _git(
+    rows = git(
         repository, "for-each-ref", f"--format={fields}", "refs/heads"
     ).stdout.splitlines()
     findings: list[Finding] = []
@@ -424,12 +521,12 @@ def _branches(repository: str) -> list[Finding]:
             findings.append(
                 Finding(repository, NO_UPSTREAM, f"branch {name} has no upstream")
             )
-        elif not _exists(repository, upstream):
+        elif not _exists(git, repository, upstream):
             summary = (
                 f"branch {name} has an upstream, {upstream_name}, that no longer exists"
             )
             findings.append(Finding(repository, NO_UPSTREAM, summary))
-        commits = _in_no_remote_ref(repository, ref)
+        commits = _in_no_remote_ref(git, repository, ref)
         if commits:
             summary = (
                 f"branch {name} holds {len(commits)} commit(s) that no remote ref "
@@ -439,16 +536,16 @@ def _branches(repository: str) -> list[Finding]:
     return findings
 
 
-def _stashes(repository: str) -> list[Finding]:
+def _stashes(git: Git, repository: str) -> list[Finding]:
     """The finding for the stash of this repository, one detail line for each entry of
     its log, or none when the repository holds no stash.
 
     The ref is checked first, since the log of a ref that does not exist is an error. A
     ref whose log has expired is still a stash, with no entry to name.
     """
-    if not _exists(repository, _STASH_REF):
+    if not _exists(git, repository, _STASH_REF):
         return []
-    log = _git(
+    log = git(
         repository,
         "reflog",
         "show",
@@ -460,7 +557,7 @@ def _stashes(repository: str) -> list[Finding]:
     return [Finding(repository, STASHED, summary, tuple(log.stdout.splitlines()))]
 
 
-def _tagged_commits(repository: str) -> dict[str, str]:
+def _tagged_commits(git: Git, repository: str) -> dict[str, str]:
     """The id of the commit each tag of the repository names, by tag name, in the order
     git lists the tags; a tag that names no commit is left out.
 
@@ -468,7 +565,7 @@ def _tagged_commits(repository: str) -> dict[str, str]:
     so a lightweight tag and an annotated one are read alike and no call is made for
     each tag.
     """
-    listed = _git(
+    listed = git(
         repository, "for-each-ref", f"--format={_TAG_FIELDS}", _TAGS_REF
     ).stdout.splitlines()
     commits: dict[str, str] = {}
@@ -480,18 +577,18 @@ def _tagged_commits(repository: str) -> dict[str, str]:
     return commits
 
 
-def _unpushed_tags(repository: str) -> list[Finding]:
+def _unpushed_tags(git: Git, repository: str) -> list[Finding]:
     """The finding for the tags of this repository whose commit no remote-tracking ref
     contains, one detail line for each tag.
 
     The commits that some tag reaches and no remote-tracking ref does are listed in one
     call, and each tag is looked up in them. No tag, no call.
     """
-    commits = _tagged_commits(repository)
+    commits = _tagged_commits(git, repository)
     if not commits:
         return []
     held_by_no_remote = set(
-        _git(repository, "rev-list", "--tags", "--not", "--remotes").stdout.split()
+        git(repository, "rev-list", "--tags", "--not", "--remotes").stdout.split()
     )
     names = tuple(
         name for name, commit in commits.items() if commit in held_by_no_remote
@@ -502,14 +599,14 @@ def _unpushed_tags(repository: str) -> list[Finding]:
     return [Finding(repository, UNPUSHED_TAG, summary, names)]
 
 
-def _detached(repository: str) -> list[Finding]:
+def _detached(git: Git, repository: str) -> list[Finding]:
     on_a_branch = (
-        _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode
+        git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode
         == 0
     )
     if on_a_branch:
         return []
-    commits = _in_no_remote_ref(repository, "HEAD", also_not=("--branches",))
+    commits = _in_no_remote_ref(git, repository, "HEAD", also_not=("--branches",))
     if not commits:
         return []
     summary = (
@@ -534,18 +631,21 @@ def _unchecked(repository: str) -> Finding:
     return Finding(repository, UNCHECKED, summary, (advice,))
 
 
-def _shared_git_dir(repository: str) -> str:
+def _shared_git_dir(git: Git, repository: str) -> str:
     """The git directory that linked worktrees of one repository share."""
-    common = _path_output(_git(repository, "rev-parse", "--git-common-dir"))
+    common = _path_output(git(repository, "rev-parse", "--git-common-dir"))
     return os.path.realpath(os.path.join(repository, common))
 
 
-def scan(workspace: str) -> Report:
+def scan(workspace: str, git_timeout_seconds: int) -> Report:
     """Every repository under `workspace`, and what each holds that exists nowhere else.
+
+    Each git call is given `git_timeout_seconds` to answer.
 
     Raises:
         GuardError: the workspace has no repository, or one could not be looked at.
     """
+    git = Git(git_timeout_seconds)
     found = survey(workspace)
     repositories = found.repositories
     if not repositories and not found.bare:
@@ -558,22 +658,22 @@ def scan(workspace: str) -> Report:
     git_dirs_named: set[str] = set()
     findings: list[Finding] = []
     for repository in repositories:
-        bare = _has_gitfile(repository) and _is_bare_repository(repository)
+        bare = _has_gitfile(repository) and _is_bare_repository(git, repository)
         if not bare:
-            _require_repository(repository)
-        git_dir = _own_git_dir(repository)
+            _require_repository(git, repository)
+        git_dir = _own_git_dir(git, repository)
         git_dirs_named.add(git_dir)
         if bare:
             findings.extend(_beside_a_bare_repository(repository, git_dir, walked))
         else:
-            findings.extend(_uncommitted(repository))
-        shared = _shared_git_dir(repository)
+            findings.extend(_uncommitted(git, repository))
+        shared = _shared_git_dir(git, repository)
         if shared not in shared_reported:
             shared_reported.add(shared)
-            findings.extend(_branches(repository))
-            findings.extend(_stashes(repository))
-            findings.extend(_unpushed_tags(repository))
-        findings.extend(_detached(repository))
+            findings.extend(_branches(git, repository))
+            findings.extend(_stashes(git, repository))
+            findings.extend(_unpushed_tags(git, repository))
+        findings.extend(_detached(git, repository))
     findings.extend(
         _unchecked(path)
         for path in found.bare
@@ -613,7 +713,8 @@ def main(arguments: Sequence[str]) -> int:
         )
         return EXIT_ERROR
     try:
-        report = scan(arguments[0])
+        settings = settings_from(os.environ)
+        report = scan(arguments[0], settings.git_timeout_seconds)
     except GuardError as error:
         print(f"workspace-guard: {_printable(str(error))}", file=sys.stderr)
         return EXIT_ERROR

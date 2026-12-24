@@ -38,10 +38,20 @@ from gd_kit.semver import (
 )
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner
+from signed_commit_support import (
+    OUTPUT_SETTINGS,
+    commit_signed,
+    set_output_setting,
+    signing_key,
+    verify_with,
+)
 
 PREFIX = "sample--v"
 LATEST = f"{PREFIX}0.3.0"
 EXCLUDE = ":(exclude)"
+# What the history walk is told, ahead of the revisions, so that the settings of the
+# person who runs it do not change what it prints.
+PLAIN_LOG = ["--no-show-signature", "--no-decorate", "--no-color"]
 
 
 def _tag(root: Path, name: str) -> None:
@@ -546,6 +556,7 @@ def test_the_subjects_are_read_since_the_release_tag() -> None:
         "repo",
         "log",
         "--format=%s",
+        *PLAIN_LOG,
         f"refs/tags/{LATEST}..HEAD",
     ]
 
@@ -562,7 +573,7 @@ def test_the_path_filter_follows_a_separator_on_the_command_line() -> None:
         include=("profiles/demo/", "docs/"), exclude=(f"{EXCLUDE}docs/x/",)
     )
     subjects_since(runner, Path("repo"), Release(PREFIX, (0, 3, 0)), path_filter)
-    assert runner.call("log --format=%s")[5:] == [
+    assert runner.call("log --format=%s")[5 + len(PLAIN_LOG) :] == [
         f"refs/tags/{LATEST}..HEAD",
         "--",
         "profiles/demo/",
@@ -710,3 +721,29 @@ def test_a_filter_that_matches_nothing_counts_nothing(tmp_path: Path) -> None:
     root, release = _tagged_history(tmp_path)
     path_filter = PathFilter(include=("no/such/path/",))
     assert subjects_since(subprocess_runner, root, release, path_filter) == []
+
+
+@pytest.mark.parametrize("setting", OUTPUT_SETTINGS.values(), ids=OUTPUT_SETTINGS)
+def test_signed_commit_subjects_are_read_as_written_whatever_git_is_set_to_print(
+    tmp_path: Path, setting: tuple[str, str]
+) -> None:
+    """Only `log.showSignature` changes what the subject format prints: the verdict on
+    each signed commit becomes a line of its own, and an extra line reads as a subject.
+    Git applies `log.decorate` and `color.ui` to a built-in format and not to a subject,
+    so their cases guard that, and the command line cases above pin the options that
+    keep it so."""
+    root, release = _tagged_history(tmp_path)
+    key = signing_key(tmp_path / "keys")
+    verify_with(root, key)
+    signed = [("src/s.txt", "fix: signed one"), ("docs/s.txt", "feat: signed two")]
+    for path, subject in signed:
+        commit_signed(root, path, f"{subject}\n", subject, key)
+    set_output_setting(root, setting)
+    after_the_tag = [subject for _, subject in (*_AFTER_THE_TAG, *signed)]
+
+    assert subjects_since(subprocess_runner, root, release) == after_the_tag[::-1]
+    path_filter = PathFilter(include=("src/",))
+    assert subjects_since(subprocess_runner, root, release, path_filter) == [
+        "fix: signed one",
+        "fix: source",
+    ]

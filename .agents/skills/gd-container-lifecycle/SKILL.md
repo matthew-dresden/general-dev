@@ -164,15 +164,16 @@ re-deriving the container id, its image or its volumes a second way:
    discover the same guard later. The check runs the same workspace guard on
    every engine, the local one included, and starts a stopped container to do
    it. A non-empty result here, a repository with uncommitted changes, a branch
-   with no upstream or a commit no remote has, is `## Guards`' first guard
-   failing, reported and stopped on before confirmation is ever asked, since
-   there is nothing left to responsibly confirm destroying while that guard is
-   unresolved; so is a workspace the guard could not inspect, which is never
-   read as clean. When the requested operation is a rebuild, this skill also
-   pre-flights `## Guards`' second guard here, before confirmation, using the
-   technique `## Guards` describes; when the requested operation is a clean,
-   that second guard is never pre-flighted, because `rdc_clean` never reaches it
-   either (`## Guards`).
+   with no upstream, a commit no remote has, a stash or a tag no remote ref
+   contains, is `## Guards`' first guard failing, reported and stopped on
+   before confirmation is ever asked, since there is nothing left to
+   responsibly confirm destroying while that guard is unresolved; so is a
+   workspace the guard could not inspect, which is never read as clean. When
+   the requested operation is a rebuild, this skill also pre-flights
+   `## Guards`' second guard here, before confirmation, using the technique
+   `## Guards` describes; when the requested operation is a clean, that second
+   guard is never pre-flighted, because `rdc_clean` never reaches it either
+   (`## Guards`).
 
 ## Confirmation
 
@@ -216,8 +217,8 @@ checks of an origin clone, which `rdc_build_prereqs` branches on through the
 differently than the target it is about to run.
 
 - Work that exists nowhere else, in every repository of the workspace:
-  uncommitted changes, a branch with no upstream, and a commit no remote ref
-  contains (a detached HEAD included)
+  uncommitted changes, a branch with no upstream, a commit no remote ref
+  contains (a detached HEAD included), a stash, and a tag no remote ref contains
   - Protects: Commits or changes made from inside the container (an editor
     session, or a terminal opened with `make exec PROFILE=<name>`) that exist
     nowhere else, found by `rdc_check_one` whenever `rdc_clean_one` runs it, for
@@ -275,9 +276,10 @@ differently than the target it is about to run.
     volume on the engine before deciding on `FORCE=1`.
   - What `FORCE=1` discards: `rdc_clean_one` never even calls `rdc_check_one`
     under `FORCE=1`, so whatever the guard would have listed is discarded
-    unseen: the uncommitted changes, the branches with no upstream and the
-    commits no remote has, in every repository of the workspace, and, with no
-    container, everything in the workspace volume that is left.
+    unseen: the uncommitted changes, the branches with no upstream, the
+    commits no remote has, the stashes and the tags no remote ref contains, in
+    every repository of the workspace, and, with no container, everything in the
+    workspace volume that is left.
 - Build prerequisites that a rebuild checks before anything is destroyed
   - Protects: The guarantee that the container's own configuration matches what
     git records, checked by `rdc_build_prereqs`, which `rdc_build` calls and

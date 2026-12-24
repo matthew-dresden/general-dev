@@ -4,9 +4,9 @@ description: >-
   Read-only container-state verification, reading the state of every container
   of the project and checking one profile's container, reporting backend,
   container, profile, image and volume state, and flags uncommitted changes,
-  branches with no upstream and unpushed commits in every repository of the
-  workspace, on any engine; performs no repair of its own and names the exact
-  remedy for every finding.
+  branches with no upstream, unpushed commits, stashes and unpushed tags in
+  every repository of the workspace, on any engine; performs no repair of its
+  own and names the exact remedy for every finding.
 ---
 
 # gd-container-verify
@@ -16,9 +16,10 @@ be lost" without changing anything. It reads only: `make status` for the
 backend and for every container of the project with the profile that built it,
 its image and its volumes, and `make check PROFILE=<name>` for the work a
 rebuild would strand in the profile's workspace volume: uncommitted changes,
-branches with no upstream and commits no remote has, in every repository under
-the workspace. It performs no repair: every finding names the exact command or
-skill that fixes it, and the operator (or the named skill) runs it.
+branches with no upstream, commits no remote has, stashes and tags no remote ref
+contains, in every repository under the workspace. It performs no repair: every
+finding names the exact command or skill that fixes it, and the operator (or the
+named skill) runs it.
 
 The primitives beneath both targets are `container.sh`'s `rdc_status`,
 `rdc_check` (whose `rdc_check_one` runs
@@ -46,9 +47,10 @@ same reuse rule `gd-env-doctor`'s container-state group and
 - Work-loss guard
   - What this skill runs: `make check PROFILE=<name>`
   - Notes: On every engine, local and remote alike: reports uncommitted
-    changes, branches with no upstream and unpushed commits in every repository
-    of the workspace, `repos/*`, worktrees and submodules included, one finding
-    per repository path, non-zero when it finds any. `make check ALL=1` checks
+    changes, branches with no upstream, unpushed commits, stashes and unpushed
+    tags in every repository of the workspace, `repos/*`, worktrees and
+    submodules included, one finding per repository path, non-zero when it finds
+    any. `make check ALL=1` checks
     every container of the project on every engine and refuses `PROFILE`
     beside it.
 

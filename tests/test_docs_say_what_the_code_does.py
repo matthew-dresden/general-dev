@@ -226,12 +226,6 @@ STALE: list[tuple[str, str, str]] = [
     ),
     (
         "docs/profiles.md",
-        "ends by removing what `ci-ssh` built on it",
-        "the SSH job builds nothing on the instance, and CONFIRM=destroy is read only "
-        "with ALL=1",
-    ),
-    (
-        "docs/profiles.md",
         "The only command that is not a make target is the install of the devcontainer",
         "make devcontainer-cli is a target, and the job runs it",
     ),

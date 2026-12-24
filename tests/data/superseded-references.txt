@@ -3,7 +3,9 @@
 # tests/test_superseded_references.py scans every tracked file, and every tracked path,
 # for each entry below, and fails on any occurrence outside this file and that test. The
 # tests that assert a removal read the entries through tests/superseded_terms.py, so a
-# term is written here and nowhere else.
+# term is written here and nowhere else. The one exception is the registry of the store
+# entries an earlier release published, devcontainer_config/legacy.py, which may also
+# spell the terms aws-profile-map-file and profile-map-secret, and no other file may.
 #
 # A line is one entry of three kinds, its fields separated by one tab. A line that is
 # empty or starts with a hash is skipped.

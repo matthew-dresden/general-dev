@@ -9,6 +9,17 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
+# SECRETS_PUBLISH_ONLY is 0 (also when unset) for the whole run, which removes the
+# profile map that earlier releases published once the publish has succeeded, or 1
+# for a run that only publishes. Any other value, an empty one included, stops the
+# run here, before anything is read or written, so a typo cannot turn into either.
+# The publish a build or a rebuild makes passes 1: a build deletes nothing, and a
+# removal the store refuses must never fail it.
+case "${SECRETS_PUBLISH_ONLY-0}" in
+  0 | 1) ;;
+  *) rd_die "SECRETS_PUBLISH_ONLY must be 0 or 1, not '${SECRETS_PUBLISH_ONLY}'" ;;
+esac
+
 rd_load_config
 # Resolved, not derived, and resolved before the remote requirements below,
 # so the EC2 id they demand is the one exported from the per-instance id
@@ -102,6 +113,24 @@ if [ "${KIND:-}" = "ssh" ]; then
   exit 0
 fi
 
+# The kinds below have a store, and each calls this once its publish has succeeded:
+# earlier releases also published a profile map to that store, which nothing reads,
+# and this removes that one entry by its exact name. The command prints `removed`
+# or, on a run after the first, `absent`, so running push-secrets again is safe. It
+# lives below the ssh branch because an ssh engine has no store to remove it from.
+# The command's own message says what failed; the publish above had already
+# succeeded, so the remedy is to run this again once the cause is fixed. A run that
+# is given SECRETS_PUBLISH_ONLY=1 (the publish of a build or a rebuild) returns
+# before it, and so can neither delete nor fail on a delete.
+rd_remove_legacy_store_entry() {
+  [ "${SECRETS_PUBLISH_ONLY:-0}" != "1" ] || { rd_log "SECRETS_PUBLISH_ONLY=1, removing nothing from the store"; return 0; }
+  PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" "$@" \
+    || rd_fail "The legacy entry of instance '${INSTANCE}' could not be removed" \
+      "The secrets above were published; the removal's own message is above this one." \
+      "" \
+      "Fix the cause it names, then run it again:  ${RD_BOLD}make push-secrets INSTANCE=${INSTANCE}${RD_RESET}"
+}
+
 # The azure engine's config channel is its own Key Vault, named in the
 # engine address record the deploy wrote: the same transformed payload the
 # EC2 path publishes to Parameter Store is stored there as the secret
@@ -139,6 +168,7 @@ rd_publish_config_payload_to_key_vault() {
 
 if [ "${KIND:-}" = "azure" ]; then
   rd_publish_config_payload_to_key_vault
+  rd_remove_legacy_store_entry
   rd_ok "Secrets published to the Key Vault of instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
   exit 0
 fi
@@ -206,6 +236,7 @@ rd_publish_config_payload_to_secret_manager() {
 
 if [ "${KIND:-}" = "gcp" ]; then
   rd_publish_config_payload_to_secret_manager
+  rd_remove_legacy_store_entry
   rd_ok "Secrets published to Secret Manager for instance '${INSTANCE}'. Remote workspaces of this project can now bootstrap."
   exit 0
 fi
@@ -262,5 +293,10 @@ rd_put_parameter() {
 
 rd_log "Publishing ${SSM_PREFIX}/shell.env (SecureString)..."
 rd_put_parameter "${SSM_PREFIX}/shell.env" SecureString "$(cat "${RD_PUT_DIR}/shell.env")"
+
+# The removal is given the region and the profile the publish above used, as
+# arguments: the aws CLI reads access keys exported in the environment ahead of
+# AWS_PROFILE, which would send the delete to another account.
+rd_remove_legacy_store_entry --region "$REMOTE_AWS_REGION" --profile "$REMOTE_AWS_PROFILE"
 
 rd_ok "Secrets published for project '${PROJECT_NAME}'. Remote workspaces of this project can now bootstrap."

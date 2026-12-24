@@ -702,6 +702,35 @@ none of them needs more than these steps.
   `make creds-init PROFILE=<name>` again to store it under the new service, or
   give the secret the old `service` in the profile ([Credential names and
   keychain items](environment-files.md#credential-names-and-keychain-items)).
+- The profile map that earlier releases published. The `make push-secrets` of
+  those releases wrote it to the store of an EC2, Azure or Google Cloud engine
+  as a Parameter Store parameter, a Key Vault secret or a Secret Manager
+  secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
+  release removes that one entry, by its exact name, once it has published
+  `shell.env`, and prints one line that says `removed` or, when the entry is
+  not there, `absent`, so a second run is safe. `make instance-deploy` runs it
+  too. An SSH engine has no store, and none of this runs for it.
+  - A build or a rebuild that publishes `shell.env` removes nothing, so a store
+    that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
+    push-secrets` publishes and removes nothing in the same way, for an operator
+    who may not delete the entry; any other value than 0 or 1 stops the run.
+  - It needs the permission to delete that one entry (and, in a Key Vault, to
+    list the secrets by name). On EC2 it deletes as the AWS profile
+    `REMOTE_AWS_PROFILE` names, the one the publish uses, whatever access keys
+    the shell exports. A store that answers with a failure, such as a
+    denied permission, stops the run with the cause and exits non-zero after the
+    publish has succeeded, and is never reported as `absent`. Fix the cause and
+    run `make push-secrets INSTANCE=<name>` again.
+  - A Key Vault keeps a deleted secret in a soft-deleted state, since soft
+    delete cannot be turned off. It serves no value there and holds the name
+    until it purges the secret, on the date in parentheses after `removed` in
+    the line. The removal does not purge, because a purge is permanent and a
+    vault with purge protection refuses it; `az keyvault secret purge` ends the
+    wait where the vault allows it. The removal checks after the delete that
+    the vault no longer lists the secret, so the second run reports `absent`.
+  - `make instance-destroy` of a Google Cloud instance whose engine address
+    record is missing lists the secret among those to delete by hand, with
+    their `gcloud secrets delete` commands.
 
 ## Upgrading from a release before 2.0.0
 

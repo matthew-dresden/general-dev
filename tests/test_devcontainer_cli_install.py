@@ -4,8 +4,8 @@ every caller.
 A build reads its configuration through the devcontainer CLI, so a CLI that moves under
 a required check can change what the check builds with. One Makefile variable pins the
 version, one target installs exactly that version, and every place that needs the CLI
-asks the target: a developer after a build refused for the lack of it, and the three
-workflows that build.
+asks the target: a developer after a build refused for the lack of it, and each job of
+the three workflows that build.
 
 The target is run for real over the real Makefile. A stand-in `npm` records what it is
 asked and answers as the case says, and the installed CLI a real `npm` would have left
@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -226,17 +227,17 @@ def test_a_machine_without_npm_is_refused_before_anything_is_installed(
 
 
 @pytest.mark.parametrize("name", BUILDING_WORKFLOWS)
-def test_a_workflow_that_builds_installs_the_cli_through_the_target(name: str) -> None:
-    scripts = [step["run"] for _, step in run_steps(name)]
+def test_a_job_that_builds_installs_the_cli_through_the_target_once(name: str) -> None:
+    """Each job runs on a machine of its own, so each installs the CLI, once."""
+    steps = run_steps(name)
+    installing = Counter(
+        job
+        for job, step in steps
+        if f"make {TARGET}" in [line.strip() for line in step["run"].splitlines()]
+    )
 
-    installing = [
-        script
-        for script in scripts
-        if f"make {TARGET}" in [line.strip() for line in script.splitlines()]
-    ]
-
-    assert len(installing) == 1, (
-        f"{name} installs the CLI in {len(installing)} steps, not one"
+    assert {job: installing[job] for job, _ in steps} == {job: 1 for job, _ in steps}, (
+        f"{name} does not install the CLI once in each of its jobs: {dict(installing)}"
     )
 
 

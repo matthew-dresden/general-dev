@@ -656,8 +656,11 @@ rdc_require_branch_on_origin() {
     rdc_refuse_branch_not_on_origin "$branch" "${default_branch:-main}"
   fi
 
+  # The lines are counted and listed as they are, so the settings of the person who builds must not
+  # change them: a signed commit is two lines under log.showSignature, and log.decorate and color.ui
+  # add ref names and escape codes to one.
   local unpushed
-  unpushed="$(git -C "$REPO_ROOT" log --oneline "origin/${branch}..HEAD" 2> /dev/null || true)"
+  unpushed="$(git -C "$REPO_ROOT" log --oneline --no-show-signature --no-decorate --no-color "origin/${branch}..HEAD" 2> /dev/null || true)"
   if [ -n "$unpushed" ] && [ "${FORCE:-0}" != "1" ]; then
     rd_fail "$(printf '%s\n' "$unpushed" | wc -l | tr -d ' ') commit(s) are not on origin/${branch}" \
       "The container is cloned from origin, so these would simply not be in it:" \
@@ -868,7 +871,7 @@ PY
   fi
 
   rd_log "shell.env is newer than ${store_label} (or was never published), publishing"
-  "${RD_DIR}/push-secrets.sh" \
+  SECRETS_PUBLISH_ONLY=1 "${RD_DIR}/push-secrets.sh" \
     || rd_die "failed to publish secrets to Parameter Store"
 }
 

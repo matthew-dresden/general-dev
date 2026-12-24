@@ -621,8 +621,11 @@ It refuses to start, before anything is made or removed, when:
 A build on an EC2, azure or gcp engine also publishes `shell.env` when this
 machine's copy is newer than the one in the engine's store, since postCreate
 bootstraps it from there and the container would otherwise come up with stale
-configuration. It publishes and does not refuse; `SKIP_SECRETS_CHECK=1` leaves
-the store alone.
+configuration. It publishes and does not refuse, and it removes nothing from the
+store: it passes `SECRETS_PUBLISH_ONLY=1` to `push-secrets.sh`, so the removal that
+`make push-secrets` and `make instance-deploy` run ([the profile map that earlier
+releases published](../../docs/environment-setup.md#upgrading-from-before-profiles))
+cannot fail a build. `SKIP_SECRETS_CHECK=1` leaves the store alone.
 
 - A build blocks, reports an exit code and can be scripted. Every container of
   this project is built from a profile; the containers VS Code's own

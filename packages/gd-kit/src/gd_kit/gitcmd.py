@@ -22,6 +22,14 @@ from typing import overload
 # revision, never as an option.
 END_OF_OPTIONS = "--end-of-options"
 
+# What `git log` is told so that the settings of the person who runs it do not change
+# what it prints: the verdict on a signed commit (`log.showSignature`), the names that
+# point at a commit (`log.decorate`) and color (`color.ui`). The command line outranks
+# the configuration, so a call that reads what `git log` prints puts these before its
+# revisions. A command that only names a commit is plumbing (`rev-list`), which reads
+# none of them.
+PLAIN_LOG_OPTIONS = ("--no-show-signature", "--no-decorate", "--no-color")
+
 
 @overload
 def run_git(

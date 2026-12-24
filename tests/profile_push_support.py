@@ -272,6 +272,15 @@ def sentinel(label: str) -> str:
     return f"sentinel-{label}-{uuid.uuid4().hex}"
 
 
+def a_token(prefix: str, length: int) -> str:
+    """`prefix` and `length` more characters, generated for this run: the shape of a
+    token, which no source file holds and the repository's own scan never meets."""
+    body = ""
+    while len(body) < length:
+        body += uuid.uuid4().hex
+    return prefix + body[:length]
+
+
 # The shortest part of a value's random tail that counts as the value being said. A
 # shorter one would match ordinary text.
 _WINDOW = 12

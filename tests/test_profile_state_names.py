@@ -20,7 +20,6 @@ Every credential-shaped value is generated for the run, so no source file holds 
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -31,6 +30,7 @@ from profile_push_support import (
     FakeContainer,
     a_container,
     a_mac,
+    a_token,
     module,
     profile_of,
     push_profile,
@@ -44,27 +44,21 @@ UNDECLARED_SECTION = "git.accounts"
 GITHUB_MAX_NAME = 39
 
 
-def _token(prefix: str, length: int) -> str:
-    """`prefix` and `length` more characters, generated for this run."""
-    body = ""
-    while len(body) < length:
-        body += uuid.uuid4().hex
-    return prefix + body[:length]
-
-
 def _github_pat() -> str:
     """The shape of a fine-grained token: a prefix, 22 characters, an underscore and
     59."""
-    return _token("github_pat_", 22) + "_" + _token("", 59)
+    return a_token("github_pat_", 22) + "_" + a_token("", 59)
 
 
 # The shapes a token takes when it is put in the user position, and the value of each.
 TOKEN_SHAPES: dict[str, Callable[[], str]] = {
-    "ghp": lambda: _token("ghp_", 36),
-    "gho": lambda: _token("gho_", 36),
-    "ghs": lambda: _token("ghs_", 36),
+    "ghp": lambda: a_token("ghp_", 36),
+    "gho": lambda: a_token("gho_", 36),
+    "ghu": lambda: a_token("ghu_", 36),
+    "ghs": lambda: a_token("ghs_", 36),
+    "ghr": lambda: a_token("ghr_", 36),
     "github_pat": _github_pat,
-    "classic-hex": lambda: _token("", 40),
+    "classic-hex": lambda: a_token("", 40),
 }
 
 # User parts that are not a GitHub user name for a reason other than a token's shape:
@@ -255,7 +249,7 @@ OTHER_HOSTS = {
 def _other_services_token() -> str:
     """A 26-character token in the shape a GitLab access token has, generated for this
     run."""
-    token = _token("glpat-", 20)
+    token = a_token("glpat-", 20)
     assert github_username_problem(token) is None, (
         "the case needs a token that fits the grammar"
     )

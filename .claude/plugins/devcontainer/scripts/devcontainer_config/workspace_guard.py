@@ -19,12 +19,22 @@ count as repositories and so does every clone under `repos/`, and it reports, fo
   detached HEAD, whether or not the branch has an upstream. A commit that another remote
   ref holds is not missing from the remote. Commits on a detached HEAD that a local
   branch holds belong to the branch.
-- `UNCHECKED`: a bare repository, which has no work tree and may hold commits that no
-  remote has. Git cannot say there which commits a remote holds, so the guard does not
-  guess: it reports the repository by its path and never calls it pushed. The folder may
-  also be the git directory of a clone made with `--separate-git-dir`, which holds
-  nothing that is lost, so the report does not say to remove it: it says to look at it
-  by hand, and that `FORCE=1` skips the guard.
+- `UNCHECKED`: a bare repository that no `.git` under the workspace names, which has no
+  work tree and may hold commits that no remote has. Git cannot say there which commits
+  a remote holds, so the guard does not guess: it reports the repository by its path and
+  never calls it pushed. The folder may also be the git directory of a clone made with
+  `--separate-git-dir` whose work tree is not under the workspace, which holds nothing
+  that is lost, so the report does not say to remove it: it says to look at it by hand,
+  and that `FORCE=1` skips the guard.
+
+A bare repository that a `.git` gitfile names is the git directory of the repository
+that holds the gitfile, and the repository is the one that is checked: the `.bare` of a
+bare clone behind `repos/<name>/.git`, and the folder of a clone made with
+`--separate-git-dir`, are read through the gitfile and are not reported on their own. A
+bare repository has no work tree, so it has no `UNCOMMITTED` check, and its branches and
+its HEAD are checked as those of any repository are. Its remote-tracking refs are what
+says which commits a remote holds, so a bare clone that was never given any holds
+nothing a remote is known to have.
 
 A branch belongs to the repository, not to a worktree, so the branches that linked
 worktrees share are reported once, for the first of them that is walked. A finding names
@@ -67,6 +77,10 @@ _GIT_ENTRY = ".git"
 # head, the objects and the refs, with no `.git` around them.
 _BARE_HEAD = "HEAD"
 _BARE_FOLDERS = ("objects", "refs")
+
+# What `git` is told to read the `.git` of the folder it runs in, a directory or a
+# gitfile, and nothing around it.
+_OWN_GIT_DIR = f"--git-dir={_GIT_ENTRY}"
 
 # What the status is asked for on the command line, which outranks the repository's own
 # settings.
@@ -151,7 +165,8 @@ def survey(workspace: str) -> Survey:
 
     A bare repository is a folder that holds `HEAD`, `objects` and `refs` and is not
     inside a `.git`, which the walk does not enter. A folder that holds a `.git` is a
-    work tree whatever else it holds.
+    work tree whatever else it holds. The git directory that a gitfile names is one of
+    the bare repositories here, and `scan` tells it from the others.
     """
     if not os.path.isdir(workspace):
         raise GuardError(f"{workspace} is not a directory")
@@ -168,13 +183,25 @@ def survey(workspace: str) -> Survey:
     return Survey(tuple(repositories), tuple(bare))
 
 
-def _require_repository(repository: str) -> None:
+def _is_bare_repository(repository: str) -> bool:
+    """Whether git reads the repository of this folder as a bare one, which has no work
+    tree."""
+    answer = _git(repository, "rev-parse", "--is-bare-repository").stdout.strip()
+    return answer == "true"
+
+
+def _require_repository(repository: str, *, bare: bool) -> None:
     """Fail unless git reads this folder as a repository of its own.
 
     Git looks for a repository upward from where it is told to run. A `.git` that is not
     one, an empty folder or a gitfile that points nowhere, would send it to the
-    repository around it, and the guard would answer for the wrong one.
+    repository around it, and the guard would answer for the wrong one. A work tree is
+    known by its top level, which a bare repository does not have, so the `.git` of a
+    bare one is read by itself, which git does not hand to the repository around it.
     """
+    if bare:
+        _git(repository, _OWN_GIT_DIR, "rev-parse", "--absolute-git-dir")
+        return
     top = _git(repository, "rev-parse", "--show-toplevel").stdout.strip()
     if os.path.realpath(top) != os.path.realpath(repository):
         raise GuardError(
@@ -301,17 +328,23 @@ def scan(workspace: str) -> Report:
             f"there is no git repository under {workspace}, so nothing was checked and "
             "nothing can be called safe"
         )
-    branches_reported: set[str] = set()
+    git_dirs_read: set[str] = set()
     findings: list[Finding] = []
     for repository in repositories:
-        _require_repository(repository)
-        findings.extend(_uncommitted(repository))
+        bare = _is_bare_repository(repository)
+        _require_repository(repository, bare=bare)
+        if not bare:
+            findings.extend(_uncommitted(repository))
         shared = _shared_git_dir(repository)
-        if shared not in branches_reported:
-            branches_reported.add(shared)
+        if shared not in git_dirs_read:
+            git_dirs_read.add(shared)
             findings.extend(_branches(repository))
         findings.extend(_detached(repository))
-    findings.extend(_unchecked(path) for path in found.bare)
+    findings.extend(
+        _unchecked(path)
+        for path in found.bare
+        if os.path.realpath(path) not in git_dirs_read
+    )
     return Report(workspace, repositories, tuple(findings))
 
 

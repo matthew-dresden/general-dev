@@ -228,10 +228,16 @@ differently than the target it is about to run.
     directory or a file named `.git` as a repository, so worktrees and
     submodules count, walks every one under the workspace including `repos/*`,
     and reports each finding with the repository's path and never with file
-    contents. A bare repository is reported as `UNCHECKED`, since what it holds
-    is never called pushed: the report says the guard cannot look inside it, to
-    look at it by hand (it may be the git directory of a clone made with
-    `--separate-git-dir`), and that `FORCE=1` skips the guard. A workspace with
+    contents. A bare clone behind a gitfile (`repos/<name>/.bare` with a
+    `repos/<name>/.git` that holds `gitdir: ./.bare`) is read through its
+    branches and its `HEAD`, with no status since it has no work tree, and its
+    `.bare` folder, like the folder of a clone made with `--separate-git-dir`,
+    is not reported on its own. A bare repository that no `.git` under the
+    workspace names is reported as `UNCHECKED`, since what it holds is never
+    called pushed: the report says the guard cannot look inside it, to look at
+    it by hand (it may be the git directory of a clone made with
+    `--separate-git-dir` whose work tree is not in the workspace), and that
+    `FORCE=1` skips the guard. A workspace with
     no repository, or one the guard could not read or inspect (exit status 2),
     is an error and never a pass: the target refuses it, and only `FORCE=1`
     goes on. The guard sees the clone in the container only. Unless the profile

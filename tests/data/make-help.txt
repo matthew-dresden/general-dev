@@ -110,7 +110,7 @@ RELEASE AND GITHUB
 PROFILES
   make profile-check      host    Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid.
   make profile-init       host    Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>
-  make profile-validate   host    Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>
+  make profile-validate   host    Check a profile is valid and this machine has what it names: keychain passwords, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>
   make profile-list       host    Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>
 
 OPTIONS

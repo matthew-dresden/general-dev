@@ -445,7 +445,7 @@ def test_the_descriptions_of_the_check_say_an_item_must_hold_a_password() -> Non
         if line.startswith("  make profile-validate ")
     ]
 
-    assert "keychain items that hold a password" in row
+    assert "keychain passwords" in row
     assert (
         "a keychain item that holds a password for each secret"
         in import_cli()._PROFILE_VALIDATE_DESCRIPTION

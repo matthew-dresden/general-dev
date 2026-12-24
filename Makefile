@@ -462,7 +462,7 @@ help:
 	printf '\n\033[1mPROFILES\033[0m\n'; \
 	row "make profile-check"    "host"   "Validate a profile.json against the schema and print every problem. PROFILE_FILE=<path> is required; make exits non-zero when the profile is not valid."; \
 	row "make profile-init"     "host"   "Write a new profile as a copy of an existing one, then say to open the pull request in the profiles repository. Refuses a name that is taken. PROFILE=<new> FROM=<existing>"; \
-	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain items, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
+	row "make profile-validate" "host"   "Check a profile is valid and this machine has what it names: keychain passwords, git and gh sign-ins, the AWS session. Lists each missing item with its fix. PROFILE=<name>"; \
 	row "make profile-list"     "host"   "Every profile in the profiles repository with the state of its container on every engine, and every container whose profile is gone. GD_PROFILES_DIR=<dir>"; \
 	printf '\n\033[1mOPTIONS\033[0m\n'; \
 	row "ENGINE=local|<name>"   ""       "Address one engine explicitly (ENGINE=x make <target>): drive local and remote engines in parallel. A profile names its engine, so a target needs none and a different one fails."; \

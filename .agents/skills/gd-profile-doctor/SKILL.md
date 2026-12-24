@@ -15,7 +15,7 @@ anything. A profile can fail in three places: the file itself, this machine
 container (it does not hold what the profile declares). The skill reads all
 three, in that order, and reports each finding with the one command or skill
 that fixes it. It runs only read targets, passes `PROFILE=<name>` to each one
-that acts on a profile, and never reads a value: the targets report names, and
+that acts on a profile, and never prints a value: the targets report names, and
 the skill repeats names only.
 
 The checks themselves belong to the targets. The profile-validate target owns

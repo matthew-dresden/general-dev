@@ -357,8 +357,9 @@ _PROFILE_INIT_DESCRIPTION = (
 _PROFILE_VALIDATE_DESCRIPTION = (
     "Checks the profile PROFILE names under GD_PROFILES_DIR, as the file stands, "
     "whatever git says of it: that it is valid, and that this machine has everything "
-    "it names: a keychain item for each secret, a git credential and a gh sign-in for "
-    "each account, and an AWS session for the profile it exports. Prints READY <item> "
+    "it names: a keychain item that holds a password for each secret, a git "
+    "credential and a gh sign-in for each account, and an AWS session for the profile "
+    "it exports. Prints READY <item> "
     "on stdout for each item that is there and MISSING <item>: <problem>. Fix: "
     "<command> on stderr for each that is not, then approved: <name> and exit 0 when "
     "nothing is missing, or exit 1 when anything is. Reads each answer in memory and "

@@ -34,6 +34,7 @@ from devcontainer_config.profile_push import (
     settings_for,
 )
 from devcontainer_config.profile_state import ContainerRunner, collect
+from devcontainer_config.profile_tokens import token_checks
 
 UNDECLARED = "is in the container and the profile does not declare it"
 
@@ -110,12 +111,14 @@ def verify(
         declared_checks(profile, settings_text), container
     )
     observed = collect(profile, container, settings_text)
+    token_passed, token_findings = run_checks(token_checks(profile), container)
     bundle_passed, bundle_findings = run_checks(bundle_checks(profile), container)
-    passed = (*declared_passed, *bundle_passed)
+    passed = (*declared_passed, *token_passed, *bundle_passed)
     # What is in the image is not what a push writes, so a bundle's finding is a
     # rebuild's.
     findings = (
         *declared_findings,
+        *token_findings,
         *(replace(finding, rebuild=True) for finding in bundle_findings),
     )
     difference = diff(desired_state(profile), observed)

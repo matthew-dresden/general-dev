@@ -6,9 +6,10 @@ holds work which exists nowhere else. The decision is
 directory or a gitfile, so worktrees and submodules count), and reports an uncommitted
 change, a branch with no upstream, a commit that no remote ref contains, on a branch
 or on a detached HEAD, a stash, and a tag whose commit no remote-tracking ref
-contains. It runs inside the container, from its source on the standard input of
-`docker exec -i ... python3 -`, so what runs is the copy in this checkout and never
-the one the container was built with.
+contains. Each git call has a deadline, and the report is cut at a limit of findings and
+of detail lines, with the number left out said. It runs inside the container, from its
+source on the standard input of `docker exec -i ... python3 -`, so what runs is the copy
+in this checkout and never the one the container was built with.
 
 These cases run the module against real repositories built under `tmp_path`, with real
 `git`. The session is already free of every variable that points git at a repository
@@ -2541,12 +2542,17 @@ def test_a_failing_tag_query_is_an_error_not_a_clean_pass(
 # The variable the guard reads its deadline from, as `docs/devcontainer.md` names it.
 GIT_TIMEOUT_VARIABLE = "WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS"
 
+# The variable the guard reads the most lines of its report from, as the same page
+# names it.
+REPORT_LIMIT_VARIABLE = "WORKSPACE_GUARD_REPORT_LIMIT"
+
 
 @pytest.fixture(autouse=True)
 def _no_setting_from_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
     """A case starts with no setting in its environment, whatever the person who runs
     the suite has exported, and sets the ones it is about."""
     monkeypatch.delenv(GIT_TIMEOUT_VARIABLE, raising=False)
+    monkeypatch.delenv(REPORT_LIMIT_VARIABLE, raising=False)
 
 
 # A `git` that runs the real one, except for one subcommand, which it answers by
@@ -2819,6 +2825,299 @@ def test_every_git_call_is_given_the_default_deadline_when_the_variable_is_unset
 
 
 # ---------------------------------------------------------------------------
+# 17. a long report is cut at a limit, and the cut hides no verdict
+# ---------------------------------------------------------------------------
+
+# A limit that a case gives the command, which any positive whole number is.
+_A_LIMIT = "25"
+
+# What a cut report says it left out: how many findings, and how many detail lines.
+_LEFT_OUT = re.compile(r"(\d+) finding\(s\) and (\d+) detail line\(s\) left out")
+
+
+def a_report_of(*detail_counts: int, repositories: int = 0) -> Report:
+    """A report with a finding for each count, holding that many detail lines, and
+    `repositories` that were checked: how long a report is, without a repository for
+    each line of it."""
+    findings = tuple(
+        guard().Finding(
+            f"/workspace/repo-{number}",
+            guard().UNCOMMITTED,
+            f"finding {number}",
+            tuple(f"detail {number}.{line}" for line in range(count)),
+        )
+        for number, count in enumerate(detail_counts)
+    )
+    checked = tuple(f"/workspace/repo-{number}" for number in range(repositories))
+    report: Report = guard().Report("/workspace", checked, findings)
+    return report
+
+
+def written_in_full(report: Report) -> list[str]:
+    """The lines of a report that holds findings, with nothing cut: a line for each
+    finding, and the details under it, indented."""
+    lines: list[str] = []
+    for finding in report.findings:
+        lines.append(f"{finding.repository}: {finding.summary}")
+        lines.extend(f"    {detail}" for detail in finding.details)
+    return lines
+
+
+@dataclass(frozen=True)
+class Printed:
+    """What the guard ended a run with: its status and the lines it wrote."""
+
+    code: int
+    lines: list[str]
+
+
+def printed_for(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    report: Report,
+    limit: int | None,
+) -> Printed:
+    """Run the guard as the command does over `report`, which it is given in place of
+    the report of a workspace, with `limit` as the setting, or with the setting unset
+    when `limit` is None."""
+    monkeypatch.setattr(guard(), "scan", lambda workspace, seconds: report)
+    if limit is not None:
+        monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(limit))
+    code: int = guard().main([report.workspace])
+    shown = capsys.readouterr()
+    assert shown.err == "", "a cut report is still a report, and nothing goes to stderr"
+    return Printed(code, shown.out.splitlines())
+
+
+def left_out(lines: list[str]) -> tuple[int, int]:
+    """The two counts in the note that ends a cut report: findings, then detail lines.
+    The note is its last line, the only line with the counts, and names the setting that
+    shows the rest."""
+    notes = [line for line in lines if _LEFT_OUT.search(line)]
+    assert len(notes) == 1, lines
+    assert lines[-1] == notes[0], "the note is the last line"
+    assert REPORT_LIMIT_VARIABLE in notes[0], "the note names the setting"
+    found = _LEFT_OUT.search(notes[0])
+    assert found is not None
+    return int(found.group(1)), int(found.group(2))
+
+
+def test_the_module_names_the_report_limit_variable_the_docs_name() -> None:
+    assert getattr(guard(), "REPORT_LIMIT_ENV_VAR", None) == REPORT_LIMIT_VARIABLE
+    assert REPORT_LIMIT_VARIABLE in getattr(guard(), "SETTING_ENV_VARS", ()), (
+        "the command hands the container each variable named there"
+    )
+
+
+@pytest.mark.parametrize("limit", [3, 4])
+def test_a_report_that_fits_the_limit_is_printed_whole_with_no_note(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    limit: int,
+) -> None:
+    report = a_report_of(3, 3, 3)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines == written_in_full(report)
+
+
+@pytest.mark.parametrize(("findings", "limit"), [(7, 3), (4, 3), (2, 1)])
+def test_findings_past_the_limit_are_left_out_and_counted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    findings: int,
+    limit: int,
+) -> None:
+    report = a_report_of(*[1] * findings)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines[:-1] == written_in_full(a_report_of(*[1] * limit)), (
+        "the first findings are printed, each whole"
+    )
+    left = findings - limit
+    assert left_out(printed.lines) == (left, left), "each left-out finding held a line"
+
+
+@pytest.mark.parametrize(("details", "limit"), [(12, 5), (6, 5), (2, 1)])
+def test_detail_lines_past_the_limit_are_left_out_and_counted(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    details: int,
+    limit: int,
+) -> None:
+    report = a_report_of(details)
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert printed.lines[:-1] == written_in_full(report)[: 1 + limit], (
+        "the finding is printed, with its first details"
+    )
+    assert left_out(printed.lines) == (0, details - limit)
+
+
+@pytest.mark.parametrize(
+    ("shapes", "limit"),
+    [((10, 2, 2, 2), 2), ((1, 1, 1), 1), ((5, 0, 7), 2), ((4,), 3)],
+)
+def test_the_cut_counts_what_the_left_out_findings_held_with_the_left_out_details(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    shapes: tuple[int, ...],
+    limit: int,
+) -> None:
+    report = a_report_of(*shapes)
+    printed_shapes, left_shapes = shapes[:limit], shapes[limit:]
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 1
+    assert len(finding_lines("\n".join(printed.lines[:-1]))) == len(printed_shapes)
+    details_printed = [line for line in printed.lines if line.startswith(" ")]
+    assert len(details_printed) == sum(min(count, limit) for count in printed_shapes)
+    cut_from_printed = sum(max(count - limit, 0) for count in printed_shapes)
+    assert left_out(printed.lines) == (
+        len(left_shapes),
+        cut_from_printed + sum(left_shapes),
+    )
+
+
+def test_the_list_of_clean_repositories_is_cut_and_its_first_line_keeps_the_count(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = a_report_of(repositories=7)
+    limit = 3
+
+    printed = printed_for(monkeypatch, capsys, report, limit)
+
+    assert printed.code == 0
+    assert printed.lines[0] == (
+        "every repository under /workspace is clean and pushed (7 checked):"
+    ), "the verdict and the number checked are the whole report's"
+    assert printed.lines[1:-1] == [f"  /workspace/repo-{n}" for n in range(limit)]
+    assert left_out(printed.lines) == (0, 7 - limit)
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_a_cut_report_ends_with_the_status_and_the_first_line_of_the_whole_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    limit: int,
+) -> None:
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    report = scan(workspace)
+    kinds_past_the_cut = {finding.kind for finding in report.findings[limit:]}
+    kinds_printed = {finding.kind for finding in report.findings[:limit]}
+    assert kinds_past_the_cut - kinds_printed, "a kind of finding is only past the cut"
+    in_full = sum(1 + len(finding.details) for finding in report.findings)
+
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(in_full))
+    whole = Printed(
+        guard().main([str(workspace)]), capsys.readouterr().out.splitlines()
+    )
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, str(limit))
+    cut = Printed(guard().main([str(workspace)]), capsys.readouterr().out.splitlines())
+
+    assert whole.code == 1
+    assert cut.code == whole.code, "the cut does not change the verdict"
+    assert cut.lines[0] == whole.lines[0], "nor the first line"
+    printed_findings = finding_lines("\n".join(cut.lines[:-1]))
+    assert len(printed_findings) == limit
+    printed_details = [line for line in cut.lines[:-1] if line.startswith(" ")]
+    findings_left, details_left = left_out(cut.lines)
+    assert findings_left == len(report.findings) - limit
+    in_total = sum(len(finding.details) for finding in report.findings)
+    assert details_left == in_total - len(printed_details)
+
+
+def test_a_finding_that_is_only_past_the_cut_still_ends_the_run_with_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The stash and the tag are found after the first finding, so a limit of 1 leaves
+    both out of the text, and the status is still the one they give."""
+    workspace = an_ordinary_workspace_that_holds_everything(tmp_path)
+    kinds = {finding.kind for finding in scan(workspace).findings}
+    assert {guard().STASHED, guard().UNPUSHED_TAG} <= kinds
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "1")
+
+    code = guard().main([str(workspace)])
+
+    shown = capsys.readouterr().out
+    assert code == 1
+    assert "stashed changes" not in shown
+    assert "tag(s)" not in shown
+    findings_left, _ = left_out(shown.splitlines())
+    assert findings_left >= 2, "the note counts the stash and the tag it did not print"
+
+
+def test_the_default_limit_cuts_a_folder_of_untracked_files_and_says_how_many(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    default = getattr(guard(), "DEFAULT_REPORT_LIMIT", None)
+    assert isinstance(default, int), "the default is a named whole number of lines"
+    assert default > 0
+    world = seeded(tmp_path)
+    extra = default // 2 + 1
+    total = default + extra
+    folder = world.clone / "node_modules"
+    folder.mkdir()
+    for number in range(total):
+        (folder / f"file-{number}.js").write_text("module\n", encoding="utf-8")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr().out.splitlines()
+    assert code == 1
+    assert shown[0].endswith(f"{total} uncommitted change(s)"), (
+        "the summary holds the true number, whatever is printed under it"
+    )
+    assert len([line for line in shown if line.startswith(" ")]) == default
+    assert left_out(shown) == (0, extra)
+
+
+def test_a_limit_larger_than_any_report_prints_the_report_whole(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = a_report_of(4, 4)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "9" * 40)
+
+    printed = printed_for(monkeypatch, capsys, report, None)
+
+    assert printed.code == 1
+    assert printed.lines == written_in_full(report)
+
+
+@pytest.mark.parametrize("raw", _NOT_A_POSITIVE_WHOLE_NUMBER)
+def test_a_report_limit_that_is_not_a_positive_whole_number_is_refused_before_git_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    raw: str,
+) -> None:
+    world = seeded(tmp_path)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, raw)
+    recorded = _RecordedRun(subprocess.run)
+    monkeypatch.setattr(guard().subprocess, "run", recorded)
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert REPORT_LIMIT_VARIABLE in shown.err
+    assert GIT_TIMEOUT_VARIABLE not in shown.err, "it names the setting that is wrong"
+    assert shown.out == ""
+    assert recorded.calls == [], "no git was run under a setting that was refused"
+
+
+# ---------------------------------------------------------------------------
 # the module runs from its source on stdin, with the standard library alone
 # ---------------------------------------------------------------------------
 
@@ -3023,3 +3322,39 @@ def test_the_command_hands_the_container_nothing_when_no_setting_is_set(
 
     assert _environment_given_to_the_container(argv) == []
     assert "-e" not in argv
+
+
+def test_the_command_hands_the_container_the_report_limit_the_environment_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, _A_LIMIT)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [
+        f"{REPORT_LIMIT_VARIABLE}={_A_LIMIT}"
+    ]
+
+
+def test_the_command_hands_the_container_both_settings_when_both_are_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seconds = str(_deadline())
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, seconds)
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, _A_LIMIT)
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert sorted(_environment_given_to_the_container(argv)) == sorted(
+        [f"{GIT_TIMEOUT_VARIABLE}={seconds}", f"{REPORT_LIMIT_VARIABLE}={_A_LIMIT}"]
+    )
+
+
+def test_the_command_hands_the_container_a_report_limit_that_is_empty_to_refuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(REPORT_LIMIT_VARIABLE, "")
+
+    argv = _docker_exec_the_command_runs(tmp_path, monkeypatch)
+
+    assert _environment_given_to_the_container(argv) == [f"{REPORT_LIMIT_VARIABLE}="]

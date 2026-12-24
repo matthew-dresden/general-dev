@@ -647,7 +647,8 @@ Each provider has one template in `.devcontainer/claude-providers/`, named
 and `openrouter`. A profile adds to a template and never rewrites it, so the
 `bedrock` template sets none of the three variables the profile owns. A push
 stops, naming the path, when the template of the profile's provider is missing,
-is not JSON or is not a JSON object.
+is not JSON, is nested too deeply ([the limit](#schema-reference)) or is not a
+JSON object.
 
 The provider a container holds is found by comparing the managed settings,
 byte for byte, with the render for the profile's own provider. A file that

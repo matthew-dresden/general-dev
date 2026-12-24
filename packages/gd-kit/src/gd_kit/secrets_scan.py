@@ -4,9 +4,10 @@ range.
 A detector is anything with an identifier, a description, a rendering policy and a
 `find(line)` method. The kit ships eleven pattern detectors: AWS access key identifiers
 (`AKIA` and `ASIA` prefixes), AWS secret access key assignments, private key blocks,
-GitHub tokens (`ghp_`, `gho_`, `github_pat_`), Slack tokens (`xoxb-`, `xoxp-`),
-Anthropic API keys (`sk-ant-`), OpenRouter API keys (`sk-or-`), bearer tokens, SSO
-portal URLs, twelve-digit account identifiers and EC2 instance identifiers.
+GitHub tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`), Slack tokens
+(`xoxb-`, `xoxp-`), Anthropic API keys (`sk-ant-`), OpenRouter API keys (`sk-or-`),
+bearer tokens, SSO portal URLs, twelve-digit account identifiers and EC2 instance
+identifiers.
 `select_detectors` picks among them by name and appends detectors the caller supplies,
 so a repository adds the detectors only it can build, such as one that compares a line
 against a value read from its own keychain, without a change here.
@@ -164,7 +165,14 @@ class Finding:
 # literal would be detected by this very scanner the next time it ran over a repository
 # that holds it.
 _AWS_ACCESS_KEY_PREFIXES: tuple[str, ...] = ("AKIA", "ASIA")
-_GITHUB_TOKEN_PREFIXES: tuple[str, ...] = ("ghp_", "gho_", "github_pat_")
+_GITHUB_TOKEN_PREFIXES: tuple[str, ...] = (
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+)
 _SLACK_TOKEN_PREFIXES: tuple[str, ...] = ("xoxb-", "xoxp-")
 _ANTHROPIC_KEY_PREFIXES: tuple[str, ...] = ("sk-ant-",)
 _OPENROUTER_KEY_PREFIXES: tuple[str, ...] = ("sk-or-",)

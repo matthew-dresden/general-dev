@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import uuid
 from pathlib import Path
@@ -188,6 +189,21 @@ def stages(build: Build) -> list[str]:
     """What the run did to the engine, in order, as the words of each call after the
     context."""
     return [line.removeprefix("--context stub-local ") for _, line in build.timeline()]
+
+
+# The line make prints for a recipe that failed, which carries the status the script
+# itself ended with: make exits 2 whatever that was.
+_ERROR_LINE = re.compile(r"\] Error (\d+)\s*$", re.MULTILINE)
+
+
+def printed_status(done: subprocess.CompletedProcess[str]) -> int:
+    """The status the script behind a failed target ended with, from make's `Error N`
+    line."""
+    found = _ERROR_LINE.findall(done.stderr)
+    assert len(found) == 1, (
+        f"make printed no single `Error N` line: {done.stderr[-400:]!r}"
+    )
+    return int(found[0])
 
 
 # ---------------------------------------------------------------------------
@@ -550,6 +566,26 @@ def test_a_remote_rebuild_with_no_credential_for_origin_removes_nothing(
 
     assert_nothing_was_touched(build, done)
     assert "no git credentials" in done.stderr, done.stderr
+
+
+@pytest.mark.parametrize("label", ["", "other"], ids=["no label", "another label"])
+def test_a_rebuild_refuses_a_claude_volume_it_cannot_keep_before_any_removal(
+    tmp_path: Path, label: str
+) -> None:
+    build = Build(tmp_path)
+    orphan_volumes(build, claude=label)
+
+    done = build.make("rebuild", FORCE="1")
+
+    assert printed_status(done) == 1, done.stderr[-800:]
+    assert CLAUDE_VOLUME in done.stderr, done.stderr
+    assert "devcontainer.persist" in done.stderr, done.stderr
+    assert removals(build, "volume") == [], (
+        "FORCE=1 accepts the loss of the workspace volume, not that loss and then a "
+        "refusal"
+    )
+    assert [line for line in stages(build) if line.startswith("rm ")] == []
+    assert_nothing_was_touched(build, done)
 
 
 # ---------------------------------------------------------------------------

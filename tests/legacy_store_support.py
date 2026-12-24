@@ -1,0 +1,298 @@
+"""Stand-ins for the `aws`, `az` and `gcloud` CLIs, as far as the removal of a legacy
+store entry reaches them, and the instance records the removal reads.
+
+Each stand-in is a `Runner` of `devcontainer_config.instance_ops`: it never spawns a
+process, keeps the store it stands for in memory, and records every argv it is handed.
+It answers only the commands the removal is allowed to issue, in exactly the shape the
+removal issues them, and fails the test on any other (a listing of the whole store, a
+read of a value, a purge, a call that names another entry), so a second run sees what
+the first one left, and a call that reaches further than the one entry cannot pass
+unseen. A failure the real CLI reports is a stderr text a test sets, which the stand-in
+answers to every call.
+
+Nothing here names a legacy entry: the tests read the names from
+`devcontainer_config.legacy` and seed each store with them, and with look-alikes made
+from them.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import uuid
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from devcontainer_config import instances
+
+# What the real CLIs answer, as far as the removal tells the answers apart.
+AWS_PARAMETER_NOT_FOUND = (
+    "An error occurred (ParameterNotFound) when calling the DeleteParameter operation: "
+)
+AWS_ACCESS_DENIED = (
+    "An error occurred (AccessDeniedException) when calling the DeleteParameter "
+    "operation: User is not authorized to perform: ssm:DeleteParameter"
+)
+AWS_THROTTLED = (
+    "An error occurred (ThrottlingException) when calling the DeleteParameter "
+    "operation (reached max retries: 2): Rate exceeded"
+)
+AZ_SECRET_NOT_FOUND = (
+    "(SecretNotFound) A secret with (name/id) {name} was not found in this key vault. "
+    "If you recently deleted this secret you may be able to recover it using the "
+    "correct recovery command."
+)
+AZ_FORBIDDEN = (
+    "(Forbidden) Caller is not authorized to perform action on resource.\n"
+    "Action: 'Microsoft.KeyVault/vaults/secrets/readMetadata/action'"
+)
+AZ_NOT_LOGGED_IN = "ERROR: Please run 'az login' to setup account."
+GCP_NOT_FOUND = (
+    "ERROR: (gcloud.secrets.delete) NOT_FOUND: Secret "
+    "[projects/{number}/secrets/{name}] not found."
+)
+# A permission failure whose text holds `404`, as a project id can: a failure must
+# never be read as an absent secret because of digits in a name.
+GCP_PERMISSION_DENIED = (
+    "ERROR: (gcloud.secrets.delete) PERMISSION_DENIED: Permission "
+    "'secretmanager.secrets.delete' denied for resource "
+    "'projects/project-4040/secrets/{name}' (or it may not exist)."
+)
+
+# The JMESPath filter the Key Vault listing is asked with: the secrets whose name is
+# exactly the one given, as names.
+_AZ_NAME_FILTER = re.compile(r"\[\?name=='([^']+)'\]\.name")
+
+
+def _ok(stdout: str = "") -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
+
+
+def _err(stderr: str, returncode: int = 1) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
+
+
+class _RecordingCli:
+    """What the three stand-ins share: the argv log, and a failure to answer with."""
+
+    executable = ""
+
+    def __init__(self, *, failing_with: str | None = None) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.failing_with = failing_with
+
+    def __call__(
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        self.calls.append(tuple(argv))
+        assert argv[0] == self.executable, f"unexpected command: {tuple(argv)!r}"
+        assert stdin is None, "no document rides stdin"
+        if self.failing_with is not None:
+            return _err(self.failing_with)
+        return self.answer(list(argv))
+
+    def answer(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        raise NotImplementedError
+
+
+class FakeAws(_RecordingCli):
+    """Parameter Store, as far as `aws ssm delete-parameter` shows it."""
+
+    executable = "aws"
+
+    def __init__(
+        self, parameters: set[str], *, failing_with: str | None = None
+    ) -> None:
+        super().__init__(failing_with=failing_with)
+        self.parameters = set(parameters)
+        self.regions: list[str] = []
+
+    def answer(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        assert argv[:3] == ["aws", "ssm", "delete-parameter"], (
+            f"the removal may only delete one parameter: {tuple(argv)!r}"
+        )
+        assert argv[3] == "--name" and argv[5] == "--region" and len(argv) == 7, (
+            f"unexpected arguments: {tuple(argv)!r}"
+        )
+        name, region = argv[4], argv[6]
+        self.regions.append(region)
+        if name in self.parameters:
+            self.parameters.remove(name)
+            return _ok("")
+        return _err(AWS_PARAMETER_NOT_FOUND, returncode=254)
+
+
+class FakeAz(_RecordingCli):
+    """A Key Vault with soft delete: a deleted secret leaves the listing and is kept,
+    with its purge date, until the vault purges it."""
+
+    executable = "az"
+
+    def __init__(
+        self,
+        vault: str,
+        active: set[str],
+        *,
+        failing_with: str | None = None,
+        delete_failing_with: str | None = None,
+        keeps_listing_after_delete: bool = False,
+        lists_every_name_that_contains_the_filter: bool = False,
+    ) -> None:
+        super().__init__(failing_with=failing_with)
+        self.vault = vault
+        self.active = set(active)
+        self.deleted: dict[str, str] = {}
+        self.purge_date = f"2030-01-{uuid.uuid4().int % 28 + 1:02d}T00:00:00+00:00"
+        self.delete_failing_with = delete_failing_with
+        self.keeps_listing_after_delete = keeps_listing_after_delete
+        self.loose_listing = lists_every_name_that_contains_the_filter
+
+    def answer(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        assert argv[:3] == ["az", "keyvault", "secret"], (
+            f"unexpected command: {tuple(argv)!r}"
+        )
+        verb, options = argv[3], argv[4:]
+        flags = dict(zip(options[::2], options[1::2], strict=True))
+        assert flags.pop("--vault-name") == self.vault, "another vault was addressed"
+        if verb == "list":
+            query = _AZ_NAME_FILTER.fullmatch(flags.pop("--query", ""))
+            assert query is not None and flags == {"--output": "tsv"}, (
+                f"the listing must ask for one exact name, as tsv: {tuple(argv)!r}"
+            )
+            wanted = query.group(1)
+            listed = [
+                name
+                for name in sorted(self.active)
+                if (wanted in name if self.loose_listing else name == wanted)
+            ]
+            return _ok("".join(f"{name}\n" for name in listed))
+        assert verb == "delete", f"the removal may only list and delete: {verb}"
+        name = flags.pop("--name")
+        assert flags == {"--query": "scheduledPurgeDate", "--output": "tsv"}, (
+            f"the delete must print the purge date and no value: {tuple(argv)!r}"
+        )
+        if self.delete_failing_with is not None:
+            return _err(self.delete_failing_with)
+        if name not in self.active:
+            return _err(AZ_SECRET_NOT_FOUND.format(name=name))
+        if not self.keeps_listing_after_delete:
+            self.active.remove(name)
+            self.deleted[name] = self.purge_date
+        return _ok(f"{self.purge_date}\n")
+
+
+class FakeGcloud(_RecordingCli):
+    """Secret Manager, as far as `gcloud secrets delete` shows it."""
+
+    executable = "gcloud"
+
+    def __init__(
+        self, project: str, secrets: set[str], *, failing_with: str | None = None
+    ) -> None:
+        super().__init__(failing_with=failing_with)
+        self.project = project
+        self.secrets = set(secrets)
+
+    def answer(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
+        assert argv[:3] == ["gcloud", "secrets", "delete"], (
+            f"the removal may only delete one secret: {tuple(argv)!r}"
+        )
+        secret_id, options = argv[3], argv[4:]
+        assert options == ["--project", self.project, "--quiet"], (
+            f"unexpected arguments: {tuple(argv)!r}"
+        )
+        if secret_id in self.secrets:
+            self.secrets.remove(secret_id)
+            return _ok("")
+        return _err(GCP_NOT_FOUND.format(number="1234", name=secret_id))
+
+
+# ---------------------------------------------------------------------------
+# The records the removal reads: a directory per instance, as the scaffold writes
+# it, and the address record a deploy writes of the two kinds that have one.
+# ---------------------------------------------------------------------------
+
+_AZURE_INCLUDE = (
+    'include "envcommon" {\n'
+    '  path = "${dirname(find_in_parent_folders("root-azure.hcl"))}'
+    '/_envcommon/remote-azure.hcl"\n'
+    "}\n"
+)
+_GCP_INCLUDE = (
+    'include "envcommon" {\n'
+    '  path = "${dirname(find_in_parent_folders("root-gcp.hcl"))}'
+    '/_envcommon/remote-gcp.hcl"\n'
+    "}\n"
+)
+
+
+def instance_name() -> str:
+    """A valid instance name, unique per call."""
+    return f"inst-{uuid.uuid4().hex[:8]}"
+
+
+def seed_instance(root: Path, name: str, kind: str) -> None:
+    """The instance's directory under `remote-instances/`, declaring `kind`."""
+    directory = instances.terragrunt_dir(root, name)
+    directory.mkdir(parents=True)
+    if kind == instances.ENGINE_KIND_SSH:
+        instances.engine_manifest_path(root, name).write_text(
+            json.dumps(
+                {
+                    "kind": instances.ENGINE_KIND_SSH,
+                    "host": f"{name}.example.invalid",
+                    "user": "dev",
+                    "port": 22,
+                    "docker_addr": "/var/run/docker.sock",
+                }
+            ),
+            encoding="utf-8",
+        )
+        return
+    include = {
+        instances.ENGINE_KIND_AZURE: _AZURE_INCLUDE,
+        instances.ENGINE_KIND_GCP: _GCP_INCLUDE,
+        instances.ENGINE_KIND_EC2: "",
+    }[kind]
+    (directory / "terragrunt.hcl").write_text(
+        include + "\ninputs = {}\n", encoding="utf-8"
+    )
+
+
+def write_azure_record(root: Path, name: str, vault: str) -> None:
+    instances.write_engine_address(
+        root,
+        name,
+        {
+            "vm_name": f"vm-{name}",
+            "vm_resource_id": f"/subscriptions/{uuid.uuid4().hex}/vm/{name}",
+            "resource_group": f"rg-{name}",
+            "relay_namespace": f"gd-{name}.servicebus.windows.net",
+            "hybrid_connection": f"gd-{name}",
+            "vault_name": vault,
+            "vault_uri": f"https://{vault}.vault.azure.net",
+            "location": "westeurope",
+        },
+    )
+
+
+def write_gcp_record(root: Path, name: str, *, project: str, prefix: str) -> None:
+    instances.write_engine_address(
+        root,
+        name,
+        {
+            "instance_name": name,
+            "zone": "us-east1-b",
+            "project_id": project,
+            "region": "us-east1",
+            "secrets_prefix": prefix,
+            "state_bucket": f"gdstate-{name}-deadbeef",
+        },
+    )

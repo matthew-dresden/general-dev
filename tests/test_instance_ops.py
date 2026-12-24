@@ -3275,6 +3275,29 @@ def test_state_raises_the_refusal_for_an_instance_directory_the_disk_refuses(
 
 
 @NEEDS_A_PERMISSION_REFUSAL
+def test_state_raises_the_refusal_for_a_certificate_directory_it_cannot_search(
+    tmp_path: Path,
+) -> None:
+    """The id of the instance is read from the certificate directory before the client
+    certificate in it is looked up, so a refusal ends the row there, the same on every
+    Python, and the certificate look-up never reads one as an absent certificate."""
+    ops = _import_instance_ops()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name()
+    cert_directory = instances.certs_dir(name)
+    cert_directory.mkdir(parents=True)
+
+    with refused(cert_directory):
+        error = raised_error(
+            lambda: ops.state(root, name, runner=_FakeRunner()), OSError
+        )
+
+    assert error.errno == errno.EACCES
+    assert f"'{cert_directory / ops.INSTANCE_ID_FILENAME}'" in str(error)
+
+
+@NEEDS_A_PERMISSION_REFUSAL
 def test_cleanup_reports_a_certificate_directory_the_disk_refuses_to_look_up(
     tmp_path: Path,
 ) -> None:

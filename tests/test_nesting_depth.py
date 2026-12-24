@@ -22,9 +22,11 @@ is here; the last case of the kit fails when a function of the kit starts to cal
 and is not known.
 
 The readers of JSON files in `devcontainer_config` are held to the same limit by the
-parse the kit gives them. Their own cases are in the test file of each reader, and the
-last two cases here fail when a module that reads a file parses it with `json.loads`
-itself, or when a module not known to parse what a tool printed starts to call it.
+parse the kit gives them, and so is the reader of what `devcontainer read-configuration`
+prints, which echoes the operator's `devcontainer.json`. Their own cases are in the test
+file of each reader, and the last cases here fail when a module that reads a file parses
+it with `json.loads` itself, or when a module not known to parse what a tool printed
+starts to call it.
 """
 
 from __future__ import annotations
@@ -304,31 +306,33 @@ def test_the_kit_has_no_recursive_function_that_is_not_known() -> None:
 
 _PLUGIN_SOURCE = Path(devcontainer_config.__file__).resolve().parent
 
-# The modules that read the text of a JSON file. Each parses it with
+# The modules that read the text of a JSON file, or of what a tool prints that echoes
+# one: `override_config` reads what `devcontainer read-configuration` prints, which
+# holds the operator's `devcontainer.json`. Each parses it with
 # `gd_kit.nesting.parse_json` and never with `json.loads`, so a file nested past the
 # limit is one error and not a `RecursionError`.
 _FILE_READERS = (
     "bundles",
     "forwards",
     "instances",
+    "override_config",
     "plugin_release",
     "profile_push",
     "render",
     "verify",
 )
 
-# Every other module that calls `json.loads`, with what it parses. None of it is a file
-# an operator owns: it is what a tool the plugin ran printed, or standard input piped
-# from one, so how deep it nests is the tool's doing. A module is added here after
-# reading what it parses, and a module that reads a file is added to `_FILE_READERS`
-# instead.
+# Every other module that calls `json.loads`, with what it parses. Each is what a tool
+# the plugin ran printed and that cannot echo a file an operator owns, so how deep it
+# nests is the tool's doing. A module is added here after reading what it parses and
+# whether the tool can print a file an operator wrote; a module that reads a file, or
+# what a tool echoes of one, is added to `_FILE_READERS` instead.
 _TOOL_ANSWERS = {
     "certs": "what `aws ssm` answers",
     "hostcreds": "what `aws configure export-credentials` prints, and the copy of it "
     "the push stored",
     "hostprobe": "what `docker context inspect` and the aws identity probe print",
     "instance_ops": "what `aws ssm describe-parameters` and `az vm show` print",
-    "override_config": "what `devcontainer read-configuration` prints, piped in",
     "state_bucket": "what the cloud CLI prints for a bucket listing and a deletion",
     "state_store": "what `az storage account list` prints",
     "transport": "what `aws ssm`, `docker version` and `docker info` print",

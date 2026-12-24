@@ -3,13 +3,17 @@
 `tests/test_override_config.py` runs the command and reads what it prints. These cases
 call the functions it is made of, for what a command's output makes awkward to say: that
 the names the override gives are the names the selection prints (one source for both),
-that the path Claude keeps its state in is one value in two places (decision D17), and
-that a base configuration of the wrong shape is refused at the field that is wrong.
+that the path Claude keeps its state in is one value in two places (decision D17), that
+a base configuration of the wrong shape is refused at the field that is wrong, and that
+what `read-configuration` printed, which echoes the operator's `devcontainer.json`, is
+refused in one error when it nests past the limit of a file.
 """
 
 from __future__ import annotations
 
+import json
 import re
+import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -22,7 +26,14 @@ from build_support import (
     bundle_features,
     core_features,
 )
+from deep_json import (
+    deep_text,
+    names_the_file_and_nothing_in_it,
+    over_deep_documents,
+    refusal,
+)
 from devcontainer_config import containers, override_config, profile_select, repo
+from gd_kit.nesting import MAX_NESTING_DEPTH
 from gd_kit.profile.bundles import (
     BUNDLE_COMMANDS,
     BUNDLES_ENV,
@@ -302,3 +313,62 @@ def test_a_name_that_is_not_a_bundle_cannot_reach_the_record_of_the_bundles() ->
         override_config.OverrideConfigError, match="is not the name of a bundle"
     ):
         override_for(bundles=("evil,aws",))
+
+
+# ---------------------------------------------------------------------------
+# what `devcontainer read-configuration` printed is read under the nesting limit
+# ---------------------------------------------------------------------------
+
+# What the refusal calls the text it was given. The command echoes `devcontainer.json`,
+# which an operator owns, so the text is held to the limit a file is.
+_PRINTED = "what `devcontainer read-configuration` printed"
+
+# The levels the document holds above what a case nests: the document itself, and
+# `customizations`, the key an operator can put any value under.
+_ABOVE = 2
+
+
+def _printed(shape: str, levels: int, leaf: str = "null") -> str:
+    """What the command prints for a config that holds `levels` levels of `shape` under
+    `customizations`, with `leaf` at the bottom."""
+    value = deep_text(shape, levels, leaf)
+    return '{"configuration": {"customizations": ' + value + "}}"
+
+
+@over_deep_documents
+def test_a_configuration_nested_too_deeply_is_refused_in_one_error(
+    shape: str, depth: int
+) -> None:
+    marker = uuid.uuid4().hex
+    printed = _printed(shape, depth, json.dumps(marker))
+
+    message = refusal(
+        lambda: override_config.configuration_of(printed),
+        override_config.OverrideConfigError,
+    )
+
+    names_the_file_and_nothing_in_it(message, _PRINTED, marker)
+    lines = message.splitlines()
+    assert len(lines) == 2, lines
+    assert "devcontainer.json" in lines[1], "the second line is what to change"
+
+
+@pytest.mark.parametrize(
+    ("levels", "refused"),
+    [(MAX_NESTING_DEPTH - _ABOVE, False), (MAX_NESTING_DEPTH - _ABOVE + 1, True)],
+    ids=["at the limit", "one level past it"],
+)
+def test_the_limit_on_a_configuration_is_the_limit_on_any_file(
+    levels: int, refused: bool
+) -> None:
+    printed = _printed("objects", levels)
+
+    if refused:
+        message = refusal(
+            lambda: override_config.configuration_of(printed),
+            override_config.OverrideConfigError,
+        )
+        assert "nested too deeply" in message, message
+    else:
+        configuration = override_config.configuration_of(printed)
+        assert list(configuration) == ["customizations"]

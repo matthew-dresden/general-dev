@@ -32,7 +32,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -2667,7 +2667,9 @@ def a_git_that_hangs_on(
     """Put a `git` first on PATH that never answers `subcommand`, and runs every other
     call as the real one does. Whatever a case runs git for goes through it from here
     on, so a case makes its repositories first. With `with_a_child` the call also
-    starts a child that waits as long as it does."""
+    starts a child that waits as long as it does. The guard's calls other than
+    `subcommand` are given a deadline of their own, so that only the one meant to hang
+    has the short one."""
     real = shutil.which("git")
     assert real is not None, "git must be installed to run this suite"
     folder = tmp_path / f"hanging-git-{uuid.uuid4().hex}"
@@ -2693,7 +2695,47 @@ def a_git_that_hangs_on(
     executable.write_text(script, encoding="utf-8")
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(
+        guard(),
+        "run_in_own_group",
+        _answering_calls_given_their_own_deadline(guard().run_in_own_group, subcommand),
+    )
     return HangingGit(marker, pid_file, child_fifo, child_pid_file)
+
+
+# The deadline of a git call that a case that hangs another one means to have answered,
+# read through `read_positive_seconds` as `command_wait_support` reads the others. The
+# guard has one deadline for every call, and a case sets it short for the call that is
+# meant to hang, so a real call that is slow on a loaded machine would be ended by it
+# too. The default is well above what a real git call needs on such a machine.
+_ANSWER_DEADLINE_ENV_VAR = "WORKSPACE_GUARD_TEST_ANSWER_DEADLINE_SECONDS"
+_ANSWER_DEADLINE_DEFAULT_SECONDS = 60.0
+
+
+def _answer_deadline() -> int:
+    """The whole seconds a git call that is meant to answer is given in a case that
+    hangs another one, rounded up."""
+    return math.ceil(
+        read_positive_seconds(
+            _ANSWER_DEADLINE_ENV_VAR, _ANSWER_DEADLINE_DEFAULT_SECONDS
+        )
+    )
+
+
+def _answering_calls_given_their_own_deadline(
+    real: _RunGit, hanging_subcommand: str
+) -> _RunGit:
+    """A `run_in_own_group` that gives the call to `hanging_subcommand` the deadline it
+    is asked for, and every other call at least `_answer_deadline()` seconds."""
+
+    def run(
+        argv: Sequence[str], *, env: Mapping[str, str], timeout: int
+    ) -> subprocess.CompletedProcess[str]:
+        if _subcommand_of(argv) == hanging_subcommand:
+            return real(argv, env=env, timeout=timeout)
+        return real(argv, env=env, timeout=max(timeout, _answer_deadline()))
+
+    return run
 
 
 def _deadline() -> int:
@@ -2750,6 +2792,36 @@ def test_a_git_call_that_timed_out_is_ended_and_not_left_running(
     pid = int(hung.pid_file.read_text(encoding="utf-8"))
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_a_case_that_hangs_one_git_call_gives_the_calls_that_answer_their_own_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    # What is recorded is what reaches the call that runs git, so it is set up first and
+    # the stand-in is put around it.
+    recorded = _RecordedRun(guard().run_in_own_group)
+    monkeypatch.setattr(guard(), "run_in_own_group", recorded)
+    a_git_that_hangs_on(monkeypatch, tmp_path, "status")
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+
+    code = guard().main([str(world.workspace)])
+
+    capsys.readouterr()
+    assert code == 2
+    hanging = {
+        options["timeout"]
+        for argv, options in recorded.calls
+        if _subcommand_of(argv) == "status"
+    }
+    answering = {
+        options["timeout"]
+        for argv, options in recorded.calls
+        if _subcommand_of(argv) != "status"
+    }
+    assert hanging == {_deadline()}, "the call meant to hang keeps the short deadline"
+    assert answering, "the guard made calls before the one that hangs"
+    assert answering == {max(_deadline(), _answer_deadline())}
 
 
 def test_a_git_call_that_timed_out_is_ended_with_what_it_started(

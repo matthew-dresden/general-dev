@@ -42,13 +42,16 @@ _DEFAULT_TIMEOUT_SECONDS = 30.0
 # the module docstring.
 ORIGIN_SLUG = repo.PROJECT_NAME
 
+# What every context name `context_name` returns starts with.
+CONTEXT_PREFIX = f"{ORIGIN_SLUG}-"
+
 # An address no network can serve (RFC 2606), so nothing that reads it can reach a host.
 ORIGIN_URL = f"https://example.invalid/org/{ORIGIN_SLUG}.git"
 
 
 def context_name(instance: str) -> str:
     """The docker context name of `instance` in a root made by `origin_repo`."""
-    return f"{ORIGIN_SLUG}-{instance}"
+    return f"{CONTEXT_PREFIX}{instance}"
 
 
 def _git(root: Path, *arguments: str) -> None:

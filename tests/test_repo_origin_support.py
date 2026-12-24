@@ -11,6 +11,7 @@ from conftest import _repo_root
 from devcontainer_config import instances, repo
 from devcontainer_config.hostprobe import HostProbeError
 from repo_origin_support import (
+    CONTEXT_PREFIX,
     ORIGIN_SLUG,
     ORIGIN_URL,
     _git,
@@ -62,7 +63,8 @@ def test_context_name_is_what_the_code_derives_for_such_a_root(
     root = origin_repo(tmp_path)
 
     assert context_name("sandbox") == instances.docker_context(root, "sandbox")
-    assert context_name("sandbox").startswith(instances.docker_context_prefix(root))
+    assert CONTEXT_PREFIX == instances.docker_context_prefix(root)
+    assert context_name("sandbox") == f"{CONTEXT_PREFIX}sandbox"
 
 
 def test_context_name_ends_with_the_instance_it_was_given() -> None:

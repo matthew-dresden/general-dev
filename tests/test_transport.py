@@ -64,12 +64,18 @@ from typing import BinaryIO
 import pytest
 from conftest import FakeRunner, _repo_root, _synthetic_instance_id
 from devcontainer_config import certs
+from repo_origin_support import CONTEXT_PREFIX, context_name, enter_origin_repo
 
 # A single, runtime-generated, production-shaped (`i-` plus 17 lowercase hex)
 # instance id shared by every test in this file, rather than a hand-typed
 # literal repeated at each call site (AC-TEST-002 through AC-TEST-005 all
 # exercise it indirectly).
 _INSTANCE_ID = _synthetic_instance_id(17)
+
+# The docker context of the instance most tests in this file act on: named after the
+# origin of the root `origin_root` hands them, never after the checkout the suite
+# runs from.
+_SANDBOX_CONTEXT = context_name("sandbox")
 
 # An upper-bound safety guard for tests that assert a condition-based wait
 # (a thread join, an already-bounded `ForwardTimeoutError` path) completes
@@ -85,6 +91,18 @@ def _import_transport() -> ModuleType:
     See the module docstring for why this is not a module-level import.
     """
     return importlib.import_module("devcontainer_config.transport")
+
+
+@pytest.fixture
+def origin_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A scratch repository whose origin names the context prefix, made the working
+    directory.
+
+    `context_name_for` and `handshake` derive a context name from the root they are
+    given, and `main` finds that root from the working directory, so both read this
+    repository and never the checkout the suite runs from.
+    """
+    return enter_origin_repo(tmp_path, monkeypatch)
 
 
 class FakeLauncher:
@@ -364,7 +382,7 @@ def test_agent_status_raises_transport_error_on_unparsable_json() -> None:
 def test_allocate_local_port_reuses_the_port_recorded_in_an_existing_context() -> None:
     transport = _import_transport()
     recorded_port = _free_loopback_port()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             command: transport.CommandResult(
@@ -374,19 +392,17 @@ def test_allocate_local_port_reuses_the_port_recorded_in_an_existing_context() -
         }
     )
 
-    allocated = transport.allocate_local_port(runner, "general-dev-sandbox")
+    allocated = transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
     assert allocated == recorded_port
 
 
 def test_allocate_local_port_binds_a_fresh_port_when_no_context_exists() -> None:
     transport = _import_transport()
-    command = _context_inspect_command("general-dev-sandbox")
-    runner = FakeRunner(
-        {command: _no_such_context_result(transport, "general-dev-sandbox")}
-    )
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
+    runner = FakeRunner({command: _no_such_context_result(transport, _SANDBOX_CONTEXT)})
 
-    allocated = transport.allocate_local_port(runner, "general-dev-sandbox")
+    allocated = transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
     assert 0 < allocated <= 65535
 
@@ -395,13 +411,13 @@ def test_allocate_local_port_raises_when_docker_is_not_on_path() -> None:
     """FAIL_FAST: a missing docker CLI must never be read as 'nothing recorded to
     reuse'."""
     transport = _import_transport()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {command: transport.CommandResult(exit_code=127, binary_missing=True)}
     )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
-        transport.allocate_local_port(runner, "general-dev-sandbox")
+        transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
 
 def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure() -> (
@@ -416,7 +432,7 @@ def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure(
     context's recorded port if read as 'nothing to reuse'.
     """
     transport = _import_transport()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             command: transport.CommandResult(
@@ -427,10 +443,8 @@ def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure(
         }
     )
 
-    with pytest.raises(
-        transport.TransportError, match="general-dev-sandbox"
-    ) as excinfo:
-        transport.allocate_local_port(runner, "general-dev-sandbox")
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT) as excinfo:
+        transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
     assert "permission denied" in str(excinfo.value)
 
@@ -438,7 +452,7 @@ def test_allocate_local_port_raises_on_a_generic_docker_context_inspect_failure(
 def test_allocate_local_port_raises_when_the_recorded_port_is_occupied() -> None:
     transport = _import_transport()
     occupied = _free_loopback_port()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             command: transport.CommandResult(
@@ -453,7 +467,7 @@ def test_allocate_local_port_raises_when_the_recorded_port_is_occupied() -> None
         holder.listen(1)
 
         with pytest.raises(transport.PortOccupiedError, match=str(occupied)):
-            transport.allocate_local_port(runner, "general-dev-sandbox")
+            transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
 
 def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait() -> None:
@@ -497,7 +511,7 @@ def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait() -> None:
         conn.close()  # the server side actively closes first: it enters TIME_WAIT
         client.close()
 
-        command = _context_inspect_command("general-dev-sandbox")
+        command = _context_inspect_command(_SANDBOX_CONTEXT)
         runner = FakeRunner(
             {
                 command: transport.CommandResult(
@@ -508,7 +522,7 @@ def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait() -> None:
         )
 
         try:
-            assert transport.allocate_local_port(runner, "general-dev-sandbox") == port
+            assert transport.allocate_local_port(runner, _SANDBOX_CONTEXT) == port
         except transport.PortOccupiedError as exc:
             last_error = exc
             continue
@@ -524,45 +538,38 @@ def test_allocate_local_port_reuses_a_recorded_port_left_in_time_wait() -> None:
 def test_allocate_local_port_gives_two_instances_distinct_ports() -> None:
     transport = _import_transport()
 
+    alpha, beta = context_name("alpha"), context_name("beta")
     runner_a = FakeRunner(
-        {
-            _context_inspect_command("general-dev-alpha"): _no_such_context_result(
-                transport, "general-dev-alpha"
-            )
-        }
+        {_context_inspect_command(alpha): _no_such_context_result(transport, alpha)}
     )
-    port_a = transport.allocate_local_port(runner_a, "general-dev-alpha")
+    port_a = transport.allocate_local_port(runner_a, alpha)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as holder:
         holder.bind(("127.0.0.1", port_a))
         holder.listen(1)
 
         runner_b = FakeRunner(
-            {
-                _context_inspect_command("general-dev-beta"): _no_such_context_result(
-                    transport, "general-dev-beta"
-                )
-            }
+            {_context_inspect_command(beta): _no_such_context_result(transport, beta)}
         )
-        port_b = transport.allocate_local_port(runner_b, "general-dev-beta")
+        port_b = transport.allocate_local_port(runner_b, beta)
 
         assert port_b != port_a
 
 
 def test_allocate_local_port_raises_on_an_unparsable_endpoint() -> None:
     transport = _import_transport()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {command: transport.CommandResult(exit_code=0, stdout="not json")}
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox"):
-        transport.allocate_local_port(runner, "general-dev-sandbox")
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT):
+        transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
 
 def test_allocate_local_port_raises_on_a_non_tcp_endpoint() -> None:
     transport = _import_transport()
-    command = _context_inspect_command("general-dev-sandbox")
+    command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             command: transport.CommandResult(
@@ -573,7 +580,7 @@ def test_allocate_local_port_raises_on_a_non_tcp_endpoint() -> None:
     )
 
     with pytest.raises(transport.TransportError, match="non-TCP endpoint"):
-        transport.allocate_local_port(runner, "general-dev-sandbox")
+        transport.allocate_local_port(runner, _SANDBOX_CONTEXT)
 
 
 # ---------------------------------------------------------------------------
@@ -1088,7 +1095,7 @@ def test_main_start_command_reports_agent_not_online_as_a_clean_exit(
             "--instance-id",
             _INSTANCE_ID,
             "--context",
-            "general-dev-sandbox",
+            _SANDBOX_CONTEXT,
             "--profile",
             "sandbox",
             "--region",
@@ -1214,14 +1221,14 @@ def _run_main_start_with_fake_process(
     transport = _import_transport()
     instance_id = _INSTANCE_ID
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
-    context_command = _context_inspect_command("general-dev-sandbox")
+    context_command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
                 exit_code=0,
                 stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
-            context_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            context_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
         }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
@@ -1251,7 +1258,7 @@ def _run_main_start_with_fake_process(
                     "--instance-id",
                     instance_id,
                     "--context",
-                    "general-dev-sandbox",
+                    _SANDBOX_CONTEXT,
                     "--profile",
                     "sandbox",
                     "--region",
@@ -1355,14 +1362,14 @@ def test_main_start_stops_the_forward_and_exits_non_zero_on_a_forward_timeout(
     monkeypatch.setenv("SSM_FORWARD_TIMEOUT", "0.2")
     instance_id = _INSTANCE_ID
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
-    context_command = _context_inspect_command("general-dev-sandbox")
+    context_command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
                 exit_code=0,
                 stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
-            context_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            context_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
         }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
@@ -1377,7 +1384,7 @@ def test_main_start_stops_the_forward_and_exits_non_zero_on_a_forward_timeout(
             "--instance-id",
             instance_id,
             "--context",
-            "general-dev-sandbox",
+            _SANDBOX_CONTEXT,
             "--profile",
             "sandbox",
             "--region",
@@ -1412,14 +1419,14 @@ def test_main_start_fails_fast_when_the_launched_process_has_no_stdout_pipe(
     transport = _import_transport()
     instance_id = _INSTANCE_ID
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
-    context_command = _context_inspect_command("general-dev-sandbox")
+    context_command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             identity_command: transport.CommandResult(
                 exit_code=0,
                 stdout='{"InstanceInformationList": [{"PingStatus": "Online"}]}',
             ),
-            context_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            context_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
         }
     )
     monkeypatch.setattr(transport, "subprocess_command_runner", runner)
@@ -1433,7 +1440,7 @@ def test_main_start_fails_fast_when_the_launched_process_has_no_stdout_pipe(
             "--instance-id",
             instance_id,
             "--context",
-            "general-dev-sandbox",
+            _SANDBOX_CONTEXT,
             "--profile",
             "sandbox",
             "--region",
@@ -1469,37 +1476,42 @@ def _issue_client_material(root: Path, instance: str) -> certs.CertPaths:
     return paths
 
 
-def test_context_name_for_returns_the_general_dev_prefixed_name() -> None:
-    """This repository's own `repo.repo_slug` resolves to `general-dev` (AC-FUNC-002:
-    `context_name_for` delegates to `devcontainer_config.instances.docker_context`,
-    never a literal), so the worked example spec Section 9 names is what this checkout
-    actually produces.
-    """
+def test_context_name_for_names_the_instance_after_the_origin_of_the_root(
+    origin_root: Path,
+) -> None:
+    """AC-FUNC-002: `context_name_for` delegates to
+    `devcontainer_config.instances.docker_context`, never a literal, so the name is
+    `<repo-slug>-<instance>` for the origin of the root it is given."""
     transport = _import_transport()
 
-    assert transport.context_name_for("sandbox", _repo_root()) == "general-dev-sandbox"
+    assert transport.context_name_for("sandbox", origin_root) == _SANDBOX_CONTEXT
 
 
-def test_instance_from_context_name_is_the_inverse_of_context_name_for() -> None:
+def test_instance_from_context_name_is_the_inverse_of_context_name_for(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
-    root = _repo_root()
 
     assert (
-        transport.instance_from_context_name(root, "general-dev-sandbox") == "sandbox"
+        transport.instance_from_context_name(origin_root, _SANDBOX_CONTEXT) == "sandbox"
     )
     assert (
         transport.instance_from_context_name(
-            root, transport.context_name_for("remote", root)
+            origin_root, transport.context_name_for("remote", origin_root)
         )
         == "remote"
     )
 
 
-def test_instance_from_context_name_rejects_a_name_without_the_prefix() -> None:
+def test_instance_from_context_name_rejects_a_name_without_the_prefix(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
 
-    with pytest.raises(transport.InvalidContextNameError, match="general-dev-"):
-        transport.instance_from_context_name(_repo_root(), "custom-context")
+    with pytest.raises(
+        transport.InvalidContextNameError, match=re.escape(CONTEXT_PREFIX)
+    ):
+        transport.instance_from_context_name(origin_root, "custom-context")
 
 
 def test_build_context_create_argv_contains_all_four_endpoint_components(
@@ -1513,14 +1525,14 @@ def test_build_context_create_argv_contains_all_four_endpoint_components(
     )
 
     argv = transport.build_context_create_argv(
-        context_name="general-dev-sandbox",
+        context_name=_SANDBOX_CONTEXT,
         port=54321,
         ca_path=ca_path,
         cert_path=cert_path,
         key_path=key_path,
     )
 
-    assert argv[:4] == ["docker", "context", "create", "general-dev-sandbox"]
+    assert argv[:4] == ["docker", "context", "create", _SANDBOX_CONTEXT]
     docker_value = argv[argv.index("--docker") + 1]
     assert "host=tcp://127.0.0.1:54321" in docker_value
     assert f"ca={ca_path}" in docker_value
@@ -1538,23 +1550,25 @@ def test_build_context_update_argv_uses_update_not_create(tmp_path: Path) -> Non
     )
 
     argv = transport.build_context_update_argv(
-        context_name="general-dev-sandbox",
+        context_name=_SANDBOX_CONTEXT,
         port=54321,
         ca_path=ca_path,
         cert_path=cert_path,
         key_path=key_path,
     )
 
-    assert argv[:4] == ["docker", "context", "update", "general-dev-sandbox"]
+    assert argv[:4] == ["docker", "context", "update", _SANDBOX_CONTEXT]
 
 
-def test_ensure_context_creates_a_context_when_absent(tmp_path: Path) -> None:
+def test_ensure_context_creates_a_context_when_absent(
+    tmp_path: Path, origin_root: Path
+) -> None:
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     create_argv = tuple(
         transport.build_context_create_argv(
-            context_name="general-dev-sandbox",
+            context_name=_SANDBOX_CONTEXT,
             port=54321,
             ca_path=paths.ca_cert,
             cert_path=paths.client_cert,
@@ -1563,9 +1577,9 @@ def test_ensure_context_creates_a_context_when_absent(tmp_path: Path) -> None:
     )
     runner = FakeRunner(
         {
-            inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            inspect_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
             create_argv: transport.CommandResult(
-                exit_code=0, stdout="general-dev-sandbox\n"
+                exit_code=0, stdout=f"{_SANDBOX_CONTEXT}\n"
             ),
         }
     )
@@ -1573,25 +1587,25 @@ def test_ensure_context_creates_a_context_when_absent(tmp_path: Path) -> None:
     name = transport.ensure_context(
         runner,
         instance="sandbox",
-        root=_repo_root(),
+        root=origin_root,
         port=54321,
         certs_root=tmp_path,
         reference_time=datetime.datetime.now(datetime.UTC),
     )
 
-    assert name == "general-dev-sandbox"
+    assert name == _SANDBOX_CONTEXT
     assert runner.calls == [(inspect_command, None), (create_argv, None)]
 
 
 def test_ensure_context_updates_an_existing_tcp_context_in_place(
-    tmp_path: Path,
+    tmp_path: Path, origin_root: Path
 ) -> None:
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     update_argv = tuple(
         transport.build_context_update_argv(
-            context_name="general-dev-sandbox",
+            context_name=_SANDBOX_CONTEXT,
             port=54321,
             ca_path=paths.ca_cert,
             cert_path=paths.client_cert,
@@ -1604,7 +1618,7 @@ def test_ensure_context_updates_an_existing_tcp_context_in_place(
                 exit_code=0, stdout='{"docker":{"Host":"tcp://127.0.0.1:9999"}}'
             ),
             update_argv: transport.CommandResult(
-                exit_code=0, stdout="general-dev-sandbox\n"
+                exit_code=0, stdout=f"{_SANDBOX_CONTEXT}\n"
             ),
         }
     )
@@ -1612,23 +1626,25 @@ def test_ensure_context_updates_an_existing_tcp_context_in_place(
     name = transport.ensure_context(
         runner,
         instance="sandbox",
-        root=_repo_root(),
+        root=origin_root,
         port=54321,
         certs_root=tmp_path,
         reference_time=datetime.datetime.now(datetime.UTC),
     )
 
-    assert name == "general-dev-sandbox"
+    assert name == _SANDBOX_CONTEXT
     # Only 'inspect' then 'update' were ever issued: FakeRunner raises on any
     # unrecorded command, so a stray 'context create' or 'context rm' here
     # would fail this test rather than silently pass (AC-FUNC-002).
     assert runner.calls == [(inspect_command, None), (update_argv, None)]
 
 
-def test_ensure_context_refuses_an_existing_ssh_context_by_name(tmp_path: Path) -> None:
+def test_ensure_context_refuses_an_existing_ssh_context_by_name(
+    tmp_path: Path, origin_root: Path
+) -> None:
     transport = _import_transport()
     _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {
             inspect_command: transport.CommandResult(
@@ -1637,13 +1653,11 @@ def test_ensure_context_refuses_an_existing_ssh_context_by_name(tmp_path: Path) 
         }
     )
 
-    with pytest.raises(
-        transport.LegacyContextError, match="general-dev-sandbox"
-    ) as excinfo:
+    with pytest.raises(transport.LegacyContextError, match=_SANDBOX_CONTEXT) as excinfo:
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=datetime.datetime.now(datetime.UTC),
@@ -1653,10 +1667,12 @@ def test_ensure_context_refuses_an_existing_ssh_context_by_name(tmp_path: Path) 
     assert runner.calls == [(inspect_command, None)]
 
 
-def test_ensure_context_raises_when_docker_is_not_on_path(tmp_path: Path) -> None:
+def test_ensure_context_raises_when_docker_is_not_on_path(
+    tmp_path: Path, origin_root: Path
+) -> None:
     transport = _import_transport()
     _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     runner = FakeRunner(
         {inspect_command: transport.CommandResult(exit_code=127, binary_missing=True)}
     )
@@ -1665,7 +1681,7 @@ def test_ensure_context_raises_when_docker_is_not_on_path(tmp_path: Path) -> Non
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=datetime.datetime.now(datetime.UTC),
@@ -1673,14 +1689,14 @@ def test_ensure_context_raises_when_docker_is_not_on_path(tmp_path: Path) -> Non
 
 
 def test_ensure_context_raises_naming_the_context_when_the_create_command_fails(
-    tmp_path: Path,
+    tmp_path: Path, origin_root: Path
 ) -> None:
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     create_argv = tuple(
         transport.build_context_create_argv(
-            context_name="general-dev-sandbox",
+            context_name=_SANDBOX_CONTEXT,
             port=54321,
             ca_path=paths.ca_cert,
             cert_path=paths.client_cert,
@@ -1689,20 +1705,18 @@ def test_ensure_context_raises_naming_the_context_when_the_create_command_fails(
     )
     runner = FakeRunner(
         {
-            inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            inspect_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
             create_argv: transport.CommandResult(
                 exit_code=1, stderr="ca.pem seems invalid"
             ),
         }
     )
 
-    with pytest.raises(
-        transport.TransportError, match="general-dev-sandbox"
-    ) as excinfo:
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT) as excinfo:
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=datetime.datetime.now(datetime.UTC),
@@ -1712,16 +1726,16 @@ def test_ensure_context_raises_naming_the_context_when_the_create_command_fails(
 
 
 def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command(
-    tmp_path: Path,
+    tmp_path: Path, origin_root: Path
 ) -> None:
     """Distinct from the 'inspect' binary_missing case: the create command's own
     branch."""
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     create_argv = tuple(
         transport.build_context_create_argv(
-            context_name="general-dev-sandbox",
+            context_name=_SANDBOX_CONTEXT,
             port=54321,
             ca_path=paths.ca_cert,
             cert_path=paths.client_cert,
@@ -1730,7 +1744,7 @@ def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command
     )
     runner = FakeRunner(
         {
-            inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            inspect_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
             create_argv: transport.CommandResult(exit_code=127, binary_missing=True),
         }
     )
@@ -1739,7 +1753,7 @@ def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=datetime.datetime.now(datetime.UTC),
@@ -1747,7 +1761,7 @@ def test_ensure_context_raises_when_docker_is_not_on_path_for_the_create_command
 
 
 def test_ensure_context_refuses_before_touching_docker_when_certificate_is_missing(
-    tmp_path: Path,
+    tmp_path: Path, origin_root: Path
 ) -> None:
     transport = _import_transport()
     certs.CertPaths(instance="sandbox", root=tmp_path)  # no CA, no client cert issued
@@ -1757,7 +1771,7 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_missi
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=datetime.datetime.now(datetime.UTC),
@@ -1767,7 +1781,7 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_missi
 
 
 def test_ensure_context_refuses_before_touching_docker_when_certificate_is_expired(
-    tmp_path: Path,
+    tmp_path: Path, origin_root: Path
 ) -> None:
     transport = _import_transport()
     paths = _issue_client_material(tmp_path, "sandbox")
@@ -1779,7 +1793,7 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_expir
         transport.ensure_context(
             runner,
             instance="sandbox",
-            root=_repo_root(),
+            root=origin_root,
             port=54321,
             certs_root=tmp_path,
             reference_time=far_future,
@@ -1789,7 +1803,7 @@ def test_ensure_context_refuses_before_touching_docker_when_certificate_is_expir
 
 
 def test_ensure_context_expiry_precondition_calls_certs_classify(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, origin_root: Path
 ) -> None:
     """AC-TEST-004: the precondition reuses `certs.classify` rather than reimplementing
     it."""
@@ -1807,10 +1821,10 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
         return real_classify(cert_not_after, reference_time, warn_days)
 
     monkeypatch.setattr(certs, "classify", spy_classify)
-    inspect_command = _context_inspect_command("general-dev-sandbox")
+    inspect_command = _context_inspect_command(_SANDBOX_CONTEXT)
     create_argv = tuple(
         transport.build_context_create_argv(
-            context_name="general-dev-sandbox",
+            context_name=_SANDBOX_CONTEXT,
             port=54321,
             ca_path=paths.ca_cert,
             cert_path=paths.client_cert,
@@ -1819,9 +1833,9 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
     )
     runner = FakeRunner(
         {
-            inspect_command: _no_such_context_result(transport, "general-dev-sandbox"),
+            inspect_command: _no_such_context_result(transport, _SANDBOX_CONTEXT),
             create_argv: transport.CommandResult(
-                exit_code=0, stdout="general-dev-sandbox\n"
+                exit_code=0, stdout=f"{_SANDBOX_CONTEXT}\n"
             ),
         }
     )
@@ -1830,7 +1844,7 @@ def test_ensure_context_expiry_precondition_calls_certs_classify(
     transport.ensure_context(
         runner,
         instance="sandbox",
-        root=_repo_root(),
+        root=origin_root,
         port=54321,
         certs_root=tmp_path,
         reference_time=reference_time,
@@ -1863,14 +1877,14 @@ def test_use_context_issues_the_docker_context_use_command() -> None:
                 "docker",
                 "context",
                 "use",
-                "general-dev-sandbox",
+                _SANDBOX_CONTEXT,
             ): transport.CommandResult(exit_code=0)
         }
     )
 
-    transport._use_context(runner, "general-dev-sandbox")
+    transport._use_context(runner, _SANDBOX_CONTEXT)
 
-    assert runner.calls == [(("docker", "context", "use", "general-dev-sandbox"), None)]
+    assert runner.calls == [(("docker", "context", "use", _SANDBOX_CONTEXT), None)]
 
 
 def test_use_context_raises_naming_the_context_when_the_command_fails() -> None:
@@ -1881,15 +1895,13 @@ def test_use_context_raises_naming_the_context_when_the_command_fails() -> None:
                 "docker",
                 "context",
                 "use",
-                "general-dev-sandbox",
+                _SANDBOX_CONTEXT,
             ): transport.CommandResult(exit_code=1, stderr="context not found")
         }
     )
 
-    with pytest.raises(
-        transport.TransportError, match="general-dev-sandbox"
-    ) as excinfo:
-        transport._use_context(runner, "general-dev-sandbox")
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT) as excinfo:
+        transport._use_context(runner, _SANDBOX_CONTEXT)
 
     assert "context not found" in str(excinfo.value)
 
@@ -1902,13 +1914,13 @@ def test_use_context_raises_when_docker_is_not_on_path() -> None:
                 "docker",
                 "context",
                 "use",
-                "general-dev-sandbox",
+                _SANDBOX_CONTEXT,
             ): transport.CommandResult(exit_code=127, binary_missing=True)
         }
     )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
-        transport._use_context(runner, "general-dev-sandbox")
+        transport._use_context(runner, _SANDBOX_CONTEXT)
 
 
 # ---------------------------------------------------------------------------
@@ -1942,7 +1954,7 @@ def test_diagnose_handshake_failure_states_the_san_requirement(stderr: str) -> N
     transport = _import_transport()
 
     message = transport.diagnose_handshake_failure(
-        stderr, context_name="general-dev-sandbox", instance="sandbox"
+        stderr, context_name=_SANDBOX_CONTEXT, instance="sandbox"
     )
 
     assert "IP:127.0.0.1" in message
@@ -1956,7 +1968,7 @@ def test_diagnose_handshake_failure_forward_diagnosis_for_connection_failure() -
 
     message = transport.diagnose_handshake_failure(
         _REAL_CONNECTION_REFUSED_STDERR,
-        context_name="general-dev-sandbox",
+        context_name=_SANDBOX_CONTEXT,
         instance="sandbox",
     )
 
@@ -2020,7 +2032,9 @@ def _info_command(context_name: str) -> tuple[str, ...]:
     )
 
 
-def test_handshake_retries_the_version_call_until_it_answers() -> None:
+def test_handshake_retries_the_version_call_until_it_answers(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2040,20 +2054,22 @@ def test_handshake_retries_the_version_call_until_it_answers() -> None:
     )
 
     result = transport.handshake(
-        runner, instance="sandbox", root=_repo_root(), port=54321
+        runner, instance="sandbox", root=origin_root, port=54321
     )
 
     assert result.server_version == "28.6.0"
     assert result.api_version == "1.51"
     assert result.rootless is False
-    expected_version_command = _version_command("general-dev-sandbox")
+    expected_version_command = _version_command(_SANDBOX_CONTEXT)
     version_calls = [
         call for call in runner.calls if call[0] == expected_version_command
     ]
     assert len(version_calls) == 3
 
 
-def test_handshake_reports_rootless_true_when_security_options_name_it() -> None:
+def test_handshake_reports_rootless_true_when_security_options_name_it(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2067,13 +2083,15 @@ def test_handshake_reports_rootless_true_when_security_options_name_it() -> None
     )
 
     result = transport.handshake(
-        runner, instance="sandbox", root=_repo_root(), port=54321
+        runner, instance="sandbox", root=origin_root, port=54321
     )
 
     assert result.rootless is True
 
 
-def test_handshake_raises_at_once_on_a_certificate_name_mismatch_no_retry() -> None:
+def test_handshake_raises_at_once_on_a_certificate_name_mismatch_no_retry(
+    origin_root: Path,
+) -> None:
     """The retry loop must never spend the timeout budget on a permanent, non-transient
     cause."""
     transport = _import_transport()
@@ -2086,12 +2104,14 @@ def test_handshake_raises_at_once_on_a_certificate_name_mismatch_no_retry() -> N
     )
 
     with pytest.raises(transport.TransportError, match="IP:127.0.0.1"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     assert len(runner.calls) == 1
 
 
-def test_handshake_raises_version_floor_error_naming_both_versions() -> None:
+def test_handshake_raises_version_floor_error_naming_both_versions(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2102,14 +2122,14 @@ def test_handshake_raises_version_floor_error_naming_both_versions() -> None:
     )
 
     with pytest.raises(transport.DockerVersionFloorError) as excinfo:
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     message = str(excinfo.value)
     assert "1.41" in message
     assert transport.DOCKER_API_VERSION_FLOOR in message
 
 
-def test_handshake_raises_on_an_unparsable_api_version() -> None:
+def test_handshake_raises_on_an_unparsable_api_version(origin_root: Path) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2120,20 +2140,20 @@ def test_handshake_raises_on_an_unparsable_api_version() -> None:
     )
 
     with pytest.raises(transport.TransportError, match="bogus"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
-def test_handshake_raises_on_unparsable_server_payload() -> None:
+def test_handshake_raises_on_unparsable_server_payload(origin_root: Path) -> None:
     transport = _import_transport()
     runner = _SequencedRunner([transport.CommandResult(exit_code=0, stdout="not json")])
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT):
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
-def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call() -> (
-    None
-):
+def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2146,21 +2166,23 @@ def test_handshake_raises_when_docker_info_fails_after_a_successful_version_call
         ]
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT):
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
-def test_handshake_raises_when_docker_is_not_on_path() -> None:
+def test_handshake_raises_when_docker_is_not_on_path(origin_root: Path) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [transport.CommandResult(exit_code=127, binary_missing=True)]
     )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
-def test_handshake_raises_when_docker_is_not_on_path_for_the_info_command() -> None:
+def test_handshake_raises_when_docker_is_not_on_path_for_the_info_command(
+    origin_root: Path,
+) -> None:
     """Distinct from the version call's own binary_missing branch: the info call's own
     branch."""
     transport = _import_transport()
@@ -2174,10 +2196,10 @@ def test_handshake_raises_when_docker_is_not_on_path_for_the_info_command() -> N
     )
 
     with pytest.raises(transport.TransportError, match="docker is not on PATH"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
-def test_handshake_raises_on_unparsable_security_options() -> None:
+def test_handshake_raises_on_unparsable_security_options(origin_root: Path) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2188,12 +2210,12 @@ def test_handshake_raises_on_unparsable_security_options() -> None:
         ]
     )
 
-    with pytest.raises(transport.TransportError, match="general-dev-sandbox"):
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    with pytest.raises(transport.TransportError, match=_SANDBOX_CONTEXT):
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
 
 def test_handshake_raises_timeout_naming_context_port_and_variable(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     transport = _import_transport()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "0.2")
@@ -2206,19 +2228,19 @@ def test_handshake_raises_timeout_naming_context_port_and_variable(
     start = time.monotonic()
     with pytest.raises(transport.DockerHandshakeTimeoutError) as excinfo:
         transport.handshake(
-            never_answers, instance="sandbox", root=_repo_root(), port=54321
+            never_answers, instance="sandbox", root=origin_root, port=54321
         )
     elapsed = time.monotonic() - start
 
     assert elapsed < _HANG_GUARD_SECONDS
     message = str(excinfo.value)
-    assert "general-dev-sandbox" in message
+    assert _SANDBOX_CONTEXT in message
     assert "54321" in message
     assert "DOCKER_HANDSHAKE_TIMEOUT" in message
 
 
 def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     """AC-FUNC-007: DOCKER_HANDSHAKE_TIMEOUT has exactly one reader, hostprobe's shared
     one.
@@ -2246,7 +2268,7 @@ def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
 
     with pytest.raises(transport.DockerHandshakeTimeoutError):
         transport.handshake(
-            never_answers, instance="sandbox", root=_repo_root(), port=54321
+            never_answers, instance="sandbox", root=origin_root, port=54321
         )
 
     assert calls == [
@@ -2258,7 +2280,7 @@ def test_handshake_reads_the_timeout_through_the_shared_hostprobe_reader(
 
 
 def test_handshake_passes_the_remaining_deadline_not_the_timeout_to_the_rootless_probe(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     """code_review round 1 (WARN): worst-case wall time must not approach 2x the
     timeout.
@@ -2285,17 +2307,17 @@ def test_handshake_passes_the_remaining_deadline_not_the_timeout_to_the_rootless
     clock = iter([0.0, 1.0, 4.0])
     monkeypatch.setattr(transport.time, "monotonic", lambda: next(clock))
 
-    transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     info_calls = [
-        call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")
+        call for call in runner.calls if call[0] == _info_command(_SANDBOX_CONTEXT)
     ]
     assert len(info_calls) == 1
     assert info_calls[0][1] == pytest.approx(6.0)
 
 
 def test_handshake_raises_timeout_instead_of_probing_rootless_with_zero_time_left(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     """code_review round 2 (WARN): an exhausted deadline must not reach
     `_probe_rootless` as 0.0.
@@ -2327,20 +2349,20 @@ def test_handshake_raises_timeout_instead_of_probing_rootless_with_zero_time_lef
     monkeypatch.setattr(transport.time, "monotonic", lambda: next(clock))
 
     with pytest.raises(transport.DockerHandshakeTimeoutError) as excinfo:
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     message = str(excinfo.value)
-    assert "general-dev-sandbox" in message
+    assert _SANDBOX_CONTEXT in message
     assert "54321" in message
     assert "DOCKER_HANDSHAKE_TIMEOUT" in message
     info_calls = [
-        call for call in runner.calls if call[0] == _info_command("general-dev-sandbox")
+        call for call in runner.calls if call[0] == _info_command(_SANDBOX_CONTEXT)
     ]
     assert info_calls == []
 
 
 def test_handshake_timeout_error_message_is_produced_by_diagnose_handshake_failure(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     """code_review round 1 (WARN, DRY): the timeout message must be the same code
     diagnose_handshake_failure's own tests exercise, not a second copy of its
@@ -2369,21 +2391,21 @@ def test_handshake_timeout_error_message_is_produced_by_diagnose_handshake_failu
 
     with pytest.raises(transport.DockerHandshakeTimeoutError) as excinfo:
         transport.handshake(
-            never_answers, instance="sandbox", root=_repo_root(), port=54321
+            never_answers, instance="sandbox", root=origin_root, port=54321
         )
 
     assert str(excinfo.value) == "SENTINEL_DIAGNOSIS"
     assert len(calls) == 1
     stderr, context_name, instance, failure_summary = calls[0]
     assert stderr == _REAL_CONNECTION_REFUSED_STDERR
-    assert context_name == "general-dev-sandbox"
+    assert context_name == _SANDBOX_CONTEXT
     assert instance == "sandbox"
     assert "DOCKER_HANDSHAKE_TIMEOUT" in failure_summary
     assert "54321" in failure_summary
 
 
 def test_handshake_reads_the_default_timeout_when_unset(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     transport = _import_transport()
     monkeypatch.delenv("DOCKER_HANDSHAKE_TIMEOUT", raising=False)
@@ -2391,19 +2413,19 @@ def test_handshake_reads_the_default_timeout_when_unset(
 
     def runner(command: Sequence[str], timeout_seconds: float | None) -> object:
         recorded.append(timeout_seconds)
-        if tuple(command) == _version_command("general-dev-sandbox"):
+        if tuple(command) == _version_command(_SANDBOX_CONTEXT):
             return transport.CommandResult(
                 exit_code=0, stdout='{"Version":"28.6.0","ApiVersion":"1.51"}'
             )
         return transport.CommandResult(exit_code=0, stdout="[]")
 
-    transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+    transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     assert recorded[0] == pytest.approx(30.0, abs=0.5)
 
 
 def test_handshake_rejects_an_unparsable_timeout(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path
 ) -> None:
     transport = _import_transport()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "not-a-number")
@@ -2412,12 +2434,12 @@ def test_handshake_rejects_an_unparsable_timeout(
         raise AssertionError("runner should never be called: the timeout is invalid")
 
     with pytest.raises(transport.TransportError, match="DOCKER_HANDSHAKE_TIMEOUT"):
-        transport.handshake(never_called, instance="sandbox", root=_repo_root(), port=1)
+        transport.handshake(never_called, instance="sandbox", root=origin_root, port=1)
 
 
 @pytest.mark.parametrize("raw_value", ["0", "-5", "nan", "inf"])
 def test_handshake_rejects_a_non_positive_or_non_finite_timeout(
-    monkeypatch: pytest.MonkeyPatch, raw_value: str
+    monkeypatch: pytest.MonkeyPatch, origin_root: Path, raw_value: str
 ) -> None:
     transport = _import_transport()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", raw_value)
@@ -2426,7 +2448,7 @@ def test_handshake_rejects_a_non_positive_or_non_finite_timeout(
         raise AssertionError("runner should never be called: the timeout is invalid")
 
     with pytest.raises(transport.TransportError, match="DOCKER_HANDSHAKE_TIMEOUT"):
-        transport.handshake(never_called, instance="sandbox", root=_repo_root(), port=1)
+        transport.handshake(never_called, instance="sandbox", root=origin_root, port=1)
 
 
 # ---------------------------------------------------------------------------
@@ -2438,7 +2460,9 @@ def test_handshake_rejects_a_non_positive_or_non_finite_timeout(
 # ---------------------------------------------------------------------------
 
 
-def test_handshake_san_diagnosis_names_reissue_command_for_created_instance() -> None:
+def test_handshake_san_diagnosis_names_reissue_command_for_created_instance(
+    origin_root: Path,
+) -> None:
     transport = _import_transport()
     runner = _SequencedRunner(
         [
@@ -2449,7 +2473,7 @@ def test_handshake_san_diagnosis_names_reissue_command_for_created_instance() ->
     )
 
     with pytest.raises(transport.TransportError) as excinfo:
-        transport.handshake(runner, instance="sandbox", root=_repo_root(), port=54321)
+        transport.handshake(runner, instance="sandbox", root=origin_root, port=54321)
 
     message = str(excinfo.value)
     assert "IP:127.0.0.1" in message
@@ -2634,6 +2658,7 @@ def _no_ssh_forward_launcher(
     return launcher
 
 
+@pytest.mark.usefixtures("origin_root")
 def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2654,7 +2679,7 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
         transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
     )
     instance_id = _INSTANCE_ID
-    context_name = "general-dev-sandbox"
+    context_name = _SANDBOX_CONTEXT
     paths = _issue_client_material(tmp_path, "sandbox")
     launcher_calls: list[tuple[str, ...]] = []
 
@@ -2742,6 +2767,7 @@ def test_connect_selecting_ssm_creates_the_tcp_context_and_spawns_no_ssh_process
     assert f"docker context {context_name!r}" in captured.out
 
 
+@pytest.mark.usefixtures("origin_root")
 def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_missing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2773,7 +2799,7 @@ def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_miss
         [
             "connect",
             "--context",
-            "general-dev-sandbox",
+            _SANDBOX_CONTEXT,
             "--instance-id",
             _INSTANCE_ID,
             "--profile",
@@ -2788,6 +2814,7 @@ def test_connect_refuses_before_touching_aws_when_the_client_certificate_is_miss
     assert exit_code == 1
 
 
+@pytest.mark.usefixtures("origin_root")
 def test_connect_stops_the_forward_when_ensure_context_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2810,7 +2837,7 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
         transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
     )
     instance_id = _INSTANCE_ID
-    context_name = "general-dev-sandbox"
+    context_name = _SANDBOX_CONTEXT
     _issue_client_material(tmp_path, "sandbox")
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
     context_command = _context_inspect_command(context_name)
@@ -2872,6 +2899,7 @@ def test_connect_stops_the_forward_when_ensure_context_raises(
     )
 
 
+@pytest.mark.usefixtures("origin_root")
 def test_connect_stops_the_forward_when_handshake_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2888,7 +2916,7 @@ def test_connect_stops_the_forward_when_handshake_raises(
         transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
     )
     instance_id = _INSTANCE_ID
-    context_name = "general-dev-sandbox"
+    context_name = _SANDBOX_CONTEXT
     _issue_client_material(tmp_path, "sandbox")
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
     context_command = _context_inspect_command(context_name)
@@ -2963,6 +2991,7 @@ def test_transport_module_never_references_an_ssh_config_path() -> None:
     assert "known_hosts" not in source
 
 
+@pytest.mark.usefixtures("origin_root")
 def test_connect_returns_at_once_if_wait_ready_is_interrupted_before_context_is_touched(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2977,7 +3006,7 @@ def test_connect_returns_at_once_if_wait_ready_is_interrupted_before_context_is_
         transport.DEVCONTAINER_TRANSPORT_ENV_VAR, transport.TRANSPORT_SSM
     )
     instance_id = _INSTANCE_ID
-    context_name = "general-dev-sandbox"
+    context_name = _SANDBOX_CONTEXT
     _issue_client_material(tmp_path, "sandbox")
     identity_command = _identity_command(instance_id, "sandbox", "us-east-1")
     context_command = _context_inspect_command(context_name)

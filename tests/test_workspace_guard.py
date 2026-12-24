@@ -27,6 +27,7 @@ import ast
 import math
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -2573,7 +2574,10 @@ def _no_setting_from_the_session(monkeypatch: pytest.MonkeyPatch) -> None:
 # printing a marker on both streams and then waiting. It ends itself after the lifetime
 # the suites give a stand-in that never answers, so a guard that sets no deadline gets
 # an answer from it and the case fails on its assertion in place of never ending. It
-# records its process id, so that a case can say the guard ended it.
+# records its process id, so that a case can say the guard ended it. When it is given a
+# fifo it also starts a child, which stays in its process group and waits as long as it
+# does: the child holds the write end of the fifo, so that the read end says when the
+# child is gone, and records its own process id after it has opened it.
 _HANGING_GIT = """#!__INTERPRETER__
 import os
 import sys
@@ -2585,11 +2589,19 @@ MARKER = __MARKER__
 PID_FILE = __PID_FILE__
 LIFETIME = __LIFETIME__
 EXIT_AFTER_THE_LIFETIME = __EXIT__
+CHILD_FIFO = __CHILD_FIFO__
+CHILD_PID_FILE = __CHILD_PID_FILE__
 
 words = sys.argv[1:]
 after_the_repository = words[2:] if words[:1] == ["-C"] else words
 subcommand = next((w for w in after_the_repository if not w.startswith("-")), "")
 if subcommand == HANGS_ON:
+    if CHILD_FIFO and os.fork() == 0:
+        writer = os.open(CHILD_FIFO, os.O_WRONLY)
+        with open(CHILD_PID_FILE, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+        threading.Event().wait(LIFETIME)
+        os._exit(0)
     with open(PID_FILE, "w", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
     for stream in (sys.stdout, sys.stderr):
@@ -2607,25 +2619,37 @@ _EXIT_OF_A_GIT_THAT_WAITED_IT_OUT = 97
 
 @dataclass(frozen=True)
 class HangingGit:
-    """The `git` that never answers one subcommand: what it prints before it waits, and
-    the file that holds its process id."""
+    """The `git` that never answers one subcommand: what it prints before it waits, the
+    file that holds its process id, and, when it starts a child, the fifo whose write
+    end the child holds and the file that holds the child's process id."""
 
     marker: str
     pid_file: Path
+    child_fifo: Path | None = None
+    child_pid_file: Path | None = None
 
 
 def a_git_that_hangs_on(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, subcommand: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    subcommand: str,
+    *,
+    with_a_child: bool = False,
 ) -> HangingGit:
     """Put a `git` first on PATH that never answers `subcommand`, and runs every other
     call as the real one does. Whatever a case runs git for goes through it from here
-    on, so a case makes its repositories first."""
+    on, so a case makes its repositories first. With `with_a_child` the call also
+    starts a child that waits as long as it does."""
     real = shutil.which("git")
     assert real is not None, "git must be installed to run this suite"
     folder = tmp_path / f"hanging-git-{uuid.uuid4().hex}"
     folder.mkdir()
     marker = f"printed-by-git-{uuid.uuid4().hex}"
     pid_file = folder / "pid"
+    child_fifo = folder / "child-is-running" if with_a_child else None
+    child_pid_file = folder / "child-pid" if with_a_child else None
+    if child_fifo is not None:
+        os.mkfifo(child_fifo)
     script = (
         _HANGING_GIT.replace("__INTERPRETER__", sys.executable)
         .replace("__REAL__", repr(real))
@@ -2634,12 +2658,14 @@ def a_git_that_hangs_on(
         .replace("__PID_FILE__", repr(str(pid_file)))
         .replace("__LIFETIME__", repr(stand_in_lifetime_seconds()))
         .replace("__EXIT__", repr(_EXIT_OF_A_GIT_THAT_WAITED_IT_OUT))
+        .replace("__CHILD_FIFO__", repr(str(child_fifo or "")))
+        .replace("__CHILD_PID_FILE__", repr(str(child_pid_file or "")))
     )
     executable = folder / "git"
     executable.write_text(script, encoding="utf-8")
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
-    return HangingGit(marker, pid_file)
+    return HangingGit(marker, pid_file, child_fifo, child_pid_file)
 
 
 def _deadline() -> int:
@@ -2696,6 +2722,30 @@ def test_a_git_call_that_timed_out_is_ended_and_not_left_running(
     pid = int(hung.pid_file.read_text(encoding="utf-8"))
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+def test_a_git_call_that_timed_out_is_ended_with_what_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world = seeded(tmp_path)
+    hung = a_git_that_hangs_on(monkeypatch, tmp_path, "status", with_a_child=True)
+    assert hung.child_fifo is not None and hung.child_pid_file is not None
+    monkeypatch.setenv(GIT_TIMEOUT_VARIABLE, str(_deadline()))
+    # The child holds the write end of the fifo for as long as it lives. The read end
+    # is opened before the guard runs, so that the child can open the write end.
+    reader = os.open(hung.child_fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        code = guard().main([str(world.workspace)])
+
+        capsys.readouterr()
+        assert code == 2
+        assert hung.child_pid_file.exists(), "git started its child before it was ended"
+        child = hung.child_pid_file.read_text(encoding="utf-8")
+        gone, _, _ = select.select([reader], [], [], deadline_seconds())
+        assert gone, f"process {child}, started by the git that was ended, still runs"
+        assert os.read(reader, 1) == b"", f"process {child} still holds the fifo"
+    finally:
+        os.close(reader)
 
 
 _NOT_A_POSITIVE_WHOLE_NUMBER = [

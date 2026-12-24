@@ -78,7 +78,8 @@ def test_enter_origin_repo_makes_the_working_directory_the_new_root(
     root = enter_origin_repo(tmp_path, monkeypatch)
 
     assert Path.cwd().resolve() == root.resolve()
-    assert repo.repo_slug(repo.find_root(Path.cwd())) == ORIGIN_SLUG
+    assert repo.find_root(Path.cwd()) == root.resolve()
+    assert repo.repo_slug(root) == ORIGIN_SLUG
 
 
 def test_the_git_configuration_around_the_test_does_not_shape_the_repository(

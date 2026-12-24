@@ -8,9 +8,10 @@ tests keep that from coming back. They read the test files as text and parse the
 they depend on no repository, on no origin and on no working directory.
 
 Two patterns are refused. A call to a function that derives a name from the origin
-(`PREFIX_DERIVING_CALLS`) that is given the real checkout, as `_repo_root()`,
-`find_root(Path(__file__)...)` or a name assigned from one: a test takes its root from
-`tests/repo_origin_support.py` instead. And, in the transport test modules
+(`PREFIX_DERIVING_CALLS`, which a test keeps equal to what the package source shows)
+that is given the real checkout, as `_repo_root()`, `find_root(Path(__file__)...)`, the
+working directory (`Path.cwd()`, `Path(".")`) or a name assigned from one: a test takes
+its root from `tests/repo_origin_support.py` instead. And, in the transport test modules
 (`LITERAL_FREE_MODULES`), which build their expected names from that module, a string
 that starts with the pinned project name and a dash: the expected name comes from
 `repo_origin_support.context_name`.
@@ -38,14 +39,24 @@ _PACKAGE_NAME = repo.__name__.rsplit(".", 1)[0]
 # the root they are given. A test below fails when one is added to, renamed in or
 # removed from the package without this list following, so it cannot go stale unseen.
 PREFIX_DERIVING_CALLS: tuple[str, ...] = (
-    "devcontainer_config.repo.repo_slug",
-    "devcontainer_config.instances.docker_context_prefix",
+    "devcontainer_config.containers.list_containers",
+    "devcontainer_config.forwards.instance_from_context_name",
+    "devcontainer_config.forwards.open_forward",
+    "devcontainer_config.forwards.refresh_forward",
+    "devcontainer_config.instance_ops.cleanup",
+    "devcontainer_config.instance_ops.engine_remove",
+    "devcontainer_config.instance_ops.list_state",
+    "devcontainer_config.instance_ops.scaffold",
+    "devcontainer_config.instance_ops.scaffold_engine",
+    "devcontainer_config.instance_ops.state",
     "devcontainer_config.instances.docker_context",
+    "devcontainer_config.instances.docker_context_prefix",
+    "devcontainer_config.instances.forwarded_port",
+    "devcontainer_config.repo.repo_slug",
     "devcontainer_config.transport.context_name_for",
-    "devcontainer_config.transport.instance_from_context_name",
     "devcontainer_config.transport.ensure_context",
     "devcontainer_config.transport.handshake",
-    "devcontainer_config.forwards.instance_from_context_name",
+    "devcontainer_config.transport.instance_from_context_name",
 )
 
 # The test modules whose expected names all come from `repo_origin_support`.
@@ -56,6 +67,9 @@ LITERAL_FREE_MODULES: tuple[str, ...] = (
 )
 
 _DERIVING_NAMES = frozenset(name.rsplit(".", 1)[1] for name in PREFIX_DERIVING_CALLS)
+
+# The calls that return the working directory.
+_WORKING_DIRECTORY_CALLS = frozenset({"cwd", "getcwd"})
 
 # The prefix of a context name, as a string that starts one: the pinned project name and
 # a dash, not preceded by a character that would make it the end of another word or
@@ -96,14 +110,27 @@ def _real_checkout_calls(tree: ast.Module) -> frozenset[str]:
     return frozenset({"_repo_root"} - defined)
 
 
+def _is_current_directory_path(call: ast.Call) -> bool:
+    """`Path()`, `Path(".")` and `Path("")`, which name the working directory."""
+    if call.keywords or len(call.args) > 1:
+        return False
+    if not call.args:
+        return True
+    argument = call.args[0]
+    return isinstance(argument, ast.Constant) and argument.value in ("", ".")
+
+
 def _is_real_checkout_call(node: ast.AST, calls: frozenset[str]) -> bool:
-    """A call of one of `calls`, or of `find_root` with an argument that mentions
-    `__file__`."""
+    """A call of one of `calls`, one that names the working directory (`Path.cwd()`,
+    `os.getcwd()`, `Path(".")`), which is the checkout the suite was started from unless
+    a test entered another, or `find_root` of an argument that mentions `__file__`."""
     if not isinstance(node, ast.Call):
         return False
     name = _callee(node)
-    if name in calls:
+    if name in calls or name in _WORKING_DIRECTORY_CALLS:
         return True
+    if name == "Path":
+        return _is_current_directory_path(node)
     if name != "find_root":
         return False
     arguments = [*node.args, *(keyword.value for keyword in node.keywords)]

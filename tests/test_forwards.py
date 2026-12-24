@@ -32,6 +32,7 @@ from conftest import _repo_root
 from devcontainer_config import forwards, instances
 from devcontainer_config.forwards import ForwardError, ForwardRecord
 from devcontainer_config.hostprobe import CommandResult
+from repo_origin_support import context_name, origin_repo
 
 READINESS_LINE = (
     f"{forwards.READINESS_MARKER} docker context 'ctx' -> i-abc over SSM.\n"
@@ -1860,16 +1861,16 @@ def test_open_forward_iap_kind_refuses_a_zone_flag_that_disagrees_with_the_recor
     assert spawner.argv is None, "the mismatch must precede the spawn"
 
 
-def test_open_forward_iap_kind_requires_the_zone() -> None:
+def test_open_forward_iap_kind_requires_the_zone(tmp_path: Path) -> None:
     spawner = _Spawner(pid=_fake_pid(787))
 
     with pytest.raises(ForwardError, match="requires the zone"):
         forwards.open_forward(
             "unused-for-iap",
-            "general-dev-x",
+            context_name("x"),
             "",
             "",
-            Path("."),
+            origin_repo(tmp_path),
             kind=forwards.KIND_IAP,
             spawner=spawner,
             poll_clock=lambda _seconds: None,

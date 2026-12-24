@@ -1265,8 +1265,10 @@ def test_power_without_recorded_id_names_instance_link(tmp_path: Path) -> None:
     with pytest.raises(ops.PowerError) as start_error:
         ops.start(root, name, region=REGION, runner=runner, sleep=lambda _seconds: None)
 
-    assert "make instance-link" in str(stop_error.value)
-    assert "make instance-link" in str(start_error.value)
+    for error in (stop_error, start_error):
+        assert f"make instance-link INSTANCE={name} INSTANCE_ID=<id>" in str(
+            error.value
+        )
     assert runner.calls == []
 
 

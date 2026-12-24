@@ -91,20 +91,29 @@ def _connect_to_no_named_instance(deploy: Ec2Deploy, env: Mapping[str, str]) -> 
     return Outcome(command_status(done), done.stderr)
 
 
+def _connect_to_a_named_instance(deploy: Ec2Deploy, env: Mapping[str, str]) -> Outcome:
+    done = deploy.make("connect-start", env=env)
+    return Outcome(command_status(done), done.stderr)
+
+
+# The command that records an id, as a remedy names it: `make instance-link` refuses to
+# run without the id, so the remedy that leaves it out cannot succeed as written. A
+# remedy that knows the instance names it (`{name}`).
+_LINK = "make instance-link INSTANCE=<name> INSTANCE_ID=<id>"
+_LINK_NAMED = "make instance-link INSTANCE={name} INSTANCE_ID=<id>"
+
+
 @pytest.mark.parametrize(
     ("target", "remedy"),
     [
-        pytest.param(_install, "make instance-link INSTANCE=", id="install"),
+        pytest.param(_install, _LINK, id="install"),
+        pytest.param(_install_after_resolution, _LINK, id="install-after-resolution"),
+        pytest.param(_push_secrets, _LINK, id="push-secrets"),
         pytest.param(
-            _install_after_resolution,
-            "make instance-link INSTANCE=",
-            id="install-after-resolution",
+            _push_secrets_after_resolution, _LINK, id="push-secrets-after-resolution"
         ),
-        pytest.param(_push_secrets, "make instance-link INSTANCE=", id="push-secrets"),
         pytest.param(
-            _push_secrets_after_resolution,
-            "make instance-link INSTANCE=",
-            id="push-secrets-after-resolution",
+            _connect_to_a_named_instance, _LINK_NAMED, id="connect-start-named"
         ),
         pytest.param(
             _connect_to_no_named_instance,
@@ -118,6 +127,7 @@ def test_a_remote_target_with_no_id_recorded_stops_with_its_remedy_and_asks_noth
 ) -> None:
     deploy = Ec2Deploy(tmp_path)
     assert not deploy.id_file.exists(), "no id is recorded and the environment has none"
+    remedy = remedy.format(name=deploy.identity.name)
 
     outcome = target(deploy, _aws_settings(deploy))
 
@@ -126,6 +136,26 @@ def test_a_remote_target_with_no_id_recorded_stops_with_its_remedy_and_asks_noth
     )
     assert remedy in outcome.stderr, f"the remedy is named; stderr={outcome.stderr!r}"
     assert deploy.clouds.timeline() == [], "no aws or terragrunt call was made"
+
+
+@pytest.mark.parametrize(
+    "path", ["Makefile", ".devcontainer/remote-docker/lib.sh", "shell.env.example"]
+)
+def test_every_text_that_names_instance_link_names_the_id_it_needs(path: str) -> None:
+    """The guards that name the command are the ones a laptop with no id store meets, so
+    a text that leaves the id out sends it to a command that exits 2.
+
+    One of them is a guard the stand-ins cannot reach (the one after `cert-install`
+    has installed), which is why the files are read as well as run.
+    """
+    lines = (_REPO_ROOT / path).read_text(encoding="utf-8").splitlines()
+    bare = [
+        f"{path}:{number}: {line.strip()}"
+        for number, line in enumerate(lines, 1)
+        if "instance-link INSTANCE=" in line and "INSTANCE_ID=" not in line
+    ]
+
+    assert bare == [], "name INSTANCE_ID=<id> next to the command:\n" + "\n".join(bare)
 
 
 @pytest.mark.parametrize("missing", [_REGION, _PROFILE])

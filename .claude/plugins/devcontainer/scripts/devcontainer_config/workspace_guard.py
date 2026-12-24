@@ -53,7 +53,9 @@ this module does not control cannot drive the terminal of the person who reads i
 It runs inside the container, from its source on the standard input of
 `docker exec -i ... python3 -`, so what runs is the copy in the checkout that asked and
 never the one the container was built with. It therefore imports the standard library
-and nothing else, and a test pins that.
+and nothing else, and a test pins that. It starts git without `GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_NAMESPACE`, so a process that has set one of
+them cannot turn each folder into the repository that it names.
 
 The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
 when the guard could not look: no git, a folder it cannot read, a workspace with no
@@ -90,6 +92,11 @@ _BARE_FOLDERS = ("objects", "refs")
 # What `git` is told to read the `.git` of the folder it runs in, a directory or a
 # gitfile, and nothing around it.
 _OWN_GIT_DIR = f"--git-dir={_GIT_ENTRY}"
+
+# The variables that name the repository, the work tree or the namespace that git acts
+# on. Git is started without them, so that what the process around the guard has set
+# cannot make every folder the one repository it names.
+_REPOSITORY_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE")
 
 # What the status is asked for on the command line, which outranks the repository's own
 # settings.
@@ -128,11 +135,17 @@ class Report:
 def _git(
     repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
 ) -> subprocess.CompletedProcess[str]:
-    """`git -C <repository> <arguments>`; a status outside `accept` is a
-    `GuardError`."""
+    """`git -C <repository> <arguments>`, started without `_REPOSITORY_VARIABLES`; a
+    status outside `accept` is a `GuardError`."""
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in _REPOSITORY_VARIABLES
+    }
     try:
         done = subprocess.run(
             [_GIT, "-C", repository, *arguments],
+            env=environment,
             capture_output=True,
             text=True,
             errors="replace",

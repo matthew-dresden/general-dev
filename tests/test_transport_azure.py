@@ -15,6 +15,11 @@ signal to this process, bounded by a deadline guard. The RFC vectors are
 the spec's own worked examples (Section 4.2.2's accept key, Section 5.7's
 masked "Hello"), so a framing regression cannot pass by accident.
 
+Every test runs in a scratch repository with a known origin that is also the working
+directory, because each `main` finds its root there and names the context after that
+root's origin; the expected names come from `tests/repo_origin_support.py`, as in
+`tests/test_transport.py`.
+
 The wire-contract pins are deliberate and load-bearing: the sender URL and
 the upgrade request never carry `sb-hc-id` or a query token (the
 live-verified azure defect a custom sender id causes), the 401 retry

@@ -16,6 +16,11 @@ rather than a stubbed probe; and the SIGTERM stop is a real signal to this
 process, armed only once the supervise loop's own handler is provably
 installed and bounded by a deadline guard.
 
+Every test runs in a scratch repository with a known origin that is also the working
+directory, because each `main` finds its root there and names the context after that
+root's origin; the expected names come from `tests/repo_origin_support.py`, as in
+`tests/test_transport.py`.
+
 The argv pins are deliberate and load-bearing: the gcloud vector is pinned
 element-for-element (no credential flag, no shell string, and no ssh element
 anywhere -- this transport shares nothing with the ssh one), and the

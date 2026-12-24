@@ -42,6 +42,13 @@ deliberately mis-issued certificate (never invented prose), so a drift
 between this file's fixtures and what the real docker CLI actually prints
 would show up as a real production diagnosis failing to match, not merely
 as a synthetic string this file made up agreeing with itself.
+
+A docker context is named after the origin of the root the code is given, so every
+expected name here comes from `tests/repo_origin_support.py` (`context_name`) and every
+root from the `origin_root` fixture, a scratch repository with a known origin that is
+also the working directory, since `main` finds its root there. No test gives the
+checkout the suite runs from to a function that derives a name from it, which
+`tests/test_origin_independence.py` enforces.
 """
 
 from __future__ import annotations

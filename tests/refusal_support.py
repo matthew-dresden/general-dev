@@ -17,11 +17,14 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TypeVar
 
 import pytest
+
+_Error = TypeVar("_Error", bound=Exception)
 
 NEEDS_A_PERMISSION_REFUSAL = pytest.mark.skipif(
     os.geteuid() == 0,
@@ -37,6 +40,23 @@ NO_SEARCH = stat.S_IRUSR | stat.S_IWUSR
 def name_too_long(folder: Path) -> str:
     """A file name one byte longer than the file system of `folder` allows."""
     return "a" * (os.pathconf(folder, "PC_NAME_MAX") + 1)
+
+
+def raised_error(call: Callable[[], object], expected: type[_Error]) -> _Error:
+    """The `expected` error that `call` raises.
+
+    A call that returns, or that raises another error, fails the test on an assertion
+    that says which, so a site that still reads a refusal as an absent path fails by
+    what it did and not by an exception the test did not expect.
+    """
+    try:
+        call()
+    except Exception as error:
+        assert isinstance(error, expected), (
+            f"expected {expected.__name__}, got {type(error).__name__}: {error}"
+        )
+        return error
+    raise AssertionError(f"expected {expected.__name__}, but nothing was raised")
 
 
 @contextmanager

@@ -821,15 +821,13 @@ def test_delete_account_prefers_the_container_delete_and_purges_on_refusal() -> 
     runner = _FakeRunner()
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok("tfstate\n"))  # the container listing
-    runner.queue(
-        _err("(ContainerBeingDeleted) busy", returncode=3)
-    )  # the container delete refuses
+    # the container delete refuses
+    runner.queue(_err("(ContainerBeingDeleted) busy", returncode=3))
     runner.queue(_ok())  # the blob purge
     runner.queue(_ok())  # the retried container delete
     runner.queue(_ok())  # the account delete
-    runner.queue(
-        _err("(ResourceGroupNotFound) missing", returncode=3)
-    )  # the group probe: gone
+    # the group probe: gone
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
 
     message = state_store.delete_account(account, "rg-x-state", runner)
 
@@ -865,9 +863,8 @@ def test_delete_account_surfaces_a_failed_account_delete() -> None:
     runner = _FakeRunner()
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
-    runner.queue(
-        _err("(AuthorizationFailed) denied", returncode=3)
-    )  # the account delete
+    # the account delete
+    runner.queue(_err("(AuthorizationFailed) denied", returncode=3))
 
     with pytest.raises(StateStoreError, match="deleting storage account") as exc_info:
         state_store.delete_account(account, "rg-x-state", runner)
@@ -902,9 +899,8 @@ def test_delete_store_removes_the_sidecar_with_the_store(tmp_path: Path) -> None
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(
-        _err("(ResourceGroupNotFound) missing", returncode=3)
-    )  # the group probe
+    # the group probe
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
 
     message = state_store.delete_store(root, instance, runner)
 
@@ -922,9 +918,8 @@ def test_delete_store_reports_no_sidecar_removal_when_none_exists(
     _seed_azure_instance(root, instance)
     runner = _FakeRunner()
     runner.queue(_ok(f"{_subscription()}\n"))  # the name's subscription lookup
-    runner.queue(
-        _err("(ResourceNotFound) was not found", returncode=3)
-    )  # absent account
+    # absent account
+    runner.queue(_err("(ResourceNotFound) was not found", returncode=3))
 
     message = state_store.delete_store(root, instance, runner)
 
@@ -950,9 +945,8 @@ def test_delete_matching_stores_uses_each_listing_s_own_group(tmp_path: Path) ->
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(
-        _err("(ResourceGroupNotFound) missing", returncode=3)
-    )  # the group probe: gone
+    # the group probe: gone
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
 
     messages = state_store.delete_matching_stores(root, runner)
 
@@ -1091,8 +1085,7 @@ def test_main_list_and_delete_run_end_to_end(
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(
-        _err("(ResourceGroupNotFound) missing", returncode=3)
-    )  # the group probe: gone
+    # the group probe: gone
+    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))
     assert state_store.main(["delete", azure_instance]) == 0
     assert "deleted" in capsys.readouterr().out

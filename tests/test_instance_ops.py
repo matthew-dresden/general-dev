@@ -2134,9 +2134,8 @@ def test_state_azure_a_missing_secret_answers_params_false(
     runner = _FakeRunner()
     runner.queue(_vm_show_result("VM running"))
     secrets = iter(certs.AZURE_PUBLISHABLE.values())
-    runner.queue(
-        _ok(f"https://{vault_name}.vault.azure.net/secrets/x\n")
-    )  # first present
+    # first present
+    runner.queue(_ok(f"https://{vault_name}.vault.azure.net/secrets/x\n"))
     next(secrets)
     runner.queue(_err("(SecretNotFound) not found", returncode=1))  # second missing
     runner.queue(_err("no such context: anything"))  # the context inspect
@@ -2410,9 +2409,8 @@ def test_cleanup_azure_skips_the_ssm_surface_and_removes_context_and_certs(
         root, name, resource_group="gd-rg", vm_name="gd-vm", vault_name="gd-vault"
     )
     runner = _FakeRunner()
-    runner.queue(
-        _err('context "nope": context not found')
-    )  # the context inspect: absent
+    # the context inspect: absent
+    runner.queue(_err('context "nope": context not found'))
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -2462,9 +2460,8 @@ def test_cleanup_azure_touches_only_the_redirected_certs_root(tmp_path: Path) ->
     )
     assert instances.engine_address_path(name).parent == redirected_dir
     runner = _FakeRunner()
-    runner.queue(
-        _err('context "nope": context not found')
-    )  # the context inspect: absent
+    # the context inspect: absent
+    runner.queue(_err('context "nope": context not found'))
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -3069,9 +3066,8 @@ def test_cleanup_gcp_enumerates_under_the_prefix_and_deletes_what_exists(
     runner.queue(_ok(f"{name}-tls-server-key\n{old_leaf}\n"))  # the enumeration
     runner.queue(_ok(""))  # delete the first listed secret
     runner.queue(_err("ERROR: ... not found: 404."))  # the old leaf is already absent
-    runner.queue(
-        _err('context "nope": context not found')
-    )  # the context inspect: absent
+    # the context inspect: absent
+    runner.queue(_err('context "nope": context not found'))
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -3107,9 +3103,8 @@ def test_cleanup_gcp_nothing_listed_reports_the_clean_surface(tmp_path: Path) ->
     _write_gcp_engine_address(root, name)
     runner = _FakeRunner()
     runner.queue(_ok(""))  # the enumeration answers nothing
-    runner.queue(
-        _err('context "nope": context not found')
-    )  # the context inspect: absent
+    # the context inspect: absent
+    runner.queue(_err('context "nope": context not found'))
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 

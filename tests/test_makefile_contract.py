@@ -317,9 +317,8 @@ _INSTALLS_NOTHING = re.compile(
 )
 
 
-_PHRASE = (
-    "installs " + "nothing"
-)  # kept apart, so this module quotes no claim of its own
+# kept apart, so this module quotes no claim of its own
+_PHRASE = "installs " + "nothing"
 _QUALIFIER = "from this repository"
 
 

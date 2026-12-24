@@ -595,9 +595,8 @@ def _match_add_force_ignored(
     for path in paths:
         try:
             ignored = is_ignored(path)
-        except (
-            Exception
-        ) as exc:  # the injected check can fail for any reason; fail closed
+        # the injected check can fail for any reason; fail closed
+        except Exception as exc:
             return (
                 f"the ignore check for {path!r} raised {exc.__class__.__name__}: {exc}"
             )

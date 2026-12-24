@@ -464,9 +464,8 @@ def _require_git_repository(runner: Runner, root: Path) -> None:
     toplevel = _git(runner, root, "rev-parse", "--show-toplevel")
     if toplevel.returncode == 0:
         return
-    _is_directory(
-        root / PROFILES_FOLDER
-    )  # raises when the disk, and not git, is the cause
+    # raises when the disk, and not git, is the cause
+    _is_directory(root / PROFILES_FOLDER)
     said = _first_line(toplevel.stderr)
     if said != _NOT_A_REPOSITORY_ANSWER and not said.startswith(
         f"{_NOT_A_REPOSITORY_ANSWER} ("

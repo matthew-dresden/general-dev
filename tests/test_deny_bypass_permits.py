@@ -116,9 +116,8 @@ def test_permitted_case_is_allowed_with_no_decision(case: PermittedCase) -> None
 
     try:
         decision = deny_bypass.evaluate(case.command, _never_ignored)
-    except (
-        Exception
-    ) as exc:  # the task-specific error path: name it, don't let it escape opaque
+    # the task-specific error path: name it, don't let it escape opaque
+    except Exception as exc:
         pytest.fail(
             f"evaluate raised {exc.__class__.__name__} for permitted command "
             f"{case.command!r} ({case.reason}): {exc}"

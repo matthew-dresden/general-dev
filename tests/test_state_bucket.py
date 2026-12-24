@@ -624,9 +624,8 @@ def test_main_list_and_delete_all_run_end_to_end(
     assert bucket in out and "orphaned" in out
 
     runner.queue(_ok(f"{account}\n"))  # delete-all's account lookup
-    runner.queue(
-        _ok(json.dumps({"Buckets": [{"Name": bucket}]}))
-    )  # delete-all's own listing
+    # delete-all's own listing
+    runner.queue(_ok(json.dumps({"Buckets": [{"Name": bucket}]})))
     runner.queue(_ok(""))  # head: exists
     runner.queue(_ok(json.dumps({})))  # purge: empty
     runner.queue(_ok(""))  # delete

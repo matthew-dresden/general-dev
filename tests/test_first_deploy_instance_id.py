@@ -7,7 +7,9 @@ resolution is done. The apply then creates the instance and the recipe records i
 and the steps that follow (the install of the TLS material, the publish of the secrets)
 are processes of their own that inherit that state. They must resolve the instance
 again, read the id the deploy has just written, and use it; a first deploy that sends a
-stand-in for the id to the cloud ends in an error after the instance exists.
+stand-in for the id to the cloud ends in an error after the instance exists. A deploy
+that replaces an instance resolves before the apply as well, and holds the id of the
+instance being replaced; the same steps must read the id of the new one.
 
 Each case runs the real recipe over a disposable checkout with stand-ins for
 `terragrunt` and `aws` (`tests/ec2_deploy_support.py`), and ends with the guard that no
@@ -18,13 +20,38 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from conftest import _synthetic_instance_id
 from ec2_deploy_support import Ec2Deploy, value_after
 
+# The calls of the install that name an instance, with the flag that holds its id.
+INSTANCE_CALLS = (
+    (("ec2", "describe-instance-status"), "--instance-ids"),
+    (("ssm", "send-command"), "--instance-ids"),
+    (("ssm", "wait", "command-executed"), "--instance-id"),
+    (("ssm", "get-command-invocation"), "--instance-id"),
+)
 
-def _deploy(deploy: Ec2Deploy) -> str:
+# What `terragrunt plan` prints when the instance is to be replaced, which a deploy
+# applies only when it is told so (`CONFIRM=replace`).
+REPLACEMENT_PLAN = (
+    "  # aws_instance.engine must be replaced\n"
+    "Plan: 1 to add, 0 to change, 1 to destroy.\n\n"
+    "Saved the plan to: tfplan.deploy\n\n"
+    "To perform exactly these actions, run the following command to apply:\n"
+    '    terraform apply "tfplan.deploy"\n'
+)
+
+
+def _ids_named(deploy: Ec2Deploy, tokens: tuple[str, ...], flag: str) -> list[str]:
+    """The ids the `aws` calls that hold `tokens` named, in order."""
+    return [value_after(call, flag) for call in deploy.clouds.calls("aws", *tokens)]
+
+
+def _deploy(deploy: Ec2Deploy, *arguments: str) -> str:
     """The one `make instance-deploy` of the case, which must have converged."""
     done = deploy.make(
         "instance-deploy",
+        *arguments,
         env={
             "REMOTE_AWS_REGION": deploy.identity.region,
             "REMOTE_AWS_PROFILE": deploy.identity.profile,
@@ -65,14 +92,8 @@ def test_a_first_deploy_installs_and_publishes_with_the_id_it_recorded(
     )
     # The install reaches the instance the deploy created: every call that names an
     # instance carries the recorded id.
-    for tokens, flag in (
-        (("ec2", "describe-instance-status"), "--instance-ids"),
-        (("ssm", "send-command"), "--instance-ids"),
-        (("ssm", "wait", "command-executed"), "--instance-id"),
-        (("ssm", "get-command-invocation"), "--instance-id"),
-    ):
-        calls = deploy.clouds.calls("aws", *tokens)
-        assert [value_after(call, flag) for call in calls] == [recorded], (
+    for tokens, flag in INSTANCE_CALLS:
+        assert _ids_named(deploy, tokens, flag) == [recorded], (
             f"{' '.join(tokens)} must name the recorded id exactly once"
         )
     # The publish of the secrets ran with the id too: the variable it requires, and
@@ -85,6 +106,27 @@ def test_a_first_deploy_installs_and_publishes_with_the_id_it_recorded(
         < _position(deploy, "aws", "send-command")
         < _position(deploy, "aws", "put-parameter")
     ), "apply, then install, then publish, in one run"
+
+
+def test_a_deploy_that_replaces_the_instance_installs_on_the_one_it_created(
+    tmp_path: Path,
+) -> None:
+    """The resolution made before the apply holds the id of the instance the apply
+    replaces; the steps after it must read the id of the new one."""
+    deploy = Ec2Deploy(tmp_path)
+    replaced = deploy.record_id()
+    created = _synthetic_instance_id(17)
+    assert created != replaced
+    deploy.clouds.terragrunt.answer("plan", stdout=REPLACEMENT_PLAN)
+    deploy.clouds.terragrunt.answer("output", "-raw", "instance_id", stdout=created)
+
+    _deploy(deploy, "CONFIRM=replace")
+
+    assert deploy.id_file.read_text(encoding="utf-8").strip() == created
+    for tokens, flag in INSTANCE_CALLS:
+        assert _ids_named(deploy, tokens, flag) == [created], (
+            f"{' '.join(tokens)} must name the id of the new instance exactly once"
+        )
 
 
 def test_a_second_deploy_of_the_same_instance_installs_nothing_again(

@@ -85,7 +85,6 @@ IMAGE_FORMAT = "{{.Config.Image}}"
 # succeeds only when the engine answers.
 IMAGE_PROBE = ("image", "inspect", IMAGE)
 ENGINE_PROBE = ("version",)
-IMAGE_LOOKUP = ("image", "ls", f"reference={IMAGE}")
 MOUNTS_FORMAT = (
     r'{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} '
     r'{{.Destination}}{{"\n"}}{{end}}{{end}}'
@@ -131,7 +130,6 @@ def a_container(
     docker.answer("inspect", CONTAINER, STATE_FORMAT, stdout="running\n")
     docker.answer("inspect", CONTAINER, NAME_FORMAT, stdout=f"/{CONTAINER_NAME}\n")
     docker.answer("inspect", CONTAINER, IMAGE_FORMAT, stdout=f"{IMAGE}\n")
-    docker.answer(*IMAGE_LOOKUP, stdout=f"{IMAGE_ID}\n")
     claude_mount = f"{CLAUDE_VOLUME} {CLAUDE_STATE}\n" if mounts_claude else ""
     mounts = (
         f"{WORKSPACE_VOLUME} /workspaces\n"
@@ -974,7 +972,6 @@ def two_containers_on_one_image(build: Build) -> None:
         )
         docker.answer("volume", "inspect", PERSIST_LABEL_FORMAT, volume, stdout="\n")
     docker.answer("exec", "python3", stdout=CLEAN_REPORT)
-    docker.answer(*IMAGE_LOOKUP, stdout=f"{IMAGE_ID}\n")
 
 
 def clean_every_container(build: Build) -> subprocess.CompletedProcess[str]:

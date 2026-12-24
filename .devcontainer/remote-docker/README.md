@@ -515,9 +515,10 @@ It reads the container's own mounts before removing it, so the volumes it
 deletes are the ones actually attached, not guessed from a naming convention,
 and it asks the engine for the image the container records at the same time.
 It then removes the container, those volumes, and the image unless another
-container still uses it or the engine does not hold it under that name, which
-the closing line says. Any other refusal to remove the image ends the run with
-docker's reason.
+container still uses it or the engine does not hold it, whether the container
+records a name, an id or a digest, which the closing line says. An engine that
+does not answer ends the run before anything is removed, and any other refusal
+to remove the image ends it with docker's reason.
 
 - The Claude state volume is one of those volumes, and the report lists it with
   its `devcontainer.persist` label

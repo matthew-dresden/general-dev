@@ -22,6 +22,7 @@ fails naming the module while it does not exist yet.
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 import sys
@@ -1260,6 +1261,25 @@ def test_a_clone_whose_git_folder_says_it_is_bare_is_not_called_clean(
     assert shown.out == "", "no line says the workspace is clean and pushed"
 
 
+def test_a_dot_git_that_is_a_link_to_a_bare_folder_is_not_called_clean(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a gitfile makes the folder around it that of a bare repository: git reads a
+    link to a bare folder as that folder, which has no work tree for a status."""
+    layout = bare_clone_behind_a_gitfile(tmp_path, gitfile=False)
+    (layout.project / ".git").symlink_to(".bare")
+    (layout.project / "notes.txt").write_text(
+        "new, never committed\n", encoding="utf-8"
+    )
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert str(layout.project) in shown.err
+    assert shown.out == "", "no line says the workspace is clean and pushed"
+
+
 def test_files_left_beside_a_bare_clone_converted_by_hand_are_reported(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1315,14 +1335,14 @@ def test_a_stray_entry_is_named_without_a_control_character(
     assert "    odd?name.txt" in shown.out.splitlines()
 
 
-@pytest.mark.parametrize("nested", ["nested", "group/inner"])
+@pytest.mark.parametrize("nested", ["nested", "group/inner", "deep/er/inner"])
 def test_a_repository_beside_a_bare_clone_is_not_a_stray_entry(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], nested: str
 ) -> None:
     """A folder that is, or holds, a repository the walk found is read as that
     repository."""
     layout = bare_clone_behind_a_gitfile(tmp_path)
-    (layout.project / nested).parent.mkdir(exist_ok=True)
+    (layout.project / nested).parent.mkdir(parents=True, exist_ok=True)
     clone_of(layout.origin, layout.project / nested)
 
     code = guard().main([str(layout.workspace)])
@@ -1330,6 +1350,171 @@ def test_a_repository_beside_a_bare_clone_is_not_a_stray_entry(
     shown = capsys.readouterr()
     assert code == 0, (shown.out, shown.err)
     assert str(layout.project / nested) in shown.out
+
+
+def a_nested_clone(layout: BareClone, folder: Path) -> None:
+    """`folder/clone`, a pushed clone of the origin of the layout."""
+    clone_of(layout.origin, folder / "clone")
+
+
+def a_linked_worktree(layout: BareClone, folder: Path) -> None:
+    """`folder/foo`, a linked worktree of the bare clone, on the branch it is on."""
+    git(layout.bare, "worktree", "add", str(folder / "foo"), layout.branch)
+
+
+@pytest.mark.parametrize(
+    ("folder", "repository", "name"),
+    [
+        pytest.param("misc", a_nested_clone, "stray.txt", id="nested-clone"),
+        pytest.param("feature", a_linked_worktree, "notes.txt", id="linked-worktree"),
+        pytest.param("a/b", a_nested_clone, "stray.txt", id="two-folders-down"),
+    ],
+)
+def test_a_file_beside_a_repository_in_a_folder_of_a_bare_clone_is_reported(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+    repository: Callable[[BareClone, Path], None],
+    name: str,
+) -> None:
+    """A folder that holds a repository is read entry by entry: the repository is
+    checked on its own, and a file beside it is in no repository."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    inside = layout.project / folder
+    inside.mkdir(parents=True)
+    repository(layout, inside)
+    (inside / name).write_text("kept nowhere\n", encoding="utf-8")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{layout.project}: 1 entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == [f"    {folder}/{name}"]
+    assert shown.err == ""
+
+
+def test_every_stray_entry_is_named_by_its_path_from_the_folder_of_the_bare_clone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    for folder, repository in (
+        ("misc", a_nested_clone),
+        ("feature", a_linked_worktree),
+    ):
+        (layout.project / folder).mkdir()
+        repository(layout, layout.project / folder)
+    names = ["top.txt", "misc/b.txt", "misc/a.txt", "feature/notes.txt"]
+    for name in names:
+        (layout.project / name).write_text("kept nowhere\n", encoding="utf-8")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{layout.project}: {len(names)} entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == [f"    {name}" for name in sorted(names)]
+
+
+def test_a_nested_stray_entry_is_named_without_a_control_character(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    (layout.project / "misc").mkdir()
+    a_nested_clone(layout, layout.project / "misc")
+    (layout.project / "misc" / "odd\nname.txt").write_text(
+        "kept nowhere\n", encoding="utf-8"
+    )
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert shown.out.splitlines()[1:] == ["    misc/odd?name.txt"]
+
+
+def test_an_edited_file_beside_a_nested_clone_of_a_converted_clone_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The old checkout had a `vendor` folder that holds a clone of a library, with a
+    file of its own edited beside it."""
+    world = seeded(tmp_path)
+    clone = world.clone
+    (clone / "vendor").mkdir()
+    clone_of(world.origin, clone / "vendor" / "lib")
+    (clone / "vendor" / "patched.c").write_text(
+        "edited, never committed\n", encoding="utf-8"
+    )
+    (clone / ".git").rename(clone / ".bare")
+    (clone / ".git").write_text("gitdir: ./.bare\n", encoding="utf-8")
+    git(clone, "config", "core.bare", "true")
+
+    code = guard().main([str(world.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{clone}: 2 entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == ["    README.md", "    vendor/patched.c"]
+    assert shown.err == ""
+
+
+def test_a_link_to_a_folder_that_holds_a_repository_is_not_followed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link is one entry, and what it points at is read where it is: through the link
+    the folder above the layout would be listed as the layout's own, and a folder inside
+    it a second time."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    (layout.project / "misc").mkdir()
+    a_nested_clone(layout, layout.project / "misc")
+    (layout.project / "misc" / "stray.txt").write_text(
+        "kept nowhere\n", encoding="utf-8"
+    )
+    (layout.project.parent / "loose.txt").write_text(
+        "beside the layout\n", encoding="utf-8"
+    )
+    (layout.project / "up").symlink_to(layout.project.parent)
+    (layout.project / "alias").symlink_to("misc")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{layout.project}: 1 entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == ["    misc/stray.txt"]
+
+
+def test_a_folder_beside_a_repository_that_cannot_be_listed_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    folder = layout.project / "misc"
+    folder.mkdir()
+    a_nested_clone(layout, folder)
+    real: Callable[[str], list[str]] = guard().os.listdir
+
+    def listdir(path: str) -> list[str]:
+        if path == str(folder):
+            raise PermissionError(13, "Permission denied", path)
+        return real(path)
+
+    monkeypatch.setattr(guard().os, "listdir", listdir)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert str(folder) in shown.err
+    assert "Permission denied" in shown.err
+    assert shown.out == ""
 
 
 def test_a_bare_repository_folder_that_cannot_be_listed_is_an_error(
@@ -1498,30 +1683,76 @@ def test_a_repository_folder_whose_name_ends_in_a_space_is_read(
     assert str(clone) in shown.out
 
 
+def a_bare_repository(world: Seeded, tmp_path: Path) -> str:
+    """The origin of the clone, which has no work tree."""
+    return str(world.origin)
+
+
+def another_work_tree(world: Seeded, tmp_path: Path) -> str:
+    return str(generated_root(tmp_path))
+
+
+def a_namespace(world: Seeded, tmp_path: Path) -> str:
+    return f"hidden-{uuid.uuid4().hex}"
+
+
+def no_index(world: Seeded, tmp_path: Path) -> str:
+    """A file that is no index, so every status that reads it fails."""
+    return os.devnull
+
+
+def an_index_that_hides_the_edit(world: Seeded, tmp_path: Path) -> str:
+    """A copy of the index of the clone's last commit in which `README.md` is marked
+    unchanged, so a status that reads it never compares the file."""
+    index = tmp_path / f"hiding-{uuid.uuid4().hex}.index"
+    environment = {**os.environ, "GIT_INDEX_FILE": str(index)}
+    for arguments in (
+        ("read-tree", "HEAD"),
+        ("update-index", "--assume-unchanged", "README.md"),
+    ):
+        subprocess.run(
+            ["git", "-C", str(world.clone), *arguments],
+            check=True,
+            capture_output=True,
+            env=environment,
+            timeout=_timeout(),
+        )
+    return str(index)
+
+
 @pytest.mark.parametrize(
-    "variable", ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_NAMESPACE"]
+    ("variable", "value_for"),
+    [
+        pytest.param("GIT_DIR", a_bare_repository, id="GIT_DIR"),
+        pytest.param("GIT_WORK_TREE", another_work_tree, id="GIT_WORK_TREE"),
+        pytest.param("GIT_COMMON_DIR", a_bare_repository, id="GIT_COMMON_DIR"),
+        pytest.param("GIT_NAMESPACE", a_namespace, id="GIT_NAMESPACE"),
+        pytest.param("GIT_INDEX_FILE", no_index, id="GIT_INDEX_FILE-no-index"),
+        pytest.param(
+            "GIT_INDEX_FILE", an_index_that_hides_the_edit, id="GIT_INDEX_FILE-hiding"
+        ),
+    ],
 )
 def test_a_variable_that_names_a_repository_does_not_steer_the_guard(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     variable: str,
+    value_for: Callable[[Seeded, Path], str],
 ) -> None:
     """A process that has `GIT_DIR` set to a bare repository would otherwise have every
-    folder read as bare, and its status never asked."""
+    folder read as bare, and its status never asked; one that has `GIT_INDEX_FILE` set
+    would have every status read the same index."""
     world = seeded(tmp_path)
+    (world.clone / "README.md").write_text(
+        "edited, never committed\n", encoding="utf-8"
+    )
     (world.clone / "notes.txt").write_text("new, never committed\n", encoding="utf-8")
     commit_text(world.clone, "work.txt", "work\n", "work that is not pushed")
     before_code = guard().main([str(world.workspace)])
     before = capsys.readouterr()
     assert before_code == 1, (before.out, before.err)
-    values = {
-        "GIT_DIR": str(world.origin),
-        "GIT_WORK_TREE": str(generated_root(tmp_path)),
-        "GIT_COMMON_DIR": str(world.origin),
-        "GIT_NAMESPACE": "hidden",
-    }
-    monkeypatch.setenv(variable, values[variable])
+    monkeypatch.setenv(variable, value_for(world, tmp_path))
 
     code = guard().main([str(world.workspace)])
 

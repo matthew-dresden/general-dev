@@ -303,7 +303,8 @@ def test_the_id_requirement_names_the_link_command_as_its_remedy() -> None:
     remedy = die_lines[0]
     assert "make instance-link" in remedy, (
         "rd_require_remote_config's missing-id remedy must name "
-        "'make instance-link INSTANCE=<name>', the command that records the id"
+        "'make instance-link INSTANCE=<name> INSTANCE_ID=<id>', the command that "
+        "records the id"
     )
     assert "shell.env" not in remedy, (
         "the id no longer comes from shell.env; the remedy must not send the "

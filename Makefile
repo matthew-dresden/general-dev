@@ -659,7 +659,7 @@ connect-start:
 			if [ -n "$$target" ]; then \
 				[ -n "$${REMOTE_INSTANCE_ID:-}" ] || { \
 					printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance %s\n' "$$target" >&2; \
-					printf '        Link it first: make instance-link INSTANCE=%s\n' "$$target" >&2; \
+					printf '        Link it first: make instance-link INSTANCE=%s INSTANCE_ID=<id>\n' "$$target" >&2; \
 					exit 1; \
 				}; \
 			else \
@@ -1605,7 +1605,7 @@ cert-install:
 		PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli gcp-applied-checksum "$(INSTANCE)" || exit 1; \
 	elif [ "$$kind" = "ec2" ]; then \
 		id=$$(PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.cli instance-status "$(INSTANCE)" --json | python3 -c "import json,sys; print(json.loads(sys.stdin.read())['recorded_id'] or '')"); \
-		[ -n "$$id" ] || { printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance '%s'. Link it first: make instance-link INSTANCE=<name>\n' "$(INSTANCE)" >&2; exit 2; }; \
+		[ -n "$$id" ] || { printf '\033[0;31m[ERROR]\033[0m no EC2 instance id is recorded for instance '%s'. Link it first: make instance-link INSTANCE=<name> INSTANCE_ID=<id>\n' "$(INSTANCE)" >&2; exit 2; }; \
 		ok=0; \
 		for i in $$(seq 1 60); do \
 			state=$$(aws ec2 describe-instance-status --instance-ids "$$id" --include-all-instances --query 'InstanceStatuses[0].[SystemStatus.Status,InstanceStatus.Status]' --output text 2>/dev/null || true); \

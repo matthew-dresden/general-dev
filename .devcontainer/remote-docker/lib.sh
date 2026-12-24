@@ -110,7 +110,7 @@ rd_require_remote_config() {
   # store's only writer. No environment variable is read as a fallback: an
   # empty value here is the not-yet-linked state, and the remedy is the
   # command that records the id, not a variable to set.
-  [ -n "${REMOTE_INSTANCE_ID:-}" ] || rd_die "no EC2 instance id is recorded for instance '${INSTANCE:-<unresolved>}'. Link it first: make instance-link INSTANCE=<name>"
+  [ -n "${REMOTE_INSTANCE_ID:-}" ] || rd_die "no EC2 instance id is recorded for instance '${INSTANCE:-<unresolved>}'. Link it first: make instance-link INSTANCE=<name> INSTANCE_ID=<id>"
   rd_require_aws_config
   : "${REMOTE_DOCKER_CONTEXT:?REMOTE_DOCKER_CONTEXT must be set}"
 }

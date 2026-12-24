@@ -1936,16 +1936,15 @@ rdc_require_claude_volume_kept() {
 # The name the container records can be one the engine does not have: the tag was removed, or moved
 # to another image, after the container was made. An image that is not there is the state the step
 # asks for, so it is said and the teardown goes on. It is looked for before the first removal, with
-# `docker image inspect` and not by the text of a refusal, and with plain docker, since rd_docker
-# turns a failure into a refusal and here a failure is the answer. The engine has just answered for
-# the container and answers again at its removal, so a failure is the image missing; an engine that
-# has stopped answering is reported by that removal, with nothing removed. Any other refusal of the
-# rmi ends the run with docker's reason.
+# `docker image ls`, which lists the images that match the name and succeeds with none when the
+# engine has none. Its exit status therefore tells an engine that failed from an image that is
+# absent, with no text of a refusal read, and a failure is a refusal through rd_docker with nothing
+# removed. Any other refusal of the rmi ends the run with docker's reason.
 #
 # $1 says what becomes of a volume labeled as state that outlives the container: `keep` leaves it
 # (a rebuild), `remove` takes it with the container (a clean). The run says which, volume by volume.
 rdc_clean_one() {
-  local persist="$1" id="$2" name image volumes image_held=1
+  local persist="$1" id="$2" name image volumes found image_held=1
   if [ "${FORCE:-0}" != "1" ]; then
     rdc_check_one "$id"
   else
@@ -1958,7 +1957,8 @@ rdc_clean_one() {
   if [ "$persist" = "keep" ]; then
     rdc_require_claude_volume_kept "$volumes"
   fi
-  docker image inspect "$image" > /dev/null 2>&1 || image_held=0
+  found="$(rd_docker image ls --quiet --filter "reference=${image}")"
+  [ -n "$found" ] || image_held=0
 
   rd_log "removing container ${name}"
   rd_docker rm -f "$id" > /dev/null

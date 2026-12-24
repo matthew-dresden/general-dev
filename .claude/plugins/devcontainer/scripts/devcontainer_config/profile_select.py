@@ -269,8 +269,13 @@ def _checked_inputs(
 
 
 def _unreadable(folder: Path, error: OSError) -> ProfileSelectError:
-    """The failure for a folder the disk refuses to read: it names the folder and the
-    variable."""
+    """The failure for a folder the disk refuses to read: it names the folder, as given,
+    and the variable.
+
+    The name of a folder a person chose is printed as it is only when `shown_name` says
+    so, so a caller that names an entry of the profiles folder gives the entry as that
+    function shows it.
+    """
     return ProfileSelectError(
         f"ERROR: cannot read {folder}: {error.strerror or type(error).__name__}\n"
         f"{PROFILES_DIR_ENV} is the root of the profiles repository, which holds "
@@ -357,14 +362,15 @@ def _folders_holding_a_profile_file(
 
     Raises:
         ProfileSelectError: the disk refuses to list `folder` or to look inside an entry
-            of the kind asked for, and the failure names the one it refused.
+            of the kind asked for, and the failure names the one it refused, with the
+            name of an entry as `shown_name` prints it.
     """
     try:
         entries = sorted(
             (
                 entry
                 for entry in folder.iterdir()
-                if _is_usable(entry.name) is usable_name
+                if _is_usable(entry.name) == usable_name
             ),
             key=lambda entry: entry.name,
         )
@@ -375,7 +381,7 @@ def _folders_holding_a_profile_file(
         try:
             holds_a_profile = is_file(entry / PROFILE_FILENAME)
         except OSError as error:
-            raise _unreadable(entry, error) from error
+            raise _unreadable(folder / shown_name(entry.name), error) from error
         if holds_a_profile:
             names.append(entry.name)
     return tuple(names)

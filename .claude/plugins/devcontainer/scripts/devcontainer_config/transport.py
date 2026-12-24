@@ -159,6 +159,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, NoReturn
 
+from gd_kit import pathlook
+
 from devcontainer_config import certs, instances, repo
 from devcontainer_config.hostprobe import (
     DOCKER_HANDSHAKE_TIMEOUT_DEFAULT_SECONDS,
@@ -944,10 +946,21 @@ def _ensure_client_certificate_ready(
 
     Raises:
         CertificateNotReadyError: no client certificate exists yet for
-            `paths.instance`, or the one on disk has already expired as of
-            `reference_time`.
+            `paths.instance`, the one on disk has already expired as of
+            `reference_time`, or the disk refuses to look the file up, which is
+            not the same as a certificate that was never issued, so the remedy
+            for one is not given for the other.
     """
-    if not paths.client_cert.is_file():
+    try:
+        issued = pathlook.is_file(paths.client_cert)
+    except OSError as exc:
+        raise CertificateNotReadyError(
+            f"ERROR: cannot look up the client certificate for instance "
+            f"{paths.instance!r}\n"
+            f"{paths.client_cert}: {exc.strerror or type(exc).__name__}\n"
+            f"Make {paths.client_cert.parent} searchable by this user, then retry."
+        ) from exc
+    if not issued:
         raise CertificateNotReadyError(
             f"ERROR: no client certificate exists for instance {paths.instance!r}\n"
             f"Expected {paths.client_cert} to already exist.\n"
@@ -993,7 +1006,7 @@ def ensure_context(
 
     Raises:
         CertificateNotReadyError: the client certificate is missing or
-            expired.
+            expired, or the disk refuses to look it up.
         LegacyContextError: a context of this name already exists with an
             `ssh://` endpoint.
         TransportError: docker is not on PATH, or the create/update command

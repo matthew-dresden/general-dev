@@ -74,6 +74,14 @@ def _import_repo() -> ModuleType:
     return importlib.import_module("devcontainer_config.repo")
 
 
+def _legacy_gcp_secret_id(prefix: str) -> str:
+    """The id of the gcp secret an earlier release published under `prefix`, read from
+    the registry that is the one place to spell it."""
+    registry = importlib.import_module("devcontainer_config.legacy").ENTRIES
+    kind = _import_instances().ENGINE_KIND_GCP
+    return str(registry[kind].name_under(prefix))
+
+
 def _import_gitignore_check() -> ModuleType:
     """Import tests/gitignore_check from inside a function body."""
     return importlib.import_module("gitignore_check")
@@ -3172,7 +3180,10 @@ def test_cleanup_gcp_a_missing_record_deletes_nothing_and_names_the_manual_delet
         ops.cleanup(root, name, region=REGION, runner=runner)
 
     message = str(exc_info.value)
-    for secret_id in certs.gcp_instance_secret_ids(name):
+    for secret_id in (
+        *certs.gcp_instance_secret_ids(name),
+        _legacy_gcp_secret_id(name),
+    ):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
     assert "gcloud secrets list --filter" in message, (
         "the discovery form is named beside the deletes, for anything an older prefix "
@@ -3211,10 +3222,42 @@ def test_cleanup_gcp_an_unreadable_record_preserves_it_and_names_the_manual_dele
         ops.cleanup(root, name, region=REGION, runner=runner)
 
     message = str(exc_info.value)
-    for secret_id in certs.gcp_instance_secret_ids(name):
+    for secret_id in (
+        *certs.gcp_instance_secret_ids(name),
+        _legacy_gcp_secret_id(name),
+    ):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
     assert instances.engine_address_path(name).is_file(), (
         "the unreadable record is the retry's only source of prefix and "
         "project; it must survive the failed cleanup"
     )
     assert runner.calls == []
+
+
+def test_cleanup_gcp_a_failed_enumeration_names_every_secret_to_delete_by_hand(
+    tmp_path: Path,
+) -> None:
+    """With a usable record but a listing that failed, nothing is known to be deleted,
+    so the remedy names the five secrets of the instance and the one an earlier release
+    published, in the record's project."""
+    ops = _import_instance_ops()
+    certs = _import_certs()
+    instances = _import_instances()
+    root = _git_root(tmp_path)
+    name = _instance_name("gcpinst")
+    _write_gcp_scaffold(root, name)
+    project = _write_gcp_engine_address(root, name)
+    runner = _FakeRunner()
+    runner.queue(_err("ERROR: PERMISSION_DENIED"))  # the enumeration fails
+
+    with pytest.raises(ops.CleanupError) as exc_info:
+        ops.cleanup(root, name, region=REGION, runner=runner)
+
+    message = str(exc_info.value)
+    for secret_id in (
+        *certs.gcp_instance_secret_ids(name),
+        _legacy_gcp_secret_id(name),
+    ):
+        assert f"gcloud secrets delete {secret_id} --project {project}" in message
+    assert instances.engine_address_path(name).is_file(), "the record survives"
+    assert len(runner.calls) == 1, "only the enumeration ran"

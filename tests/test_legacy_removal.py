@@ -29,15 +29,19 @@ from legacy_store_support import (
     AWS_THROTTLED,
     AZ_FORBIDDEN,
     AZ_NOT_LOGGED_IN,
+    GCP_PERMISSION_DENIED,
     FakeAws,
     FakeAz,
+    FakeGcloud,
     instance_name,
     seed_instance,
     write_azure_record,
+    write_gcp_record,
 )
 
 _EC2 = instances.ENGINE_KIND_EC2
 _AZURE = instances.ENGINE_KIND_AZURE
+_GCP = instances.ENGINE_KIND_GCP
 _SSH = instances.ENGINE_KIND_SSH
 
 
@@ -424,6 +428,132 @@ def test_azure_without_an_address_record_names_the_deploy_and_runs_nothing(
 ) -> None:
     ops = _ops()
     root, name = _repository(tmp_path, _AZURE)
+
+    with pytest.raises(ops.LegacyRemovalError, match="make instance-deploy"):
+        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerThatMustNotRun())
+
+
+# ---------------------------------------------------------------------------
+# GCP: a Secret Manager secret under the instance's prefix
+# ---------------------------------------------------------------------------
+
+
+def _gcp_instance(tmp_path: Path) -> tuple[Path, str, str, str]:
+    """A scaffolded gcp instance with its address record: the root, the instance name,
+    and the project and secrets prefix the record names (neither is the name)."""
+    root, name = _repository(tmp_path, _GCP)
+    project = f"project-{uuid.uuid4().hex[:8]}"
+    prefix = f"p{uuid.uuid4().hex[:6]}"
+    write_gcp_record(root, name, project=project, prefix=prefix)
+    return root, name, project, prefix
+
+
+def _gcp_store(prefix: str) -> tuple[str, set[str]]:
+    """The legacy secret and the secrets beside it that must survive, look-alikes
+    included."""
+    legacy = _name_of(_GCP, prefix)
+    others = {
+        *certs.gcp_instance_secret_ids(prefix),
+        f"{legacy}-old",
+        f"x{legacy}",
+        legacy[:-1],
+        _name_of(_GCP, f"{prefix}other"),
+    }
+    return legacy, others
+
+
+def test_gcp_removes_the_secret_and_a_second_run_reports_it_absent(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name, project, prefix = _gcp_instance(tmp_path)
+    legacy, others = _gcp_store(prefix)
+    gcloud = FakeGcloud(project, {legacy, *others})
+
+    first = ops.remove_legacy_entry(root, name, region=None, runner=gcloud)
+    second = ops.remove_legacy_entry(root, name, region=None, runner=gcloud)
+
+    assert first.outcome == ops.LEGACY_REMOVED
+    assert second.outcome == ops.LEGACY_ABSENT
+    assert first.entry == second.entry == legacy
+    assert gcloud.secrets == others, "the entry is gone and nothing else is"
+    assert first.report() == f"{_GCP}: {_store_of(_GCP)} entry {legacy}: removed"
+    assert second.report() == f"{_GCP}: {_store_of(_GCP)} entry {legacy}: absent"
+
+
+def test_gcp_addresses_only_the_exact_secret_the_record_names(tmp_path: Path) -> None:
+    ops = _ops()
+    root, name, project, prefix = _gcp_instance(tmp_path)
+    legacy, others = _gcp_store(prefix)
+    gcloud = FakeGcloud(project, {legacy, *others})
+
+    ops.remove_legacy_entry(root, name, region=None, runner=gcloud)
+
+    assert gcloud.calls == [
+        ("gcloud", "secrets", "delete", legacy, "--project", project, "--quiet")
+    ], "one delete, in the record's project, of the secret under the record's prefix"
+    assert gcloud.secrets == others
+
+
+def test_gcp_with_nothing_to_remove_reports_absent_and_succeeds(tmp_path: Path) -> None:
+    ops = _ops()
+    root, name, project, prefix = _gcp_instance(tmp_path)
+    _, others = _gcp_store(prefix)
+    gcloud = FakeGcloud(project, others)
+
+    removal = ops.remove_legacy_entry(root, name, region=None, runner=gcloud)
+
+    assert removal.outcome == ops.LEGACY_ABSENT
+    assert gcloud.secrets == others
+
+
+@pytest.mark.parametrize(
+    ("stderr", "cause"),
+    [
+        pytest.param(
+            GCP_PERMISSION_DENIED, "PERMISSION_DENIED", id="permission denied"
+        ),
+        pytest.param(
+            "ERROR: (gcloud.secrets.delete) UNAVAILABLE: try later",
+            "UNAVAILABLE",
+            id="unavailable",
+        ),
+    ],
+)
+def test_gcp_a_real_failure_stops_with_its_cause_and_is_never_absent(
+    tmp_path: Path, stderr: str, cause: str
+) -> None:
+    """A permission failure whose text holds `404` (the project id does) is no more an
+    absent secret than any other failure is."""
+    ops = _ops()
+    root, name, project, prefix = _gcp_instance(tmp_path)
+    legacy, others = _gcp_store(prefix)
+    gcloud = FakeGcloud(
+        project, {legacy, *others}, failing_with=stderr.format(name=legacy)
+    )
+
+    with pytest.raises(ops.LegacyRemovalError) as raised:
+        ops.remove_legacy_entry(root, name, region=None, runner=gcloud)
+
+    message = str(raised.value)
+    assert cause in message, "the cause of the failure is in the message"
+    assert name in message and legacy in message
+    assert gcloud.secrets == {legacy, *others}
+
+
+def test_gcp_a_machine_without_the_gcloud_cli_stops_naming_it(tmp_path: Path) -> None:
+    ops = _ops()
+    root, name, _, _ = _gcp_instance(tmp_path)
+
+    with pytest.raises(ops.LegacyRemovalError, match="gcloud"):
+        ops.remove_legacy_entry(root, name, region=None, runner=_RunnerWithoutTheCli())
+
+
+def test_gcp_without_an_address_record_names_the_deploy_and_runs_nothing(
+    tmp_path: Path,
+) -> None:
+    ops = _ops()
+    root, name = _repository(tmp_path, _GCP)
 
     with pytest.raises(ops.LegacyRemovalError, match="make instance-deploy"):
         ops.remove_legacy_entry(root, name, region=None, runner=_RunnerThatMustNotRun())

@@ -1,21 +1,23 @@
-"""Tests for devcontainer_config.secrets: the general-dev sources the kit's scanner is given.
+"""Tests for devcontainer_config.secrets: the general-dev sources the kit's scanner is
+given.
 
-`gd_kit.secrets_scan` owns the generic detectors, the selection by name, and the staged and range
-scans (`tests/test_secrets_scan.py`). What stays here is what only this repository knows: every
-keychain secret value of every profile, every line of the developer's own `shell.env` (less the
-lines the tracked `shell.env.example` shares between the index and `HEAD`), and the report lines
-that show how many of each were compared. They reach the kit's scanner as extra detectors, so the
-output of `make lint-secrets` is the kit's report with those lines between its counts and its
-findings.
+`gd_kit.secrets_scan` owns the generic detectors, the selection by name, and the staged
+and range scans (`tests/test_secrets_scan.py`). What stays here is what only this
+repository knows: every keychain secret value of every profile, every line of the
+developer's own `shell.env` (less the lines the tracked `shell.env.example` shares
+between the index and `HEAD`), and the report lines that show how many of each were
+compared. They reach the kit's scanner as extra detectors, so the output of `make
+lint-secrets` is the kit's report with those lines between its counts and its findings.
 
-The `devcontainer_config` import is deferred into function bodies (via `_import_secrets`) instead
-of done once at module scope, for the reason documented in `tests/test_repo.py`: the TDD RED gate
-stashes this unit's production-source files and re-runs a single named test node, and a
-module-level `from devcontainer_config.secrets import ...` would fail collection for the whole file
-(pytest exit 2, no test outcome recorded) instead of failing the one test for the real reason.
+The `devcontainer_config` import is deferred into function bodies (via
+`_import_secrets`) instead of done once at module scope, for the reason documented in
+`tests/test_repo.py`: the TDD RED gate stashes this unit's production-source files and
+re-runs a single named test node, and a module-level `from devcontainer_config.secrets
+import ...` would fail collection for the whole file (pytest exit 2, no test outcome
+recorded) instead of failing the one test for the real reason.
 
-No credential-shaped literal is stored pre-assembled: positive samples are composed at run time, as
-`tests/test_secrets_scan.py` documents for the scanner's own case table.
+No credential-shaped literal is stored pre-assembled: positive samples are composed at
+run time, as `tests/test_secrets_scan.py` documents for the scanner's own case table.
 """
 
 from __future__ import annotations
@@ -143,7 +145,9 @@ def test_hostcreds_value_detector_flags_line_containing_the_value() -> None:
     name = "ZAI_API_KEY"
     probe = uuid.uuid4().hex
 
-    findings = _scan_lines([(5, f"export TOKEN={probe}")], hostcreds_values=((name, probe),))
+    findings = _scan_lines(
+        [(5, f"export TOKEN={probe}")], hostcreds_values=((name, probe),)
+    )
 
     assert len(findings) == 1
     finding = findings[0]
@@ -196,7 +200,9 @@ def test_hostcreds_value_detector_matches_a_multiline_value_per_long_segment() -
 
     first = _scan_lines([(1, f"data: {first_segment}")], hostcreds_values=values)
     second = _scan_lines([(2, f"data: {second_segment}")], hostcreds_values=values)
-    short = _scan_lines([(3, "a line that merely mentions short things")], hostcreds_values=values)
+    short = _scan_lines(
+        [(3, "a line that merely mentions short things")], hostcreds_values=values
+    )
 
     assert len(first) == 1
     assert first[0].detector_id == "hostcreds-value"
@@ -215,14 +221,15 @@ def test_hostcreds_value_detector_matches_a_crlf_value_on_every_segment() -> Non
     value = f"{first_segment}\r\n{second_segment}"
 
     findings = _scan_lines(
-        [(1, first_segment), (2, second_segment)], hostcreds_values=(("CRLF_TOKEN", value),)
+        [(1, first_segment), (2, second_segment)],
+        hostcreds_values=(("CRLF_TOKEN", value),),
     )
 
     assert [finding.line_number for finding in findings] == [1, 2]
     assert {finding.detector_id for finding in findings} == {"hostcreds-value"}
 
 
-def test_hostcreds_value_detector_matches_a_carriage_return_bearing_single_line_value() -> None:
+def test_hostcreds_value_detector_matches_a_carriage_return_single_line_value() -> None:
     """A value holding a `\\r` but no `\\n` is still matched: under the
     `str.splitlines` grammar it spans two segments, and the segment a scanned line
     actually contains is found, where comparing the value whole -- `\\r` included --
@@ -230,13 +237,17 @@ def test_hostcreds_value_detector_matches_a_carriage_return_bearing_single_line_
     head = (uuid.uuid4().hex + uuid.uuid4().hex)[:24]
     value = f"{head}\r{uuid.uuid4().hex}"
 
-    findings = _scan_lines([(1, f"token={head}")], hostcreds_values=(("CR_TOKEN", value),))
+    findings = _scan_lines(
+        [(1, f"token={head}")], hostcreds_values=(("CR_TOKEN", value),)
+    )
 
     assert len(findings) == 1
     assert findings[0].detector_id == "hostcreds-value"
 
 
-def test_hostcreds_value_detector_never_matches_a_value_of_only_short_segments() -> None:
+def test_hostcreds_value_detector_never_matches_a_value_of_only_short_segments() -> (
+    None
+):
     """A value whose every segment is under the threshold matches nothing, so its
     fragments cannot collide with ordinary lines."""
     findings = _scan_lines(
@@ -259,12 +270,17 @@ def test_hostcreds_value_detector_ignores_unrelated_lines() -> None:
     assert findings == ()
 
 
-def test_the_two_sources_run_after_every_generic_detector_and_alongside_a_selection() -> None:
+def test_the_two_sources_run_after_each_generic_detector_and_with_a_selection() -> None:
     secrets = _import_secrets()
     scan = _import_scan()
-    extras = secrets.source_detectors(shell_env_lines=("A=1",), hostcreds_values=(("N", "v"),))
+    extras = secrets.source_detectors(
+        shell_env_lines=("A=1",), hostcreds_values=(("N", "v"),)
+    )
 
-    assert [detector.identifier for detector in extras] == ["hostcreds-value", "shell-env-line"]
+    assert [detector.identifier for detector in extras] == [
+        "hostcreds-value",
+        "shell-env-line",
+    ]
     selected = scan.select_detectors(["account-id"], extra=extras)
     assert [detector.identifier for detector in selected] == [
         "account-id",
@@ -282,7 +298,9 @@ def test_a_selection_by_name_runs_the_hostcreds_detector_with_the_others() -> No
     )
     lines = [(1, _sample_sso_portal_url()), (2, f"token={probe}")]
 
-    findings = scan.scan_lines(lines, scan.select_detectors(["sso-portal-url"], extra=extras))
+    findings = scan.scan_lines(
+        lines, scan.select_detectors(["sso-portal-url"], extra=extras)
+    )
 
     assert [(finding.line_number, finding.detector_id) for finding in findings] == [
         (1, "sso-portal-url"),
@@ -295,8 +313,12 @@ def test_source_detectors_reject_a_blank_shell_env_line() -> None:
     detector into a permanent denial; it is refused naming the field and the index."""
     secrets = _import_secrets()
 
-    with pytest.raises(_import_scan().SecretScanError, match="shell_env_lines") as exc_info:
-        secrets.source_detectors(shell_env_lines=("VALID=1", "   "), hostcreds_values=())
+    with pytest.raises(
+        _import_scan().SecretScanError, match="shell_env_lines"
+    ) as exc_info:
+        secrets.source_detectors(
+            shell_env_lines=("VALID=1", "   "), hostcreds_values=()
+        )
 
     assert "index 1" in str(exc_info.value).lower()
 
@@ -316,7 +338,9 @@ def test_source_detectors_reject_blank_hostcreds_entries(name: str, value: str) 
     and the index."""
     secrets = _import_secrets()
 
-    with pytest.raises(_import_scan().SecretScanError, match="hostcreds_values") as exc_info:
+    with pytest.raises(
+        _import_scan().SecretScanError, match="hostcreds_values"
+    ) as exc_info:
         secrets.source_detectors(shell_env_lines=(), hostcreds_values=((name, value),))
 
     assert "index 0" in str(exc_info.value).lower()
@@ -373,8 +397,9 @@ def _own_source_lines(path: Path) -> list[tuple[int, str]]:
 
 @pytest.mark.parametrize("path", [Path(__file__).resolve(), _secrets_module_path()])
 def test_own_source_yields_no_findings_from_the_scanner_it_tests(path: Path) -> None:
-    """This file's and the module's own committed bytes must not trip the very scanner they
-    use. Every positive sample here is composed at run time, so no physical line matches."""
+    """This file's and the module's own committed bytes must not trip the very scanner
+    they use. Every positive sample here is composed at run time, so no physical line
+    matches."""
     assert _scan_lines(_own_source_lines(path)) == ()
 
 
@@ -389,10 +414,12 @@ def _imported_top_level_modules(tree: ast.Module) -> set[str]:
 
 
 def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
-    """Every name a bypass mechanism would need: a parameter, an attribute, or a constant.
+    """Every name a bypass mechanism would need: a parameter, an attribute, or a
+    constant.
 
-    Walking the AST instead of grepping raw text means this only inspects actual code identifiers,
-    never docstring prose that legitimately describes the absence of these mechanisms in English.
+    Walking the AST instead of grepping raw text means this only inspects actual code
+    identifiers, never docstring prose that legitimately describes the absence of these
+    mechanisms in English.
     """
     identifiers: set[str] = set()
     for node in ast.walk(tree):
@@ -417,20 +444,28 @@ def _environment_reads(tree: ast.Module) -> list[str]:
                 ("os", "getenv"),
             }:
                 reads.append(ast.unparse(node.args[0]))
-        elif isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ":
+        elif (
+            isinstance(node, ast.Subscript) and ast.unparse(node.value) == "os.environ"
+        ):
             reads.append(ast.unparse(node.slice))
     return reads
 
 
 def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
-    """No allowlist or inline marker disables a detector, and the one thing the environment
-    decides is which profiles' secrets are compared: the folder `GD_PROFILES_DIR` names, which the
-    report prints as a count of profiles."""
+    """No allowlist or inline marker disables a detector, and the one thing the
+    environment decides is which profiles' secrets are compared: the folder
+    `GD_PROFILES_DIR` names, which the report prints as a count of profiles."""
     tree = ast.parse(_secrets_module_path().read_text(encoding="utf-8"))
 
     assert _environment_reads(tree) == ["profile_select.PROFILES_DIR_ENV"]
 
-    forbidden_substrings = ("allowlist", "allow_list", "ignorelist", "ignore_list", "suppress")
+    forbidden_substrings = (
+        "allowlist",
+        "allow_list",
+        "ignorelist",
+        "ignore_list",
+        "suppress",
+    )
     offending = {
         identifier
         for identifier in _defined_or_referenced_identifiers(tree)
@@ -466,13 +501,18 @@ def test_run_staged_scan_reports_clean_when_shell_env_example_edit_is_staged(
     template_line_count = len([line for line in template.splitlines() if line.strip()])
     commit_text(root, "shell.env.example", template, "add shell.env.example")
     (root / "shell.env").write_text(template, encoding="utf-8")
-    stage_text(root, "shell.env.example", template + "# a trivial, unrelated template edit\n")
+    stage_text(
+        root, "shell.env.example", template + "# a trivial, unrelated template edit\n"
+    )
 
     report = secrets.run_staged_scan(root)
 
     assert report.findings == ()
     assert report.shell_env_excluded_line_count == template_line_count
-    assert f"({template_line_count} template lines excluded)" in secrets.render_lint_report(report)
+    assert (
+        f"({template_line_count} template lines excluded)"
+        in secrets.render_lint_report(report)
+    )
 
 
 def test_run_staged_scan_still_denies_a_shell_env_value_absent_from_the_template(
@@ -510,7 +550,9 @@ def test_shell_env_example_lines_raises_when_git_is_not_installed(
         secrets.shell_env_example_lines(tmp_path)
 
 
-def test_shell_env_example_lines_raises_on_non_utf8_staged_content(tmp_path: Path) -> None:
+def test_shell_env_example_lines_raises_on_non_utf8_staged_content(
+    tmp_path: Path,
+) -> None:
     """A staged `shell.env.example` blob that is not valid UTF-8 fails the scan instead
     of silently narrowing the exclusion set to zero lines."""
     secrets = _import_secrets()
@@ -537,7 +579,9 @@ def test_shell_env_example_lines_raises_on_a_genuine_git_failure_not_a_missing_p
     # invocation against `root` fails the same way `staged_paths` fails against a
     # non-work-tree root, not the way a legitimately untracked path fails.
 
-    with pytest.raises(_import_scan().SecretScanError, match="cannot determine whether"):
+    with pytest.raises(
+        _import_scan().SecretScanError, match="cannot determine whether"
+    ):
         secrets.shell_env_example_lines(root)
 
 
@@ -568,7 +612,9 @@ def test_committed_text_raises_when_git_show_fails_after_rev_parse_confirms_exis
 
     monkeypatch.setattr(subprocess, "run", _fake_run)
 
-    with pytest.raises(_import_scan().SecretScanError, match="cannot read tracked content"):
+    with pytest.raises(
+        _import_scan().SecretScanError, match="cannot read tracked content"
+    ):
         secrets.shell_env_example_lines(root)
 
 
@@ -588,7 +634,9 @@ def test_run_staged_scan_ignores_a_worktree_only_shell_env_example_edit(
     leaked = f"MY_API_KEY=super-real-value-{uuid.uuid4().hex}"
     (root / "shell.env").write_text(f"AWS_PROFILE=\n{leaked}\n", encoding="utf-8")
     # Worktree-only edit: written directly, never `git add`-ed or committed.
-    (root / "shell.env.example").write_text(f"AWS_PROFILE=\n{leaked}\n", encoding="utf-8")
+    (root / "shell.env.example").write_text(
+        f"AWS_PROFILE=\n{leaked}\n", encoding="utf-8"
+    )
     stage_text(root, "src/leaked.py", leaked + "\n")
 
     report = secrets.run_staged_scan(root)
@@ -626,7 +674,9 @@ def test_run_staged_scan_still_flags_a_leak_staged_into_shell_env_example_itself
 
     report = secrets.run_staged_scan(root)
 
-    assert {(finding.path, finding.finding.detector_id) for finding in report.findings} == {
+    assert {
+        (finding.path, finding.finding.detector_id) for finding in report.findings
+    } == {
         ("shell.env.example", "shell-env-line"),
         ("src/leaked.py", "shell-env-line"),
     }
@@ -640,7 +690,8 @@ def _profiles(tmp_path: Path, **documents: object) -> str:
 
 
 def test_profile_secret_values_with_no_folder_resolves_nothing() -> None:
-    """Not set, or set to nothing, is no profile at all: nothing is read, nothing is asked."""
+    """Not set, or set to nothing, is no profile at all: nothing is read, nothing is
+    asked."""
     secrets = _import_secrets()
     mac, _ = a_mac(keychain_project="general-dev")
 
@@ -656,11 +707,14 @@ def test_profile_secret_values_with_no_folder_resolves_nothing() -> None:
 def test_profile_secret_values_reads_each_keychain_secret_a_profile_declares(
     tmp_path: Path,
 ) -> None:
-    """Each secret is read once, through the injected runner, and labelled with its profile."""
+    """Each secret is read once, through the injected runner, and labelled with its
+    profile."""
     secrets = _import_secrets()
     mac, values = a_mac(keychain_project="general-dev")
 
-    found = secrets.profile_secret_values(_profiles(tmp_path, demo=fixture_document()), mac)
+    found = secrets.profile_secret_values(
+        _profiles(tmp_path, demo=fixture_document()), mac
+    )
 
     assert found.profile_count == 1
     assert dict(found.values) == {
@@ -671,8 +725,11 @@ def test_profile_secret_values_reads_each_keychain_secret_a_profile_declares(
     assert len(mac.calls) == 2
 
 
-def test_profile_secret_values_reads_an_item_two_profiles_name_once(tmp_path: Path) -> None:
-    """An item the profiles share is asked of the keychain once, and both profiles are counted."""
+def test_profile_secret_values_reads_an_item_two_profiles_name_once(
+    tmp_path: Path,
+) -> None:
+    """An item the profiles share is asked of the keychain once, and both profiles are
+    counted."""
     secrets = _import_secrets()
     mac, _ = a_mac(keychain_project="general-dev")
     documents = {"one": fixture_document(), "two": fixture_document()}
@@ -680,12 +737,16 @@ def test_profile_secret_values_reads_an_item_two_profiles_name_once(tmp_path: Pa
     found = secrets.profile_secret_values(_profiles(tmp_path, **documents), mac)
 
     assert found.profile_count == 2
-    assert len(mac.calls) == 2, "two items, each asked once however many profiles name it"
+    assert len(mac.calls) == 2, (
+        "two items, each asked once however many profiles name it"
+    )
 
 
-def test_profile_secret_values_fails_when_the_folder_cannot_be_read(tmp_path: Path) -> None:
-    """A folder that is not there fails the scan and names the variable, rather than reading
-    zero secrets."""
+def test_profile_secret_values_fails_when_the_folder_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """A folder that is not there fails the scan and names the variable, rather than
+    reading zero secrets."""
     secrets = _import_secrets()
     mac, _ = a_mac(keychain_project="general-dev")
 
@@ -709,7 +770,8 @@ class _SecretsRead(Protocol):
 
 
 def _read_secrets(folder: str, mac: object) -> _SecretsRead:
-    """The read of `folder`, failing the case, with the reason, when the scan refuses it."""
+    """The read of `folder`, failing the case, with the reason, when the scan refuses
+    it."""
     secrets = _import_secrets()
     try:
         found: _SecretsRead = secrets.profile_secret_values(folder, mac)
@@ -721,8 +783,9 @@ def _read_secrets(folder: str, mac: object) -> _SecretsRead:
 def test_profile_secret_values_skips_a_secret_the_keychain_cannot_give_and_names_it(
     tmp_path: Path,
 ) -> None:
-    """A scan's availability must not depend on live credentials: an item not stored yet is
-    skipped, named by its label, and the secrets that can be read are still compared."""
+    """A scan's availability must not depend on live credentials: an item not stored yet
+    is skipped, named by its label, and the secrets that can be read are still
+    compared."""
     mac, values = a_mac(keychain_project="general-dev")
     del mac.keychain["example-service"]
 
@@ -733,9 +796,11 @@ def test_profile_secret_values_skips_a_secret_the_keychain_cannot_give_and_names
     assert found.profile_count == 1
 
 
-def test_profile_secret_values_skips_a_blank_secret_and_names_it(tmp_path: Path) -> None:
-    """A blank value is a substring of nearly every line, so it is resolved away here, under the
-    same skip-and-name policy as an item that cannot be read."""
+def test_profile_secret_values_skips_a_blank_secret_and_names_it(
+    tmp_path: Path,
+) -> None:
+    """A blank value is a substring of nearly every line, so it is resolved away here,
+    under the same skip-and-name policy as an item that cannot be read."""
     mac, values = a_mac(keychain_project="general-dev")
     mac.keychain["example-service"] = "  "
 
@@ -745,10 +810,11 @@ def test_profile_secret_values_skips_a_blank_secret_and_names_it(tmp_path: Path)
     assert found.unavailable_names == ("demo/ZAI_API_KEY",)
 
 
-def test_profile_secret_values_names_an_unavailable_item_for_every_profile_that_declares_it(
+def test_profile_secret_values_names_an_unavailable_item_for_each_declaring_profile(
     tmp_path: Path,
 ) -> None:
-    """The item is asked of the keychain once, and the gap is named in each profile it is in."""
+    """The item is asked of the keychain once, and the gap is named in each profile it
+    is in."""
     mac, _ = a_mac(keychain_project="general-dev")
     del mac.keychain["example-service"]
     documents = {"one": fixture_document(), "two": fixture_document()}
@@ -756,27 +822,34 @@ def test_profile_secret_values_names_an_unavailable_item_for_every_profile_that_
     found = _read_secrets(_profiles(tmp_path, **documents), mac)
 
     assert found.unavailable_names == ("one/ZAI_API_KEY", "two/ZAI_API_KEY")
-    assert len(mac.calls) == 2, "two items, each asked once however many profiles name it"
+    assert len(mac.calls) == 2, (
+        "two items, each asked once however many profiles name it"
+    )
 
 
 def test_profile_secret_values_never_records_a_value_among_the_names_it_could_not_check(
     tmp_path: Path,
 ) -> None:
-    """The names are labels. What the keychain held, readable or blank, is in no name."""
+    """The names are labels. What the keychain held, readable or blank, is in no
+    name."""
     mac, values = a_mac(keychain_project="general-dev")
     mac.keychain["example-service"] = "   "
 
     found = _read_secrets(_profiles(tmp_path, demo=fixture_document()), mac)
 
-    assert found.unavailable_names == ("demo/ZAI_API_KEY",), "the label and nothing else"
-    assert all(value not in " ".join(found.unavailable_names) for value in values.values())
+    assert found.unavailable_names == ("demo/ZAI_API_KEY",), (
+        "the label and nothing else"
+    )
+    assert all(
+        value not in " ".join(found.unavailable_names) for value in values.values()
+    )
 
 
-def test_profile_secret_values_fails_when_a_resolution_fails_for_a_reason_that_is_not_the_source(
+def test_profile_secret_values_fails_on_a_resolution_failure_that_is_not_the_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Only a source command that failed is skipped. Any other failure is structure, and fails
-    the scan naming the secret and the profile, never narrowing it."""
+    """Only a source command that failed is skipped. Any other failure is structure, and
+    fails the scan naming the secret and the profile, never narrowing it."""
     secrets = _import_secrets()
     hostcreds = importlib.import_module("devcontainer_config.hostcreds")
     mac, _ = a_mac(keychain_project="general-dev")
@@ -809,7 +882,9 @@ def test_run_staged_scan_still_flags_a_leak_staged_as_a_comment_into_shell_env_e
     init_repo(root)
     commit_text(root, "shell.env.example", "AWS_PROFILE=\n", "add shell.env.example")
     leaked_comment = f"# export DB_PASSWORD='really-secret-{uuid.uuid4().hex}'"
-    (root / "shell.env").write_text(f"AWS_PROFILE=\n{leaked_comment}\n", encoding="utf-8")
+    (root / "shell.env").write_text(
+        f"AWS_PROFILE=\n{leaked_comment}\n", encoding="utf-8"
+    )
     # Poisoned template, staged as a comment (not an assignment): the developer's
     # shell.env content copied verbatim, `#`-prefix included, and `git add`-ed.
     stage_text(root, "shell.env.example", f"AWS_PROFILE=\n{leaked_comment}\n")
@@ -817,14 +892,17 @@ def test_run_staged_scan_still_flags_a_leak_staged_as_a_comment_into_shell_env_e
 
     report = secrets.run_staged_scan(root)
 
-    assert {(finding.path, finding.finding.detector_id) for finding in report.findings} == {
+    assert {
+        (finding.path, finding.finding.detector_id) for finding in report.findings
+    } == {
         ("shell.env.example", "shell-env-line"),
         ("src/leaked.py", "shell-env-line"),
     }
 
 
 def _lint_report(**fields: object) -> object:
-    """A `LintReport` for one finding, with every hostcreds field overridable by `fields`."""
+    """A `LintReport` for one finding, with every hostcreds field overridable by
+    `fields`."""
     secrets = _import_secrets()
     scan = _import_scan()
     finding = scan.Finding(
@@ -848,9 +926,11 @@ def _lint_report(**fields: object) -> object:
     return secrets.LintReport(**arguments)
 
 
-def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines() -> None:
-    """The output of `make lint-secrets`: the kit's counts, then the `shell.env` and hostcreds
-    lines, then every finding redacted."""
+def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines() -> (
+    None
+):
+    """The output of `make lint-secrets`: the kit's counts, then the `shell.env` and
+    hostcreds lines, then every finding redacted."""
     secrets = _import_secrets()
 
     rendered = secrets.render_lint_report(_lint_report())
@@ -888,7 +968,8 @@ def test_render_lint_report_is_the_kits_report_with_this_repositorys_two_lines()
                 "hostcreds_value_count": 0,
                 "hostcreds_unavailable_names": ("one/A_TOKEN", "two/B_TOKEN"),
             },
-            "  hostcreds values: 0 (2 profiles, 2 unavailable: one/A_TOKEN, two/B_TOKEN)",
+            "  hostcreds values: 0 (2 profiles, 2 unavailable: one/A_TOKEN, "
+            "two/B_TOKEN)",
             id="every-secret-unavailable",
         ),
     ],
@@ -922,7 +1003,8 @@ def test_render_range_report_is_the_kits_report_with_the_hostcreds_line() -> Non
 
 
 def test_the_range_report_names_what_could_not_be_checked() -> None:
-    """A secret the keychain could not give narrows a range scan, so the report says which."""
+    """A secret the keychain could not give narrows a range scan, so the report says
+    which."""
     secrets = _import_secrets()
     report = secrets.RangeReport(
         revision_range="a..b",
@@ -942,8 +1024,9 @@ def test_the_range_report_names_what_could_not_be_checked() -> None:
 
 
 def test_scan_range_flags_a_shell_env_line_added_in_history(tmp_path: Path) -> None:
-    """The `shell.env` lines reach a range scan as an extra detector, so a value a developer
-    typed into `shell.env` is still found after it was committed and removed."""
+    """The `shell.env` lines reach a range scan as an extra detector, so a value a
+    developer typed into `shell.env` is still found after it was committed and
+    removed."""
     secrets = _import_secrets()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -955,9 +1038,9 @@ def test_scan_range_flags_a_shell_env_line_added_in_history(tmp_path: Path) -> N
 
     report = secrets.scan_range(root, f"{base}..{tip}")
 
-    assert [(item.commit, item.path, item.finding.detector_id) for item in report.findings] == [
-        (adding, "src/leaked.py", "shell-env-line")
-    ]
+    assert [
+        (item.commit, item.path, item.finding.detector_id) for item in report.findings
+    ] == [(adding, "src/leaked.py", "shell-env-line")]
     assert report.commit_count == 2
     assert report.revision_range == f"{base}..{tip}"
     assert report.range_base == base
@@ -987,7 +1070,9 @@ def test_scan_range_flags_a_hostcreds_value_and_never_prints_it(
     assert probe not in secrets.render_range_report(report)
 
 
-def test_scan_range_refuses_a_malformed_range_with_the_kits_error(tmp_path: Path) -> None:
+def test_scan_range_refuses_a_malformed_range_with_the_kits_error(
+    tmp_path: Path,
+) -> None:
     secrets = _import_secrets()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -1008,7 +1093,9 @@ def _unreadable_shell_env(root: Path) -> Path:
     ("revision_range", "message"),
     [
         pytest.param("not-a-range", "malformed", id="malformed"),
-        pytest.param(f"{uuid.uuid4().hex}..HEAD", "cannot resolve range", id="unresolvable"),
+        pytest.param(
+            f"{uuid.uuid4().hex}..HEAD", "cannot resolve range", id="unresolvable"
+        ),
     ],
 )
 def test_scan_range_checks_the_range_before_it_reads_shell_env_or_the_profiles(
@@ -1022,9 +1109,13 @@ def test_scan_range_checks_the_range_before_it_reads_shell_env_or_the_profiles(
     shell_env = _unreadable_shell_env(root)
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("the keychain must not be asked before the range is checked")
+        raise AssertionError(
+            "the keychain must not be asked before the range is checked"
+        )
 
-    monkeypatch.setenv("GD_PROFILES_DIR", str(tmp_path / "not-read-before-the-range-is-checked"))
+    monkeypatch.setenv(
+        "GD_PROFILES_DIR", str(tmp_path / "not-read-before-the-range-is-checked")
+    )
     monkeypatch.setattr("devcontainer_config.hostcreds.subprocess_runner", forbidden)
     try:
         with pytest.raises(_import_scan().SecretScanError, match=message) as exc_info:
@@ -1039,7 +1130,8 @@ def test_scan_range_checks_the_range_before_it_reads_shell_env_or_the_profiles(
 def test_scan_range_still_reports_an_unreadable_shell_env_for_a_good_range(
     tmp_path: Path,
 ) -> None:
-    """The reorder moves the range check first; it does not skip the sources after it."""
+    """The reorder moves the range check first; it does not skip the sources after
+    it."""
     secrets = _import_secrets()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -1054,7 +1146,9 @@ def test_scan_range_still_reports_an_unreadable_shell_env_for_a_good_range(
         shell_env.chmod(0o600)
 
 
-def test_run_staged_scan_checks_the_work_tree_before_it_reads_shell_env(tmp_path: Path) -> None:
+def test_run_staged_scan_checks_the_work_tree_before_it_reads_shell_env(
+    tmp_path: Path,
+) -> None:
     """Outside a repository the first error is that, not an unreadable `shell.env`."""
     secrets = _import_secrets()
     root = generated_root(tmp_path)

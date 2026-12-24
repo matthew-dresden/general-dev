@@ -1,10 +1,12 @@
-"""`make hooks-check`: the hook drift check is the kit's command, behind one make target.
+"""`make hooks-check`: the hook drift check is the kit's command, behind one make
+target.
 
-`python3 -m gd_kit.githooks check` is the one place that says whether the installed hooks match
-what the install writes, so this repository keeps no copy of it in `devcontainer_config.cli`. The
-hooks name the make target that installed them, and the check compares against hooks that name it,
-so the install and the check read that name from one Makefile variable. The doctor skill and the
-hooks page run `make hooks-check`, which is also how a check inside the container is run.
+`python3 -m gd_kit.githooks check` is the one place that says whether the installed
+hooks match what the install writes, so this repository keeps no copy of it in
+`devcontainer_config.cli`. The hooks name the make target that installed them, and the
+check compares against hooks that name it, so the install and the check read that name
+from one Makefile variable. The doctor skill and the hooks page run `make hooks-check`,
+which is also how a check inside the container is run.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ def _text(relative: str) -> str:
     return collapse((_root() / relative).read_text(encoding="utf-8"))
 
 
-def test_the_check_target_is_phony_and_has_one_help_row_that_says_it_writes_nothing() -> None:
+def test_the_check_target_is_phony_with_one_help_row_saying_it_writes_nothing() -> None:
     assert _CHECK in _phony_targets(_makefile_text())
     help_recipe = _target_recipe_body(_makefile_text(), "help")
 
@@ -41,21 +43,30 @@ def test_the_check_target_is_phony_and_has_one_help_row_that_says_it_writes_noth
 def test_the_check_runs_the_kit_command_with_the_install_target() -> None:
     command = _dry_run_command(_CHECK)
 
-    assert command.endswith(f"python3 -m gd_kit.githooks check --install-target {_INSTALL}")
+    assert command.endswith(
+        f"python3 -m gd_kit.githooks check --install-target {_INSTALL}"
+    )
 
 
 def test_the_install_runs_the_kit_command_with_the_same_install_target() -> None:
     command = _dry_run_command(_INSTALL)
 
-    assert command.endswith(f"python3 -m gd_kit.githooks install --install-target {_INSTALL}")
+    assert command.endswith(
+        f"python3 -m gd_kit.githooks install --install-target {_INSTALL}"
+    )
 
 
 def test_both_recipes_read_the_target_name_from_one_variable_defined_once() -> None:
     makefile = _makefile_text()
 
-    assert len(re.findall(rf"^{_VARIABLE}\s*:?=\s*{_INSTALL}\s*$", makefile, re.MULTILINE)) == 1
+    assert (
+        len(re.findall(rf"^{_VARIABLE}\s*:?=\s*{_INSTALL}\s*$", makefile, re.MULTILINE))
+        == 1
+    )
     for target in (_INSTALL, _CHECK):
-        assert f"--install-target $({_VARIABLE})" in _target_recipe_body(makefile, target)
+        assert f"--install-target $({_VARIABLE})" in _target_recipe_body(
+            makefile, target
+        )
     assert f"--install-target {_INSTALL}" not in makefile
 
 
@@ -110,11 +121,11 @@ def test_no_document_or_skill_names_a_removed_command() -> None:
     assert holders == []
 
 
-def test_the_hooks_page_gives_the_exit_code_to_the_module_command_and_links_the_rule() -> None:
+def test_the_hooks_page_gives_the_module_command_exit_code_and_links_the_rule() -> None:
     raw = (_root() / "docs" / "devcontainer.md").read_text(encoding="utf-8")
     sentence = (
-        "The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook has "
-        "drifted or is not installed"
+        "The module command, `python3 -m gd_kit.githooks check`, exits 1 when any hook "
+        "has drifted or is not installed"
     )
     paragraphs = [collapse(paragraph) for paragraph in raw.split("\n\n")]
     holders = [paragraph for paragraph in paragraphs if sentence in paragraph]
@@ -124,7 +135,9 @@ def test_the_hooks_page_gives_the_exit_code_to_the_module_command_and_links_the_
     assert "It exits 1 when any hook has drifted" not in collapse(raw)
 
 
-def test_the_doctor_skill_does_not_quote_a_message_the_command_no_longer_prints() -> None:
+def test_the_doctor_skill_does_not_quote_a_message_the_command_no_longer_prints() -> (
+    None
+):
     skill = _text(".agents/skills/gd-env-doctor/SKILL.md")
 
     assert "is not inside a git repository" not in skill

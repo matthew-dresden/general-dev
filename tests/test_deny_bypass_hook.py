@@ -48,7 +48,9 @@ from gitfixtures import commit_text, generated_root, init_repo
 
 
 def _hook_module_path() -> Path:
-    return Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "deny_bypass.py"
+    return (
+        Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "deny_bypass.py"
+    )
 
 
 def _settings_path() -> Path:
@@ -107,8 +109,11 @@ def _always_ignored(_path: str) -> bool:
 
 
 @pytest.mark.parametrize("case", _CASES, ids=_CASE_IDS)
-def test_denial_case_is_denied_with_expected_rule_and_reason(case: dict[str, object]) -> None:
-    """AC-TEST-001 / AC-TEST-002: every Section 4.6.1 pattern is denied by the rule it names."""
+def test_denial_case_is_denied_with_expected_rule_and_reason(
+    case: dict[str, object],
+) -> None:
+    """AC-TEST-001 / AC-TEST-002: every Section 4.6.1 pattern is denied by the rule it
+    names."""
     deny_bypass = _import_deny_bypass()
 
     decision = deny_bypass.evaluate(str(case["command"]), _always_ignored)
@@ -172,7 +177,8 @@ def test_git_with_only_global_options_and_no_subcommand_is_not_denied() -> None:
 
 
 def test_bare_git_with_no_arguments_is_not_denied() -> None:
-    """`_skip_git_global_options` on an empty argument tuple returns empty, not an error."""
+    """`_skip_git_global_options` on an empty argument tuple returns empty, not an
+    error."""
     deny_bypass = _import_deny_bypass()
 
     decision = deny_bypass.evaluate("git", _always_ignored)
@@ -218,7 +224,8 @@ def test_segments_splits_on_a_bare_ampersand() -> None:
 
 
 def test_segments_treats_a_merged_operator_and_newline_token_as_one_boundary() -> None:
-    """`segments`: `&&` immediately followed by a newline is still one boundary, not two.
+    """`segments`: `&&` immediately followed by a newline is still one boundary, not
+    two.
 
     `shlex`'s punctuation-aware tokenizer merges any run of adjacent
     punctuation characters into a single token, so `git commit -n &&\\ngit
@@ -422,7 +429,9 @@ def test_add_force_of_ignored_path_is_denied() -> None:
     """AC-TEST-003 (ignored direction), AC-FUNC-004."""
     deny_bypass = _import_deny_bypass()
 
-    decision = deny_bypass.evaluate("git add -f shell.env", lambda path: path == "shell.env")
+    decision = deny_bypass.evaluate(
+        "git add -f shell.env", lambda path: path == "shell.env"
+    )
 
     assert decision is not None
     assert decision.rule == "git-add-force-ignored"
@@ -487,18 +496,24 @@ def test_evaluate_never_calls_is_ignored_for_a_command_with_no_force_add() -> No
     assert calls == []
 
 
-def test_main_denies_on_malformed_json_stdin(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_denies_on_malformed_json_stdin(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Error Handling Contract: invalid JSON on stdin fails closed."""
     deny_bypass = _import_deny_bypass()
 
-    exit_code = deny_bypass.main(stdin_text="{not valid json", is_ignored=_always_ignored)
+    exit_code = deny_bypass.main(
+        stdin_text="{not valid json", is_ignored=_always_ignored
+    )
 
     assert exit_code != 0
     captured = capsys.readouterr()
     assert "ERROR" in captured.err
 
 
-def test_main_denies_on_missing_command_field(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_denies_on_missing_command_field(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Error Handling Contract: an event with no command to evaluate fails closed."""
     deny_bypass = _import_deny_bypass()
 
@@ -517,7 +532,9 @@ def test_main_allows_ordinary_command() -> None:
     deny_bypass = _import_deny_bypass()
 
     exit_code = deny_bypass.main(
-        stdin_text=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+        stdin_text=json.dumps(
+            {"tool_name": "Bash", "tool_input": {"command": "git status"}}
+        ),
         is_ignored=_always_ignored,
     )
 
@@ -530,7 +547,10 @@ def test_main_denies_bypass_command(capsys: pytest.CaptureFixture[str]) -> None:
 
     exit_code = deny_bypass.main(
         stdin_text=json.dumps(
-            {"tool_name": "Bash", "tool_input": {"command": 'git commit --no-verify -m "x"'}}
+            {
+                "tool_name": "Bash",
+                "tool_input": {"command": 'git commit --no-verify -m "x"'},
+            }
         ),
         is_ignored=_always_ignored,
     )
@@ -589,7 +609,8 @@ def test_check_ignore_raises_when_directory_is_not_a_work_tree(
 def test_check_ignore_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Error Handling Contract: an ignore check with no git binary on PATH fails closed."""
+    """Error Handling Contract: an ignore check with no git binary on PATH fails
+    closed."""
     deny_bypass = _import_deny_bypass()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "")
@@ -601,7 +622,8 @@ def test_check_ignore_raises_when_git_is_not_installed(
 def test_main_denies_forced_add_of_gitignored_path_with_default_is_ignored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`main` with no injected `is_ignored`: a real forced add of a gitignored path denies.
+    """`main` with no injected `is_ignored`: a real forced add of a gitignored path
+    denies.
 
     Every other `main` test above passes `is_ignored=_always_ignored`; this
     one calls `main` exactly as `__main__` does, so it proves the wiring
@@ -649,7 +671,8 @@ def test_rm_of_ordinary_path_outside_git_hooks_is_not_denied() -> None:
 
 
 def test_chmod_of_ordinary_path_outside_git_hooks_is_not_denied() -> None:
-    """Allowed direction of `chmod-git-hooks`: an ordinary `chmod` outside `.git/hooks`."""
+    """Allowed direction of `chmod-git-hooks`: an ordinary `chmod` outside
+    `.git/hooks`."""
     deny_bypass = _import_deny_bypass()
 
     decision = deny_bypass.evaluate("chmod +x scripts/build.sh", _always_ignored)
@@ -657,7 +680,9 @@ def test_chmod_of_ordinary_path_outside_git_hooks_is_not_denied() -> None:
     assert decision is None
 
 
-def test_main_denies_on_non_object_json_payload(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_denies_on_non_object_json_payload(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Error Handling Contract: valid JSON that is not an object fails closed."""
     deny_bypass = _import_deny_bypass()
 
@@ -670,7 +695,9 @@ def test_main_denies_on_non_object_json_payload(capsys: pytest.CaptureFixture[st
     assert "ERROR" in captured.err
 
 
-def test_main_denies_on_non_string_command_value(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_denies_on_non_string_command_value(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """Error Handling Contract: a non-string `tool_input.command` fails closed."""
     deny_bypass = _import_deny_bypass()
 
@@ -685,7 +712,8 @@ def test_main_denies_on_non_string_command_value(capsys: pytest.CaptureFixture[s
 
 
 def test_settings_json_registers_hook_on_bash_matcher() -> None:
-    """AC-TEST-006 / AC-FUNC-009: `.claude/settings.json` registers the hook on `Bash`."""
+    """AC-TEST-006 / AC-FUNC-009: `.claude/settings.json` registers the hook on
+    `Bash`."""
     settings = json.loads(_settings_path().read_text(encoding="utf-8"))
 
     bash_entries = [

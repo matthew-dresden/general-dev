@@ -1,12 +1,14 @@
-"""The push as a whole: resolve first, write in order, stop at the first failure, then check.
+"""The push as a whole: resolve first, write in order, stop at the first failure, then
+check.
 
-A push resolves every value on the Mac before it writes anything, so a credential that is missing
-changes nothing in the container. It then runs one step at a time and stops at the first that
-fails, naming the item and never a value, and it ends by checking each item it wrote: the mode, the
-text that is not secret, and that the container's own git store answers for each account. The
-verification a person asks for (`verify`) runs the same checks and adds the probe of the bundles'
-commands, what the profile no longer declares and the entries of the environment that need a
-rebuild. Both name items and never values.
+A push resolves every value on the Mac before it writes anything, so a credential that
+is missing changes nothing in the container. It then runs one step at a time and stops
+at the first that fails, naming the item and never a value, and it ends by checking each
+item it wrote: the mode, the text that is not secret, and that the container's own git
+store answers for each account. The verification a person asks for (`verify`) runs the
+same checks and adds the probe of the bundles' commands, what the profile no longer
+declares and the entries of the environment that need a rebuild. Both name items and
+never values.
 """
 
 from __future__ import annotations
@@ -39,7 +41,8 @@ def _writes(container: FakeContainer) -> list[str]:
 
 
 class _FailingOn:
-    """A container that fails a command whose argv holds `needle`, with `stderr` as its message."""
+    """A container that fails a command whose argv holds `needle`, with `stderr` as its
+    message."""
 
     def __init__(self, inner: FakeContainer, needle: str, stderr: str) -> None:
         self.inner = inner
@@ -70,7 +73,9 @@ class _Pretending:
         return self.inner(argv, stdin, root=root)
 
 
-def test_a_value_that_cannot_be_resolved_changes_nothing_in_the_container(tmp_path: Path) -> None:
+def test_a_value_that_cannot_be_resolved_changes_nothing_in_the_container(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     mac, values = a_mac()
     mac.keychain.clear()
@@ -97,8 +102,8 @@ def _snapshot(container: FakeContainer) -> dict[str, tuple[int, bytes | None]]:
 
 
 def test_nothing_in_the_container_changes_until_the_steps_run(tmp_path: Path) -> None:
-    """A push observes, plans and prepares by reading, and the first change is the run of the
-    steps, which is the fourth of its four steps. `docs/profiles.md` says so."""
+    """A push observes, plans and prepares by reading, and the first change is the run
+    of the steps, which is the fourth of its four steps. `docs/profiles.md` says so."""
     push = module("profile_push")
     mac, values = a_mac()
     container = a_container(tmp_path, values)
@@ -110,9 +115,13 @@ def test_nothing_in_the_container_changes_until_the_steps_run(tmp_path: Path) ->
     planned = push.plan(profile, observed, settings_text, PROJECT)
     steps = push.prepare(planned, push.Context(mac, container))
 
-    assert container.calls, "the container was read: the observation and the files it rewrites"
+    assert container.calls, (
+        "the container was read: the observation and the files it rewrites"
+    )
     assert steps, "an empty container has something to be pushed"
-    assert _snapshot(container) == before, "observing, planning and preparing changed it"
+    assert _snapshot(container) == before, (
+        "observing, planning and preparing changed it"
+    )
     for step in steps:
         push.run_step(step, container)
     assert _snapshot(container) != before, "running the steps is what changes it"
@@ -132,7 +141,9 @@ def test_an_account_the_mac_cannot_answer_for_is_named_and_nothing_is_written(
     assert _writes(container) == []
 
 
-def test_a_session_the_mac_cannot_export_is_named_and_nothing_is_written(tmp_path: Path) -> None:
+def test_a_session_the_mac_cannot_export_is_named_and_nothing_is_written(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     mac, values = a_mac()
     mac.aws.clear()
@@ -148,7 +159,9 @@ def test_the_first_failing_step_stops_the_push_naming_its_item(tmp_path: Path) -
     push = module("profile_push")
     mac, values = a_mac()
     inner = a_container(tmp_path, values)
-    container = _FailingOn(inner, ".config/git/config", "mkdir: cannot create directory")
+    container = _FailingOn(
+        inner, ".config/git/config", "mkdir: cannot create directory"
+    )
 
     with pytest.raises(push.PushError) as raised:
         push.push(
@@ -160,12 +173,17 @@ def test_the_first_failing_step_stops_the_push_naming_its_item(tmp_path: Path) -
         )
 
     message = str(raised.value)
-    assert "git credential config" in message and "mkdir: cannot create directory" in message
+    assert (
+        "git credential config" in message
+        and "mkdir: cannot create directory" in message
+    )
     assert _writes(inner)[-1] == ".git-credentials", "nothing after the failed step ran"
     assert not any(value in message for value in values.values())
 
 
-def test_the_message_of_a_step_that_carries_a_secret_is_not_repeated(tmp_path: Path) -> None:
+def test_the_message_of_a_step_that_carries_a_secret_is_not_repeated(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     mac, values = a_mac()
     inner = a_container(tmp_path, values)
@@ -251,9 +269,21 @@ def test_verify_passes_after_a_push_and_names_what_it_checked(tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("damage", "item", "problem"),
     [
-        (lambda c: c.path(".git-credentials").chmod(0o644), "git credentials file", "mode"),
-        (lambda c: c.path(".hostcreds/ZAI_API_KEY.env").unlink(), "secret ZAI_API_KEY", "missing"),
-        (lambda c: c.path(".hostcreds").chmod(0o755), "secret ZAI_API_KEY", "directory"),
+        (
+            lambda c: c.path(".git-credentials").chmod(0o644),
+            "git credentials file",
+            "mode",
+        ),
+        (
+            lambda c: c.path(".hostcreds/ZAI_API_KEY.env").unlink(),
+            "secret ZAI_API_KEY",
+            "missing",
+        ),
+        (
+            lambda c: c.path(".hostcreds").chmod(0o755),
+            "secret ZAI_API_KEY",
+            "directory",
+        ),
         (
             lambda c: c.write(".config/git/config", "[credential]\n"),
             "git credential config",
@@ -293,28 +323,45 @@ def test_verify_names_what_the_container_holds_that_the_profile_does_not_declare
         container.read(".git-credentials") + "https://leftover-user:x@github.com\n",
     )
 
-    found = {(item.item, item.problem) for item in verify_profile(profile, container).findings}
+    found = {
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    }
 
-    assert ("secrets LEFTOVER", "is in the container and the profile does not declare it") in found
+    assert (
+        "secrets LEFTOVER",
+        "is in the container and the profile does not declare it",
+    ) in found
     assert (
         "git.accounts leftover-user",
         "is in the container and the profile does not declare it",
     ) in found
 
 
-def test_verify_says_a_git_store_that_does_not_answer_for_an_account(tmp_path: Path) -> None:
+def test_verify_says_a_git_store_that_does_not_answer_for_an_account(
+    tmp_path: Path,
+) -> None:
     mac, values = a_mac()
     container = a_container(tmp_path, values)
     profile = profile_of()
     push_profile(profile, container, mac)
     container.write(
-        ".git-credentials", f"https://personal-user:{values['git-personal-user']}@github.com\n"
+        ".git-credentials",
+        f"https://personal-user:{values['git-personal-user']}@github.com\n",
     )
 
-    found = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    found = [
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    ]
 
-    assert ("git credentials of work-user", "is not answered by the container's git store") in found
-    assert not any(values["git-personal-user"] in text for pair in found for text in pair)
+    assert (
+        "git credentials of work-user",
+        "is not answered by the container's git store",
+    ) in found
+    assert not any(
+        values["git-personal-user"] in text for pair in found for text in pair
+    )
 
 
 def test_verify_says_a_gh_sign_in_that_is_missing_or_not_active(tmp_path: Path) -> None:
@@ -323,17 +370,30 @@ def test_verify_says_a_gh_sign_in_that_is_missing_or_not_active(tmp_path: Path) 
     profile = profile_of()
     push_profile(profile, container, mac)
     done = container(
-        ["gh", "auth", "login", "--with-token", "--insecure-storage", "--hostname", "github.com"],
+        [
+            "gh",
+            "auth",
+            "login",
+            "--with-token",
+            "--insecure-storage",
+            "--hostname",
+            "github.com",
+        ],
         values["gh-work-user"] + "\n",
     )
     assert done.returncode == 0
 
-    found = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    found = [
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    ]
 
     assert found == [("gh active account", "is not the profile's default account")]
 
 
-def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare() -> None:
+def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare() -> (
+    None
+):
     push = module("profile_push")
     observed = profile_module().State(
         secrets=frozenset({"GONE"}),
@@ -344,7 +404,9 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
         provider=None,
         bundles=frozenset(DEFAULT_BUNDLES),
         tool={},
-        files=frozenset({".config/git/identity-gone-user", ".aws/config", ".config/gh/hosts.yml"}),
+        files=frozenset(
+            {".config/git/identity-gone-user", ".aws/config", ".config/gh/hosts.yml"}
+        ),
     )
     bare = profile_of(
         (("github", "gh"), False),
@@ -365,7 +427,9 @@ def test_plan_removes_what_the_container_holds_and_the_profile_does_not_declare(
 
 
 def test_plan_of_an_empty_container_removes_nothing() -> None:
-    planned = module("profile_push").plan(profile_of(), nothing_observed(), "{}\n", "demo-project")
+    planned = module("profile_push").plan(
+        profile_of(), nothing_observed(), "{}\n", "demo-project"
+    )
 
     assert planned.removed_items == ()
 
@@ -392,7 +456,7 @@ def test_a_step_that_says_it_worked_and_did_not_is_caught_by_the_checks_after_it
     assert not any(value in message for value in values.values())
 
 
-def test_a_container_that_cannot_be_read_stops_the_push_before_the_mac_is_asked_anything() -> None:
+def test_unreadable_container_stops_the_push_before_the_mac_is_asked_anything() -> None:
     push = module("profile_push")
     mac, _ = a_mac()
     seen: list[tuple[str, ...]] = []
@@ -401,7 +465,9 @@ def test_a_container_that_cannot_be_read_stops_the_push_before_the_mac_is_asked_
         argv: Sequence[str], stdin: str | None = None, *, root: bool = False
     ) -> subprocess.CompletedProcess[str]:
         seen.append(tuple(argv))
-        return subprocess.CompletedProcess(list(argv), 3, "", "docker: no such container\n")
+        return subprocess.CompletedProcess(
+            list(argv), 3, "", "docker: no such container\n"
+        )
 
     with pytest.raises(push.PushError, match="no such container"):
         push.push(
@@ -419,7 +485,8 @@ def test_a_secret_with_a_source_the_push_cannot_read_stops_the_plan() -> None:
     push = module("profile_push")
     profile = profile_of()
     odd = replace(
-        profile, secrets=(replace(profile.secrets[0], source="env"), *profile.secrets[1:])
+        profile,
+        secrets=(replace(profile.secrets[0], source="env"), *profile.secrets[1:]),
     )
 
     with pytest.raises(push.PushError, match="EXAMPLE_API_TOKEN"):
@@ -448,12 +515,18 @@ def test_verify_says_an_include_stanza_that_is_damaged_or_gone(tmp_path: Path) -
     push_profile(profile, container, mac)
 
     container.write(".gitconfig", f"{kit.IDENTITY_BEGIN_MARKER}\n[user]\n", mode=0o644)
-    damaged = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    damaged = [
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    ]
     assert [item for item, _ in damaged] == ["git include stanza"]
     assert "damaged" in damaged[0][1]
 
     container.path(".gitconfig").unlink()
-    gone = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    gone = [
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    ]
     assert gone == [("git include stanza", "is missing from ~/.gitconfig")]
 
 
@@ -465,7 +538,12 @@ def test_verify_says_a_gitconfig_it_cannot_read(tmp_path: Path) -> None:
     container.path(".gitconfig").unlink()
     container.path(".gitconfig").mkdir()
 
-    found = [(item.item, item.problem) for item in verify_profile(profile, container).findings]
+    found = [
+        (item.item, item.problem)
+        for item in verify_profile(profile, container).findings
+    ]
 
     include = [problem for item, problem in found if item == "git include stanza"]
-    assert len(include) == 1 and "reading .gitconfig in the container failed" in include[0]
+    assert (
+        len(include) == 1 and "reading .gitconfig in the container failed" in include[0]
+    )

@@ -1369,7 +1369,12 @@ that means.
     prints the offending plan lines (`must be replaced`, or a `Plan:` line
     counting resources to destroy).
   - Cause: an edit to the per-instance file forces Terraform to replace a
-    resource that exists.
+    resource that exists. On the azure kind, a change to
+    `provider/azure/modules/compute/gd-relay-listener.py` or to the cloud-init
+    that embeds it changes the virtual machine's `custom_data`, which Azure
+    cannot update in place, so the next `make instance-deploy` replaces the
+    instance and needs `CONFIRM=replace` (see
+    [provider/azure/README.md](../provider/azure/README.md)).
   - What dies if you proceed: the current EC2 instance and its volumes, and with
     them every container on that engine and the cloned checkout in its volume;
     unpushed work goes with it.

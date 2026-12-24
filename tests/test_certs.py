@@ -127,7 +127,8 @@ def _file_mode(path: Path) -> int:
 
 
 def _serial(cert_path: Path) -> str:
-    """A real generated certificate's serial number, via `openssl x509 -noout -serial`."""
+    """A real generated certificate's serial number, via `openssl x509 -noout
+    -serial`."""
     result = subprocess.run(
         ["openssl", "x509", "-noout", "-serial", "-in", str(cert_path)],
         capture_output=True,
@@ -138,7 +139,8 @@ def _serial(cert_path: Path) -> str:
 
 
 def _verifies_against_ca(cert_path: Path, ca_cert_path: Path) -> bool:
-    """Whether `cert_path` verifies against `ca_cert_path`, via `openssl verify -CAfile`."""
+    """Whether `cert_path` verifies against `ca_cert_path`, via `openssl verify
+    -CAfile`."""
     result = subprocess.run(
         ["openssl", "verify", "-CAfile", str(ca_cert_path), str(cert_path)],
         capture_output=True,
@@ -149,9 +151,12 @@ def _verifies_against_ca(cert_path: Path, ca_cert_path: Path) -> bool:
 
 
 def _hash_instance_directory(instance_dir: Path) -> dict[str, str]:
-    """Every regular file's sha256 hash under `instance_dir`, keyed by its relative path."""
+    """Every regular file's sha256 hash under `instance_dir`, keyed by its relative
+    path."""
     return {
-        str(path.relative_to(instance_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
+        str(path.relative_to(instance_dir)): hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
         for path in sorted(instance_dir.rglob("*"))
         if path.is_file()
     }
@@ -195,9 +200,10 @@ def test_default_certs_root_is_sourced_from_instances_certs_root() -> None:
 def test_default_certs_root_reflects_docker_config_on_a_fresh_import(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`DEFAULT_CERTS_ROOT` is a module-level constant, computed once at import (unchanged
-    behavior from before this delegation existed), so this proves it honors `DOCKER_CONFIG`
-    at that computation rather than reading the pre-`DOCKER_CONFIG` `~/.docker/certs` default.
+    """`DEFAULT_CERTS_ROOT` is a module-level constant, computed once at import
+    (unchanged behavior from before this delegation existed), so this proves it honors
+    `DOCKER_CONFIG` at that computation rather than reading the pre-`DOCKER_CONFIG`
+    `~/.docker/certs` default.
 
     test_review round 2, BLOCKING (test isolation): the original version of this test
     popped both modules and re-imported `certs` inside `finally` while `DOCKER_CONFIG`
@@ -251,21 +257,30 @@ def test_default_certs_root_reflects_docker_config_on_a_fresh_import(
 def test_server_certificate_has_required_sans_and_no_others(
     issued_material: _IssuedMaterial, tmp_path: Path
 ) -> None:
-    text = _openssl_text_from_pem(issued_material.server.cert_pem, tmp_path, "server-cert.pem")
-    san_line = next(line for line in text.splitlines() if "Subject Alternative Name" in line)
+    text = _openssl_text_from_pem(
+        issued_material.server.cert_pem, tmp_path, "server-cert.pem"
+    )
+    san_line = next(
+        line for line in text.splitlines() if "Subject Alternative Name" in line
+    )
     san_values_line = text.splitlines()[text.splitlines().index(san_line) + 1].strip()
     assert san_values_line == "IP Address:127.0.0.1, DNS:localhost"
 
 
 @pytest.mark.parametrize(
     "expected_usage,role",
-    [("TLS Web Server Authentication", "server"), ("TLS Web Client Authentication", "client")],
+    [
+        ("TLS Web Server Authentication", "server"),
+        ("TLS Web Client Authentication", "client"),
+    ],
 )
 def test_extended_key_usage_matches_role(
     issued_material: _IssuedMaterial, tmp_path: Path, expected_usage: str, role: str
 ) -> None:
     if role == "server":
-        text = _openssl_text_from_pem(issued_material.server.cert_pem, tmp_path, "server-cert.pem")
+        text = _openssl_text_from_pem(
+            issued_material.server.cert_pem, tmp_path, "server-cert.pem"
+        )
     else:
         text = _openssl_text(issued_material.paths.client_cert)
     assert expected_usage in text
@@ -307,7 +322,9 @@ def test_default_lifetime_days(
     assert _lifetime_days(path) == expected_days
 
 
-def test_default_server_lifetime_days(issued_material: _IssuedMaterial, tmp_path: Path) -> None:
+def test_default_server_lifetime_days(
+    issued_material: _IssuedMaterial, tmp_path: Path
+) -> None:
     scratch_path = tmp_path / "server-cert-for-lifetime.pem"
     scratch_path.write_text(issued_material.server.cert_pem, encoding="ascii")
     assert _lifetime_days(scratch_path) == 365
@@ -316,7 +333,8 @@ def test_default_server_lifetime_days(issued_material: _IssuedMaterial, tmp_path
 def test_client_lifetime_follows_cert_client_days_override(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """CERT_CLIENT_DAYS is honored, proving the lifetime is not hardcoded at any call site."""
+    """CERT_CLIENT_DAYS is honored, proving the lifetime is not hardcoded at any call
+    site."""
     certs = _import_certs()
     monkeypatch.setenv("CERT_CLIENT_DAYS", "30")
     instance = f"override-{uuid.uuid4().hex[:8]}"
@@ -347,7 +365,9 @@ def test_invalid_cert_ca_days_raises(
 # ---------------------------------------------------------------------------
 
 
-def test_create_ca_twice_raises_naming_existing_path(issued_material: _IssuedMaterial) -> None:
+def test_create_ca_twice_raises_naming_existing_path(
+    issued_material: _IssuedMaterial,
+) -> None:
     certs = issued_material.certs
     with pytest.raises(certs.CertsError) as excinfo:
         certs.create_ca(issued_material.paths)
@@ -366,7 +386,9 @@ def test_openssl_missing_fails_before_creating_anything(
 ) -> None:
     certs = _import_certs()
     monkeypatch.setattr(certs.shutil, "which", lambda _name: None)
-    paths = certs.CertPaths(instance=f"no-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"no-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
 
     with pytest.raises(certs.CertsError, match="openssl"):
         certs.create_ca(paths)
@@ -403,9 +425,13 @@ def test_create_ca_cleans_up_material_on_openssl_failure(
 ) -> None:
     certs = _import_certs()
     failing_openssl = shutil.which("false")
-    assert failing_openssl is not None, "the 'false' binary must be on PATH for this test"
+    assert failing_openssl is not None, (
+        "the 'false' binary must be on PATH for this test"
+    )
     monkeypatch.setattr(certs, "OPENSSL_EXECUTABLE", failing_openssl)
-    paths = certs.CertPaths(instance=f"broken-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"broken-openssl-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
 
     with pytest.raises(certs.CertsError, match="openssl"):
         certs.create_ca(paths)
@@ -432,9 +458,13 @@ def test_create_ca_cleans_up_material_on_openssl_failure(
 # ---------------------------------------------------------------------------
 
 
-def test_create_ca_leaves_no_partial_material_when_ca_cert_preexists(tmp_path: Path) -> None:
+def test_create_ca_leaves_no_partial_material_when_ca_cert_preexists(
+    tmp_path: Path,
+) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"partial-ca-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"partial-ca-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     paths.ca_dir.mkdir(parents=True)
     stale_ca_cert = "stale ca.pem with no matching ca-key.pem"
     paths.ca_cert.write_text(stale_ca_cert, encoding="ascii")
@@ -446,9 +476,13 @@ def test_create_ca_leaves_no_partial_material_when_ca_cert_preexists(tmp_path: P
     assert paths.ca_cert.read_text(encoding="ascii") == stale_ca_cert
 
 
-def test_create_ca_leaves_no_partial_material_when_ca_key_preexists(tmp_path: Path) -> None:
+def test_create_ca_leaves_no_partial_material_when_ca_key_preexists(
+    tmp_path: Path,
+) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"partial-ca-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"partial-ca-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     paths.ca_dir.mkdir(parents=True)
     stale_ca_key = "stale ca-key.pem with no matching ca.pem"
     paths.ca_key.write_text(stale_ca_key, encoding="ascii")
@@ -470,7 +504,9 @@ def test_create_ca_leaves_no_partial_material_when_ca_key_preexists(tmp_path: Pa
 
 def test_issue_client_rejects_corrupt_zero_byte_ca_key(tmp_path: Path) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"corrupt-ca-key-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"corrupt-ca-key-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     paths.ca_key.write_bytes(b"")
 
@@ -514,7 +550,9 @@ def test_publication_set_raises_for_any_other_unknown_name() -> None:
         certs.publication_set("sandbox", ["shell.env"])
 
 
-def test_prepare_output_file_refuses_overwrite_of_a_pre_existing_file(tmp_path: Path) -> None:
+def test_prepare_output_file_refuses_overwrite_of_a_pre_existing_file(
+    tmp_path: Path,
+) -> None:
     """The race-condition safety net inside `_prepare_output_file` itself.
 
     `create_ca`'s own `paths.ca_key.exists()` check normally catches an
@@ -542,7 +580,9 @@ def test_ca_private_key_material_never_appears_in_public_outputs(
     assert ca_key_bytes not in server.key_pem.encode("ascii")
     assert ca_key_bytes not in server.cert_pem.encode("ascii")
     entries = issued_material.certs.publication_set(issued_material.paths.instance)
-    rendered = " ".join(f"{entry.parameter_path} {entry.parameter_type}" for entry in entries)
+    rendered = " ".join(
+        f"{entry.parameter_path} {entry.parameter_type}" for entry in entries
+    )
     assert ca_key_bytes.decode("ascii", errors="ignore") not in rendered
 
 
@@ -560,14 +600,17 @@ def test_certificate_generation_reaches_no_network(
         raise AssertionError("certs.py must not open a network socket")
 
     monkeypatch.setattr(socket, "socket", _forbidden_socket)
-    paths = certs.CertPaths(instance=f"no-network-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"no-network-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     certs.issue_server(paths)
     certs.issue_client(paths)
 
 
 def test_module_emits_exactly_one_external_command_name() -> None:
-    """AC-FUNC-006/AC-TEST-005: the only external command literal is OPENSSL_EXECUTABLE."""
+    """AC-FUNC-006/AC-TEST-005: the only external command literal is
+    OPENSSL_EXECUTABLE."""
     source = _certs_module_path().read_text(encoding="utf-8")
     tree = ast.parse(source)
     openssl_literals = [
@@ -594,8 +637,11 @@ def test_no_shell_true_anywhere_in_module() -> None:
     assert shell_true_calls == []
 
 
-def test_no_stray_files_left_under_root_after_issuance(issued_material: _IssuedMaterial) -> None:
-    """AC-FUNC-006: no temporary openssl configuration file (or serial file) is left behind."""
+def test_no_stray_files_left_under_root_after_issuance(
+    issued_material: _IssuedMaterial,
+) -> None:
+    """AC-FUNC-006: no temporary openssl configuration file (or serial file) is left
+    behind."""
     root = issued_material.paths.root
     assert not list(root.rglob("*.cnf"))
     assert not list(root.rglob("*.srl"))
@@ -613,13 +659,19 @@ def test_main_create_ca_issue_server_issue_client_publication_set_end_to_end(
     certs = _import_certs()
     instance = f"cli-{uuid.uuid4().hex[:8]}"
 
-    exit_code = certs.main(["create-ca", "--instance", instance, "--root", str(tmp_path)])
+    exit_code = certs.main(
+        ["create-ca", "--instance", instance, "--root", str(tmp_path)]
+    )
     assert exit_code == 0
 
-    exit_code = certs.main(["issue-server", "--instance", instance, "--root", str(tmp_path)])
+    exit_code = certs.main(
+        ["issue-server", "--instance", instance, "--root", str(tmp_path)]
+    )
     assert exit_code == 0
 
-    exit_code = certs.main(["issue-client", "--instance", instance, "--root", str(tmp_path)])
+    exit_code = certs.main(
+        ["issue-client", "--instance", instance, "--root", str(tmp_path)]
+    )
     assert exit_code == 0
 
     exit_code = certs.main(["publication-set", "--instance", instance])
@@ -638,7 +690,9 @@ def test_main_reports_certs_error_on_stderr_and_exits_nonzero(
     certs = _import_certs()
     instance = f"cli-missing-ca-{uuid.uuid4().hex[:8]}"
 
-    exit_code = certs.main(["issue-client", "--instance", instance, "--root", str(tmp_path)])
+    exit_code = certs.main(
+        ["issue-client", "--instance", instance, "--root", str(tmp_path)]
+    )
 
     assert exit_code == 1
     captured = capsys.readouterr()
@@ -648,8 +702,12 @@ def test_main_reports_certs_error_on_stderr_and_exits_nonzero(
 def test_main_create_ca_twice_via_cli_reports_error(tmp_path: Path) -> None:
     certs = _import_certs()
     instance = f"cli-dup-{uuid.uuid4().hex[:8]}"
-    assert certs.main(["create-ca", "--instance", instance, "--root", str(tmp_path)]) == 0
-    assert certs.main(["create-ca", "--instance", instance, "--root", str(tmp_path)]) == 1
+    assert (
+        certs.main(["create-ca", "--instance", instance, "--root", str(tmp_path)]) == 0
+    )
+    assert (
+        certs.main(["create-ca", "--instance", instance, "--root", str(tmp_path)]) == 1
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +723,9 @@ def test_main_create_ca_twice_via_cli_reports_error(tmp_path: Path) -> None:
     "unsafe_instance",
     ["", "../../shared/secrets", "/tmp/escaped-instance", "with/slash", ".."],
 )
-def test_certpaths_rejects_unsafe_instance_names(tmp_path: Path, unsafe_instance: str) -> None:
+def test_certpaths_rejects_unsafe_instance_names(
+    tmp_path: Path, unsafe_instance: str
+) -> None:
     certs = _import_certs()
     with pytest.raises(certs.CertsError, match="instance"):
         certs.CertPaths(instance=unsafe_instance, root=tmp_path)
@@ -823,10 +883,14 @@ def test_issue_client_cleans_up_material_on_openssl_failure_mid_issuance(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"issue-fail-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"issue-fail-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     failing_openssl = shutil.which("false")
-    assert failing_openssl is not None, "the 'false' binary must be on PATH for this test"
+    assert failing_openssl is not None, (
+        "the 'false' binary must be on PATH for this test"
+    )
     monkeypatch.setattr(certs, "OPENSSL_EXECUTABLE", failing_openssl)
 
     with pytest.raises(certs.CertsError, match="openssl"):
@@ -856,14 +920,18 @@ def test_issue_client_rotation_does_not_strand_developer_without_credential(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"issue-rotate-fail-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"issue-rotate-fail-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     certs.issue_client(paths)
     original_key = paths.client_key.read_text(encoding="ascii")
     original_cert = paths.client_cert.read_text(encoding="ascii")
 
     failing_openssl = shutil.which("false")
-    assert failing_openssl is not None, "the 'false' binary must be on PATH for this test"
+    assert failing_openssl is not None, (
+        "the 'false' binary must be on PATH for this test"
+    )
     monkeypatch.setattr(certs, "OPENSSL_EXECUTABLE", failing_openssl)
 
     with pytest.raises(certs.CertsError, match="openssl"):
@@ -882,7 +950,9 @@ def test_issue_client_rotation_does_not_strand_developer_without_credential(
 
 def test_rotate_client_changes_only_cert_and_key_files(tmp_path: Path) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"rotate-hash-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"rotate-hash-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     server = certs.issue_server(paths)
     certs.issue_client(paths)
@@ -915,7 +985,9 @@ def test_rotate_client_produces_a_genuinely_different_certificate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"rotate-diff-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"rotate-diff-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     certs.issue_client(paths)
     original_serial = _serial(paths.client_cert)
@@ -948,7 +1020,9 @@ def test_rotate_client_final_move_failure_leaves_previous_pair_intact(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"rotate-move-fail-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"rotate-move-fail-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     certs.issue_client(paths)
     original_key = paths.client_key.read_bytes()
@@ -956,7 +1030,9 @@ def test_rotate_client_final_move_failure_leaves_previous_pair_intact(
 
     real_replace = certs.os.replace
 
-    def _fail_on_cert_install(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+    def _fail_on_cert_install(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str]
+    ) -> None:
         # Only the install of the freshly issued certificate (source name
         # "issued-cert.pem", inside _issue_certificate's own temporary
         # directory) is made to fail here -- never the backup this failure
@@ -964,9 +1040,9 @@ def test_rotate_client_final_move_failure_leaves_previous_pair_intact(
         # (source name "cert.pem.rotate-previous"), or its own rollback
         # would recurse into this same simulated failure and never restore
         # the previous certificate at all.
-        if Path(dst) == paths.client_cert and Path(src).name != certs.CLIENT_CERT_FILENAME + (
-            certs._PAIR_BACKUP_SUFFIX
-        ):
+        if Path(dst) == paths.client_cert and Path(
+            src
+        ).name != certs.CLIENT_CERT_FILENAME + (certs._PAIR_BACKUP_SUFFIX):
             raise OSError("simulated disk failure installing the rotated certificate")
         real_replace(src, dst)
 
@@ -993,7 +1069,9 @@ def test_commit_pair_failure_on_a_first_issuance_backs_up_nothing(
     no-op on this path -- distinct branch coverage from the rotation case,
     where both are `True`."""
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"first-issue-fail-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"first-issue-fail-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
 
     def _always_fail(*_args: object, **_kwargs: object) -> None:
@@ -1018,7 +1096,9 @@ def test_commit_pair_failure_on_a_first_issuance_backs_up_nothing(
 # ---------------------------------------------------------------------------
 
 
-def test_rotate_client_refuses_when_no_ca_exists_and_creates_nothing(tmp_path: Path) -> None:
+def test_rotate_client_refuses_when_no_ca_exists_and_creates_nothing(
+    tmp_path: Path,
+) -> None:
     certs = _import_certs()
     instance = f"rotate-no-ca-{uuid.uuid4().hex[:8]}"
     paths = certs.CertPaths(instance=instance, root=tmp_path)
@@ -1042,7 +1122,9 @@ def test_rotate_client_refuses_when_no_ca_exists_and_creates_nothing(tmp_path: P
 
 def test_rotate_client_returns_no_publication_work(tmp_path: Path) -> None:
     certs = _import_certs()
-    paths = certs.CertPaths(instance=f"rotate-no-publish-{uuid.uuid4().hex[:8]}", root=tmp_path)
+    paths = certs.CertPaths(
+        instance=f"rotate-no-publish-{uuid.uuid4().hex[:8]}", root=tmp_path
+    )
     certs.create_ca(paths)
     certs.issue_client(paths)
     before = certs.publication_set(paths.instance)
@@ -1113,7 +1195,9 @@ _REFERENCE_TIME = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
         (-1, "expired"),
     ],
 )
-def test_classify_boundary_from_both_sides(days_offset: int, expected_status: str) -> None:
+def test_classify_boundary_from_both_sides(
+    days_offset: int, expected_status: str
+) -> None:
     certs = _import_certs()
     cert_not_after = _REFERENCE_TIME + datetime.timedelta(days=days_offset)
     assert (
@@ -1152,7 +1236,9 @@ def test_resolve_cert_warn_days_defaults_to_fourteen_when_unset(
     assert certs._resolve_cert_warn_days() == 14
 
 
-def test_resolve_cert_warn_days_honors_override(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_resolve_cert_warn_days_honors_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     certs = _import_certs()
     monkeypatch.setenv("CERT_WARN_DAYS", "30")
     assert certs._resolve_cert_warn_days() == 30
@@ -1175,17 +1261,21 @@ def test_resolve_cert_warn_days_rejects_non_integer_or_negative_values(
 
 
 def test_cert_warn_days_env_var_is_read_in_exactly_one_place() -> None:
-    """AC-FUNC-007: no call site anywhere in this module reads the environment a second time."""
+    """AC-FUNC-007: no call site anywhere in this module reads the environment a second
+    time."""
     source = _certs_module_path().read_text(encoding="utf-8")
     assert source.count("os.environ.get(CERT_WARN_DAYS_ENV_VAR") == 1
 
 
 def test_literal_fourteen_appears_exactly_once_in_the_module() -> None:
-    """AC-FUNC-007: no call site hardcodes 14; only CERT_WARN_DAYS_DEFAULT's own literal does."""
+    """AC-FUNC-007: no call site hardcodes 14; only CERT_WARN_DAYS_DEFAULT's own literal
+    does."""
     source = _certs_module_path().read_text(encoding="utf-8")
     tree = ast.parse(source)
     fourteen_constants = [
-        node for node in ast.walk(tree) if isinstance(node, ast.Constant) and node.value == 14
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant) and node.value == 14
     ]
     assert len(fourteen_constants) == 1
 
@@ -1199,18 +1289,27 @@ def test_literal_fourteen_appears_exactly_once_in_the_module() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_not_after_matches_an_independent_openssl_parse(issued_material: _IssuedMaterial) -> None:
+def test_not_after_matches_an_independent_openssl_parse(
+    issued_material: _IssuedMaterial,
+) -> None:
     certs = issued_material.certs
     result = subprocess.run(
-        ["openssl", "x509", "-noout", "-enddate", "-in", str(issued_material.paths.ca_cert)],
+        [
+            "openssl",
+            "x509",
+            "-noout",
+            "-enddate",
+            "-in",
+            str(issued_material.paths.ca_cert),
+        ],
         capture_output=True,
         text=True,
         check=True,
     )
     _, _, raw_date = result.stdout.strip().partition("=")
-    expected = datetime.datetime.strptime(raw_date.strip(), "%b %d %H:%M:%S %Y %Z").replace(
-        tzinfo=datetime.UTC
-    )
+    expected = datetime.datetime.strptime(
+        raw_date.strip(), "%b %d %H:%M:%S %Y %Z"
+    ).replace(tzinfo=datetime.UTC)
     assert certs.not_after(issued_material.paths.ca_cert) == expected
 
 
@@ -1251,7 +1350,9 @@ def test_not_after_raises_when_openssl_succeeds_but_the_date_is_unparseable(
         stdout = "notAfter=not a real date\n"
         stderr = ""
 
-    monkeypatch.setattr(certs.subprocess, "run", lambda *args, **kwargs: _FakeCompletedProcess())
+    monkeypatch.setattr(
+        certs.subprocess, "run", lambda *args, **kwargs: _FakeCompletedProcess()
+    )
 
     with pytest.raises(certs.CertsError) as excinfo:
         certs.not_after(target)
@@ -1265,10 +1366,14 @@ def test_not_after_raises_when_openssl_succeeds_but_the_date_is_unparseable(
 # ---------------------------------------------------------------------------
 
 
-def test_status_rows_returns_nothing_for_a_root_that_does_not_exist(tmp_path: Path) -> None:
+def test_status_rows_returns_nothing_for_a_root_that_does_not_exist(
+    tmp_path: Path,
+) -> None:
     certs = _import_certs()
     missing_root = tmp_path / "does-not-exist"
-    rows = certs.status_rows(missing_root, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT)
+    rows = certs.status_rows(
+        missing_root, _REFERENCE_TIME, certs.CERT_WARN_DAYS_DEFAULT
+    )
     assert rows == ()
 
 
@@ -1278,7 +1383,9 @@ def test_status_rows_returns_nothing_for_an_empty_root(tmp_path: Path) -> None:
     assert rows == ()
 
 
-def test_status_rows_reports_ca_and_client_roles_for_an_instance(tmp_path: Path) -> None:
+def test_status_rows_reports_ca_and_client_roles_for_an_instance(
+    tmp_path: Path,
+) -> None:
     certs = _import_certs()
     instance = f"status-{uuid.uuid4().hex[:8]}"
     paths = certs.CertPaths(instance=instance, root=tmp_path)
@@ -1304,7 +1411,9 @@ def test_status_rows_reports_every_instance_under_root(tmp_path: Path) -> None:
     assert {row.instance for row in rows} == set(instances)
 
 
-def test_status_rows_skips_an_instance_directory_with_no_material_yet(tmp_path: Path) -> None:
+def test_status_rows_skips_an_instance_directory_with_no_material_yet(
+    tmp_path: Path,
+) -> None:
     """An instance directory that exists but holds neither role's certificate yet
     (for example, one left over from an interrupted `create_ca`) contributes
     no rows and raises nothing -- only a genuinely partial set (one role
@@ -1415,7 +1524,8 @@ def test_render_report_renew_row_names_the_reissue_invocation() -> None:
     )
     lines = certs.render_report([row]).splitlines()
     assert lines[1] == (
-        "personal   client   2026-08-29      11  RENEW   gd-cert-lifecycle INSTANCE=personal"
+        "personal   client   2026-08-29      11  RENEW   gd-cert-lifecycle "
+        "INSTANCE=personal"
     )
 
 
@@ -1635,7 +1745,9 @@ class _RecordingRunner:
             args=[], returncode=0, stdout=json.dumps(payload), stderr=""
         )
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         argv = tuple(argv)
         self.calls.append((argv, stdin))
         if self._failure is not None:
@@ -1685,7 +1797,8 @@ def test_publish_writes_exactly_the_publication_set_destinations(
     written = certs.publish(issued_material.paths, _publish_client(runner))
 
     expected = tuple(
-        entry.parameter_path for entry in certs.publication_set(issued_material.paths.instance)
+        entry.parameter_path
+        for entry in certs.publication_set(issued_material.paths.instance)
     )
     assert written == expected
     assert [doc["Name"] for doc in runner.documents()] == list(expected)
@@ -1694,7 +1807,8 @@ def test_publish_writes_exactly_the_publication_set_destinations(
 def test_publish_sends_each_destination_the_type_publication_set_declares(
     issued_material: _IssuedMaterial,
 ) -> None:
-    """The CA certificate is public `String`; the key and certificate are `SecureString`."""
+    """The CA certificate is public `String`; the key and certificate are
+    `SecureString`."""
     certs = issued_material.certs
     runner = _RecordingRunner()
 
@@ -1708,7 +1822,9 @@ def test_publish_sends_each_destination_the_type_publication_set_declares(
     assert observed == declared
 
 
-def test_publish_never_places_material_in_argv(issued_material: _IssuedMaterial) -> None:
+def test_publish_never_places_material_in_argv(
+    issued_material: _IssuedMaterial,
+) -> None:
     """The private key reaches the child on stdin, never in the process table.
 
     The argv invariant the Parameter Store client establishes for a written
@@ -1736,7 +1852,8 @@ def test_publish_never_places_material_in_argv(issued_material: _IssuedMaterial)
         reference = argv[argv.index("--cli-input-json") + 1]
         assert reference.startswith("file://") and "BEGIN" not in reference
     assert runner.document_modes and set(runner.document_modes) == {0o600}, (
-        "each document holds a TLS private key and must not be readable by other users: "
+        "each document holds a TLS private key and must not be readable by other "
+        "users: "
         f"{[oct(mode) for mode in runner.document_modes]}"
     )
     for document in runner.documents():
@@ -1746,7 +1863,8 @@ def test_publish_never_places_material_in_argv(issued_material: _IssuedMaterial)
 def test_publish_overwrites_so_reissued_material_replaces_the_old(
     issued_material: _IssuedMaterial,
 ) -> None:
-    """Re-issuing is normal; a publish that refused an existing value would strand the instance."""
+    """Re-issuing is normal; a publish that refused an existing value would strand the
+    instance."""
     certs = issued_material.certs
     runner = _RecordingRunner()
 
@@ -1755,8 +1873,11 @@ def test_publish_overwrites_so_reissued_material_replaces_the_old(
     assert all(doc["Overwrite"] is True for doc in runner.documents())
 
 
-def test_publish_never_sends_the_ca_private_key(issued_material: _IssuedMaterial) -> None:
-    """The CA key is not a `publication_set` destination, so it must appear in no call."""
+def test_publish_never_sends_the_ca_private_key(
+    issued_material: _IssuedMaterial,
+) -> None:
+    """The CA key is not a `publication_set` destination, so it must appear in no
+    call."""
     certs = issued_material.certs
     runner = _RecordingRunner()
     ca_key_pem = issued_material.paths.ca_key.read_text(encoding="utf-8")
@@ -1766,7 +1887,9 @@ def test_publish_never_sends_the_ca_private_key(issued_material: _IssuedMaterial
     for argv, stdin in runner.calls:
         assert ca_key_pem not in " ".join(argv)
         assert stdin is None or ca_key_pem not in stdin
-    assert not any(str(doc["Name"]).endswith("ca-key.pem") for doc in runner.documents())
+    assert not any(
+        str(doc["Name"]).endswith("ca-key.pem") for doc in runner.documents()
+    )
 
 
 def test_publish_publishes_the_server_certificate_and_the_ca_that_signed_it(
@@ -1807,14 +1930,18 @@ def test_publish_publishes_the_server_certificate_and_the_ca_that_signed_it(
     assert _verifies_against_ca(cert_path, ca_path)
 
     def _public_key(*args: str) -> str:
-        return subprocess.run(["openssl", *args], capture_output=True, text=True, check=True).stdout
+        return subprocess.run(
+            ["openssl", *args], capture_output=True, text=True, check=True
+        ).stdout
 
-    assert _public_key("x509", "-in", str(cert_path), "-pubkey", "-noout") == _public_key(
-        "pkey", "-in", str(key_path), "-pubout"
-    )
+    assert _public_key(
+        "x509", "-in", str(cert_path), "-pubkey", "-noout"
+    ) == _public_key("pkey", "-in", str(key_path), "-pubout")
 
 
-def test_publish_requires_an_existing_ca_and_calls_nothing_without_one(tmp_path: Path) -> None:
+def test_publish_requires_an_existing_ca_and_calls_nothing_without_one(
+    tmp_path: Path,
+) -> None:
     """Fail before the first network call, naming the command that creates the CA."""
     certs = _import_certs()
     paths = certs.CertPaths(instance=f"test-{uuid.uuid4().hex[:8]}", root=tmp_path)
@@ -1834,7 +1961,10 @@ def test_publish_lets_a_store_failure_surface_with_its_own_remedy(
     certs = issued_material.certs
     runner = _RecordingRunner(
         failure=subprocess.CompletedProcess(
-            args=[], returncode=254, stdout="", stderr="AccessDeniedException: not authorized"
+            args=[],
+            returncode=254,
+            stdout="",
+            stderr="AccessDeniedException: not authorized",
         )
     )
 
@@ -1845,7 +1975,8 @@ def test_publish_lets_a_store_failure_surface_with_its_own_remedy(
 def test_publish_fails_when_a_parameter_does_not_read_back_as_written(
     issued_material: _IssuedMaterial,
 ) -> None:
-    """A write's exit code says the store accepted the call, not that the bytes survived.
+    """A write's exit code says the store accepted the call, not that the bytes
+    survived.
 
     Without the read-back, the mismatch below is published as a success and
     surfaces much later as a TLS handshake failure on the instance that names
@@ -1872,10 +2003,16 @@ def test_publish_reads_back_every_destination_it_wrote(
     written = certs.publish(issued_material.paths, _publish_client(runner))
 
     read_paths = [
-        argv[argv.index("--name") + 1] for argv, _ in runner.calls if "get-parameter" in argv
+        argv[argv.index("--name") + 1]
+        for argv, _ in runner.calls
+        if "get-parameter" in argv
     ]
     assert read_paths == list(written)
-    assert all("--with-decryption" in argv for argv, _ in runner.calls if "get-parameter" in argv)
+    assert all(
+        "--with-decryption" in argv
+        for argv, _ in runner.calls
+        if "get-parameter" in argv
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1902,15 +2039,20 @@ def _seeded_value() -> str:
 
 
 def _ok(payload: object) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=0, stdout=json.dumps(payload), stderr="")
+    return subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=json.dumps(payload), stderr=""
+    )
 
 
 def _err(stderr: str, returncode: int = 254) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _QueuedRunner:
-    """A `certs.Runner` double: records every call, answers from a queue, spawns nothing.
+    """A `certs.Runner` double: records every call, answers from a queue, spawns
+    nothing.
 
     Ported from the deleted catalog test file's own `_FakeRunner`.
     `_capture_document` reads any `--cli-input-json` document now, while the
@@ -1928,7 +2070,9 @@ class _QueuedRunner:
     def queue(self, result: subprocess.CompletedProcess[str]) -> None:
         self._queue.append(result)
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         argv = tuple(argv)
         self.calls.append((argv, stdin))
         self._capture_document(argv)
@@ -1958,7 +2102,9 @@ class _RaisingRunner:
         self._exc = exc
         self.calls: list[tuple[tuple[str, ...], str | None]] = []
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         self.calls.append((tuple(argv), stdin))
         raise self._exc
 
@@ -2035,7 +2181,10 @@ def test_read_parameter_raises_not_found_on_parameter_not_found() -> None:
     certs = _import_certs()
     runner = _QueuedRunner()
     runner.queue(
-        _err("An error occurred (ParameterNotFound) when calling the GetParameter operation: ")
+        _err(
+            "An error occurred (ParameterNotFound) when calling the GetParameter "
+            "operation: "
+        )
     )
     client = certs.ParameterStoreClient(runner)
 
@@ -2045,7 +2194,7 @@ def test_read_parameter_raises_not_found_on_parameter_not_found() -> None:
     assert _CLIENT_PARAMETER_PATH in str(excinfo.value)
 
 
-def test_read_parameter_raises_unclassified_error_for_throttling_not_a_credential_failure() -> None:
+def test_read_parameter_throttling_is_unclassified_not_a_credential_failure() -> None:
     """An unrelated aws failure must never be misreported as an expired session."""
     certs = _import_certs()
     runner = _QueuedRunner()
@@ -2076,7 +2225,9 @@ def test_read_parameter_raises_unclassified_error_for_throttling_not_a_credentia
         (_ok({"Tier": "Standard"}), "no integer 'Version' field in the response"),
         (_ok({"Version": "3"}), "no integer 'Version' field in the response"),
         (
-            subprocess.CompletedProcess(args=[], returncode=0, stdout="not json", stderr=""),
+            subprocess.CompletedProcess(
+                args=[], returncode=0, stdout="not json", stderr=""
+            ),
             "the response is not valid JSON",
         ),
         (_ok({"Version": True}), "no integer 'Version' field in the response"),
@@ -2093,7 +2244,9 @@ def test_write_parameter_raises_parameter_store_error_for_malformed_response(
     client = certs.ParameterStoreClient(runner)
 
     with pytest.raises(certs.ParameterStoreError) as excinfo:
-        client.write_parameter(_CLIENT_PARAMETER_PATH, _seeded_value(), certs.SECURE_STRING_TYPE)
+        client.write_parameter(
+            _CLIENT_PARAMETER_PATH, _seeded_value(), certs.SECURE_STRING_TYPE
+        )
 
     message = str(excinfo.value)
     assert expected_reason in message
@@ -2113,7 +2266,7 @@ def test_region_is_appended_to_every_argv_when_configured() -> None:
     assert argv[-2:] == ("--region", "us-east-1")
 
 
-def test_write_parameter_issues_put_parameter_with_value_only_in_a_private_document() -> None:
+def test_write_parameter_puts_parameter_with_value_only_in_a_private_document() -> None:
     """The argv invariant, at the client level: value in a 0600 document, never in argv.
 
     `test_publish_never_places_material_in_argv` asserts the same invariant
@@ -2127,7 +2280,9 @@ def test_write_parameter_issues_put_parameter_with_value_only_in_a_private_docum
     client = certs.ParameterStoreClient(runner)
     value = _seeded_value()
 
-    result = client.write_parameter(_CLIENT_PARAMETER_PATH, value, certs.SECURE_STRING_TYPE)
+    result = client.write_parameter(
+        _CLIENT_PARAMETER_PATH, value, certs.SECURE_STRING_TYPE
+    )
 
     assert result == version
     (argv, stdin) = runner.calls[0]
@@ -2135,7 +2290,9 @@ def test_write_parameter_issues_put_parameter_with_value_only_in_a_private_docum
     assert value not in argv
     assert value not in " ".join(argv)
     assert stdin is None, "the aws CLI v2 cannot read the document from stdin"
-    assert runner.document_modes == [0o600], "the document must not be readable by other users"
+    assert runner.document_modes == [0o600], (
+        "the document must not be readable by other users"
+    )
     document = json.loads(runner.documents[0])
     assert document["Value"] == value
     assert document["Type"] == certs.SECURE_STRING_TYPE
@@ -2195,7 +2352,9 @@ class _KeyVaultRecordingRunner:
         self._failure = failure
         self._tamper = tamper
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         argv = tuple(argv)
         self.calls.append(argv)
         if self._failure is not None:
@@ -2212,7 +2371,9 @@ class _KeyVaultRecordingRunner:
             if self._tamper is not None:
                 value = self._tamper(name, value)
             self._stored[name] = value
-            return subprocess.CompletedProcess(args=[], returncode=0, stdout="{}", stderr="")
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stdout="{}", stderr=""
+            )
         if "keyvault" in argv and "show" in argv:
             name = argv[argv.index("--name") + 1]
             assert name in self._stored, f"read of {name} before it was written"
@@ -2228,7 +2389,9 @@ class _KeyVaultRecordingRunner:
         return dict(self._stored)
 
 
-def _key_vault_client(certs: ModuleType, runner: _KeyVaultRecordingRunner) -> KeyVaultClient:
+def _key_vault_client(
+    certs: ModuleType, runner: _KeyVaultRecordingRunner
+) -> KeyVaultClient:
     client: KeyVaultClient = certs.KeyVaultClient(runner, vault_name="gd-vault")
     return client
 
@@ -2252,7 +2415,9 @@ def test_key_vault_set_argv_carries_the_file_never_a_value(
     assert "--value" not in argv
 
 
-def test_key_vault_write_document_is_private_and_removed(issued_material: _IssuedMaterial) -> None:
+def test_key_vault_write_document_is_private_and_removed(
+    issued_material: _IssuedMaterial,
+) -> None:
     """The `--file` document is a 0600 regular file for the duration of the call."""
     certs = issued_material.certs
     runner = _KeyVaultRecordingRunner()
@@ -2260,12 +2425,15 @@ def test_key_vault_write_document_is_private_and_removed(issued_material: _Issue
     _key_vault_client(certs, runner).write_secret("tls-ca", "cert-bytes")
 
     assert runner.file_modes == [0o600], (
-        "the --file document holds TLS material and must not be readable by other users: "
+        "the --file document holds TLS material and must not be readable by other "
+        "users: "
         f"{[oct(mode) for mode in runner.file_modes]}"
     )
 
 
-def test_key_vault_show_argv_pins_the_query_and_tsv(issued_material: _IssuedMaterial) -> None:
+def test_key_vault_show_argv_pins_the_query_and_tsv(
+    issued_material: _IssuedMaterial,
+) -> None:
     certs = issued_material.certs
     runner = _KeyVaultRecordingRunner()
     _key_vault_client(certs, runner).write_secret("tls-ca", "cert-bytes")
@@ -2277,7 +2445,9 @@ def test_key_vault_show_argv_pins_the_query_and_tsv(issued_material: _IssuedMate
     assert argv[:4] == (certs.AZ_EXECUTABLE, "keyvault", "secret", "show")
     assert "--query" in argv and argv[argv.index("--query") + 1] == "value"
     assert "--output" in argv and argv[argv.index("--output") + 1] == "tsv"
-    assert stored == "cert-bytes", "the tsv rendering must round-trip to the stored bytes"
+    assert stored == "cert-bytes", (
+        "the tsv rendering must round-trip to the stored bytes"
+    )
 
 
 def test_key_vault_read_returns_multiline_values_byte_for_byte(
@@ -2295,9 +2465,18 @@ def test_key_vault_read_returns_multiline_values_byte_for_byte(
 @pytest.mark.parametrize(
     ("stderr", "expected"),
     [
-        ("ERROR: SecretNotFound: the secret was not found", "KeyVaultSecretNotFoundError"),
-        ("ERROR: AuthorizationFailed: caller not authorized", "KeyVaultUnauthorizedError"),
-        ("ERROR: Please run 'az login' to set up an account.", "KeyVaultUnavailableError"),
+        (
+            "ERROR: SecretNotFound: the secret was not found",
+            "KeyVaultSecretNotFoundError",
+        ),
+        (
+            "ERROR: AuthorizationFailed: caller not authorized",
+            "KeyVaultUnauthorizedError",
+        ),
+        (
+            "ERROR: Please run 'az login' to set up an account.",
+            "KeyVaultUnavailableError",
+        ),
     ],
 )
 def test_key_vault_failures_are_classified_with_their_remedies(
@@ -2305,7 +2484,9 @@ def test_key_vault_failures_are_classified_with_their_remedies(
 ) -> None:
     certs = issued_material.certs
     runner = _KeyVaultRecordingRunner(
-        failure=subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=stderr)
+        failure=subprocess.CompletedProcess(
+            args=[], returncode=1, stdout="", stderr=stderr
+        )
     )
 
     with pytest.raises(certs.KeyVaultError) as excinfo:
@@ -2331,7 +2512,9 @@ def test_key_vault_an_unrelated_failure_is_never_called_a_login_problem(
     assert "az login" not in str(excinfo.value)
 
 
-def test_key_vault_missing_binary_is_unavailable(issued_material: _IssuedMaterial) -> None:
+def test_key_vault_missing_binary_is_unavailable(
+    issued_material: _IssuedMaterial,
+) -> None:
     certs = issued_material.certs
 
     class _NoBinary:
@@ -2379,7 +2562,9 @@ def test_publish_to_key_vault_writes_exactly_the_azure_set(
     certs = issued_material.certs
     runner = _KeyVaultRecordingRunner()
 
-    written = certs.publish_to_key_vault(issued_material.paths, _key_vault_client(certs, runner))
+    written = certs.publish_to_key_vault(
+        issued_material.paths, _key_vault_client(certs, runner)
+    )
 
     assert written == certs.azure_publication_set(issued_material.paths.instance)
     assert set(runner.stored()) == set(written)
@@ -2437,7 +2622,9 @@ def test_publish_to_key_vault_fails_when_a_secret_does_not_read_back(
     runner = _KeyVaultRecordingRunner(tamper=lambda name, value: value + "corrupted")
 
     with pytest.raises(certs.CertsError) as excinfo:
-        certs.publish_to_key_vault(issued_material.paths, _key_vault_client(certs, runner))
+        certs.publish_to_key_vault(
+            issued_material.paths, _key_vault_client(certs, runner)
+        )
 
     message = str(excinfo.value)
     assert "does not read back as it was written" in message
@@ -2507,7 +2694,9 @@ def test_publication_set_prints_the_azure_marked_set_for_an_azure_instance(
 ) -> None:
     certs = _import_certs()
     instance = f"az-{uuid.uuid4().hex[:8]}"
-    monkeypatch.setattr(certs.repo, "find_root", lambda _cwd: _azure_repo_root(tmp_path, instance))
+    monkeypatch.setattr(
+        certs.repo, "find_root", lambda _cwd: _azure_repo_root(tmp_path, instance)
+    )
 
     assert certs.main(["publication-set", "--instance", instance]) == 0
 
@@ -2551,17 +2740,23 @@ def test_publish_routes_an_azure_instance_to_its_key_vault(
     """
     certs = issued_material.certs
     instance = issued_material.paths.instance
-    monkeypatch.setattr(certs.repo, "find_root", lambda _cwd: _azure_repo_root(tmp_path, instance))
+    monkeypatch.setattr(
+        certs.repo, "find_root", lambda _cwd: _azure_repo_root(tmp_path, instance)
+    )
     runner = _KeyVaultRecordingRunner()
     monkeypatch.setattr(certs, "subprocess_runner", runner)
     certs_root = Path(str(issued_material.paths.root))
 
-    exit_code = certs.main(["publish", "--instance", instance, "--root", str(certs_root)])
+    exit_code = certs.main(
+        ["publish", "--instance", instance, "--root", str(certs_root)]
+    )
 
     assert exit_code == 0
     assert set(runner.stored()) == set(certs.azure_publication_set(instance))
     out = capsys.readouterr().out.splitlines()
-    assert out == [f"published {name}" for name in certs.azure_publication_set(instance)]
+    assert out == [
+        f"published {name}" for name in certs.azure_publication_set(instance)
+    ]
 
 
 def test_publish_reports_a_missing_address_record_with_its_deploy_remedy(
@@ -2576,7 +2771,8 @@ def test_publish_reports_a_missing_address_record_with_its_deploy_remedy(
     instance_dir = tmp_path / "remote-instances" / instance
     instance_dir.mkdir(parents=True)
     instance_dir.joinpath("terragrunt.hcl").write_text(
-        'include {\n  path = find_in_parent_folders("_envcommon/remote-azure.hcl")\n}\n',
+        "include {\n  path = "
+        'find_in_parent_folders("_envcommon/remote-azure.hcl")\n}\n',
         encoding="utf-8",
     )
     monkeypatch.setattr(certs.repo, "find_root", lambda _cwd: tmp_path)
@@ -2626,7 +2822,9 @@ class _SecretManagerRecordingRunner:
         self._failure = failure
         self._tamper = tamper
 
-    def __call__(self, argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def __call__(
+        self, argv: Sequence[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         argv = tuple(argv)
         self.calls.append(argv)
         if self._failure is not None:
@@ -2634,9 +2832,13 @@ class _SecretManagerRecordingRunner:
         if "secrets" in argv and "describe" in argv:
             name = argv[argv.index("describe") + 1]
             if name in self._stored:
-                return subprocess.CompletedProcess(args=[], returncode=0, stdout=name, stderr="")
+                return subprocess.CompletedProcess(
+                    args=[], returncode=0, stdout=name, stderr=""
+                )
             missing = f"ERROR: (gcloud.secrets.describe) [{name}] not found: 404."
-            return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr=missing)
+            return subprocess.CompletedProcess(
+                args=[], returncode=1, stdout="", stderr=missing
+            )
         if "secrets" in argv and "create" in argv:
             name = argv[argv.index("create") + 1]
             assert name not in self._stored, f"create of {name} that already exists"
@@ -2644,7 +2846,9 @@ class _SecretManagerRecordingRunner:
             return self._store_from_data_file(name, argv)
         if "secrets" in argv and "add" in argv:
             name = argv[argv.index("add") + 1]
-            assert name in self._stored, f"versions add of {name} that was never created"
+            assert name in self._stored, (
+                f"versions add of {name} that was never created"
+            )
             assert stdin is None, "gcloud reads the value from --data-file, never stdin"
             return self._store_from_data_file(name, argv)
         if "versions" in argv and "access" in argv:
@@ -2668,7 +2872,9 @@ class _SecretManagerRecordingRunner:
         if self._tamper is not None:
             value = self._tamper(name, value)
         self._stored[name] = value
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout=name, stderr="")
+        return subprocess.CompletedProcess(
+            args=[], returncode=0, stdout=name, stderr=""
+        )
 
     def stored(self) -> dict[str, str]:
         return dict(self._stored)
@@ -2677,7 +2883,9 @@ class _SecretManagerRecordingRunner:
 def _secret_manager_client(
     certs: ModuleType, runner: _SecretManagerRecordingRunner
 ) -> SecretManagerClient:
-    client: SecretManagerClient = certs.SecretManagerClient(runner, project_id="gd-test-project")
+    client: SecretManagerClient = certs.SecretManagerClient(
+        runner, project_id="gd-test-project"
+    )
     return client
 
 
@@ -2693,7 +2901,10 @@ def test_secret_manager_create_argv_carries_the_file_never_a_value() -> None:
     assert describe[:3] == (certs.GCLOUD_EXECUTABLE, "secrets", "describe")
     create = runner.calls[1]
     assert create[:3] == (certs.GCLOUD_EXECUTABLE, "secrets", "create")
-    assert "--project" in create and create[create.index("--project") + 1] == "gd-test-project"
+    assert (
+        "--project" in create
+        and create[create.index("--project") + 1] == "gd-test-project"
+    )
     assert any(argument.startswith("--data-file=") for argument in create)
     joined = " ".join(create)
     assert "cert-bytes" not in joined, "the value itself reached argv"
@@ -2708,7 +2919,12 @@ def test_secret_manager_version_add_answer_an_existing_secret() -> None:
     client.write_secret("gd-x-tls-ca", "second")
 
     assert client.read_secret("gd-x-tls-ca") == "second"
-    assert runner.calls[3][:4] == (certs.GCLOUD_EXECUTABLE, "secrets", "versions", "add")
+    assert runner.calls[3][:4] == (
+        certs.GCLOUD_EXECUTABLE,
+        "secrets",
+        "versions",
+        "add",
+    )
 
 
 def test_secret_manager_write_document_is_private_and_removed() -> None:
@@ -2750,7 +2966,10 @@ def test_secret_manager_error_family_names_the_remedies() -> None:
     cases = (
         (
             subprocess.CompletedProcess(
-                args=[], returncode=1, stdout="", stderr="ERROR: ... PERMISSION_DENIED ... 403"
+                args=[],
+                returncode=1,
+                stdout="",
+                stderr="ERROR: ... PERMISSION_DENIED ... 403",
             ),
             certs.SecretManagerUnauthorizedError,
         ),
@@ -2790,9 +3009,9 @@ def test_secret_manager_missing_binary_raises_the_unavailable_error() -> None:
 
     certs = _import_certs()
     with pytest.raises(certs.SecretManagerUnavailableError):
-        certs.SecretManagerClient(_NoBinary(), project_id="gd-test-project").read_secret(
-            "gd-x-tls-ca"
-        )
+        certs.SecretManagerClient(
+            _NoBinary(), project_id="gd-test-project"
+        ).read_secret("gd-x-tls-ca")
 
 
 # ---------------------------------------------------------------------------
@@ -2803,7 +3022,9 @@ def test_secret_manager_missing_binary_raises_the_unavailable_error() -> None:
 def test_gcp_publication_set_is_four_ids_including_the_checksum() -> None:
     certs = _import_certs()
     instance = f"gcp-{uuid.uuid4().hex[:8]}"
-    prefix = importlib.import_module("devcontainer_config.instances").sanitize_gcp_name(instance)
+    prefix = importlib.import_module("devcontainer_config.instances").sanitize_gcp_name(
+        instance
+    )
 
     assert certs.gcp_publication_set(instance) == (
         f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}",
@@ -2829,7 +3050,10 @@ def test_gcp_material_checksum_is_the_sha256_of_the_three_bodies() -> None:
     certs = _import_certs()
     contents = {"server-key.pem": "KEY", "server-cert.pem": "CERT", "ca.pem": "CA"}
 
-    assert certs.gcp_material_checksum(contents) == hashlib.sha256(b"KEYCERTCA").hexdigest()
+    assert (
+        certs.gcp_material_checksum(contents)
+        == hashlib.sha256(b"KEYCERTCA").hexdigest()
+    )
     assert certs.gcp_material_checksum(contents) == certs.gcp_material_checksum(
         dict(reversed(list(contents.items())))
     ), "the order is fixed by the publication set, not by the caller's dict"
@@ -2841,7 +3065,9 @@ def test_publish_to_secret_manager_writes_exactly_the_gcp_set_with_the_checksum(
     certs = issued_material.certs
     runner = _SecretManagerRecordingRunner()
     instance = issued_material.paths.instance
-    prefix = importlib.import_module("devcontainer_config.instances").sanitize_gcp_name(instance)
+    prefix = importlib.import_module("devcontainer_config.instances").sanitize_gcp_name(
+        instance
+    )
 
     written = certs.publish_to_secret_manager(
         issued_material.paths,
@@ -2854,8 +3080,12 @@ def test_publish_to_secret_manager_writes_exactly_the_gcp_set_with_the_checksum(
     assert set(stored) == set(written)
     assert stored[f"{prefix}-tls-checksum"] == certs.gcp_material_checksum(
         {
-            certs.SERVER_KEY_FILENAME: stored[f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"],
-            certs.SERVER_CERT_FILENAME: stored[f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"],
+            certs.SERVER_KEY_FILENAME: stored[
+                f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"
+            ],
+            certs.SERVER_CERT_FILENAME: stored[
+                f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"
+            ],
             certs.CA_CERT_FILENAME: stored[f"{prefix}-{certs.GCP_CA_SECRET}"],
         }
     )
@@ -2878,8 +3108,12 @@ def test_publish_to_secret_manager_publishes_the_server_pair_that_verifies(
     cert_path = tmp_path / "sm-cert.pem"
     key_path = tmp_path / "sm-key.pem"
     ca_path = tmp_path / "sm-ca.pem"
-    cert_path.write_text(stored[f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"], encoding="utf-8")
-    key_path.write_text(stored[f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"], encoding="utf-8")
+    cert_path.write_text(
+        stored[f"{prefix}-{certs.GCP_SERVER_CERT_SECRET}"], encoding="utf-8"
+    )
+    key_path.write_text(
+        stored[f"{prefix}-{certs.GCP_SERVER_KEY_SECRET}"], encoding="utf-8"
+    )
     ca_path.write_text(stored[f"{prefix}-{certs.GCP_CA_SECRET}"], encoding="utf-8")
     assert _verifies_against_ca(cert_path, ca_path)
     public_key = subprocess.run(
@@ -2901,7 +3135,9 @@ def test_publish_to_secret_manager_fails_when_a_secret_does_not_read_back(
     issued_material: _IssuedMaterial,
 ) -> None:
     certs = issued_material.certs
-    runner = _SecretManagerRecordingRunner(tamper=lambda name, value: value + "corrupted")
+    runner = _SecretManagerRecordingRunner(
+        tamper=lambda name, value: value + "corrupted"
+    )
     prefix = importlib.import_module("devcontainer_config.instances").sanitize_gcp_name(
         issued_material.paths.instance
     )
@@ -2979,7 +3215,9 @@ def test_publication_set_prints_the_gcp_marked_set_for_a_gcp_instance(
 ) -> None:
     certs = _import_certs()
     instance = f"gcp-{uuid.uuid4().hex[:8]}"
-    monkeypatch.setattr(certs.repo, "find_root", lambda _cwd: _gcp_repo_root(tmp_path, instance))
+    monkeypatch.setattr(
+        certs.repo, "find_root", lambda _cwd: _gcp_repo_root(tmp_path, instance)
+    )
 
     assert certs.main(["publication-set", "--instance", instance]) == 0
 
@@ -3001,17 +3239,23 @@ def test_publish_routes_a_gcp_instance_to_secret_manager(
     project and prefix -- the same Runner seam the shell entry point uses."""
     certs = issued_material.certs
     instance = issued_material.paths.instance
-    monkeypatch.setattr(certs.repo, "find_root", lambda _cwd: _gcp_repo_root(tmp_path, instance))
+    monkeypatch.setattr(
+        certs.repo, "find_root", lambda _cwd: _gcp_repo_root(tmp_path, instance)
+    )
     runner = _SecretManagerRecordingRunner()
     monkeypatch.setattr(certs, "subprocess_runner", runner)
     certs_root = Path(str(issued_material.paths.root))
 
-    exit_code = certs.main(["publish", "--instance", instance, "--root", str(certs_root)])
+    exit_code = certs.main(
+        ["publish", "--instance", instance, "--root", str(certs_root)]
+    )
 
     assert exit_code == 0
     assert set(runner.stored()) == set(certs.gcp_publication_set(instance))
     out = capsys.readouterr().out.splitlines()
-    assert out == [f"published {secret_id}" for secret_id in certs.gcp_publication_set(instance)]
+    assert out == [
+        f"published {secret_id}" for secret_id in certs.gcp_publication_set(instance)
+    ]
 
 
 def test_publish_reports_a_missing_gcp_record_with_its_deploy_remedy(

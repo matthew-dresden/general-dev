@@ -1,33 +1,36 @@
 """Whether what a profile names is there on this machine.
 
-`make profile-validate PROFILE=<name>` reports it. A push resolves every value on this machine
-(`profile_push`) and stops at the first it cannot answer for. Readiness asks the same questions
-first, all of them, and lists each one that fails with the command that fixes it, so a developer
-repairs a machine in one pass and does not find the next missing item one failed push at a time:
+`make profile-validate PROFILE=<name>` reports it. A push resolves every value on this
+machine (`profile_push`) and stops at the first it cannot answer for. Readiness asks the
+same questions first, all of them, and lists each one that fails with the command that
+fixes it, so a developer repairs a machine in one pass and does not find the next
+missing item one failed push at a time:
 
 - each keychain secret the profile declares has its item in the keychain;
 - the git credential helper answers for each account that gets a credential;
 - `gh` is signed in as each account, when the profile signs `gh` in;
 - `aws` has a session for the profile it exports.
 
-The profile is checked by the same functions the push resolves with, `gitcreds` and `hostcreds`, so
-an item is ready exactly when a push would resolve it. The one difference is the keychain, where a
-push reads the value and a check only asks whether the item is there, with
-`hostcreds.keychain_exists_argv`, which leaves out `-w`. An answer that holds a value, a token, a
-password or a session, is read in memory to see that it came and dropped, and nothing of it is
-printed: a line names the item and what is wrong with it, and a message the helpers raise is never
-repeated, since it may quote a command's output.
+The profile is checked by the same functions the push resolves with, `gitcreds` and
+`hostcreds`, so an item is ready exactly when a push would resolve it. The one
+difference is the keychain, where a push reads the value and a check only asks whether
+the item is there, with `hostcreds.keychain_exists_argv`, which leaves out `-w`. An
+answer that holds a value, a token, a password or a session, is read in memory to see
+that it came and dropped, and nothing of it is printed: a line names the item and what
+is wrong with it, and a message the helpers raise is never repeated, since it may quote
+a command's output.
 
-Every command runs through one injected `hostcreds.Runner`, so the suites fake it and no test
-reaches a real keychain, credential helper, `gh` or `aws`. A command that is not installed stops
-the check with a message that names it, because what it would have reported is unknown and a list
-of missing items that leaves it out would be wrong.
+Every command runs through one injected `hostcreds.Runner`, so the suites fake it and no
+test reaches a real keychain, credential helper, `gh` or `aws`. A command that is not
+installed stops the check with a message that names it, because what it would have
+reported is unknown and a list of missing items that leaves it out would be wrong.
 
-The fix of a keychain item is the `creds-init` target, which selects the profile as a build does
-and refuses a folder that no commit touched, whatever `FORCE` says: there is no ref to record. A
-profile that is only written has no such commit, which is where every first profile starts, so
-the fix of an item says to commit the folder first when none did (`folder_is_committed`, asked of
-git on its own runner and never of the machine's helpers).
+The fix of a keychain item is the `creds-init` target, which selects the profile as a
+build does and refuses a folder that no commit touched, whatever `FORCE` says: there is
+no ref to record. A profile that is only written has no such commit, which is where
+every first profile starts, so the fix of an item says to commit the folder first when
+none did (`folder_is_committed`, asked of git on its own runner and never of the
+machine's helpers).
 """
 
 from __future__ import annotations
@@ -53,23 +56,25 @@ from devcontainer_config.profile_checks import (
 )
 from devcontainer_config.profile_select import PROFILES_FOLDER
 
-# What `git rev-parse --verify --quiet` exits with for a revision that does not exist, which for
-# HEAD is a repository with no commit; any other failure is git's own.
+# What `git rev-parse --verify --quiet` exits with for a revision that does not exist,
+# which for HEAD is a repository with no commit; any other failure is git's own.
 _NO_SUCH_REVISION = 1
 
-# How a profile's gh sign-in and git credential are repaired. `gh auth login` stores the token
-# `gh` answers with, and the git credential helper stores the one `git credential fill` answers
-# with, so one sign-in repairs both.
+# How a profile's gh sign-in and git credential are repaired. `gh auth login` stores the
+# token `gh` answers with, and the git credential helper stores the one `git credential
+# fill` answers with, so one sign-in repairs both.
 _LOGIN = "gh auth login --hostname {host}"
 
 
 class ReadinessError(RuntimeError):
-    """A readiness check that cannot be made. The message says what is wrong and how to fix it."""
+    """A readiness check that cannot be made. The message says what is wrong and how to
+    fix it."""
 
 
 @dataclass(frozen=True)
 class Missing:
-    """One item this machine lacks: its name, what is wrong, and the command that fixes it."""
+    """One item this machine lacks: its name, what is wrong, and the command that fixes
+    it."""
 
     item: str
     problem: str
@@ -102,8 +107,8 @@ class Readiness:
 class Probe:
     """One question put to this machine: the item it is about, its fix, and how to ask.
 
-    `ask` runs the question through the runner it is given and returns what is wrong, or None
-    when the item is there. What it returns names the item and never holds a value.
+    `ask` runs the question through the runner it is given and returns what is wrong, or
+    None when the item is there. What it returns names the item and never holds a value.
     """
 
     item: str
@@ -112,20 +117,25 @@ class Probe:
 
 
 def creds_init_fix(profile: str, *, committed: bool) -> str:
-    """The fix of a keychain item: the `creds-init` target, after a commit holds the folder.
+    """The fix of a keychain item: the `creds-init` target, after a commit holds the
+    folder.
 
-    `committed` is whether a commit touched the profile's folder (`folder_is_committed`).
+    `committed` is whether a commit touched the profile's folder
+    (`folder_is_committed`).
     """
     command = f"make creds-init PROFILE={profile}"
     if committed:
         return command
     return (
-        f"commit {PROFILES_FOLDER}/{profile}/ (a folder that no commit touched cannot be "
+        f"commit {PROFILES_FOLDER}/{profile}/ (a folder that no commit touched cannot "
+        "be "
         f"selected), then run {command}"
     )
 
 
-def _keychain_probe(spec: hostcreds.CredentialSpec, profile: str, *, committed: bool) -> Probe:
+def _keychain_probe(
+    spec: hostcreds.CredentialSpec, profile: str, *, committed: bool
+) -> Probe:
     service = spec.labels[hostcreds.KEYCHAIN_SERVICE_LABEL]
     account = spec.labels.get(hostcreds.KEYCHAIN_ACCOUNT_LABEL)
     where = f'service "{service}"'
@@ -134,9 +144,13 @@ def _keychain_probe(spec: hostcreds.CredentialSpec, profile: str, *, committed: 
 
     def ask(runner: hostcreds.Runner) -> str | None:
         done = runner(hostcreds.keychain_exists_argv(spec), None)
-        return None if done.returncode == 0 else f"the keychain holds no item with {where}"
+        return (
+            None if done.returncode == 0 else f"the keychain holds no item with {where}"
+        )
 
-    return Probe(secret_item(spec.name), creds_init_fix(profile, committed=committed), ask)
+    return Probe(
+        secret_item(spec.name), creds_init_fix(profile, committed=committed), ask
+    )
 
 
 def _git_probe(host: str, username: str) -> Probe:
@@ -144,7 +158,9 @@ def _git_probe(host: str, username: str) -> Probe:
         try:
             gitcreds.resolve_profile_accounts(host, [username], runner)
         except gitcreds.GitCredsError:
-            return f"the git credential helper of this machine has no credential on {host}"
+            return (
+                f"the git credential helper of this machine has no credential on {host}"
+            )
         return None
 
     fix = f"{_LOGIN.format(host=host)}, signing in as {username}"
@@ -177,10 +193,11 @@ def _aws_probe(spec: hostcreds.CredentialSpec) -> Probe:
 
 
 def probes(profile: Profile, *, committed: bool) -> tuple[Probe, ...]:
-    """Every question the profile asks of this machine, in the order a push resolves them.
+    """Every question the profile asks of this machine, in the order a push resolves
+    them.
 
-    `committed` is whether a commit touched the profile's folder, which decides the fix of a
-    keychain item (`creds_init_fix`).
+    `committed` is whether a commit touched the profile's folder, which decides the fix
+    of a keychain item (`creds_init_fix`).
 
     Raises:
         hostcreds.HostCredsError: the profile's secrets cannot be read as credentials.
@@ -193,16 +210,22 @@ def probes(profile: Profile, *, committed: bool) -> tuple[Probe, ...]:
     ]
     asked += [_git_probe(GITHUB_HOST, username) for username in git_usernames(profile)]
     if profile.github.gh:
-        asked += [_gh_probe(GITHUB_HOST, account.username) for account in profile.github.accounts]
-    asked += [_aws_probe(spec) for spec in specs if spec.source == hostcreds.SOURCE_AWS_EXPORT]
+        asked += [
+            _gh_probe(GITHUB_HOST, account.username)
+            for account in profile.github.accounts
+        ]
+    asked += [
+        _aws_probe(spec) for spec in specs if spec.source == hostcreds.SOURCE_AWS_EXPORT
+    ]
     return tuple(asked)
 
 
 def _installed(runner: hostcreds.Runner) -> hostcreds.Runner:
     """`runner`, with a command that is not installed turned into the one named failure.
 
-    The helpers behind a probe each turn a missing command into their own message, and a probe
-    would report it as a missing item with a fix that cannot work until the command is installed.
+    The helpers behind a probe each turn a missing command into their own message, and a
+    probe would report it as a missing item with a fix that cannot work until the
+    command is installed.
     """
 
     def run(
@@ -212,7 +235,8 @@ def _installed(runner: hostcreds.Runner) -> hostcreds.Runner:
             return runner(argv, stdin) if env is None else runner(argv, stdin, env=env)
         except FileNotFoundError as error:
             raise ReadinessError(
-                f"ERROR: the command {argv[0]!r} is not on PATH, so this machine cannot be asked "
+                f"ERROR: the command {argv[0]!r} is not on PATH, so this machine "
+                "cannot be asked "
                 "what the profile names\nInstall it, then run the check again."
             ) from error
 
@@ -220,9 +244,11 @@ def _installed(runner: hostcreds.Runner) -> hostcreds.Runner:
 
 
 def check(profile: Profile, runner: hostcreds.Runner, *, committed: bool) -> Readiness:
-    """Ask this machine every question the profile puts, and report every item that is missing.
+    """Ask this machine every question the profile puts, and report every item that is
+    missing.
 
-    `committed` is whether a commit touched the profile's folder (`folder_is_committed`).
+    `committed` is whether a commit touched the profile's folder
+    (`folder_is_committed`).
 
     Raises:
         ReadinessError: a command the check needs is not installed.
@@ -246,7 +272,8 @@ def _git(runner: GitRunner, root: Path, *args: str) -> subprocess.CompletedProce
         return run_command(runner, ["git", "-C", str(root), *args])
     except CommandError as error:
         raise ReadinessError(
-            f"{error}\nThe profiles repository cannot be asked whether the profile is committed "
+            f"{error}\nThe profiles repository cannot be asked whether the profile is "
+            "committed "
             "without it. Install it, then run the check again."
         ) from error
 
@@ -254,7 +281,8 @@ def _git(runner: GitRunner, root: Path, *args: str) -> subprocess.CompletedProce
 def _git_failed(done: subprocess.CompletedProcess[str]) -> ReadinessError:
     lines = done.stderr.strip().splitlines()
     return ReadinessError(
-        f"ERROR: git cannot read the profiles repository: {lines[0] if lines else 'no message'}\n"
+        "ERROR: git cannot read the profiles repository: "
+        f"{lines[0] if lines else 'no message'}\n"
         "Whether the profile is committed decides the fix of a keychain item. Fix the "
         "repository, then run the check again."
     )
@@ -263,9 +291,9 @@ def _git_failed(done: subprocess.CompletedProcess[str]) -> ReadinessError:
 def folder_is_committed(root: Path, name: str, runner: GitRunner) -> bool:
     """Whether a commit of the profiles repository at `root` touched `profiles/<name>/`.
 
-    A repository that holds no commit at all has none that touched it, which is where the first
-    profile starts. `rev-list` is plumbing, so what `log.showSignature` or a pager is set to does
-    not change what it prints.
+    A repository that holds no commit at all has none that touched it, which is where
+    the first profile starts. `rev-list` is plumbing, so what `log.showSignature` or a
+    pager is set to does not change what it prints.
 
     Raises:
         ReadinessError: git is not installed, or cannot read the repository.
@@ -275,7 +303,9 @@ def folder_is_committed(root: Path, name: str, runner: GitRunner) -> bool:
         return False
     if head.returncode != 0:
         raise _git_failed(head)
-    touched = _git(runner, root, "rev-list", "-1", "HEAD", "--", f"{PROFILES_FOLDER}/{name}/")
+    touched = _git(
+        runner, root, "rev-list", "-1", "HEAD", "--", f"{PROFILES_FOLDER}/{name}/"
+    )
     if touched.returncode != 0:
         raise _git_failed(touched)
     return bool(touched.stdout.strip())

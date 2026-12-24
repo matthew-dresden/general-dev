@@ -1,9 +1,10 @@
-"""The scan for an interpreter named outside `.python-version` finds what it should and no more.
+"""The scan for an interpreter named outside `.python-version` finds what it should and
+no more.
 
-`tests/python_version_support.py` holds the scan. The workflow files and the Makefile are held to
-it in `tests/test_ci_workflow.py` and `tests/test_project_config.py`; here it is run on text made
-for the case, so that each way to name an interpreter is seen to be found and each line that only
-looks like one is seen to be left alone.
+`tests/python_version_support.py` holds the scan. The workflow files and the Makefile
+are held to it in `tests/test_ci_workflow.py` and `tests/test_project_config.py`; here
+it is run on text made for the case, so that each way to name an interpreter is seen to
+be found and each line that only looks like one is seen to be left alone.
 """
 
 from __future__ import annotations

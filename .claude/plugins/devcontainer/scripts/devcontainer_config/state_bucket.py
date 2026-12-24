@@ -91,8 +91,10 @@ def declared_suffix(root_hcl_text: str) -> str:
     match = _SUFFIX_PATTERN.search(root_hcl_text)
     if match is None or not match.group(1):
         raise StateBucketError(
-            "no committed state_bucket_suffix found in remote-instances/root.hcl; a missing "
-            "suffix means a fresh bootstrap would mint a new bucket instead of finding the "
+            "no committed state_bucket_suffix found in remote-instances/root.hcl; a "
+            "missing "
+            "suffix means a fresh bootstrap would mint a new bucket instead of finding "
+            "the "
             "existing one"
         )
     return match.group(1)
@@ -146,7 +148,15 @@ def account_id(runner: Runner) -> str:
         StateBucketError: the command could not run, exited non-zero, or
             answered nothing usable.
     """
-    argv = [AWS_EXECUTABLE, "sts", "get-caller-identity", "--query", "Account", "--output", "text"]
+    argv = [
+        AWS_EXECUTABLE,
+        "sts",
+        "get-caller-identity",
+        "--query",
+        "Account",
+        "--output",
+        "text",
+    ]
     return _probe_text(runner, argv, "the account id lookup")
 
 
@@ -186,17 +196,21 @@ def bucket_name(root: Path, instance: str, aws_region: str, runner: Runner) -> s
         instances.validate_name(instance)
     except instances.InvalidInstanceNameError as exc:
         raise StateBucketError(
-            f"invalid instance name {instance!r}: the bucket probe composes the backend "
+            f"invalid instance name {instance!r}: the bucket probe composes the "
+            "backend "
             "name from the instance name, so it must be a valid one"
         ) from exc
     try:
         root_hcl_text = root_hcl_path(root).read_text(encoding="utf-8")
     except OSError as exc:
         raise StateBucketError(
-            f"could not read {root_hcl_path(root)}: the bucket name is composed from the "
+            f"could not read {root_hcl_path(root)}: the bucket name is composed from "
+            "the "
             "template and suffix that file declares"
         ) from exc
-    return compose_from_root_hcl(root_hcl_text, instance, aws_region, account_id(runner))
+    return compose_from_root_hcl(
+        root_hcl_text, instance, aws_region, account_id(runner)
+    )
 
 
 def init_form(root: Path, instance: str, aws_region: str, runner: Runner) -> str:
@@ -211,7 +225,15 @@ def init_form(root: Path, instance: str, aws_region: str, runner: Runner) -> str
     never guesses and nothing is retried behind the failure.
     """
     name = bucket_name(root, instance, aws_region, runner)
-    argv = [AWS_EXECUTABLE, "s3api", "head-bucket", "--bucket", name, "--region", aws_region]
+    argv = [
+        AWS_EXECUTABLE,
+        "s3api",
+        "head-bucket",
+        "--bucket",
+        name,
+        "--region",
+        aws_region,
+    ]
     try:
         result = runner(list(argv), None)
     except OSError as exc:
@@ -258,10 +280,15 @@ def bucket_name_pattern(root: Path) -> re.Pattern[str]:
     component root.hcl resolves it from -- so the pattern can never drift
     from the name the module composes: one template declares both.
     """
-    text = root_hcl_path(root).read_text(encoding="utf-8") if root_hcl_path(root).is_file() else ""
+    text = (
+        root_hcl_path(root).read_text(encoding="utf-8")
+        if root_hcl_path(root).is_file()
+        else ""
+    )
     if not text:
         raise StateBucketError(
-            f"could not read {root_hcl_path(root)}: the fleet pattern is composed from the "
+            f"could not read {root_hcl_path(root)}: the fleet pattern is composed from "
+            "the "
             "template and suffix that file declares"
         )
     template = declared_template(text)
@@ -323,7 +350,9 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
     try:
         result = runner(argv, None)
     except OSError as exc:
-        raise StateBucketError(f"could not run {argv[0]} to list buckets: {exc}") from exc
+        raise StateBucketError(
+            f"could not run {argv[0]} to list buckets: {exc}"
+        ) from exc
     if result.returncode != 0:
         raise StateBucketError(
             f"listing buckets failed: {' '.join(argv)} exited {result.returncode}\n"
@@ -342,7 +371,11 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
             "list-buckets response carries no 'Buckets' list; the bucket list "
             "cannot be read safely from it"
         )
-    names = [bucket["Name"] for bucket in buckets if isinstance(bucket, dict) and "Name" in bucket]
+    names = [
+        bucket["Name"]
+        for bucket in buckets
+        if isinstance(bucket, dict) and "Name" in bucket
+    ]
     region = region_from_environment()
     root_hcl_file = root_hcl_path(root)
     try:
@@ -381,11 +414,21 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
             errors -- the message names the failed keys, so a partially
             purged bucket never reads as empty.
     """
-    argv = [AWS_EXECUTABLE, "s3api", "list-object-versions", "--bucket", bucket, "--output", "json"]
+    argv = [
+        AWS_EXECUTABLE,
+        "s3api",
+        "list-object-versions",
+        "--bucket",
+        bucket,
+        "--output",
+        "json",
+    ]
     try:
         result = runner(argv, None)
     except OSError as exc:
-        raise StateBucketError(f"could not run {argv[0]} for {bucket!r}: {exc}") from exc
+        raise StateBucketError(
+            f"could not run {argv[0]} for {bucket!r}: {exc}"
+        ) from exc
     if result.returncode != 0:
         raise StateBucketError(
             f"listing the versions of {bucket!r} failed: {' '.join(argv)} exited "
@@ -395,7 +438,8 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
         payload = json.loads(result.stdout) if result.stdout.strip() else {}
     except json.JSONDecodeError as exc:
         raise StateBucketError(
-            f"list-object-versions printed output that is not valid JSON for {bucket!r}; "
+            "list-object-versions printed output that is not valid JSON for "
+            f"{bucket!r}; "
             "the bucket cannot be purged safely from it"
         ) from exc
     versions = payload.get("Versions") if isinstance(payload, dict) else None
@@ -422,7 +466,9 @@ def _purge_versions(bucket: str, runner: Runner) -> int:
         try:
             delete_result = runner(delete_argv, None)
         except OSError as exc:
-            raise StateBucketError(f"could not run {argv[0]} to purge {bucket!r}: {exc}") from exc
+            raise StateBucketError(
+                f"could not run {argv[0]} to purge {bucket!r}: {exc}"
+            ) from exc
         if delete_result.returncode != 0:
             raise StateBucketError(
                 f"purging {bucket!r} failed: {' '.join(delete_argv)} exited "
@@ -463,11 +509,21 @@ def delete_bucket(bucket: str, region: str, runner: Runner) -> str:
         StateBucketError: the purge or the delete failed, with the aws
             output in the message.
     """
-    head_argv = [AWS_EXECUTABLE, "s3api", "head-bucket", "--bucket", bucket, "--region", region]
+    head_argv = [
+        AWS_EXECUTABLE,
+        "s3api",
+        "head-bucket",
+        "--bucket",
+        bucket,
+        "--region",
+        region,
+    ]
     try:
         head = runner(head_argv, None)
     except OSError as exc:
-        raise StateBucketError(f"could not run {head_argv[0]} for {bucket!r}: {exc}") from exc
+        raise StateBucketError(
+            f"could not run {head_argv[0]} for {bucket!r}: {exc}"
+        ) from exc
     if head.returncode != 0:
         output = f"{head.stderr.strip()}\n{head.stdout.strip()}".strip()
         if "(404)" in output or "NoSuchBucket" in output:
@@ -496,7 +552,9 @@ def delete_bucket(bucket: str, region: str, runner: Runner) -> str:
     try:
         deleted = runner(delete_argv, None)
     except OSError as exc:
-        raise StateBucketError(f"could not run {delete_argv[0]} for {bucket!r}: {exc}") from exc
+        raise StateBucketError(
+            f"could not run {delete_argv[0]} for {bucket!r}: {exc}"
+        ) from exc
     if deleted.returncode != 0:
         raise StateBucketError(
             f"deleting {bucket!r} failed: {' '.join(delete_argv)} exited "
@@ -505,7 +563,9 @@ def delete_bucket(bucket: str, region: str, runner: Runner) -> str:
     return f"deleted {bucket} ({purged} version(s) purged)"
 
 
-def delete_instance_bucket(root: Path, instance: str, region: str, runner: Runner) -> str:
+def delete_instance_bucket(
+    root: Path, instance: str, region: str, runner: Runner
+) -> str:
     """Delete the state bucket composed for `instance` in `region`.
 
     Raises:
@@ -575,13 +635,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             (instance,) = _require_args(rest, 1, "delete")
             root = repo.find_root(Path.cwd())
             print(
-                delete_instance_bucket(root, instance, region_from_environment(), subprocess_runner)
+                delete_instance_bucket(
+                    root, instance, region_from_environment(), subprocess_runner
+                )
             )
             return 0
         if command == "delete-all":
             _require_args(rest, 0, "delete-all")
             root = repo.find_root(Path.cwd())
-            messages = delete_matching_buckets(root, region_from_environment(), subprocess_runner)
+            messages = delete_matching_buckets(
+                root, region_from_environment(), subprocess_runner
+            )
             if not messages:
                 print(
                     f"No state buckets matched this fleet's template in "
@@ -607,7 +671,9 @@ def _usage() -> str:
 
 def _require_args(rest: Sequence[str], count: int, what: str) -> list[str]:
     if len(rest) != count:
-        raise StateBucketError(f"{what} takes exactly {count} argument(s); got {len(rest)}")
+        raise StateBucketError(
+            f"{what} takes exactly {count} argument(s); got {len(rest)}"
+        )
     return list(rest)
 
 

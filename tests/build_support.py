@@ -1,20 +1,22 @@
-"""What a suite needs to run a build: a checkout, the stand-ins' answers, and a make run.
+"""What a suite needs to run a build: a checkout, the stand-ins' answers, and a make
+run.
 
-A build reads three things the repository's own checkout supplies: the scripts it runs, the git
-state of the checkout it seeds the container's workspace from, and the files that are not tracked
-(`shell.env`). A case about a build cannot run in the checkout that runs the test suite, because
-what that checkout's `.devcontainer` has uncommitted at the moment, which is the very thing a
-developer is editing, decides whether a build proceeds. `checkout` makes a disposable one: the
-files a build runs, copied as they are now and committed, in a folder whose name is not the
-project's.
+A build reads three things the repository's own checkout supplies: the scripts it runs,
+the git state of the checkout it seeds the container's workspace from, and the files
+that are not tracked (`shell.env`). A case about a build cannot run in the checkout that
+runs the test suite, because what that checkout's `.devcontainer` has uncommitted at the
+moment, which is the very thing a developer is editing, decides whether a build
+proceeds. `checkout` makes a disposable one: the files a build runs, copied as they are
+now and committed, in a folder whose name is not the project's.
 
-`answer_a_build` gives the stand-ins the answers a first build gets: no volume exists, the
-devcontainer CLI reads a configuration, and its `up` succeeds. A case overrides what it is about.
+`answer_a_build` gives the stand-ins the answers a first build gets: no volume exists,
+the devcontainer CLI reads a configuration, and its `up` succeeds. A case overrides what
+it is about.
 
-`base_configuration` is the shape of `devcontainer read-configuration`'s answer, shared by the suite
-of the override command and the suites that run a build. `Build` is a checkout, a profiles
-repository and the answers of a first build, with `make` run over it, for the suites of the targets
-that build and the ones that act on what a build made.
+`base_configuration` is the shape of `devcontainer read-configuration`'s answer, shared
+by the suite of the override command and the suites that run a build. `Build` is a
+checkout, a profiles repository and the answers of a first build, with `make` run over
+it, for the suites of the targets that build and the ones that act on what a build made.
 """
 
 from __future__ import annotations
@@ -32,19 +34,27 @@ from conftest import _synthetic_instance_id
 from docker_stub import Call, StubKit, command_timeout, run
 from gd_kit.profile.bundles import CORE
 from gitfixtures import generated_root, init_repo, rev_parse
-from profile_select_support import git, profile_file, profiles_repo, pushed, valid_documents
+from profile_select_support import (
+    git,
+    profile_file,
+    profiles_repo,
+    pushed,
+    valid_documents,
+)
 from profile_support import changed, fixture_document
 from python_stand_in import StandInCall, StandInPython
 
 _ROOT = Path(__file__).resolve().parents[1]
 
-# The folder of this repository's own container definition: the static `devcontainer.json`, which
-# holds the core features, and the `bundles` folder beside it, one file for each optional bundle.
+# The folder of this repository's own container definition: the static
+# `devcontainer.json`, which holds the core features, and the `bundles` folder beside
+# it, one file for each optional bundle.
 REPO_CONFIG_DIR = _ROOT / ".devcontainer"
 
-# The committed copy of the `features` block of this checkout's own devcontainer.json, which is the
-# core: ids and options, so a change to the core's features shows in a diff of this file. It is
-# rewritten by the command `docs/devcontainer.md` names and never by a test.
+# The committed copy of the `features` block of this checkout's own devcontainer.json,
+# which is the core: ids and options, so a change to the core's features shows in a diff
+# of this file. It is rewritten by the command `docs/devcontainer.md` names and never by
+# a test.
 CORE_GOLDEN_FEATURES = Path(__file__).resolve().parent / "data" / "core-features.json"
 
 # What a build runs, relative to the repository root.
@@ -58,10 +68,10 @@ _COPIED = (
 # The one literal the plan pins: every container, volume and label is named for it.
 PROJECT = "general-dev"
 
-# What a checkout of this repository sits in on a developer's machine, in a folder that is not
-# called `general-dev`. Nothing a build names may depend on it. `CONFIG_DIR` is the path the base
-# configuration says it was read from, which is not a folder here: a case that builds over a config
-# folder makes one with `a_checkout_config`.
+# What a checkout of this repository sits in on a developer's machine, in a folder that
+# is not called `general-dev`. Nothing a build names may depend on it. `CONFIG_DIR` is
+# the path the base configuration says it was read from, which is not a folder here: a
+# case that builds over a config folder makes one with `a_checkout_config`.
 CHECKOUT = "some-other-checkout"
 CONFIG_DIR = f"/Users/developer/{CHECKOUT}/.devcontainer"
 
@@ -69,36 +79,44 @@ WORKSPACES_ROOT = "/workspaces"
 CLAUDE_STATE_DIR = "/home/vscode/.claude-state"
 SERVER_VOLUMES = (
     ("vscode-server-general-dev", "/home/vscode/.vscode-server/bin"),
-    ("vscode-extensions-cache-general-dev", "/home/vscode/.vscode-server/extensionsCache"),
+    (
+        "vscode-extensions-cache-general-dev",
+        "/home/vscode/.vscode-server/extensionsCache",
+    ),
 )
 
-# The local engine's context in these runs, set so a developer's own configuration cannot decide it.
+# The local engine's context in these runs, set so a developer's own configuration
+# cannot decide it.
 LOCAL_CONTEXT = "stub-local"
 
 # What `docker volume inspect` says for a volume that does not exist.
 NO_SUCH_VOLUME = "Error: No such volume\n"
 
-# The format a volume is asked its persist label with, which a case answers to say what it holds.
+# The format a volume is asked its persist label with, which a case answers to say what
+# it holds.
 PERSIST_LABEL_FORMAT = '{{index .Labels "devcontainer.persist"}}'
 
-# The subcommands of `devcontainer_config.cli` that act on a Mac and a container, which a suite
-# about a build or a target answers with a stand-in `python3` and does not run.
+# The subcommands of `devcontainer_config.cli` that act on a Mac and a container, which
+# a suite about a build or a target answers with a stand-in `python3` and does not run.
 PROFILE_COMMANDS = ("profile-push", "profile-verify", "profile-diff", "creds-init")
 
-# The context a remote engine's docker answers to, and the Parameter Store prefix of an EC2 one.
+# The context a remote engine's docker answers to, and the Parameter Store prefix of an
+# EC2 one.
 REMOTE_CONTEXT = "remote-engine-context"
 SSM_PREFIX = "/devcontainer/instance-prefix"
 
-# The container a build leaves, as the engine's stand-in names it once the build has made it.
+# The container a build leaves, as the engine's stand-in names it once the build has
+# made it.
 BUILT_CONTAINER = "built-container-id"
 
-# The origin a pinned build clones, which this machine's credential helper holds a credential for,
-# and the subcommand of `devcontainer_config.cli` that resolves a profile's `tool_ref` against it.
+# The origin a pinned build clones, which this machine's credential helper holds a
+# credential for, and the subcommand of `devcontainer_config.cli` that resolves a
+# profile's `tool_ref` against it.
 ORIGIN_URL = "https://git.example.invalid/team/general-dev.git"
 TOOL_RESOLVE = "tool-resolve"
 
-# What the resolver stand-in records of each call it answers: its standard input, and whether git
-# was told that it may not prompt.
+# What the resolver stand-in records of each call it answers: its standard input, and
+# whether git was told that it may not prompt.
 TOOL_RESOLVE_ENVIRONMENT = ("GIT_TERMINAL_PROMPT",)
 
 # The profile most cases are about, and the names a build gives its volumes.
@@ -106,8 +124,9 @@ PROFILE = "demo"
 WORKSPACE_VOLUME = f"{PROJECT}-{PROFILE}"
 CLAUDE_VOLUME = f"{PROJECT}-{PROFILE}-claude"
 
-# A shell.env as a developer keeps it: comments, a proxy, a host-specific PATH. The remote transform
-# drops every one of these lines, and the local seed is to leave all of them as they are.
+# A shell.env as a developer keeps it: comments, a proxy, a host-specific PATH. The
+# remote transform drops every one of these lines, and the local seed is to leave all of
+# them as they are.
 SHELL_ENV_VALUE = f"seed-sentinel-{uuid.uuid4().hex}"
 SHELL_ENV = (
     "# the developer's own file\n"
@@ -121,9 +140,9 @@ SHELL_ENV = (
 
 
 def read_features(path: Path) -> dict[str, object]:
-    """The object under `features` in the JSON file `path`, which is empty when the file holds no
-    `features` key (a bundle whose tools are not a feature's has none); the case fails naming the
-    file if it is not there or `features` is not an object."""
+    """The object under `features` in the JSON file `path`, which is empty when the file
+    holds no `features` key (a bundle whose tools are not a feature's has none); the
+    case fails naming the file if it is not there or `features` is not an object."""
     assert path.is_file(), f"{path} does not exist"
     document = json.loads(path.read_text(encoding="utf-8"))
     assert isinstance(document, dict), f"{path} is not a JSON object"
@@ -133,8 +152,9 @@ def read_features(path: Path) -> dict[str, object]:
 
 
 def static_features() -> dict[str, object]:
-    """The `features` the repository's static `devcontainer.json` holds, which `read-configuration`
-    prints under `configuration`: the core, since every bundle has a file of its own."""
+    """The `features` the repository's static `devcontainer.json` holds, which
+    `read-configuration` prints under `configuration`: the core, since every bundle has
+    a file of its own."""
     return read_features(REPO_CONFIG_DIR / "devcontainer.json")
 
 
@@ -161,14 +181,16 @@ def _vscode_of(document: Mapping[str, object]) -> dict[str, object]:
 
 
 def bundle_pipx(name: str) -> list[str]:
-    """The pipx tools the repository's file for the bundle `name` adds, as the file lists them."""
+    """The pipx tools the repository's file for the bundle `name` adds, as the file
+    lists them."""
     tools = bundle_document(name).get("pipx", [])
     assert isinstance(tools, list), f"the `pipx` of {name} is not a list"
     return [str(tool) for tool in tools]
 
 
 def bundle_extensions(name: str) -> list[str]:
-    """The extensions the repository's file for the bundle `name` lists, `-` entries included."""
+    """The extensions the repository's file for the bundle `name` lists, `-` entries
+    included."""
     extensions = _vscode_of(bundle_document(name)).get("extensions", [])
     assert isinstance(extensions, list), f"the extensions of {name} are not a list"
     return [str(extension) for extension in extensions]
@@ -187,8 +209,8 @@ def feature_basename(feature_id: str) -> str:
 
 
 def core_features() -> dict[str, object]:
-    """The static file's features that gd-kit's `CORE` names, as `read-configuration` prints them
-    for a checkout whose file holds the core and nothing more."""
+    """The static file's features that gd-kit's `CORE` names, as `read-configuration`
+    prints them for a checkout whose file holds the core and nothing more."""
     return {
         feature_id: options
         for feature_id, options in static_features().items()
@@ -198,12 +220,16 @@ def core_features() -> dict[str, object]:
 
 def core_customizations() -> dict[str, object]:
     """The `customizations` the repository's static `devcontainer.json` holds, which
-    `read-configuration` prints under `configuration`: the extensions and the settings of the core,
-    since every bundle holds its own in its file."""
-    document = json.loads((REPO_CONFIG_DIR / "devcontainer.json").read_text(encoding="utf-8"))
+    `read-configuration` prints under `configuration`: the extensions and the settings
+    of the core, since every bundle holds its own in its file."""
+    document = json.loads(
+        (REPO_CONFIG_DIR / "devcontainer.json").read_text(encoding="utf-8")
+    )
     assert isinstance(document, dict), "devcontainer.json is not a JSON object"
     customizations = document.get("customizations")
-    assert isinstance(customizations, dict), "devcontainer.json holds no `customizations`"
+    assert isinstance(customizations, dict), (
+        "devcontainer.json holds no `customizations`"
+    )
     return {str(key): value for key, value in customizations.items()}
 
 
@@ -217,9 +243,10 @@ def core_golden_features() -> dict[str, object]:
 def a_checkout_config(tmp_path: Path) -> Path:
     """The `.devcontainer` folder of a checkout called `CHECKOUT` under `tmp_path`.
 
-    It holds a copy of this repository's bundle files and Dockerfile, which is what a build reads
-    beside `devcontainer.json`, in a folder that is not called `general-dev`, so a case that builds
-    over it shows that nothing a build names depends on the folder of the checkout.
+    It holds a copy of this repository's bundle files and Dockerfile, which is what a
+    build reads beside `devcontainer.json`, in a folder that is not called
+    `general-dev`, so a case that builds over it shows that nothing a build names
+    depends on the folder of the checkout.
     """
     config = tmp_path / CHECKOUT / ".devcontainer"
     shutil.copytree(REPO_CONFIG_DIR / "bundles", config / "bundles")
@@ -230,12 +257,16 @@ def a_checkout_config(tmp_path: Path) -> Path:
 def base_configuration(**configuration: object) -> dict[str, object]:
     """What `devcontainer read-configuration` prints for a checkout in `CHECKOUT`.
 
-    The keys are the ones the repository's `devcontainer.json` sets, resolved for a checkout whose
-    folder is not called `general-dev`, which is what an old file made of the folder name gave.
-    `configuration` replaces keys of the resolved config.
+    The keys are the ones the repository's `devcontainer.json` sets, resolved for a
+    checkout whose folder is not called `general-dev`, which is what an old file made of
+    the folder name gave. `configuration` replaces keys of the resolved config.
     """
     resolved: dict[str, object] = {
-        "configFilePath": {"$mid": 1, "path": f"{CONFIG_DIR}/devcontainer.json", "scheme": "file"},
+        "configFilePath": {
+            "$mid": 1,
+            "path": f"{CONFIG_DIR}/devcontainer.json",
+            "scheme": "file",
+        },
         "name": "devcontainer",
         "remoteUser": "vscode",
         "build": {"dockerfile": "Dockerfile"},
@@ -257,14 +288,18 @@ def base_configuration(**configuration: object) -> dict[str, object]:
         "postCreateCommand": "bash .devcontainer/postcreate-wrapper.sh",
     }
     resolved.update(configuration)
-    return {"configuration": resolved, "workspace": {"workspaceFolder": f"/Users/{CHECKOUT}"}}
+    return {
+        "configuration": resolved,
+        "workspace": {"workspaceFolder": f"/Users/{CHECKOUT}"},
+    }
 
 
 def checkout(tmp_path: Path, shell_env: str = "") -> Path:
     """A git repository a build can run in, with `shell.env` beside it and not tracked.
 
-    It holds the files `_COPIED` names, as they are in this checkout now, committed on one branch.
-    `shell_env` is the text of the untracked `shell.env` the local seed carries into the container.
+    It holds the files `_COPIED` names, as they are in this checkout now, committed on
+    one branch. `shell_env` is the text of the untracked `shell.env` the local seed
+    carries into the container.
     """
     root = generated_root(tmp_path)
     for relative in _COPIED:
@@ -272,7 +307,9 @@ def checkout(tmp_path: Path, shell_env: str = "") -> Path:
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir():
-            shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(
+                source, target, ignore=shutil.ignore_patterns("__pycache__")
+            )
         else:
             shutil.copy2(source, target)
     init_repo(root)
@@ -299,10 +336,11 @@ def head_of(root: Path) -> str:
 
 @dataclass(frozen=True)
 class Resolution:
-    """What the resolver tells a build about a profile's `tool_ref`, and the folder it exported.
+    """What the resolver tells a build about a profile's `tool_ref`, and the folder it
+    exported.
 
-    `config_root` is the folder that holds `.devcontainer/` at `commit`, as the resolver exports it
-    under its cache; `lines` is what `tool-resolve` prints for it.
+    `config_root` is the folder that holds `.devcontainer/` at `commit`, as the resolver
+    exports it under its cache; `lines` is what `tool-resolve` prints for it.
     """
 
     ref: str
@@ -319,7 +357,8 @@ class Resolution:
 
 
 def resolution_of(tmp_path: Path, ref: str, kind: str = "tag") -> Resolution:
-    """The resolution of `ref`, with a copy of this repository's `.devcontainer` exported for it."""
+    """The resolution of `ref`, with a copy of this repository's `.devcontainer`
+    exported for it."""
     commit = uuid.uuid4().hex + uuid.uuid4().hex[:8]
     config_root = tmp_path / "tool-cache" / "export" / commit
     shutil.copytree(
@@ -331,15 +370,19 @@ def resolution_of(tmp_path: Path, ref: str, kind: str = "tag") -> Resolution:
 
 
 def pinned_documents(tool_ref: str, *names: str) -> dict[str, object]:
-    """A valid profile document for each of `names`, on the local engine, pinned to `tool_ref`."""
+    """A valid profile document for each of `names`, on the local engine, pinned to
+    `tool_ref`."""
     return {
-        name: changed(fixture_document(), (("engine",), "local"), (("tool_ref",), tool_ref))
+        name: changed(
+            fixture_document(), (("engine",), "local"), (("tool_ref",), tool_ref)
+        )
         for name in names
     }
 
 
 def allow_origin(root: Path, secret: str) -> None:
-    """Give the checkout `root` an origin, and a credential helper that holds `secret` for it."""
+    """Give the checkout `root` an origin, and a credential helper that holds `secret`
+    for it."""
     git(root, "remote", "add", "origin", ORIGIN_URL)
     git(
         root,
@@ -349,20 +392,28 @@ def allow_origin(root: Path, secret: str) -> None:
     )
 
 
-def answer_a_build(kit: StubKit, configuration: Mapping[str, object] | None = None) -> None:
-    """What a first build is told: no volume exists, and the devcontainer CLI reads `configuration`.
+def answer_a_build(
+    kit: StubKit, configuration: Mapping[str, object] | None = None
+) -> None:
+    """What a first build is told: no volume exists, and the devcontainer CLI reads
+    `configuration`.
 
-    `devcontainer up` and every call no rule names succeed, and the override configuration a build
-    hands `up` is kept, since a build deletes it when it ends.
+    `devcontainer up` and every call no rule names succeed, and the override
+    configuration a build hands `up` is kept, since a build deletes it when it ends.
     """
     kit.docker.answer("volume", "inspect", returncode=1, stderr=NO_SUCH_VOLUME)
-    # The container exists once `devcontainer up` has succeeded: a build that looks for its
-    # container afterwards finds it, and one that looks before, or after an `up` that failed,
-    # finds none.
-    kit.docker.answer("ps", "-aq", stdout=f"{BUILT_CONTAINER}\n", after=("devcontainer", "up"))
+    # The container exists once `devcontainer up` has succeeded: a build that looks for
+    # its container afterwards finds it, and one that looks before, or after an `up`
+    # that failed, finds none.
+    kit.docker.answer(
+        "ps", "-aq", stdout=f"{BUILT_CONTAINER}\n", after=("devcontainer", "up")
+    )
     kit.devcontainer.answer(
         "read-configuration",
-        stdout=json.dumps(base_configuration() if configuration is None else configuration) + "\n",
+        stdout=json.dumps(
+            base_configuration() if configuration is None else configuration
+        )
+        + "\n",
     )
     kit.devcontainer.keep_file_after("--override-config")
 
@@ -372,12 +423,15 @@ def make_invocation(
 ) -> tuple[list[str], dict[str, str]]:
     """The command and the environment of `make <arguments>` over the checkout `root`.
 
-    The environment holds the stand-ins' PATH, HOME and what the case gives, and git is configured
-    by the repositories alone: no variable of the session decides what a build does. A case that
-    needs the process itself, to signal it, starts the command; the others use `make_in`.
+    The environment holds the stand-ins' PATH, HOME and what the case gives, and git is
+    configured by the repositories alone: no variable of the session decides what a
+    build does. A case that needs the process itself, to signal it, starts the command;
+    the others use `make_in`.
     """
     make = shutil.which("make")
-    assert make is not None, "make must be installed on the machine running this test suite"
+    assert make is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     environment = kit.environment(
         LOCAL_DOCKER_CONTEXT=LOCAL_CONTEXT,
         REPO_SHELL_ENV=str(root.parent / f"no-shell-env-{uuid.uuid4().hex}"),
@@ -397,12 +451,13 @@ def make_in(
 
 
 class Build:
-    """A checkout, a profiles repository holding `names`, and the answers of a first build.
+    """A checkout, a profiles repository holding `names`, and the answers of a first
+    build.
 
-    With `tool_ref` the profiles are pinned to it, the checkout has an origin that this machine
-    holds a credential for (`secret`), and the resolver stand-in answers with `resolution`: the
-    ref as a tag, a branch or a commit (`kind`), and an export of this repository's
-    `.devcontainer`.
+    With `tool_ref` the profiles are pinned to it, the checkout has an origin that this
+    machine holds a credential for (`secret`), and the resolver stand-in answers with
+    `resolution`: the ref as a tag, a branch or a commit (`kind`), and an export of this
+    repository's `.devcontainer`.
     """
 
     def __init__(
@@ -445,11 +500,12 @@ class Build:
         ahead: Path | None = None,
         env: Mapping[str, str] | None = None,
     ) -> tuple[list[str], dict[str, str]]:
-        """The command and the environment of `make <target> PROFILE=<profile>` over the checkout.
+        """The command and the environment of `make <target> PROFILE=<profile>` over the
+        checkout.
 
-        The profile commands are answered by `self.python`. `ahead` is a folder put first on PATH,
-        before the stand-ins, for a case that stands in for one more command, and `env` is what
-        the case adds to the environment.
+        The profile commands are answered by `self.python`. `ahead` is a folder put
+        first on PATH, before the stand-ins, for a case that stands in for one more
+        command, and `env` is what the case adds to the environment.
         """
         folders = [str(self.python.directory), self.kit.environment()["PATH"]]
         if ahead is not None:
@@ -476,12 +532,15 @@ class Build:
         return self.python.calls("profile-push")
 
     def timeline(self) -> list[tuple[str, str]]:
-        """Every call of the stand-ins, in order, as the command and the argv joined by spaces."""
+        """Every call of the stand-ins, in order, as the command and the argv joined by
+        spaces."""
         return [(command, call.line) for command, call in self.kit.timeline()]
 
     def up(self) -> Call:
         """The one `devcontainer up` the build ran."""
-        ups = [call for call in self.kit.devcontainer.calls() if call.argv[:1] == ("up",)]
+        ups = [
+            call for call in self.kit.devcontainer.calls() if call.argv[:1] == ("up",)
+        ]
         assert len(ups) == 1, f"a build runs devcontainer up once: {self.timeline()!r}"
         return ups[0]
 
@@ -494,18 +553,22 @@ class Build:
 
 
 def engine_changes(kit: StubKit, before: int | None = None) -> list[str]:
-    """What the run asked of the engine that creates, starts, runs in or removes anything.
+    """What the run asked of the engine that creates, starts, runs in or removes
+    anything.
 
-    Each call is one line, in order, without the context of the engine. A run that stopped before
-    it touched the engine has none, which is what a case about a refusal asserts. `before` limits
-    it to the first calls of the run, as many as a stand-in counted when it was called.
+    Each call is one line, in order, without the context of the engine. A run that
+    stopped before it touched the engine has none, which is what a case about a refusal
+    asserts. `before` limits it to the first calls of the run, as many as a stand-in
+    counted when it was called.
     """
     changes = []
     for _, call in kit.timeline()[:before]:
         words = call.line.removeprefix(f"--context {LOCAL_CONTEXT} ").split()
         if not words:
             continue
-        if words[0] in {"rm", "rmi", "run", "start", "stop", "restart"} or words[:2] in (
+        if words[0] in {"rm", "rmi", "run", "start", "stop", "restart"} or words[
+            :2
+        ] in (
             ["volume", "rm"],
             ["volume", "create"],
         ):
@@ -514,14 +577,20 @@ def engine_changes(kit: StubKit, before: int | None = None) -> list[str]:
 
 
 def resolver_block(kind: str, certs_dir: Path) -> str:
-    """What `resolve-instance` prints for an engine of `kind`: the address block, kind-shaped.
+    """What `resolve-instance` prints for an engine of `kind`: the address block,
+    kind-shaped.
 
-    The certificate directory holds the EC2 instance id the instance is linked to, which a run
-    against an EC2 engine requires before it makes any docker call.
+    The certificate directory holds the EC2 instance id the instance is linked to, which
+    a run against an EC2 engine requires before it makes any docker call.
     """
     certs_dir.mkdir()
-    (certs_dir / "instance-id").write_text(_synthetic_instance_id(17) + "\n", encoding="utf-8")
-    common = f"INSTANCE=an-instance\nDOCKER_CONTEXT={REMOTE_CONTEXT}\nCERTS_DIR={certs_dir}\n"
+    (certs_dir / "instance-id").write_text(
+        _synthetic_instance_id(17) + "\n", encoding="utf-8"
+    )
+    common = (
+        f"INSTANCE=an-instance\nDOCKER_CONTEXT={REMOTE_CONTEXT}\n"
+        f"CERTS_DIR={certs_dir}\n"
+    )
     if kind == "ssh":
         return (
             f"{common}KIND=ssh\nENGINE_HOST=engine.example.invalid\nENGINE_PORT=22\n"
@@ -532,7 +601,8 @@ def resolver_block(kind: str, certs_dir: Path) -> str:
 
 
 def resolver_bin(tmp_path: Path, block: str) -> Path:
-    """A directory whose `python3` answers `resolve-instance` with `block`, else runs python3."""
+    """A directory whose `python3` answers `resolve-instance` with `block`, else runs
+    python3."""
     real = shutil.which("python3")
     assert real is not None, "python3 must be installed to run this suite"
     bin_dir = tmp_path / "resolver-bin"
@@ -562,13 +632,15 @@ def remote_environment(
     python: StandInPython | None = None,
     **env: str,
 ) -> dict[str, str]:
-    """The environment `make` would give `container.sh` for a profile on a remote engine of `kind`.
+    """The environment `make` would give `container.sh` for a profile on a remote engine
+    of `kind`.
 
-    A disposable checkout has no instance to resolve, so a stand-in resolver says the engine is an
-    EC2 or an SSH one, and the selection `make` would have exported is given directly. `docker
-    context show` answers the remote context. With `python`, its directory is first on PATH, so a
-    push of the profile is answered by the stand-in. The profile has no `tool_ref` unless `env`
-    gives `TOOL_REF`, which is the selection key that says so.
+    A disposable checkout has no instance to resolve, so a stand-in resolver says the
+    engine is an EC2 or an SSH one, and the selection `make` would have exported is
+    given directly. `docker context show` answers the remote context. With `python`, its
+    directory is first on PATH, so a push of the profile is answered by the stand-in.
+    The profile has no `tool_ref` unless `env` gives `TOOL_REF`, which is the selection
+    key that says so.
     """
     kit.docker.answer("context", "show", stdout=f"{REMOTE_CONTEXT}\n")
     environment = kit.environment(

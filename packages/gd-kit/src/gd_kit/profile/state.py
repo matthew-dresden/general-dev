@@ -1,20 +1,24 @@
-"""What a profile declares as a state, and how a container differs from it, by name only.
+"""What a profile declares as a state, and how a container differs from it, by name
+only.
 
-`desired_state` reduces a profile to a `State`: the names of its secrets, of the AWS profiles the
-Mac exports and of the accounts `gh` and git are signed in as, the account each scope commits as,
-the Claude provider, the bundles and the ref the container is built with, and the paths of the
-files a push manages. A `State` holds no secret, no email address and no URL. The `actual` side of
-a comparison is a `State` of the same shape, collected from a container by the unit that reads one.
+`desired_state` reduces a profile to a `State`: the names of its secrets, of the AWS
+profiles the Mac exports and of the accounts `gh` and git are signed in as, the account
+each scope commits as, the Claude provider, the bundles and the ref the container is
+built with, and the paths of the files a push manages. A `State` holds no secret, no
+email address and no URL. The `actual` side of a comparison is a `State` of the same
+shape, collected from a container by the unit that reads one.
 
-The bundles and the ref are what a container's environment records, which a push cannot change,
-so only a rebuild changes them (`REBUILD_SECTIONS`). The bundles are the one
-section whose actual side may be unknown: a container built before the environment recorded them
-has no record, and its `bundles` is None, which is neither none (an empty set) nor any set.
+The bundles and the ref are what a container's environment records, which a push cannot
+change, so only a rebuild changes them (`REBUILD_SECTIONS`). The bundles are the one
+section whose actual side may be unknown: a container built before the environment
+recorded them has no record, and its `bundles` is None, which is neither none (an empty
+set) nor any set.
 
-`diff(desired, actual)` says what a push would add, change and remove, as `Entry` values that carry
-a section and a name and nothing else, so a report of a difference never holds a value (the ref is
-compared and is named `ref`), and an entry is the same whichever side it came from. The entries are
-sorted, so two comparisons of the same two states return equal differences.
+`diff(desired, actual)` says what a push would add, change and remove, as `Entry` values
+that carry a section and a name and nothing else, so a report of a difference never
+holds a value (the ref is compared and is named `ref`), and an entry is the same
+whichever side it came from. The entries are sorted, so two comparisons of the same two
+states return equal differences.
 """
 
 from __future__ import annotations
@@ -33,11 +37,12 @@ from gd_kit.profile.render_git import (
     routed_accounts,
 )
 
-# The scope of the identity a repository gets when no organization rule applies. It is not a name
-# GitHub allows for an organization, so no organization can collide with it.
+# The scope of the identity a repository gets when no organization rule applies. It is
+# not a name GitHub allows for an organization, so no organization can collide with it.
 DEFAULT_IDENTITY_SCOPE = "(default)"
 
-# The file `gh` keeps its sign-ins in. A push writes it from the keychain when `github.gh` is true.
+# The file `gh` keeps its sign-ins in. A push writes it from the keychain when
+# `github.gh` is true.
 GH_HOSTS_PATH = ".config/gh/hosts.yml"
 
 SECTION_SECRETS = "secrets"
@@ -62,14 +67,15 @@ SECTIONS = (
     SECTION_FILES,
 )
 
-# The sections a container's environment records, so only a rebuild changes an entry of one.
+# The sections a container's environment records, so only a rebuild changes an entry of
+# one.
 REBUILD_SECTIONS = (SECTION_BUNDLES, SECTION_TOOL)
 
 PROVIDER_ENTRY = "provider"
 TOOL_ENTRY = "ref"
 
-# What the one entry of a container that records no bundles is named. It is no bundle's name, and
-# it is the only entry that says a record is missing.
+# What the one entry of a container that records no bundles is named. It is no bundle's
+# name, and it is the only entry that says a record is missing.
 NOT_RECORDED = "(not recorded)"
 
 
@@ -77,8 +83,8 @@ NOT_RECORDED = "(not recorded)"
 class State:
     """Names only: what a container holds, or what a profile says it should.
 
-    `bundles` is a set of bundle names, which is empty for none, or None for a container that
-    records no bundles. `tool` is `{"ref": text}` for a ref and empty for none.
+    `bundles` is a set of bundle names, which is empty for none, or None for a container
+    that records no bundles. `tool` is `{"ref": text}` for a ref and empty for none.
     """
 
     secrets: frozenset[str]
@@ -146,7 +152,9 @@ def desired_state(profile: Profile) -> State:
         ),
         provider=profile.claude.provider,
         bundles=frozenset(profile.bundles),
-        tool=MappingProxyType({} if profile.tool_ref is None else {TOOL_ENTRY: profile.tool_ref}),
+        tool=MappingProxyType(
+            {} if profile.tool_ref is None else {TOOL_ENTRY: profile.tool_ref}
+        ),
         files=frozenset(files),
     )
 
@@ -154,11 +162,12 @@ def desired_state(profile: Profile) -> State:
 def diff(desired: State, actual: State) -> Diff:
     """What a push of `desired` would add to, change in and remove from `actual`.
 
-    A name only `desired` holds is added and a name only `actual` holds is removed. A name both
-    hold with a different value, which only the account of a scope, the provider and the ref
-    have, is changed. A side that records no bundles, which only an actual state can be, is one
-    changed entry named `NOT_RECORDED`, and no bundle is added or removed then, since nothing says
-    which the container holds. Only names are returned.
+    A name only `desired` holds is added and a name only `actual` holds is removed. A
+    name both hold with a different value, which only the account of a scope, the
+    provider and the ref have, is changed. A side that records no bundles, which only an
+    actual state can be, is one changed entry named `NOT_RECORDED`, and no bundle is
+    added or removed then, since nothing says which the container holds. Only names are
+    returned.
     """
     added: list[Entry] = []
     changed: list[Entry] = []
@@ -176,15 +185,21 @@ def diff(desired: State, actual: State) -> Diff:
         if desired.bundles is not actual.bundles:
             changed.append(Entry(SECTION_BUNDLES, NOT_RECORDED))
     else:
-        added += [Entry(SECTION_BUNDLES, name) for name in desired.bundles - actual.bundles]
-        removed += [Entry(SECTION_BUNDLES, name) for name in actual.bundles - desired.bundles]
+        added += [
+            Entry(SECTION_BUNDLES, name) for name in desired.bundles - actual.bundles
+        ]
+        removed += [
+            Entry(SECTION_BUNDLES, name) for name in actual.bundles - desired.bundles
+        ]
     for section, wanted_map, held_map in (
         (SECTION_IDENTITY, desired.identity, actual.identity),
         (SECTION_TOOL, desired.tool, actual.tool),
         (SECTION_CLAUDE, _provider(desired), _provider(actual)),
     ):
         added += [Entry(section, name) for name in wanted_map.keys() - held_map.keys()]
-        removed += [Entry(section, name) for name in held_map.keys() - wanted_map.keys()]
+        removed += [
+            Entry(section, name) for name in held_map.keys() - wanted_map.keys()
+        ]
         changed += [
             Entry(section, name)
             for name in wanted_map.keys() & held_map.keys()

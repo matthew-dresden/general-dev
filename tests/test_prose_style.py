@@ -127,7 +127,9 @@ def test_dash_inside_a_fenced_block_fails(tmp_path: Path) -> None:
         ("Makefile", f"# a clause{EM_DASH}split here\n"),
     ],
 )
-def test_dash_in_a_file_that_is_not_markdown_fails(tmp_path: Path, name: str, text: str) -> None:
+def test_dash_in_a_file_that_is_not_markdown_fails(
+    tmp_path: Path, name: str, text: str
+) -> None:
     path = _write(tmp_path, name, text)
     result = _run_checker(path)
     assert result.returncode == 1
@@ -161,7 +163,8 @@ def test_single_prose_line_passes_as_a_lead_in(tmp_path: Path) -> None:
 
 
 def test_a_paragraph_wrapped_over_several_lines_passes(tmp_path: Path) -> None:
-    """The markdown linter's line limit makes wrapping mandatory, so the gate allows it."""
+    """The markdown linter's line limit makes wrapping mandatory, so the gate allows
+    it."""
     path = _write(
         tmp_path,
         "wrapped.md",
@@ -185,7 +188,9 @@ def test_paragraphs_separated_by_a_blank_line_pass(tmp_path: Path) -> None:
 
 def test_list_item_run_passes(tmp_path: Path) -> None:
     cases = ("- one\n- two\n- three\n", "1. one\n2. two\n3. three\n")
-    files = [_write(tmp_path, f"list{index}.md", text) for index, text in enumerate(cases)]
+    files = [
+        _write(tmp_path, f"list{index}.md", text) for index, text in enumerate(cases)
+    ]
     result = _run_checker(*files)
     assert result.returncode == 0, result.stderr
     assert "2 file(s) pass the prose rules" in result.stdout
@@ -267,7 +272,8 @@ def test_the_dash_check_reads_every_tracked_file() -> None:
 
 
 def test_repo_prose_files_pass_the_gate() -> None:
-    """Every tracked file passes the checker. The failure carries its file:line report."""
+    """Every tracked file passes the checker. The failure carries its file:line
+    report."""
     root = find_root(Path(__file__).resolve().parent)
     files = _tracked_files()
     assert files, "git listed no tracked file; the walk is broken"
@@ -279,14 +285,17 @@ def test_repo_prose_files_pass_the_gate() -> None:
 
 
 def test_no_tracked_file_contains_an_em_or_en_dash() -> None:
-    """The same rule, read with no checker in between, so the two readers confirm each other."""
+    """The same rule, read with no checker in between, so the two readers confirm each
+    other."""
     root = find_root(Path(__file__).resolve().parent)
     found: list[str] = []
     for relative in _tracked_files():
         path = root / relative
         if path.is_symlink():
             continue
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        for number, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
             if EM_DASH in line or EN_DASH in line:
                 found.append(f"{relative}:{number}: {line.strip()[:100]}")
     assert not found, "dashes found:\n" + "\n".join(found)

@@ -1,61 +1,67 @@
 """Hook content, installation and push-range derivation for a git repository.
 
-`hook_body` renders both the pre-commit and the pre-push hook from one template, each carrying an
-authorship marker naming this module, so `install_hooks` can tell its own work apart from a
-developer's own hook later. Each hook does one thing, `exec make <target>`, so a repository needs
-only those two make targets and nothing else from this package: pre-commit execs `make hooks-run`,
-and pre-push execs `make hooks-run-push`, a different target, because it has to scan a range that
-only pre-push knows. The hook also names, in a comment, the make target that installed it. That
-target is the repository's own, so the kit does not name it: it is a parameter (`install_target`) of
-every function that renders or compares a hook. The name ends up in a line of a shell script, so
-one that is not a plain target name is refused before anything is written.
-`ranges_from_push_refs` reads git's own pre-push stdin contract, one
-`<local ref> <local sha> <remote ref> <remote sha>` line per ref being pushed, and turns it into the
+`hook_body` renders both the pre-commit and the pre-push hook from one template, each
+carrying an authorship marker naming this module, so `install_hooks` can tell its own
+work apart from a developer's own hook later. Each hook does one thing, `exec make
+<target>`, so a repository needs only those two make targets and nothing else from this
+package: pre-commit execs `make hooks-run`, and pre-push execs `make hooks-run-push`, a
+different target, because it has to scan a range that only pre-push knows. The hook also
+names, in a comment, the make target that installed it. That target is the repository's
+own, so the kit does not name it: it is a parameter (`install_target`) of every function
+that renders or compares a hook. The name ends up in a line of a shell script, so one
+that is not a plain target name is refused before anything is written.
+`ranges_from_push_refs` reads git's own pre-push stdin contract, one `<local ref> <local
+sha> <remote ref> <remote sha>` line per ref being pushed, and turns it into the
 `<a>..<b>` ranges `gd_kit.secrets_scan.scan_range` understands.
 
-Two of git's four fields carry a signal beyond "a ref moved": an all-zero local object id means the
-ref is being deleted, so there is nothing to scan; an all-zero remote object id means the remote has
-never seen this branch, so there is no single remote object to subtract. The correct range for that
-case is every commit reachable from the local tip that is not already reachable from some
-remote-tracking ref this repository knows about, not every commit reachable from the local tip
-outright, which would re-scan a new branch's entire inherited history on its first push. That base
-is the merge base of the local tip with every local remote-tracking ref together: a commit derived
-that way is, by construction, an ancestor of every one of those refs, so excluding its ancestors
-never excludes a commit that is not, in fact, already on some remote. When this repository knows no
-remote-tracking ref at all, or shares no ancestry with any of them, nothing is provably already
-pushed, and the base falls back to the empty tree object id, the "nothing to diff against" idiom
-`gd_kit.gitcmd.empty_tree_object_id` derives, because two-dot range syntax needs a real revision on
-its left side and the empty tree is exactly that. That fallback is deliberately the conservative
-direction: it scans more than strictly necessary rather than risking a skip, because the first push
-of a branch is precisely the one carrying the most unreviewed history.
+Two of git's four fields carry a signal beyond "a ref moved": an all-zero local object
+id means the ref is being deleted, so there is nothing to scan; an all-zero remote
+object id means the remote has never seen this branch, so there is no single remote
+object to subtract. The correct range for that case is every commit reachable from the
+local tip that is not already reachable from some remote-tracking ref this repository
+knows about, not every commit reachable from the local tip outright, which would re-scan
+a new branch's entire inherited history on its first push. That base is the merge base
+of the local tip with every local remote-tracking ref together: a commit derived that
+way is, by construction, an ancestor of every one of those refs, so excluding its
+ancestors never excludes a commit that is not, in fact, already on some remote. When
+this repository knows no remote-tracking ref at all, or shares no ancestry with any of
+them, nothing is provably already pushed, and the base falls back to the empty tree
+object id, the "nothing to diff against" idiom `gd_kit.gitcmd.empty_tree_object_id`
+derives, because two-dot range syntax needs a real revision on its left side and the
+empty tree is exactly that. That fallback is deliberately the conservative direction: it
+scans more than strictly necessary rather than risking a skip, because the first push of
+a branch is precisely the one carrying the most unreviewed history.
 
-`install_hooks` renders the expected content for both hooks and writes only what is not already
-there, which is what makes a second install idempotent instead of an unconditional rewrite. It
-refuses to overwrite a hook that does not carry a known authorship marker: a developer's own
-pre-commit hook is their work, and clobbering it to install a security control is the kind of
-surprise that gets the control uninstalled. Only two marker lines are known, each a whole line and
-exactly as written: the one this module writes, and the one the release before the move wrote under
-the module's earlier name, so a hook that release left behind is upgraded rather than refused. A
-marker is not recognized by its shape: another tool's `# Written by <module>; do not hand-edit.`
-line, an indented copy of ours, or a line with anything added is not ours, and the hook that holds
-it stays untouched. `hooks_status` answers the same "does this match" question without ever
-writing, so a drift check cannot itself introduce drift. A hook already on disk is not guaranteed
-to be valid UTF-8, it is a developer's own file until the marker says otherwise, so both functions
-read it through `_read_hook_text`, which turns an undecodable file into a `GitHooksError` instead
-of letting a bare `UnicodeDecodeError` escape.
+`install_hooks` renders the expected content for both hooks and writes only what is not
+already there, which is what makes a second install idempotent instead of an
+unconditional rewrite. It refuses to overwrite a hook that does not carry a known
+authorship marker: a developer's own pre-commit hook is their work, and clobbering it to
+install a security control is the kind of surprise that gets the control uninstalled.
+Only two marker lines are known, each a whole line and exactly as written: the one this
+module writes, and the one the release before the move wrote under the module's earlier
+name, so a hook that release left behind is upgraded rather than refused. A marker is
+not recognized by its shape: another tool's `# Written by <module>; do not hand-edit.`
+line, an indented copy of ours, or a line with anything added is not ours, and the hook
+that holds it stays untouched. `hooks_status` answers the same "does this match"
+question without ever writing, so a drift check cannot itself introduce drift. A hook
+already on disk is not guaranteed to be valid UTF-8, it is a developer's own file until
+the marker says otherwise, so both functions read it through `_read_hook_text`, which
+turns an undecodable file into a `GitHooksError` instead of letting a bare
+`UnicodeDecodeError` escape.
 
-The subprocess wrapper and the empty-tree derivation are not reimplemented here: both are
-`gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back as
-`GitHooksError`. That includes the merge-base call, whose "no common ancestor" exit code is the one
-outcome `run_git` is told to tolerate.
+The subprocess wrapper and the empty-tree derivation are not reimplemented here: both
+are `gd_kit.gitcmd`, parameterized by `error_type`, so this module's failures come back
+as `GitHooksError`. That includes the merge-base call, whose "no common ancestor" exit
+code is the one outcome `run_git` is told to tolerate.
 
-The module is also a command, `python3 -m gd_kit.githooks`, so a repository calls the kit and writes
-no glue. `install --install-target <target>` writes the hooks, `check --install-target <target>`
-reports which hooks still match what `install` would write, and `pre-push` reads git's pre-push
-standard input, derives each range and scans it with every generic detector the kit ships. `--root`
-names the repository and defaults to the one the working directory is in. An exit of 0 is clean, 1
-is a finding or a drifted hook, and 2 is a command that could not run, with `ERROR:` and a remedy on
-standard error.
+The module is also a command, `python3 -m gd_kit.githooks`, so a repository calls the
+kit and writes no glue. `install --install-target <target>` writes the hooks, `check
+--install-target <target>` reports which hooks still match what `install` would write,
+and `pre-push` reads git's pre-push standard input, derives each range and scans it with
+every generic detector the kit ships. `--root` names the repository and defaults to the
+one the working directory is in. An exit of 0 is clean, 1 is a finding or a drifted
+hook, and 2 is a command that could not run, with `ERROR:` and a remedy on standard
+error.
 """
 
 from __future__ import annotations
@@ -82,39 +88,43 @@ _HOOK_TARGETS: dict[str, str] = {
     "pre-push": "hooks-run-push",
 }
 
-# The module that writes hooks, named once: the marker line below is built from it, and so is the
-# refusal that names it.
+# The module that writes hooks, named once: the marker line below is built from it, and
+# so is the refusal that names it.
 _MODULE_NAME = "gd_kit.githooks"
 
-# Named once and reused by both `hook_body` (to write it) and `install_hooks` (to recognize it on
-# an existing file), so the two never drift into checking for different text.
+# Named once and reused by both `hook_body` (to write it) and `install_hooks` (to
+# recognize it on an existing file), so the two never drift into checking for different
+# text.
 _AUTHOR_MARKER = f"# Written by {_MODULE_NAME}; do not hand-edit."
 
-# The marker the release before the move wrote, under the module's earlier name. A hook that
-# release left behind carries exactly this line, so it is recognized and upgraded.
+# The marker the release before the move wrote, under the module's earlier name. A hook
+# that release left behind carries exactly this line, so it is recognized and upgraded.
 _EARLIER_AUTHOR_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 
-# Every marker line that makes a hook ours to rewrite: a closed set, compared against whole lines
-# exactly. Nothing else qualifies, however much it resembles one, because a foreign tool's hook is
-# not ours to overwrite.
+# Every marker line that makes a hook ours to rewrite: a closed set, compared against
+# whole lines exactly. Nothing else qualifies, however much it resembles one, because a
+# foreign tool's hook is not ours to overwrite.
 _KNOWN_AUTHOR_MARKERS = frozenset({_AUTHOR_MARKER, _EARLIER_AUTHOR_MARKER})
 
 
 def _carries_a_known_marker(text: str) -> bool:
-    """Whether some whole line of `text` is one of the marker lines this module recognizes."""
+    """Whether some whole line of `text` is one of the marker lines this module
+    recognizes."""
     return any(line in _KNOWN_AUTHOR_MARKERS for line in text.splitlines())
 
 
 _HOOK_TEMPLATE = (
     "#!/usr/bin/env sh\n"
     f"{_AUTHOR_MARKER}\n"
-    '# Installed by "make {install_target}". Runs the same checks "make {target}" runs.\n'
+    '# Installed by "make {install_target}". Runs the same checks "make {target}" '
+    "runs.\n"
     "exec make {target}\n"
 )
 
-# What a make target name the caller supplies may be. The name is written into a comment line of a
-# shell script, so it starts with a letter or a digit, which also keeps it from reading as an
-# option, and holds only characters that can neither end the comment nor change the line's meaning.
+# What a make target name the caller supplies may be. The name is written into a comment
+# line of a shell script, so it starts with a letter or a digit, which also keeps it
+# from reading as an option, and holds only characters that can neither end the comment
+# nor change the line's meaning.
 _TARGET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 # git pads an unset object id with zeros to the hash algorithm's length (40
@@ -149,9 +159,9 @@ def _require_target_name(install_target: str) -> None:
     if _TARGET_NAME.fullmatch(install_target) is None:
         raise GitHooksError(
             f"ERROR: install target {install_target!r} is not a make target name\n"
-            "The hook names the target that installed it in a comment line of a shell script, "
-            "so the name must start with a letter or a digit and hold only letters, digits, "
-            "'.', '_' and '-'.\n"
+            "The hook names the target that installed it in a comment line of a shell "
+            "script, so the name must start with a letter or a digit and hold only "
+            "letters, digits, '.', '_' and '-'.\n"
             "Pass the name of the make target that runs the install."
         )
 
@@ -235,7 +245,9 @@ def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
             hook's content cannot be decoded as UTF-8; or if an existing
             hook's content lacks the authorship marker.
     """
-    bodies = {name: hook_body(name, install_target=install_target) for name in HOOK_NAMES}
+    bodies = {
+        name: hook_body(name, install_target=install_target) for name in HOOK_NAMES
+    }
     hooks_dir = _hooks_dir(root)
     try:
         hooks_dir.mkdir(parents=True, exist_ok=True)
@@ -280,7 +292,8 @@ def install_hooks(root: Path, *, install_target: str) -> tuple[Path, ...]:
 
 
 def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
-    """Whether each hook under `root` currently matches what `install_hooks` would write.
+    """Whether each hook under `root` currently matches what `install_hooks` would
+    write.
 
     `install_target` is the one `install_hooks` is given: the hook text names
     it, so a hook installed under another target counts as drifted.
@@ -303,7 +316,8 @@ def hooks_status(root: Path, *, install_target: str) -> dict[str, bool]:
 
 
 def _remote_tracking_object_ids(root: Path) -> tuple[str, ...]:
-    """The object id of every local remote-tracking ref under `root`, in git's own order.
+    """The object id of every local remote-tracking ref under `root`, in git's own
+    order.
 
     Reads `git for-each-ref refs/remotes/`: exactly the refs a prior `git
     fetch` (or `git clone`) has made this repository aware of. A ref this
@@ -336,7 +350,9 @@ def _remote_tracking_object_ids(root: Path) -> tuple[str, ...]:
     return tuple(line for line in text.splitlines() if line)
 
 
-def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, ...]) -> str:
+def _not_on_any_remote_base(
+    root: Path, local_sha: str, remote_ids: tuple[str, ...]
+) -> str:
     """The base for a range covering only commits absent from every known remote ref.
 
     `remote_ids` is every local remote-tracking ref's object id
@@ -376,7 +392,8 @@ def _not_on_any_remote_base(root: Path, local_sha: str, remote_ids: tuple[str, .
             "Install git and ensure it is on PATH, then retry."
         ),
         failure_message=lambda stderr: (
-            f"ERROR: cannot derive the not-on-any-remote base for {local_sha} under {root}\n"
+            f"ERROR: cannot derive the not-on-any-remote base for {local_sha} under "
+            f"{root}\n"
             f"'git merge-base' reported: {stderr}\n"
             "Confirm the local and remote-tracking refs both exist in this "
             "repository, for example with 'git rev-parse <ref>', then retry."
@@ -438,8 +455,9 @@ def ranges_from_push_refs(stdin_text: str, root: Path) -> tuple[str, ...]:
 
 # --- The command ---
 #
-# `python3 -m gd_kit.githooks` installs the hooks, checks them, and runs what the pre-push hook
-# runs, so a repository that has no detector of its own calls the kit instead of writing glue.
+# `python3 -m gd_kit.githooks` installs the hooks, checks them, and runs what the
+# pre-push hook runs, so a repository that has no detector of its own calls the kit
+# instead of writing glue.
 
 _EXIT_CLEAN = 0
 _EXIT_FINDING = 1
@@ -454,35 +472,38 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"python3 -m {_MODULE_NAME}",
         description=(
-            "Install the pre-commit and pre-push hooks, check them, or run the pre-push scan. "
-            "Exit 0 if clean, 1 if a hook has drifted or a secret was found, 2 if the command "
-            "could not run."
+            "Install the pre-commit and pre-push hooks, check them, or run the "
+            "pre-push scan. Exit 0 if clean, 1 if a hook has drifted or a secret was "
+            "found, 2 if the command could not run."
         ),
     )
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser(
         _COMMAND_INSTALL,
         help="write both hooks under .git/hooks",
-        description="Write both hooks, executable. A second run leaves them byte-identical, and a "
-        "hook this module did not write is refused rather than overwritten.",
+        description="Write both hooks, executable. A second run leaves them "
+        "byte-identical, and a hook this module did not write is refused rather than "
+        "overwritten.",
     )
     check = commands.add_parser(
         _COMMAND_CHECK,
         help="report whether each hook matches what install would write",
-        description="Print `<hook>: match` or `<hook>: drift` for each hook and write nothing.",
+        description="Print `<hook>: match` or `<hook>: drift` for each hook and write "
+        "nothing.",
     )
     pre_push = commands.add_parser(
         _COMMAND_PRE_PUSH,
         help="scan the range of every ref git lists on standard input",
-        description="Read git's pre-push standard input, derive the range of each ref and scan "
-        "every commit in it with every generic detector.",
+        description="Read git's pre-push standard input, derive the range of each ref "
+        "and scan every commit in it with every generic detector.",
     )
     for command in (install, check):
         command.add_argument(
             "--install-target",
             required=True,
             metavar="TARGET",
-            help="the make target of this repository that runs the install; the hooks name it",
+            help="the make target of this repository that runs the install; the hooks "
+            "name it",
         )
     for command in (install, check, pre_push):
         command.add_argument(

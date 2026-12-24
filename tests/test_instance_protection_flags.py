@@ -72,10 +72,14 @@ def _declared_bool_default(text: str, name: str) -> str | None:
 
 def _resource_assignment(text: str, name: str) -> str | None:
     """Return the right-hand side `aws_instance.this` assigns to *name*."""
-    resource = re.search(r'resource\s+"aws_instance"\s+"this"\s*\{(.*?)\n\}', text, re.DOTALL)
+    resource = re.search(
+        r'resource\s+"aws_instance"\s+"this"\s*\{(.*?)\n\}', text, re.DOTALL
+    )
     if resource is None:
         return None
-    match = re.search(rf"^\s*{re.escape(name)}\s*=\s*(\S+)\s*$", resource.group(1), re.MULTILINE)
+    match = re.search(
+        rf"^\s*{re.escape(name)}\s*=\s*(\S+)\s*$", resource.group(1), re.MULTILINE
+    )
     return match.group(1) if match else None
 
 
@@ -84,12 +88,16 @@ def _module_passthrough(text: str, name: str) -> str | None:
     block = re.search(r'module\s+"compute"\s*\{(.*?)\n\}', text, re.DOTALL)
     if block is None:
         return None
-    match = re.search(rf"^\s*{re.escape(name)}\s*=\s*(\S+)\s*$", block.group(1), re.MULTILINE)
+    match = re.search(
+        rf"^\s*{re.escape(name)}\s*=\s*(\S+)\s*$", block.group(1), re.MULTILINE
+    )
     return match.group(1) if match else None
 
 
 @pytest.mark.parametrize("flag", _FLAGS)
-def test_compute_submodule_declares_the_flag_as_a_bool_defaulting_true(flag: str) -> None:
+def test_compute_submodule_declares_the_flag_as_a_bool_defaulting_true(
+    flag: str,
+) -> None:
     default = _declared_bool_default(_read(_COMPUTE_VARS), flag)
     assert default == "true", (
         f"{_COMPUTE_VARS} must declare var.{flag} as a bool defaulting to true so an "
@@ -101,16 +109,21 @@ def test_compute_submodule_declares_the_flag_as_a_bool_defaulting_true(flag: str
 def test_root_module_declares_the_flag_as_a_bool_defaulting_true(flag: str) -> None:
     default = _declared_bool_default(_read(_ROOT_VARS), flag)
     assert default == "true", (
-        f"{_ROOT_VARS} must declare var.{flag} as a bool defaulting to true; got {default!r}"
+        f"{_ROOT_VARS} must declare var.{flag} as a bool defaulting to true; got "
+        f"{default!r}"
     )
 
 
 @pytest.mark.parametrize("flag", _FLAGS)
-def test_instance_reads_the_flag_from_a_variable_rather_than_a_literal(flag: str) -> None:
+def test_instance_reads_the_flag_from_a_variable_rather_than_a_literal(
+    flag: str,
+) -> None:
     assigned = _resource_assignment(_read(_COMPUTE_MAIN), flag)
     assert assigned == f"var.{flag}", (
-        f"aws_instance.this must set {flag} from var.{flag} so a deployment's value reaches "
-        f"the resource; got {assigned!r}. A literal here is what made destroy impossible."
+        f"aws_instance.this must set {flag} from var.{flag} so a deployment's value "
+        "reaches "
+        f"the resource; got {assigned!r}. A literal here is what made destroy "
+        "impossible."
     )
 
 
@@ -118,7 +131,8 @@ def test_instance_reads_the_flag_from_a_variable_rather_than_a_literal(flag: str
 def test_root_module_forwards_the_flag_to_the_compute_submodule(flag: str) -> None:
     forwarded = _module_passthrough(_read(_ROOT_MODULE), flag)
     assert forwarded == f"var.{flag}", (
-        f"the compute module block must forward {flag} = var.{flag}, or a deployment setting it "
+        f"the compute module block must forward {flag} = var.{flag}, or a deployment "
+        "setting it "
         f"is silently dropped one layer down; got {forwarded!r}"
     )
 
@@ -140,22 +154,31 @@ def test_literal_assignment_is_detected_as_such(tmp_path: Path) -> None:
 
 
 def test_a_wrong_default_is_detected(tmp_path: Path) -> None:
-    """A flag defaulting false fails the default check, so the safe default is pinned."""
+    """A flag defaulting false fails the default check, so the safe default is
+    pinned."""
     hcl = tmp_path / "variables.tf"
     hcl.write_text(
-        'variable "disable_api_termination" {\n  type    = bool\n  default = false\n}\n',
+        'variable "disable_api_termination" {\n  type    = bool\n  default = '
+        "false\n}\n",
         encoding="utf-8",
     )
     assert (
-        _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_termination")
+        _declared_bool_default(
+            hcl.read_text(encoding="utf-8"), "disable_api_termination"
+        )
         == "false"
     )
 
 
-def test_an_absent_variable_is_distinguishable_from_a_wrong_default(tmp_path: Path) -> None:
+def test_an_absent_variable_is_distinguishable_from_a_wrong_default(
+    tmp_path: Path,
+) -> None:
     hcl = tmp_path / "variables.tf"
     hcl.write_text('variable "unrelated" {\n  type = string\n}\n', encoding="utf-8")
-    assert _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_stop") is None
+    assert (
+        _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_stop")
+        is None
+    )
 
 
 def test_a_non_bool_declaration_does_not_satisfy_the_check(tmp_path: Path) -> None:
@@ -165,4 +188,7 @@ def test_a_non_bool_declaration_does_not_satisfy_the_check(tmp_path: Path) -> No
         'variable "disable_api_stop" {\n  type    = string\n  default = "true"\n}\n',
         encoding="utf-8",
     )
-    assert _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_stop") is None
+    assert (
+        _declared_bool_default(hcl.read_text(encoding="utf-8"), "disable_api_stop")
+        is None
+    )

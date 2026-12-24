@@ -1,15 +1,16 @@
-"""The `gh` half of a profile push: every account signed in, the default active, tokens on stdin.
+"""The `gh` half of a profile push: every account signed in, the default active, tokens
+on stdin.
 
 `gh` is signed in as every account of a profile that says `gh: true`, through
-`gh auth login --with-token --insecure-storage` with the token on stdin, one call for each account,
-the default last so that it is the active one. The token comes from `gh auth token --user` on the
-Mac, which runs without the token variables `gh` reads in place of its own sign-in, since one of
-them would answer for every account. A profile that says `gh: false` leaves no `hosts.yml`, and an
-account the profile drops is signed out (`test_profile_push_signout` pins how). The file is mode
-600 whatever `gh` made it.
+`gh auth login --with-token --insecure-storage` with the token on stdin, one call for
+each account, the default last so that it is the active one. The token comes from
+`gh auth token --user` on the Mac, which runs without the token variables `gh` reads in
+place of its own sign-in, since one of them would answer for every account. A profile
+that says `gh: false` leaves no `hosts.yml`, and an account the profile drops is signed
+out (`test_profile_push_signout` pins how). The file is mode 600 whatever `gh` made it.
 
-`gh` itself is a stand-in in the container folder (`profile_push_support`), which keeps `hosts.yml`
-in the shape `gh` does, so the cases read the file the push produced.
+`gh` itself is a stand-in in the container folder (`profile_push_support`), which keeps
+`hosts.yml` in the shape `gh` does, so the cases read the file the push produced.
 """
 
 from __future__ import annotations
@@ -27,7 +28,15 @@ from profile_push_support import (
     verify_profile,
 )
 
-_LOGIN = ("gh", "auth", "login", "--with-token", "--insecure-storage", "--hostname", "github.com")
+_LOGIN = (
+    "gh",
+    "auth",
+    "login",
+    "--with-token",
+    "--insecure-storage",
+    "--hostname",
+    "github.com",
+)
 
 
 def _signed_in(hosts: str) -> tuple[list[str], str]:
@@ -42,7 +51,9 @@ def _signed_in(hosts: str) -> tuple[list[str], str]:
             inside = False
             if line.startswith("    user:"):
                 active = line.split(":", 1)[1].strip()
-        elif inside and line.startswith("        ") and not line.startswith("         "):
+        elif (
+            inside and line.startswith("        ") and not line.startswith("         ")
+        ):
             users.append(line.strip().rstrip(":"))
     return users, active
 
@@ -86,7 +97,9 @@ def test_hosts_yml_holds_every_account_with_the_default_active_and_tokens_only_o
             "a token variable of the Mac would answer for every account"
         )
     exposed = "\n".join([container.argv_text(), mac.argv_text(), *report.lines()])
-    assert not any(values[f"gh-{user}"] in exposed for user in ("personal-user", "work-user"))
+    assert not any(
+        values[f"gh-{user}"] in exposed for user in ("personal-user", "work-user")
+    )
     assert environment_token not in container.argv_text() + "".join(
         call.stdin or "" for call in container.calls
     )
@@ -111,15 +124,17 @@ def test_gh_false_removes_hosts_yml(tmp_path: Path) -> None:
     container = a_container(tmp_path, values)
     push_profile(profile_of(), container, mac)
     assert container.path(".config/gh/hosts.yml").is_file()
-    tokens_asked = len([call for call in mac.calls if call.argv[:3] == ("gh", "auth", "token")])
+    tokens_asked = len(
+        [call for call in mac.calls if call.argv[:3] == ("gh", "auth", "token")]
+    )
 
     report = push_profile(profile_of((("github", "gh"), False)), container, mac)
 
     assert not container.path(".config/gh/hosts.yml").exists()
     assert any("gh" in item for item in report.removed)
-    assert len([call for call in mac.calls if call.argv[:3] == ("gh", "auth", "token")]) == (
-        tokens_asked
-    ), "no token is asked for when gh is not signed in"
+    assert len(
+        [call for call in mac.calls if call.argv[:3] == ("gh", "auth", "token")]
+    ) == (tokens_asked), "no token is asked for when gh is not signed in"
     assert not [call for call in container.calls[-1:] if call.argv == _LOGIN]
     assert verify_profile(profile_of((("github", "gh"), False)), container).ok
 
@@ -135,7 +150,8 @@ def test_hosts_yml_mode_is_600(tmp_path: Path) -> None:
     )
     container.path(".config/gh/hosts.yml").chmod(0o644)
     problems = [
-        (item.item, item.problem) for item in verify_profile(profile_of(), container).findings
+        (item.item, item.problem)
+        for item in verify_profile(profile_of(), container).findings
     ]
     assert problems == [("gh hosts file", "has the wrong mode")]
 

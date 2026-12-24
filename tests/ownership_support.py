@@ -1,24 +1,28 @@
-"""What owns each tool, extension and setting of the container: the checks that stop drift.
+"""What owns each tool, extension and setting of the container: the checks that stop
+drift.
 
-A container is made of sources: the core (`.devcontainer/devcontainer.json`) and one file for each
-bundle (`.devcontainer/bundles/<name>.json`). Every tool, every extension and every setting has one
-owner among them, and a source that holds a thing that nothing explains is drift. These checks
-find it, each returning the problems it found as lines of text (an empty list when there are none),
-so a test can hold the real files to them and a test can show each one fails when it should.
+A container is made of sources: the core (`.devcontainer/devcontainer.json`) and one
+file for each bundle (`.devcontainer/bundles/<name>.json`). Every tool, every extension
+and every setting has one owner among them, and a source that holds a thing that nothing
+explains is drift. These checks find it, each returning the problems it found as lines
+of text (an empty list when there are none), so a test can hold the real files to them
+and a test can show each one fails when it should.
 
-- A tool is what a feature, a pipx entry or a Dockerfile step installs. What a feature installs is
-  in `tests/data/feature-contents.json`, which also says which extensions a feature adds, so an
-  exclusion of one can be told from an exclusion of nothing.
-- A setting belongs to a namespace, and a namespace belongs to VS Code or to an extension.
-  `tests/data/settings-namespaces.json` lists both, so a setting of an extension is kept only by a
-  source that lists (or excludes) that extension, in itself or in the core.
-- Two sources that disagree are drift: an extension that two of them list, a setting that two of
-  them give different values, and an extension that one bundle excludes and another lists. The
-  core excluding an extension a bundle lists is not a disagreement, it is the claim a bundle makes.
-- An exclusion has to exclude something: a feature of its own source adds the extension, or another
-  source lists it and the exclusion is the default that source claims back.
-- A setting has to do something: the page keeps one audit of every key, with a class and the
-  evidence for it, and a key the audit calls dead or ineffective is in no source.
+- A tool is what a feature, a pipx entry or a Dockerfile step installs. What a feature
+  installs is in `tests/data/feature-contents.json`, which also says which extensions a
+  feature adds, so an exclusion of one can be told from an exclusion of nothing.
+- A setting belongs to a namespace, and a namespace belongs to VS Code or to an
+  extension. `tests/data/settings-namespaces.json` lists both, so a setting of an
+  extension is kept only by a source that lists (or excludes) that extension, in itself
+  or in the core.
+- Two sources that disagree are drift: an extension that two of them list, a setting
+  that two of them give different values, and an extension that one bundle excludes and
+  another lists. The core excluding an extension a bundle lists is not a disagreement,
+  it is the claim a bundle makes.
+- An exclusion has to exclude something: a feature of its own source adds the extension,
+  or another source lists it and the exclusion is the default that source claims back.
+- A setting has to do something: the page keeps one audit of every key, with a class and
+  the evidence for it, and a key the audit calls dead or ineffective is in no source.
 """
 
 from __future__ import annotations
@@ -57,7 +61,8 @@ class Source:
 
 @dataclass(frozen=True)
 class FeatureContents:
-    """What the features of the container install and add, as `feature-contents.json` says."""
+    """What the features of the container install and add, as `feature-contents.json`
+    says."""
 
     tools: Mapping[str, tuple[str, ...]]
     tools_from_options: Mapping[str, str]
@@ -66,8 +71,9 @@ class FeatureContents:
 
 @dataclass(frozen=True)
 class Namespaces:
-    """Who owns the setting namespaces, as `settings-namespaces.json` says: a reason for each
-    namespace VS Code owns, and the extension of each namespace an extension owns."""
+    """Who owns the setting namespaces, as `settings-namespaces.json` says: a reason for
+    each namespace VS Code owns, and the extension of each namespace an extension
+    owns."""
 
     builtin: Mapping[str, str]
     extensions: Mapping[str, str]
@@ -87,7 +93,9 @@ def _strings(value: object, where: str) -> tuple[str, ...]:
 
 def _text_map(value: object, where: str) -> dict[str, str]:
     held = _object(value, where)
-    assert all(isinstance(text, str) for text in held.values()), f"{where} holds a non-string"
+    assert all(isinstance(text, str) for text in held.values()), (
+        f"{where} holds a non-string"
+    )
     return {key: str(text) for key, text in held.items()}
 
 
@@ -97,10 +105,15 @@ def feature_contents() -> FeatureContents:
     tools = _object(document["tools"], f"{path} tools")
     extensions = _object(document["extensions"], f"{path} extensions")
     return FeatureContents(
-        tools={key: _strings(value, f"{path} tools {key}") for key, value in tools.items()},
-        tools_from_options=_text_map(document["tools_from_options"], f"{path} tools_from_options"),
+        tools={
+            key: _strings(value, f"{path} tools {key}") for key, value in tools.items()
+        },
+        tools_from_options=_text_map(
+            document["tools_from_options"], f"{path} tools_from_options"
+        ),
         extensions={
-            key: _strings(value, f"{path} extensions {key}") for key, value in extensions.items()
+            key: _strings(value, f"{path} extensions {key}")
+            for key, value in extensions.items()
         },
     )
 
@@ -116,7 +129,9 @@ def namespaces() -> Namespaces:
 
 def real_sources() -> list[Source]:
     """The core and then each bundle, from the repository's own files."""
-    vscode = _object(core_customizations()["vscode"], "the core's `customizations.vscode`")
+    vscode = _object(
+        core_customizations()["vscode"], "the core's `customizations.vscode`"
+    )
     core = Source(
         name=CORE,
         features=static_features(),
@@ -151,8 +166,9 @@ def untagged(feature_id: str) -> str:
 
 
 def tools_of(source: Source, contents: FeatureContents) -> tuple[list[str], list[str]]:
-    """The tools `source` installs, in order, and the problems in finding out: a feature that
-    `feature-contents.json` does not describe, and an option it reads that the feature lacks."""
+    """The tools `source` installs, in order, and the problems in finding out: a feature
+    that `feature-contents.json` does not describe, and an option it reads that the
+    feature lacks."""
     tools: list[str] = []
     problems: list[str] = []
     for feature_id, options in source.features.items():
@@ -163,12 +179,15 @@ def tools_of(source: Source, contents: FeatureContents) -> tuple[list[str], list
             option = contents.tools_from_options[bare]
             value = options.get(option) if isinstance(options, dict) else None
             if not isinstance(value, str) or not value:
-                problems.append(f"{source.name}: the feature {bare} has no `{option}` option")
+                problems.append(
+                    f"{source.name}: the feature {bare} has no `{option}` option"
+                )
             else:
                 tools.extend(name.strip() for name in value.split(","))
         else:
             problems.append(
-                f"{source.name}: the feature {bare} is in neither `tools` nor `tools_from_options` "
+                f"{source.name}: the feature {bare} is in neither `tools` nor "
+                "`tools_from_options` "
                 "of tests/data/feature-contents.json"
             )
     tools.extend(source.pipx)
@@ -179,8 +198,8 @@ def tools_of(source: Source, contents: FeatureContents) -> tuple[list[str], list
 def tool_owners(
     sources: Sequence[Source], contents: FeatureContents
 ) -> tuple[dict[str, str], list[str]]:
-    """The owner of each tool, and the problems: a feature nothing describes, and a tool that two
-    sources install."""
+    """The owner of each tool, and the problems: a feature nothing describes, and a tool
+    that two sources install."""
     owners: dict[str, str] = {}
     problems: list[str] = []
     for source in sources:
@@ -188,7 +207,9 @@ def tool_owners(
         problems.extend(found)
         for tool in tools:
             if tool in owners:
-                problems.append(f"the tool {tool} is installed by {owners[tool]} and {source.name}")
+                problems.append(
+                    f"the tool {tool} is installed by {owners[tool]} and {source.name}"
+                )
             else:
                 owners[tool] = source.name
     return owners, problems
@@ -200,9 +221,12 @@ def tool_owners(
 
 
 def namespace_of(key: str, known: Namespaces) -> str | None:
-    """The longest namespace of `known` that `key` starts with, or None when it has none."""
+    """The longest namespace of `known` that `key` starts with, or None when it has
+    none."""
     candidates = [
-        namespace for namespace in (*known.builtin, *known.extensions) if key.startswith(namespace)
+        namespace
+        for namespace in (*known.builtin, *known.extensions)
+        if key.startswith(namespace)
     ]
     return max(candidates, key=len) if candidates else None
 
@@ -212,11 +236,14 @@ def _bare(extension: str) -> str:
 
 
 def setting_problems(sources: Sequence[Source], known: Namespaces) -> list[str]:
-    """Every setting that has no owner: a key in no namespace, or a key of an extension that
-    neither its source nor the core lists or excludes."""
+    """Every setting that has no owner: a key in no namespace, or a key of an extension
+    that neither its source nor the core lists or excludes."""
     problems: list[str] = []
     core_extensions = {
-        _bare(entry) for source in sources if source.name == CORE for entry in source.extensions
+        _bare(entry)
+        for source in sources
+        if source.name == CORE
+        for entry in source.extensions
     }
     for source in sources:
         held = {_bare(entry) for entry in source.extensions} | core_extensions
@@ -228,18 +255,21 @@ def setting_problems(sources: Sequence[Source], known: Namespaces) -> list[str]:
                     "tests/data/settings-namespaces.json"
                 )
             elif (
-                namespace in known.extensions and known.extensions[namespace].casefold() not in held
+                namespace in known.extensions
+                and known.extensions[namespace].casefold() not in held
             ):
                 problems.append(
-                    f"{source.name}: the setting {key} belongs to {known.extensions[namespace]}, "
+                    f"{source.name}: the setting {key} belongs to "
+                    f"{known.extensions[namespace]}, "
                     "which neither it nor the core lists or excludes"
                 )
     return problems
 
 
 def setting_groups(source: Source, known: Namespaces) -> list[str]:
-    """The namespaces of the settings of `source`, once each, in order, written `chat.*` for a
-    prefix and as they are for a language block. A key with no namespace stands for itself."""
+    """The namespaces of the settings of `source`, once each, in order, written `chat.*`
+    for a prefix and as they are for a language block. A key with no namespace stands
+    for itself."""
     groups: list[str] = []
     for key in source.settings:
         namespace = namespace_of(key, known)
@@ -265,7 +295,8 @@ def conflict_problems(sources: Sequence[Source]) -> list[str]:
             key = entry.casefold()
             if key in listed:
                 problems.append(
-                    f"the extension {entry} is listed by {listed[key]} and {source.name}"
+                    f"the extension {entry} is listed by {listed[key]} and "
+                    f"{source.name}"
                 )
             else:
                 listed[key] = source.name
@@ -284,15 +315,18 @@ def conflict_problems(sources: Sequence[Source]) -> list[str]:
             text = json.dumps(value, sort_keys=True)
             if key in values and values[key][1] != text:
                 problems.append(
-                    f"the setting {key} has different values in {values[key][0]} and {source.name}"
+                    f"the setting {key} has different values in {values[key][0]} and "
+                    f"{source.name}"
                 )
             values.setdefault(key, (source.name, text))
     return problems
 
 
-def dead_exclusion_problems(sources: Sequence[Source], contents: FeatureContents) -> list[str]:
-    """Every exclusion that no feature of its source adds the extension for and that no other
-    source lists, so it excludes nothing."""
+def dead_exclusion_problems(
+    sources: Sequence[Source], contents: FeatureContents
+) -> list[str]:
+    """Every exclusion that no feature of its source adds the extension for and that no
+    other source lists, so it excludes nothing."""
     problems: list[str] = []
     for source in sources:
         added = {
@@ -310,7 +344,8 @@ def dead_exclusion_problems(sources: Sequence[Source], contents: FeatureContents
         for entry in source.extensions:
             if entry.startswith(EXCLUSION) and _bare(entry) not in added | others:
                 problems.append(
-                    f"{source.name}: {entry} excludes {entry.removeprefix(EXCLUSION)}, which no "
+                    f"{source.name}: {entry} excludes {entry.removeprefix(EXCLUSION)}, "
+                    "which no "
                     "feature of it adds and no other source lists"
                 )
     return problems
@@ -326,9 +361,10 @@ Row = tuple[str, str, str]
 def expected_rows(
     sources: Sequence[Source], contents: FeatureContents, known: Namespaces
 ) -> dict[Row, str]:
-    """The rows `docs/devcontainer.md` holds for these sources: a row for each tool, each
-    extension entry and each group of settings, as `(kind, item, owner)`, each with what its
-    reason must be, or must start with, when the files fix it (the empty text says any reason)."""
+    """The rows `docs/devcontainer.md` holds for these sources: a row for each tool,
+    each extension entry and each group of settings, as `(kind, item, owner)`, each with
+    what its reason must be, or must start with, when the files fix it (the empty text
+    says any reason)."""
     rows: dict[Row, str] = {}
     owners, _ = tool_owners(sources, contents)
     for tool, owner in owners.items():
@@ -344,8 +380,8 @@ def expected_rows(
 
 
 def _table_under(text: str, heading: str) -> tuple[list[str], list[str]]:
-    """The lines of the first Markdown table under `heading` (its header, its separator and its
-    rows), and the problems: no such heading, or no table under it."""
+    """The lines of the first Markdown table under `heading` (its header, its separator
+    and its rows), and the problems: no such heading, or no table under it."""
     lines = text.splitlines()
     if heading not in lines:
         return [], [f"no heading {heading!r}"]
@@ -368,11 +404,14 @@ def _cells(line: str) -> list[str]:
     return [cell.strip().strip("`") for cell in line.strip("|").split("|")]
 
 
-def markdown_rows(text: str, heading: str) -> tuple[list[tuple[str, str, str, str]], list[str]]:
-    """The cells of each row of the first Markdown table under `heading`, and the problems.
+def markdown_rows(
+    text: str, heading: str
+) -> tuple[list[tuple[str, str, str, str]], list[str]]:
+    """The cells of each row of the first Markdown table under `heading`, and the
+    problems.
 
-    Backticks around a cell are dropped. The header and the separator are checked and not
-    returned.
+    Backticks around a cell are dropped. The header and the separator are checked and
+    not returned.
     """
     table, problems = _table_under(text, heading)
     if not table:
@@ -393,7 +432,8 @@ def markdown_rows(text: str, heading: str) -> tuple[list[tuple[str, str, str, st
 def table_problems(
     rows: Sequence[tuple[str, str, str, str]], expected: Mapping[Row, str]
 ) -> list[str]:
-    """What differs between the rows a document holds and the rows the files call for."""
+    """What differs between the rows a document holds and the rows the files call
+    for."""
     problems: list[str] = []
     seen: dict[Row, str] = {}
     for kind, item, owner, reason in rows:
@@ -421,12 +461,12 @@ def table_problems(
 
 AuditRow = tuple[str, str, str]
 
-# The classes of the audit and, for each, the evidence a row of that class may give. A KEEP key is
-# registered with a scope that the machine settings honor, and the evidence is that scope. A DEAD
-# key is registered by nothing, deprecated by its own message, or held with a value of another type
-# than the one registered, which VS Code reads as absent. An INEFFECTIVE key is registered with the
-# application scope, which the machine settings drop. An UNSURE key stays, and the page says what
-# could not be settled.
+# The classes of the audit and, for each, the evidence a row of that class may give. A
+# KEEP key is registered with a scope that the machine settings honor, and the evidence
+# is that scope. A DEAD key is registered by nothing, deprecated by its own message, or
+# held with a value of another type than the one registered, which VS Code reads as
+# absent. An INEFFECTIVE key is registered with the application scope, which the machine
+# settings drop. An UNSURE key stays, and the page says what could not be settled.
 AUDIT_EVIDENCE: Mapping[str, tuple[str, ...]] = {
     "KEEP": ("window", "resource", "language", "overridable"),
     "DEAD": ("unregistered", "deprecated", "inert"),
@@ -438,8 +478,8 @@ AUDIT_HEADER = ["Key", "Class", "Evidence"]
 
 
 def audit_rows(text: str, heading: str) -> tuple[list[AuditRow], list[str]]:
-    """The rows of the first Markdown table under `heading` as `(key, class, evidence)`, and the
-    problems in reading it. Backticks around a cell are dropped."""
+    """The rows of the first Markdown table under `heading` as `(key, class, evidence)`,
+    and the problems in reading it. Backticks around a cell are dropped."""
     table, problems = _table_under(text, heading)
     if not table:
         return [], problems
@@ -457,24 +497,29 @@ def audit_rows(text: str, heading: str) -> tuple[list[AuditRow], list[str]]:
 
 
 def _text_after_the_table(text: str, heading: str) -> str:
-    """The text of the section under `heading` that follows its last table row, up to the next
-    heading of its level; empty when there is no such section."""
+    """The text of the section under `heading` that follows its last table row, up to
+    the next heading of its level; empty when there is no such section."""
     lines = text.splitlines()
     if heading not in lines:
         return ""
     start = lines.index(heading) + 1
     end = next(
-        (index for index in range(start, len(lines)) if lines[index].startswith("## ")), None
+        (index for index in range(start, len(lines)) if lines[index].startswith("## ")),
+        None,
     )
     section = lines[start : len(lines) if end is None else end]
-    last = max((index for index, line in enumerate(section) if line.startswith("|")), default=-1)
+    last = max(
+        (index for index, line in enumerate(section) if line.startswith("|")),
+        default=-1,
+    )
     return "\n".join(section[last + 1 :])
 
 
 def unsure_problems(text: str, heading: str) -> list[str]:
-    """The `UNSURE` keys of the audit that the notes under its table do not name in backticks, and
-    the problems in reading the table. The class says the sources could not settle the key and that
-    the notes say what is open, so a key the notes never name is an open question nobody asked."""
+    """The `UNSURE` keys of the audit that the notes under its table do not name in
+    backticks, and the problems in reading the table. The class says the sources could
+    not settle the key and that the notes say what is open, so a key the notes never
+    name is an open question nobody asked."""
     rows, problems = audit_rows(text, heading)
     notes = _text_after_the_table(text, heading)
     problems.extend(
@@ -491,9 +536,10 @@ def setting_keys(sources: Sequence[Source]) -> set[str]:
 
 
 def audit_problems(rows: Sequence[AuditRow], held: Collection[str]) -> list[str]:
-    """What differs between the audit and the settings the files hold: a key with two rows, a
-    class or an evidence the audit does not know, a key that is removed and that a file holds, a
-    key that is kept and that no file holds, and a key that a file holds with no row."""
+    """What differs between the audit and the settings the files hold: a key with two
+    rows, a class or an evidence the audit does not know, a key that is removed and that
+    a file holds, a key that is kept and that no file holds, and a key that a file holds
+    with no row."""
     problems: list[str] = []
     seen: set[str] = set()
     for key, kind, evidence in rows:
@@ -502,7 +548,9 @@ def audit_problems(rows: Sequence[AuditRow], held: Collection[str]) -> list[str]
             continue
         seen.add(key)
         if kind not in AUDIT_EVIDENCE:
-            problems.append(f"the class of {key} is {kind!r}, not one of {sorted(AUDIT_EVIDENCE)}")
+            problems.append(
+                f"the class of {key} is {kind!r}, not one of {sorted(AUDIT_EVIDENCE)}"
+            )
             continue
         if evidence not in AUDIT_EVIDENCE[kind]:
             problems.append(

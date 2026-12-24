@@ -1,42 +1,46 @@
-"""The unpushed-work guard: every repository under a workspace, reported by what would be lost.
+"""The unpushed-work guard: every repository under a workspace, reported by what would
+be lost.
 
-A workspace volume is destroyed by `make clean PROFILE=<name>` and by `make rebuild PROFILE=<name>`,
-and whatever it holds that exists nowhere else goes with it. This module finds that work. It walks
-every directory under a workspace that holds an entry named `.git`, a directory or a gitfile, so a
-linked worktree and a submodule count as repositories and so does every clone under `repos/`, and it
-reports, for each:
+A workspace volume is destroyed by `make clean PROFILE=<name>` and by `make rebuild
+PROFILE=<name>`, and whatever it holds that exists nowhere else goes with it. This
+module finds that work. It walks every directory under a workspace that holds an entry
+named `.git`, a directory or a gitfile, so a linked worktree and a submodule count as
+repositories and so does every clone under `repos/`, and it reports, for each:
 
-- `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored. The status is asked
-  for every untracked file and every change to a submodule on the command line, which outranks the
-  repository's own `status.showUntrackedFiles`, `diff.ignoreSubmodules` and `.gitmodules` settings,
-  so what git was configured not to show is still reported.
-- `NO_UPSTREAM`: a local branch with no upstream, or whose upstream no longer exists. Git still
-  names the upstream of a branch whose remote branch was deleted, and there is nothing left to
-  compare the branch with.
-- `UNPUSHED`: commits that no remote ref contains, found for each local branch and for a detached
-  HEAD, whether or not the branch has an upstream. A commit that another remote ref holds is not
-  missing from the remote. Commits on a detached HEAD that a local branch holds belong to the
-  branch.
-- `UNCHECKED`: a bare repository, which has no work tree and may hold commits that no remote has.
-  Git cannot say there which commits a remote holds, so the guard does not guess: it reports the
-  repository by its path and never calls it pushed. The folder may also be the git directory of a
-  clone made with `--separate-git-dir`, which holds nothing that is lost, so the report does not
-  say to remove it: it says to look at it by hand, and that `FORCE=1` skips the guard.
+- `UNCOMMITTED`: a change `git status` shows, tracked or not and not ignored. The status
+  is asked for every untracked file and every change to a submodule on the command line,
+  which outranks the repository's own `status.showUntrackedFiles`,
+  `diff.ignoreSubmodules` and `.gitmodules` settings, so what git was configured not to
+  show is still reported.
+- `NO_UPSTREAM`: a local branch with no upstream, or whose upstream no longer exists.
+  Git still names the upstream of a branch whose remote branch was deleted, and there is
+  nothing left to compare the branch with.
+- `UNPUSHED`: commits that no remote ref contains, found for each local branch and for a
+  detached HEAD, whether or not the branch has an upstream. A commit that another remote
+  ref holds is not missing from the remote. Commits on a detached HEAD that a local
+  branch holds belong to the branch.
+- `UNCHECKED`: a bare repository, which has no work tree and may hold commits that no
+  remote has. Git cannot say there which commits a remote holds, so the guard does not
+  guess: it reports the repository by its path and never calls it pushed. The folder may
+  also be the git directory of a clone made with `--separate-git-dir`, which holds
+  nothing that is lost, so the report does not say to remove it: it says to look at it
+  by hand, and that `FORCE=1` skips the guard.
 
-A branch belongs to the repository, not to a worktree, so the branches that linked worktrees share
-are reported once, for the first of them that is walked. A finding names the repository path and
-the names that it is about, never what is in a file. Everything printed is made printable first,
-so a commit subject or a file name from a repository this module does not control cannot drive the
-terminal of the person who reads it.
+A branch belongs to the repository, not to a worktree, so the branches that linked
+worktrees share are reported once, for the first of them that is walked. A finding names
+the repository path and the names that it is about, never what is in a file. Everything
+printed is made printable first, so a commit subject or a file name from a repository
+this module does not control cannot drive the terminal of the person who reads it.
 
-It runs inside the container, from its source on the standard input of `docker exec -i ...
-python3 -`, so what runs is the copy in the checkout that asked and never the one the container was
-built with. It therefore imports the standard library and nothing else, and a test pins that.
+It runs inside the container, from its source on the standard input of `docker exec -i
+... python3 -`, so what runs is the copy in the checkout that asked and never the one
+the container was built with. It therefore imports the standard library and nothing
+else, and a test pins that.
 
-The exit status says which: 0 when everything is pushed, 1 when something is not, and 2 when the
-guard could not look: no git, a folder it cannot read, a workspace with no repository in it, a
-repository git does not read as the one in its folder. A workspace that could not be looked at is
-never reported as clean.
+The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
+when the guard could not look: no git, a folder it cannot read, a workspace with no
+repository in it, a repository git does not read as the one in its folder. A workspace
+that could not be looked at is never reported as clean.
 """
 
 from __future__ import annotations
@@ -59,17 +63,24 @@ EXIT_ERROR = 2
 _GIT = "git"
 _GIT_ENTRY = ".git"
 
-# What a bare repository's folder holds that a folder that is not one does not: the head, the
-# objects and the refs, with no `.git` around them.
+# What a bare repository's folder holds that a folder that is not one does not: the
+# head, the objects and the refs, with no `.git` around them.
 _BARE_HEAD = "HEAD"
 _BARE_FOLDERS = ("objects", "refs")
 
-# What the status is asked for on the command line, which outranks the repository's own settings.
-_STATUS_ARGUMENTS = ("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+# What the status is asked for on the command line, which outranks the repository's own
+# settings.
+_STATUS_ARGUMENTS = (
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+)
 
 
 class GuardError(Exception):
-    """A workspace or a repository that could not be inspected, named without any file content."""
+    """A workspace or a repository that could not be inspected, named without any file
+    content."""
 
 
 @dataclass(frozen=True)
@@ -94,7 +105,8 @@ class Report:
 def _git(
     repository: str, *arguments: str, accept: tuple[int, ...] = (0,)
 ) -> subprocess.CompletedProcess[str]:
-    """`git -C <repository> <arguments>`; a status outside `accept` is a `GuardError`."""
+    """`git -C <repository> <arguments>`; a status outside `accept` is a
+    `GuardError`."""
     try:
         done = subprocess.run(
             [_GIT, "-C", repository, *arguments],
@@ -115,13 +127,15 @@ def _git(
 
 
 def _unreadable(error: OSError) -> None:
-    """The walk's answer to a folder it cannot list: a repository in it would go unchecked."""
+    """The walk's answer to a folder it cannot list: a repository in it would go
+    unchecked."""
     raise GuardError(f"cannot read {error.filename}: {error.strerror}")
 
 
 @dataclass(frozen=True)
 class Survey:
-    """What a walk of a workspace found: the work trees to check, and the bare repositories."""
+    """What a walk of a workspace found: the work trees to check, and the bare
+    repositories."""
 
     repositories: tuple[str, ...]
     bare: tuple[str, ...]
@@ -132,12 +146,12 @@ def _is_bare(subfolders: Sequence[str], files: Sequence[str]) -> bool:
 
 
 def survey(workspace: str) -> Survey:
-    """Every folder under `workspace`, itself included, that holds a `.git`, parents first, and
-    every bare repository.
+    """Every folder under `workspace`, itself included, that holds a `.git`, parents
+    first, and every bare repository.
 
-    A bare repository is a folder that holds `HEAD`, `objects` and `refs` and is not inside a
-    `.git`, which the walk does not enter. A folder that holds a `.git` is a work tree whatever
-    else it holds.
+    A bare repository is a folder that holds `HEAD`, `objects` and `refs` and is not
+    inside a `.git`, which the walk does not enter. A folder that holds a `.git` is a
+    work tree whatever else it holds.
     """
     if not os.path.isdir(workspace):
         raise GuardError(f"{workspace} is not a directory")
@@ -157,14 +171,15 @@ def survey(workspace: str) -> Survey:
 def _require_repository(repository: str) -> None:
     """Fail unless git reads this folder as a repository of its own.
 
-    Git looks for a repository upward from where it is told to run. A `.git` that is not one, an
-    empty folder or a gitfile that points nowhere, would send it to the repository around it, and
-    the guard would answer for the wrong one.
+    Git looks for a repository upward from where it is told to run. A `.git` that is not
+    one, an empty folder or a gitfile that points nowhere, would send it to the
+    repository around it, and the guard would answer for the wrong one.
     """
     top = _git(repository, "rev-parse", "--show-toplevel").stdout.strip()
     if os.path.realpath(top) != os.path.realpath(repository):
         raise GuardError(
-            f"the .git in {repository} is not a repository git reads: it answers with {top}"
+            f"the .git in {repository} is not a repository git reads: it answers with "
+            f"{top}"
         )
 
 
@@ -177,15 +192,23 @@ def _uncommitted(repository: str) -> list[Finding]:
 
 
 def _exists(repository: str, ref: str) -> bool:
-    return _git(repository, "rev-parse", "--verify", "--quiet", ref, accept=(0, 1)).returncode == 0
+    return (
+        _git(
+            repository, "rev-parse", "--verify", "--quiet", ref, accept=(0, 1)
+        ).returncode
+        == 0
+    )
 
 
-def _in_no_remote_ref(repository: str, *tips: str, also_not: Sequence[str] = ()) -> list[str]:
+def _in_no_remote_ref(
+    repository: str, *tips: str, also_not: Sequence[str] = ()
+) -> list[str]:
     """One line for each commit of `tips` that no remote ref, and no `also_not`, holds.
 
-    The lines are counted, so `--no-show-signature` is on the command line: a repository whose
-    `log.showSignature` is set, as VS Code copies it from the host into a container, would
-    otherwise print the verdict on each signed commit as lines of its own.
+    The lines are counted, so `--no-show-signature` is on the command line: a repository
+    whose `log.showSignature` is set, as VS Code copies it from the host into a
+    container, would otherwise print the verdict on each signed commit as lines of its
+    own.
     """
     done = _git(
         repository,
@@ -202,42 +225,59 @@ def _in_no_remote_ref(repository: str, *tips: str, also_not: Sequence[str] = ())
 
 def _branches(repository: str) -> list[Finding]:
     fields = "%(refname)%09%(refname:short)%09%(upstream)%09%(upstream:short)"
-    rows = _git(repository, "for-each-ref", f"--format={fields}", "refs/heads").stdout.splitlines()
+    rows = _git(
+        repository, "for-each-ref", f"--format={fields}", "refs/heads"
+    ).stdout.splitlines()
     findings: list[Finding] = []
     for row in rows:
         ref, name, upstream, upstream_name = row.split("\t")
         if not upstream:
-            findings.append(Finding(repository, NO_UPSTREAM, f"branch {name} has no upstream"))
+            findings.append(
+                Finding(repository, NO_UPSTREAM, f"branch {name} has no upstream")
+            )
         elif not _exists(repository, upstream):
-            summary = f"branch {name} has an upstream, {upstream_name}, that no longer exists"
+            summary = (
+                f"branch {name} has an upstream, {upstream_name}, that no longer exists"
+            )
             findings.append(Finding(repository, NO_UPSTREAM, summary))
         commits = _in_no_remote_ref(repository, ref)
         if commits:
-            summary = f"branch {name} holds {len(commits)} commit(s) that no remote ref contains"
+            summary = (
+                f"branch {name} holds {len(commits)} commit(s) that no remote ref "
+                "contains"
+            )
             findings.append(Finding(repository, UNPUSHED, summary, tuple(commits)))
     return findings
 
 
 def _detached(repository: str) -> list[Finding]:
-    on_a_branch = _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode == 0
+    on_a_branch = (
+        _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode
+        == 0
+    )
     if on_a_branch:
         return []
     commits = _in_no_remote_ref(repository, "HEAD", also_not=("--branches",))
     if not commits:
         return []
     summary = (
-        f"HEAD is detached and holds {len(commits)} commit(s) that no branch or remote ref contains"
+        f"HEAD is detached and holds {len(commits)} commit(s) that no branch or remote "
+        "ref contains"
     )
     return [Finding(repository, UNPUSHED, summary, tuple(commits))]
 
 
 def _unchecked(repository: str) -> Finding:
-    """The finding for a bare repository: git cannot say there which commits a remote holds."""
-    summary = "bare repository that cannot be checked, so what it holds is never called pushed"
+    """The finding for a bare repository: git cannot say there which commits a remote
+    holds."""
+    summary = (
+        "bare repository that cannot be checked, so what it holds is never called "
+        "pushed"
+    )
     advice = (
-        "the guard cannot look inside it, so look at it by hand: it may be the git directory of a "
-        "clone that is already pushed, or a repository that holds work found nowhere else. "
-        "FORCE=1 skips this guard"
+        "the guard cannot look inside it, so look at it by hand: it may be the git "
+        "directory of a clone that is already pushed, or a repository that holds work "
+        "found nowhere else. FORCE=1 skips this guard"
     )
     return Finding(repository, UNCHECKED, summary, (advice,))
 
@@ -258,8 +298,8 @@ def scan(workspace: str) -> Report:
     repositories = found.repositories
     if not repositories and not found.bare:
         raise GuardError(
-            f"there is no git repository under {workspace}, so nothing was checked and nothing "
-            "can be called safe"
+            f"there is no git repository under {workspace}, so nothing was checked and "
+            "nothing can be called safe"
         )
     branches_reported: set[str] = set()
     findings: list[Finding] = []
@@ -280,7 +320,8 @@ def _printable(text: str) -> str:
 
 
 def render(report: Report) -> str:
-    """The report as text: a line for each finding that starts with its repository's path."""
+    """The report as text: a line for each finding that starts with its repository's
+    path."""
     lines: list[str] = []
     if report.findings:
         for finding in report.findings:
@@ -296,9 +337,13 @@ def render(report: Report) -> str:
 
 
 def main(arguments: Sequence[str]) -> int:
-    """Check the workspace named by the one argument; print the report, return the exit status."""
+    """Check the workspace named by the one argument; print the report, return the exit
+    status."""
     if len(arguments) != 1:
-        print("workspace-guard takes one argument, the workspace folder to check", file=sys.stderr)
+        print(
+            "workspace-guard takes one argument, the workspace folder to check",
+            file=sys.stderr,
+        )
         return EXIT_ERROR
     try:
         report = scan(arguments[0])

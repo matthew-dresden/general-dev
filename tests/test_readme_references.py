@@ -37,16 +37,21 @@ def _readme() -> str:
 
 
 def test_every_make_target_named_in_the_readme_exists() -> None:
-    """AC-TEST-002: a documented target that the Makefile does not define is a dead end."""
+    """AC-TEST-002: a documented target that the Makefile does not define is a dead
+    end."""
     makefile = _makefile_text()
     defined = set(re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", makefile, re.MULTILINE))
-    assert defined, "no targets parsed from the Makefile; this assertion would be vacuous"
+    assert defined, (
+        "no targets parsed from the Makefile; this assertion would be vacuous"
+    )
     missing = []
     for line_number, line in enumerate(_readme().splitlines(), start=1):
         for target in re.findall(r"`make ([a-z][a-z0-9-]*)", line):
             if target not in defined:
                 missing.append(f"line {line_number}: make {target}")
-    assert not missing, f"README names make targets the Makefile does not define: {missing}"
+    assert not missing, (
+        f"README names make targets the Makefile does not define: {missing}"
+    )
 
 
 def test_every_skill_named_in_the_readme_exists() -> None:
@@ -70,7 +75,9 @@ def test_each_mode_has_its_own_section_naming_both_routes(mode: str) -> None:
     start = text.index(heading)
     end = text.index("\n## ", start + len(heading))
     section = text[start:end]
-    assert re.search(r"`make [a-z]", section), f"the {mode} section names no make command"
+    assert re.search(r"`make [a-z]", section), (
+        f"the {mode} section names no make command"
+    )
     assert _SKILL_NAME_IN_TEXT.search(section), f"the {mode} section names no skill"
 
 
@@ -80,8 +87,12 @@ def test_the_remote_section_describes_the_transport_and_host_access() -> None:
     start = text.index("## Quick start, remote")
     section = text[start : text.index("\n## ", start + 10)]
     lowered = section.lower()
-    assert "port forward" in lowered, "the remote section must name the SSM port forward"
-    assert "mutual tls" in lowered or "mtls" in lowered, "the remote section must name mutual TLS"
+    assert "port forward" in lowered, (
+        "the remote section must name the SSM port forward"
+    )
+    assert "mutual tls" in lowered or "mtls" in lowered, (
+        "the remote section must name mutual TLS"
+    )
     assert "make exec" in section, (
         "the remote section must name make exec as the way into a container"
     )
@@ -114,7 +125,8 @@ def test_the_remote_lead_in_states_only_one_kind_uses_ssh() -> None:
         "relay, GCP through an IAP forward)"
     )
     assert "the only kind that uses ssh" in lead, (
-        "the remote lead-in must state that general SSH is the only kind of the four that uses SSH"
+        "the remote lead-in must state that general SSH is the only kind of the four "
+        "that uses SSH"
     )
 
 

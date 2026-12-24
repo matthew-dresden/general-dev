@@ -83,7 +83,9 @@ ROOT_GCP_HCL_FILENAME = "root-gcp.hcl"
 # the azure root parser's own patterns, imported rather than restated so
 # the two roots' grammars cannot drift (the suffix local's name is the same
 # on both roots by declaration).
-_GCP_TEMPLATE_PATTERN = re.compile(r'^\s*state_bucket_template\s*=\s*"([^"]*)"', re.MULTILINE)
+_GCP_TEMPLATE_PATTERN = re.compile(
+    r'^\s*state_bucket_template\s*=\s*"([^"]*)"', re.MULTILINE
+)
 
 # GCS's own law for a bucket name: 3-63 characters of lowercase letters,
 # digits, hyphens, underscores and dots, starting and ending with an
@@ -197,7 +199,9 @@ def compose_from_root_hcl(
         # Sanitize FIRST, then digest: the digest input is the sanitized
         # name, the same string terraform's deploy-side mirror hashes, so
         # the two sides agree for every legal instance name.
-        "instance_name": f"{sanitized}-{state_digest(sanitized, zone, project_id, suffix)}",
+        "instance_name": (
+            f"{sanitized}-{state_digest(sanitized, zone, project_id, suffix)}"
+        ),
         "state_store_suffix": suffix,
     }
 
@@ -213,7 +217,8 @@ def compose_from_root_hcl(
 
     name = _INTERPOLATION_TOKEN.sub(_substitute, template)
     if not (
-        BUCKET_NAME_MIN <= len(name) <= BUCKET_NAME_MAX and _BUCKET_NAME_PATTERN.fullmatch(name)
+        BUCKET_NAME_MIN <= len(name) <= BUCKET_NAME_MAX
+        and _BUCKET_NAME_PATTERN.fullmatch(name)
     ):
         raise StateStoreGCPError(
             f"the composed bucket name {name!r} breaks GCS's law of "
@@ -250,7 +255,9 @@ def _validated_instance(instance: str) -> None:
         ) from exc
 
 
-def _record_component(accessor: Callable[[Path, str], str], root: Path, instance: str) -> str:
+def _record_component(
+    accessor: Callable[[Path, str], str], root: Path, instance: str
+) -> str:
     """One instances accessor value, wrapped in this module's error class.
 
     The accessor is passed as the function itself (never fetched by name at
@@ -279,7 +286,8 @@ def bucket_name(root: Path, instance: str) -> str:
     """
     _validated_instance(instance)
     root_hcl_text = _root_hcl_text(
-        root, "the bucket name is composed from the template and suffix that file declares"
+        root,
+        "the bucket name is composed from the template and suffix that file declares",
     )
     zone = _record_component(instances.gcp_scaffold_zone, root, instance)
     project_id = _record_component(instances.gcp_scaffold_project, root, instance)
@@ -339,7 +347,9 @@ def _probe_bucket(runner: Runner, name: str, project_id: str) -> str:
 
 def _bucket_form(runner: Runner, name: str, project_id: str) -> str:
     """`"plain"` when the bucket exists, `"bootstrap"` when confirmed missing."""
-    return "plain" if _probe_bucket(runner, name, project_id) == "exists" else "bootstrap"
+    return (
+        "plain" if _probe_bucket(runner, name, project_id) == "exists" else "bootstrap"
+    )
 
 
 def init_form(root: Path, instance: str, runner: Runner) -> str:
@@ -438,7 +448,9 @@ def _write_sidecar(root: Path, instance: str, *, bucket: str) -> str:
             "instance's terragrunt.hcl, which does not exist yet.\n"
             f"Scaffold it first: make instance-init INSTANCE={instance}"
         )
-    descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name, suffix=".tmp"
+    )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
@@ -509,7 +521,8 @@ def bucket_name_pattern(root: Path) -> re.Pattern[str]:
             the template references an unknown component.
     """
     text = _root_hcl_text(
-        root, "the fleet pattern is composed from the template and suffix that file declares"
+        root,
+        "the fleet pattern is composed from the template and suffix that file declares",
     )
     template = declared_template(text)
     declared_suffix(text)
@@ -554,7 +567,8 @@ class BucketListing:
 
 
 def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
-    """Every bucket in the configured instances' projects whose name this fleet's template matches.
+    """Every bucket in the configured instances' projects whose name this fleet's
+    template matches.
 
     For each configured gcp instance's project (the record's project id),
     the project's bucket list is read once and the names that fullmatch
@@ -593,11 +607,14 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
             "--format",
             "value(name)",
         ]
-        result = _probe_result(runner, argv, f"the bucket listing for project {project_id!r}")
+        result = _probe_result(
+            runner, argv, f"the bucket listing for project {project_id!r}"
+        )
         if result.returncode != 0:
             raise StateStoreGCPError(
                 f"listing the buckets of project {project_id!r} failed: "
-                f"{' '.join(argv)} exited {result.returncode}\n{_combined_output(result)}"
+                f"{' '.join(argv)} exited {result.returncode}\n"
+                f"{_combined_output(result)}"
             )
         for line in result.stdout.splitlines():
             # The listing answers the bucket id in gcloud's own address
@@ -610,7 +627,8 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
                 listed[name] = project_id
     matched = {name for name in listed if pattern.fullmatch(name)}
     root_hcl_text = _root_hcl_text(
-        root, "the fleet pattern is composed from the template and suffix that file declares"
+        root,
+        "the fleet pattern is composed from the template and suffix that file declares",
     )
     listings: list[BucketListing] = []
     claimed: set[str] = set()
@@ -630,12 +648,17 @@ def list_buckets(root: Path, runner: Runner) -> tuple[BucketListing, ...]:
         if name in matched:
             listings.append(
                 BucketListing(
-                    name=name, configured=True, instance=instance, project_id=listed[name]
+                    name=name,
+                    configured=True,
+                    instance=instance,
+                    project_id=listed[name],
                 )
             )
             claimed.add(name)
     for name in sorted(matched - claimed):
-        listings.append(BucketListing(name=name, configured=False, project_id=listed[name]))
+        listings.append(
+            BucketListing(name=name, configured=False, project_id=listed[name])
+        )
     return tuple(listings)
 
 
@@ -742,7 +765,9 @@ def delete_matching_buckets(root: Path, runner: Runner) -> tuple[str, ...]:
         order.
     """
     listings = list_buckets(root, runner)
-    return tuple(delete_bucket(listing.name, listing.project_id, runner) for listing in listings)
+    return tuple(
+        delete_bucket(listing.name, listing.project_id, runner) for listing in listings
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -813,7 +838,9 @@ def _usage() -> str:
 
 def _require_args(rest: Sequence[str], count: int, what: str) -> list[str]:
     if len(rest) != count:
-        raise StateStoreGCPError(f"{what} takes exactly {count} argument(s); got {len(rest)}")
+        raise StateStoreGCPError(
+            f"{what} takes exactly {count} argument(s); got {len(rest)}"
+        )
     return list(rest)
 
 

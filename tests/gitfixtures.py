@@ -14,13 +14,12 @@ module under `tests/` importable by name, so no shared-fixture module needs
 to contest that path.
 
 The `devcontainer_config` import is deferred into the function bodies below
-(`import_cli` / `import_secrets` / `import_secrets_scan`) instead of done once at module scope, for
-the reason every consumer's own module docstring documents: the TDD RED gate
-stashes a unit's production-source files and re-runs a single named test
-node, and a module-level `from devcontainer_config... import ...` (or a
-`gd_kit` one) here would
-fail COLLECTION for every consumer that imports this module, instead of
-failing only the one test for the real reason.
+(`import_cli` / `import_secrets` / `import_secrets_scan`) instead of done once at module
+scope, for the reason every consumer's own module docstring documents: the TDD RED gate
+stashes a unit's production-source files and re-runs a single named test node, and a
+module-level `from devcontainer_config... import ...` (or a `gd_kit` one) here would
+fail COLLECTION for every consumer that imports this module, instead of failing only the
+one test for the real reason.
 
 No credential-shaped literal is ever stored pre-assembled in this file.
 `credential_line` builds a positive sample at run time from
@@ -43,72 +42,87 @@ from types import ModuleType
 
 import pytest
 
-# The environment variables that carry git configuration into a process. A guarded Claude Code
-# session injects its commit guard through them: a global config file, and `core.hooksPath` through
-# the GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n> triple. Configuration that comes
-# in this way outranks a repository's own, so a fixture repository cannot override it with
-# `git config`, and the guard's hooks then refuse the fixture's commits.
-_GIT_CONFIG_VARIABLE = re.compile(r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$")
+# The environment variables that carry git configuration into a process. A guarded
+# Claude Code session injects its commit guard through them: a global config file, and
+# `core.hooksPath` through the GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> /
+# GIT_CONFIG_VALUE_<n> triple. Configuration that comes in this way outranks a
+# repository's own, so a fixture repository cannot override it with `git config`, and
+# the guard's hooks then refuse the fixture's commits.
+_GIT_CONFIG_VARIABLE = re.compile(
+    r"^GIT_CONFIG_(SYSTEM|PARAMETERS|COUNT|KEY_\d+|VALUE_\d+)$"
+)
 
 _LOCAL_ENV_VARS_COMMAND = ("git", "rev-parse", "--local-env-vars")
 
 
 def git_local_env_variables() -> tuple[str, ...]:
-    """The variables git treats as local to one repository, as the installed git reports them.
+    """The variables git treats as local to one repository, as the installed git reports
+    them.
 
-    `git rev-parse --local-env-vars` prints the names, one per line, and needs no repository to do
-    it. Asking git keeps the set in step with the git that runs the tests, which a copy kept here
-    would not be. This is the one place that produces it. It raises, naming the command, when git
-    cannot be run, exits non-zero or names nothing, because an empty set would scrub nothing and
-    leave the suite able to act on the repository that runs it.
+    `git rev-parse --local-env-vars` prints the names, one per line, and needs no
+    repository to do it. Asking git keeps the set in step with the git that runs the
+    tests, which a copy kept here would not be. This is the one place that produces it.
+    It raises, naming the command, when git cannot be run, exits non-zero or names
+    nothing, because an empty set would scrub nothing and leave the suite able to act on
+    the repository that runs it.
     """
     shown = " ".join(_LOCAL_ENV_VARS_COMMAND)
     try:
-        done = subprocess.run(_LOCAL_ENV_VARS_COMMAND, capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            _LOCAL_ENV_VARS_COMMAND, capture_output=True, text=True, check=False
+        )
     except OSError as error:
         raise RuntimeError(
-            f"cannot derive the variables git treats as local to a repository: `{shown}` could "
+            "cannot derive the variables git treats as local to a repository: "
+            f"`{shown}` could "
             f"not be run ({error}); install git and put it on PATH"
         ) from error
     if done.returncode != 0:
         raise RuntimeError(
-            f"cannot derive the variables git treats as local to a repository: `{shown}` exited "
+            "cannot derive the variables git treats as local to a repository: "
+            f"`{shown}` exited "
             f"with status {done.returncode}: {done.stderr.strip()}"
         )
     names = tuple(done.stdout.split())
     if not names:
         raise RuntimeError(
-            f"cannot derive the variables git treats as local to a repository: `{shown}` printed "
+            "cannot derive the variables git treats as local to a repository: "
+            f"`{shown}` printed "
             "no variable names"
         )
     return names
 
 
-# The environment variables that name which repository, work tree and index `git` acts on, and the
-# rest that git itself calls local to a repository (`git_local_env_variables`). Git exports them to
-# every hook it runs: the pre-push hook starts with `GIT_DIR` set to the absolute git directory of
-# the repository being pushed from. A suite started from a hook therefore inherits them, and every
-# fixture `git init`, `git add` and `git commit` would act on the repository that runs the tests
-# instead of the temporary directory it was given, overwriting its index and rewriting its config.
-# Tests must never act on the repository that runs them, so they are dropped from every
-# environment this module hands to `git`, and the whole session runs without them. Derived once,
-# when this module is imported, so `hermetic_git_env` starts no process.
+# The environment variables that name which repository, work tree and index `git` acts
+# on, and the rest that git itself calls local to a repository
+# (`git_local_env_variables`). Git exports them to every hook it runs: the pre-push hook
+# starts with `GIT_DIR` set to the absolute git directory of the repository being pushed
+# from. A suite started from a hook therefore inherits them, and every fixture `git
+# init`, `git add` and `git commit` would act on the repository that runs the tests
+# instead of the temporary directory it was given, overwriting its index and rewriting
+# its config. Tests must never act on the repository that runs them, so they are dropped
+# from every environment this module hands to `git`, and the whole session runs without
+# them. Derived once, when this module is imported, so `hermetic_git_env` starts no
+# process.
 REPOSITORY_LOCATING_VARIABLES: tuple[str, ...] = git_local_env_variables()
 
 
 def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
-    """`env` with git configured by the repository alone, never by the process around it.
+    """`env` with git configured by the repository alone, never by the process around
+    it.
 
     Every variable that injects git configuration or names the repository to act on
-    (`REPOSITORY_LOCATING_VARIABLES`) is dropped, then the global config is pointed at an empty
-    file and the system config is switched off, so a fixture repository's own `git config` is the
-    only configuration `git` reads, and `git` finds that repository from its working directory
-    alone. Nothing else in `env` changes, and `env` itself is not touched.
+    (`REPOSITORY_LOCATING_VARIABLES`) is dropped, then the global config is pointed at
+    an empty file and the system config is switched off, so a fixture repository's own
+    `git config` is the only configuration `git` reads, and `git` finds that repository
+    from its working directory alone. Nothing else in `env` changes, and `env` itself is
+    not touched.
     """
     kept = {
         name: value
         for name, value in env.items()
-        if not _GIT_CONFIG_VARIABLE.match(name) and name not in REPOSITORY_LOCATING_VARIABLES
+        if not _GIT_CONFIG_VARIABLE.match(name)
+        and name not in REPOSITORY_LOCATING_VARIABLES
     }
     kept["GIT_CONFIG_GLOBAL"] = os.devnull
     kept["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -118,12 +132,13 @@ def hermetic_git_env(env: Mapping[str, str]) -> dict[str, str]:
 def tracked_files(root: Path, *pathspec: str, timeout: float) -> list[str]:
     """Every file git tracks under `root`, sorted, optionally narrowed by `pathspec`.
 
-    Git's own list and nothing else: no walk of the working tree, no exclusion, a symlink listed
-    under its link name. The names are read NUL-separated, so one with a space or a newline stays
-    whole, and git runs under `hermetic_git_env`, so a hook's `GIT_DIR` cannot turn the answer into
-    one about the repository that runs the tests. `timeout` is the caller's, read from its own
-    environment variable, because no bound is hard coded here. It raises, naming `root` and what
-    git said, when git cannot list it.
+    Git's own list and nothing else: no walk of the working tree, no exclusion, a
+    symlink listed under its link name. The names are read NUL-separated, so one with a
+    space or a newline stays whole, and git runs under `hermetic_git_env`, so a hook's
+    `GIT_DIR` cannot turn the answer into one about the repository that runs the tests.
+    `timeout` is the caller's, read from its own environment variable, because no bound
+    is hard coded here. It raises, naming `root` and what git said, when git cannot list
+    it.
     """
     done = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--", *pathspec],
@@ -147,7 +162,8 @@ def import_cli() -> ModuleType:
 
 
 def import_secrets() -> ModuleType:
-    """Import devcontainer_config.secrets (the general-dev sources) from inside a function body.
+    """Import devcontainer_config.secrets (the general-dev sources) from inside a
+    function body.
 
     See the module docstring for why this is not a module-level import.
     """
@@ -190,20 +206,26 @@ def init_repo(root: Path) -> None:
 
 
 def stage_text(root: Path, relative: str, content: str) -> Path:
-    """Write `content` to `relative` under `root` and `git add` it; the absolute path."""
+    """Write `content` to `relative` under `root` and `git add` it; the absolute
+    path."""
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", relative], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", relative], check=True, capture_output=True
+    )
     return path
 
 
 def stage_bytes(root: Path, relative: str, content: bytes) -> Path:
-    """Write raw `content` to `relative` under `root` and `git add` it; the absolute path."""
+    """Write raw `content` to `relative` under `root` and `git add` it; the absolute
+    path."""
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    subprocess.run(["git", "-C", str(root), "add", relative], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", relative], check=True, capture_output=True
+    )
     return path
 
 
@@ -211,16 +233,21 @@ def commit_text(root: Path, relative: str, content: str, message: str) -> str:
     """Write `content` to `relative`, stage it and commit it; the new commit's SHA."""
     stage_text(root, relative, content)
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message], check=True, capture_output=True
+        ["git", "-C", str(root), "commit", "-m", message],
+        check=True,
+        capture_output=True,
     )
     return rev_parse(root, "HEAD")
 
 
 def commit_bytes(root: Path, relative: str, content: bytes, message: str) -> str:
-    """Write raw `content` to `relative`, stage it and commit it; the new commit's SHA."""
+    """Write raw `content` to `relative`, stage it and commit it; the new commit's
+    SHA."""
     stage_bytes(root, relative, content)
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message], check=True, capture_output=True
+        ["git", "-C", str(root), "commit", "-m", message],
+        check=True,
+        capture_output=True,
     )
     return rev_parse(root, "HEAD")
 
@@ -249,7 +276,8 @@ def credential_line() -> str:
 
 
 def run_cli(monkeypatch: pytest.MonkeyPatch, root: Path, args: list[str]) -> int:
-    """Run `devcontainer_config.cli.main(args)` with cwd set to `root`; the exit code."""
+    """Run `devcontainer_config.cli.main(args)` with cwd set to `root`; the exit
+    code."""
     cli = import_cli()
     monkeypatch.chdir(root)
     with pytest.raises(SystemExit) as exc_info:

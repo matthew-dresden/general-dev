@@ -47,7 +47,8 @@ def check(path: str) -> list[str]:
         for character, name in DASH_RULES:
             if character in line:
                 findings.append(
-                    f"{path}: line {number}: {name} (U+{ord(character):04X}) found: {line.strip()}"
+                    f"{path}: line {number}: {name} (U+{ord(character):04X}) found: "
+                    f"{line.strip()}"
                 )
     return findings
 
@@ -68,7 +69,8 @@ def main(paths: list[str]) -> int:
 
     if failures:
         print(
-            f"  {total} finding(s) in {failures} of {len(paths)} file(s) failed the prose rules",
+            f"  {total} finding(s) in {failures} of {len(paths)} file(s) failed the "
+            "prose rules",
             file=sys.stderr,
         )
         return 1

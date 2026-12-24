@@ -1,22 +1,27 @@
-"""`make ci-git-credentials`: the git sign-in of a CI runner, made from a token read on stdin.
+"""`make ci-git-credentials`: the git sign-in of a CI runner, made from a token read on
+stdin.
 
-A push writes the container's `~/.git-credentials` from what the machine's credential helper says
-for each account of the profile (`gitcreds.resolve_profile_accounts`). A CI runner has no keychain
-and no helper, so a job that builds a profile has to sign git in first. The target does that from
-one token, read on standard input and written to one place: the credential file git's `store`
-helper reads. These cases plant a sentinel token and then look at every place it could have gone:
+A push writes the container's `~/.git-credentials` from what the machine's credential
+helper says for each account of the profile (`gitcreds.resolve_profile_accounts`). A CI
+runner has no keychain and no helper, so a job that builds a profile has to sign git in
+first. The target does that from one token, read on standard input and written to one
+place: the credential file git's `store` helper reads. These cases plant a sentinel
+token and then look at every place it could have gone:
 
-- it is in `~/.git-credentials`, once for each account, and nowhere else under the home folder;
-- it is on no command line, on no standard input but the target's own, and in no environment a
-  command was given, for it was never typed into one;
+- it is in `~/.git-credentials`, once for each account, and nowhere else under the home
+  folder;
+- it is on no command line, on no standard input but the target's own, and in no
+  environment a command was given, for it was never typed into one;
 - it is in no message, whatever the target refuses, and in no line the target prints.
 
-The target also refuses to do anything but sign a fresh runner in: outside GitHub Actions, or over
-a credential file that is already there, it fails and leaves every file as it found it.
+The target also refuses to do anything but sign a fresh runner in: outside GitHub
+Actions, or over a credential file that is already there, it fails and leaves every file
+as it found it.
 
-The module is imported when a case runs, never when the file is collected, and a case fails naming
-it until it exists. The make cases run the real `make` and the real `git credential fill`, with
-`HOME` in a folder of the test's own, so what they see is what a runner would see.
+The module is imported when a case runs, never when the file is collected, and a case
+fails naming it until it exists. The make cases run the real `make` and the real `git
+credential fill`, with `HOME` in a folder of the test's own, so what they see is what a
+runner would see.
 """
 
 from __future__ import annotations
@@ -46,20 +51,22 @@ from test_makefile_contract import _phony_targets
 
 _MODULE = "devcontainer_config.ci_signin"
 
-# The variable GitHub Actions sets to "true" on a runner, and the one the workflow gives the token.
+# The variable GitHub Actions sets to "true" on a runner, and the one the workflow gives
+# the token.
 ACTIONS_VARIABLE = "GITHUB_ACTIONS"
 TOKEN_VARIABLE = "GITHUB_TOKEN"
 
-# A value that cannot be mistaken for anything else in a file or a message, and that percent
-# encoding leaves as it is, so a search for it finds the credential and nothing near it. It is made
-# for the run, as a real token is.
+# A value that cannot be mistaken for anything else in a file or a message, and that
+# percent encoding leaves as it is, so a search for it finds the credential and nothing
+# near it. It is made for the run, as a real token is.
 SENTINEL = f"ghs_{uuid.uuid4().hex}"
 
 STORE_HELPER_ARGV = ["git", "config", "--global", "credential.helper", "store"]
 
 
 def signin_module() -> ModuleType:
-    """`devcontainer_config.ci_signin`, imported now; the case fails naming it until then."""
+    """`devcontainer_config.ci_signin`, imported now; the case fails naming it until
+    then."""
     try:
         return importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
@@ -69,7 +76,8 @@ def signin_module() -> ModuleType:
 
 
 class Recorder:
-    """A runner that records each command it was given, and answers with a fixed status."""
+    """A runner that records each command it was given, and answers with a fixed
+    status."""
 
     def __init__(self, returncode: int = 0, stderr: str = "") -> None:
         self.calls: list[tuple[list[str], str | None, Mapping[str, str] | None]] = []
@@ -77,10 +85,16 @@ class Recorder:
         self._stderr = stderr
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((list(argv), stdin, env))
-        return subprocess.CompletedProcess(list(argv), self._returncode, "", self._stderr)
+        return subprocess.CompletedProcess(
+            list(argv), self._returncode, "", self._stderr
+        )
 
     def everything_given(self) -> str:
         """Every word, standard input and environment value any command was given."""
@@ -93,7 +107,8 @@ class Recorder:
 
 
 def _actions_environment(**extra: str) -> dict[str, str]:
-    """What a runner's step has: the Actions flag, and the token the workflow gave the step."""
+    """What a runner's step has: the Actions flag, and the token the workflow gave the
+    step."""
     return {ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL, **extra}
 
 
@@ -134,11 +149,14 @@ def test_the_credential_file_holds_the_token_once_for_each_account_of_the_profil
     )
 
     expected = gitcreds.render_credentials(
-        GITHUB_HOST, [gitcreds.Account(name, SENTINEL) for name in _usernames(profile_file)]
+        GITHUB_HOST,
+        [gitcreds.Account(name, SENTINEL) for name in _usernames(profile_file)],
     )
     target = home / CREDENTIALS_PATH
     assert target.read_text(encoding="utf-8") == expected
-    assert target.read_text(encoding="utf-8").count(SENTINEL) == len(_usernames(profile_file))
+    assert target.read_text(encoding="utf-8").count(SENTINEL) == len(
+        _usernames(profile_file)
+    )
     assert done.path == target
     assert done.usernames == _usernames(profile_file)
 
@@ -158,7 +176,9 @@ def test_the_credential_file_is_private_to_the_runner_user(tmp_path: Path) -> No
     assert stat.S_IMODE((home / CREDENTIALS_PATH).stat().st_mode) == 0o600
 
 
-def test_git_is_pointed_at_the_store_and_no_command_was_given_the_token(tmp_path: Path) -> None:
+def test_git_is_pointed_at_the_store_and_no_command_was_given_the_token(
+    tmp_path: Path,
+) -> None:
     signin = signin_module()
     runner = Recorder()
 
@@ -205,7 +225,9 @@ def test_it_refuses_outside_github_actions_and_changes_nothing(
     assert runner.calls == []
 
 
-def test_it_never_overwrites_a_credential_file_that_is_already_there(tmp_path: Path) -> None:
+def test_it_never_overwrites_a_credential_file_that_is_already_there(
+    tmp_path: Path,
+) -> None:
     signin = signin_module()
     home = _home(tmp_path)
     existing = home / CREDENTIALS_PATH
@@ -236,15 +258,16 @@ def test_it_never_overwrites_a_credential_file_that_is_already_there(tmp_path: P
         pytest.param(f"{SENTINEL}\n{SENTINEL}", id="two-lines"),
         pytest.param(f"{SENTINEL}\t", id="tab"),
         pytest.param(f"{SENTINEL}\n", id="trailing-newline-not-stripped-here"),
-        # One word to a pattern that splits on white space, and not printable: a terminal control
-        # sequence, a NUL, a zero width space (which no eye sees) and DEL.
+        # One word to a pattern that splits on white space, and not printable: a
+        # terminal control sequence, a NUL, a zero width space (which no eye sees) and
+        # DEL.
         pytest.param(f"{SENTINEL}\x1b[31m", id="escape-sequence"),
         pytest.param(f"{SENTINEL}\x00", id="nul"),
         pytest.param(f"{SENTINEL}\u200b", id="zero-width-space"),
         pytest.param(f"{SENTINEL}\x7f", id="delete"),
     ],
 )
-def test_it_refuses_a_token_that_is_not_one_word_of_printable_characters_and_says_nothing_of_it(
+def test_it_refuses_a_token_not_one_word_of_printable_characters_and_says_nothing_of_it(
     tmp_path: Path, token: str
 ) -> None:
     signin = signin_module()
@@ -270,11 +293,15 @@ def test_it_refuses_a_token_that_is_not_one_word_of_printable_characters_and_say
     [
         pytest.param(f"{SENTINEL}\n", SENTINEL, id="one-newline-stripped"),
         pytest.param(SENTINEL, SENTINEL, id="no-newline"),
-        pytest.param(f"{SENTINEL}\n\n", f"{SENTINEL}\n", id="only-one-newline-stripped"),
+        pytest.param(
+            f"{SENTINEL}\n\n", f"{SENTINEL}\n", id="only-one-newline-stripped"
+        ),
         pytest.param("", "", id="empty"),
     ],
 )
-def test_the_token_is_what_stdin_holds_less_one_trailing_newline(text: str, token: str) -> None:
+def test_the_token_is_what_stdin_holds_less_one_trailing_newline(
+    text: str, token: str
+) -> None:
     assert signin_module().read_token(io.StringIO(text)) == token
 
 
@@ -353,7 +380,9 @@ def test_a_credential_file_that_cannot_be_written_is_removed_and_refused(
     home = _home(tmp_path)
     runner = Recorder()
 
-    def a_full_disk(descriptor: int, *_arguments: str, **_options: str) -> io.TextIOWrapper:
+    def a_full_disk(
+        descriptor: int, *_arguments: str, **_options: str
+    ) -> io.TextIOWrapper:
         os.close(descriptor)
         raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
@@ -394,7 +423,9 @@ def _cli(
     else:
         monkeypatch.delenv(ACTIONS_VARIABLE, raising=False)
     monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
-    return run_cli(monkeypatch, ROOT, ["ci-git-credentials", "--profile-file", str(profile_file)])
+    return run_cli(
+        monkeypatch, ROOT, ["ci-git-credentials", "--profile-file", str(profile_file)]
+    )
 
 
 def test_the_command_reads_the_token_on_stdin_and_prints_only_the_path_and_the_names(
@@ -426,7 +457,11 @@ def test_the_command_refuses_outside_github_actions_with_an_error_and_exit_1(
     monkeypatch.setattr(hostcreds, "subprocess_runner", Recorder())
 
     code = _cli(
-        monkeypatch, home, profile_on_disk(tmp_path), stdin=f"{SENTINEL}\n", on_actions=False
+        monkeypatch,
+        home,
+        profile_on_disk(tmp_path),
+        stdin=f"{SENTINEL}\n",
+        on_actions=False,
     )
 
     captured = capsys.readouterr()
@@ -444,14 +479,20 @@ def test_the_command_refuses_outside_github_actions_with_an_error_and_exit_1(
 
 def _git_available() -> str:
     git = shutil.which("git")
-    assert git is not None, "git must be installed on the machine running this test suite"
+    assert git is not None, (
+        "git must be installed on the machine running this test suite"
+    )
     return git
 
 
-def _runner_environment(home: Path, profiles: Path | None, **extra: str) -> dict[str, str]:
-    """The environment of one step on a runner: its home, its PATH and what the case adds.
+def _runner_environment(
+    home: Path, profiles: Path | None, **extra: str
+) -> dict[str, str]:
+    """The environment of one step on a runner: its home, its PATH and what the case
+    adds.
 
-    Git is configured by the home folder alone, so nothing of the session decides what it does.
+    Git is configured by the home folder alone, so nothing of the session decides what
+    it does.
     """
     environment = {
         "PATH": os.environ["PATH"],
@@ -469,9 +510,18 @@ def _make_sign_in(
     environment: Mapping[str, str], *arguments: str, stdin: str
 ) -> subprocess.CompletedProcess[str]:
     make = shutil.which("make")
-    assert make is not None, "make must be installed on the machine running this test suite"
+    assert make is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     return run(
-        [make, "--no-print-directory", "-C", str(ROOT), "ci-git-credentials", *arguments],
+        [
+            make,
+            "--no-print-directory",
+            "-C",
+            str(ROOT),
+            "ci-git-credentials",
+            *arguments,
+        ],
         environment,
         cwd=ROOT,
         stdin=stdin,
@@ -521,7 +571,9 @@ def test_make_refuses_outside_github_actions_and_writes_nothing(tmp_path: Path) 
     assert list(home.iterdir()) == []
 
 
-def test_the_target_is_phony_so_a_file_of_its_name_cannot_turn_it_into_a_no_op() -> None:
+def test_the_target_is_phony_so_a_file_of_its_name_cannot_turn_it_into_a_no_op() -> (
+    None
+):
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
 
     assert "ci-git-credentials" in _phony_targets(makefile)
@@ -532,7 +584,9 @@ def test_make_refuses_without_a_profile_and_writes_nothing(tmp_path: Path) -> No
     home = _home(tmp_path)
 
     done = _make_sign_in(
-        _runner_environment(home, root, **{ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL}),
+        _runner_environment(
+            home, root, **{ACTIONS_VARIABLE: "true", TOKEN_VARIABLE: SENTINEL}
+        ),
         stdin=f"{SENTINEL}\n",
     )
 

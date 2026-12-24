@@ -1,17 +1,18 @@
-"""`profile-override`: the configuration a build hands `devcontainer up`, made from the profile.
+"""`profile-override`: the configuration a build hands `devcontainer up`, made from the
+profile.
 
-Every engine builds the same way, so every engine builds from one generated override configuration
-(decision D8) and not from the repository's `devcontainer.json` alone. `python3 -m
-devcontainer_config.cli profile-override KEY=VALUE...` reads what `devcontainer read-configuration`
-printed on standard input, takes the profile, its ref and the engine from its arguments, and prints
-the override on standard output. It is a pure function behind a command, so the cases run the
-command in a child process and read the JSON it prints; no docker, no devcontainer CLI and no
-network.
+Every engine builds the same way, so every engine builds from one generated override
+configuration (decision D8) and not from the repository's `devcontainer.json` alone.
+`python3 -m devcontainer_config.cli profile-override KEY=VALUE...` reads what
+`devcontainer read-configuration` printed on standard input, takes the profile, its ref
+and the engine from its arguments, and prints the override on standard output. It is a
+pure function behind a command, so the cases run the command in a child process and read
+the JSON it prints; no docker, no devcontainer CLI and no network.
 
-The base configuration here is shaped like `read-configuration`'s own answer: the resolved config
-under `configuration`, with the path of the file it came from. The profiles are real files under
-`tmp_path`, because the engine, the bundles and the ref come from the profile file, not from an
-argument.
+The base configuration here is shaped like `read-configuration`'s own answer: the
+resolved config under `configuration`, with the path of the file it came from. The
+profiles are real files under `tmp_path`, because the engine, the bundles and the ref
+come from the profile file, not from an argument.
 """
 
 from __future__ import annotations
@@ -60,7 +61,8 @@ _DEFAULT_TIMEOUT_SECONDS = 60.0
 PROFILE = "demo"
 REF = "profiles/demo/v1.2.3"
 
-# The values an engine's patch is made from, named as the container's own environment names them.
+# The values an engine's patch is made from, named as the container's own environment
+# names them.
 SSM_PREFIX = "/devcontainer/general-dev"
 VAULT_NAME = "vault-for-an-instance"
 GCP_PROJECT = "project-for-an-instance"
@@ -88,8 +90,8 @@ def a_profile(
 ) -> Path:
     """A valid profile file in the folder `name`.
 
-    `bundles` and `tool_ref` are the profile's own keys, left out of the file when they are None,
-    which is what a profile written before they existed says.
+    `bundles` and `tool_ref` are the profile's own keys, left out of the file when they
+    are None, which is what a profile written before they existed says.
     """
     document = fixture_document()
     if bundles is not None:
@@ -99,8 +101,11 @@ def a_profile(
     return write_profile(tmp_path / "profiles", document, name)
 
 
-def settings_for(profile_file: Path, kind: str = "local", **extra: str) -> dict[str, str]:
-    """The `KEY=VALUE` arguments a build gives the command for the profile in `profile_file`."""
+def settings_for(
+    profile_file: Path, kind: str = "local", **extra: str
+) -> dict[str, str]:
+    """The `KEY=VALUE` arguments a build gives the command for the profile in
+    `profile_file`."""
     return {
         "PROFILE_FILE": str(profile_file),
         "PROFILE_REF": REF,
@@ -117,7 +122,14 @@ def run_override(
     """`profile-override <KEY=VALUE...> <words>` in a child process fed `stdin`."""
     arguments = [f"{key}={value}" for key, value in settings.items()]
     return subprocess.run(
-        [sys.executable, "-m", "devcontainer_config.cli", "profile-override", *arguments, *words],
+        [
+            sys.executable,
+            "-m",
+            "devcontainer_config.cli",
+            "profile-override",
+            *arguments,
+            *words,
+        ],
         capture_output=True,
         text=True,
         input=stdin,
@@ -150,7 +162,9 @@ def override_of(
 
 
 def mapping(value: object) -> dict[str, object]:
-    assert isinstance(value, dict), f"expected a JSON object, got {type(value).__name__}"
+    assert isinstance(value, dict), (
+        f"expected a JSON object, got {type(value).__name__}"
+    )
     return {str(key): item for key, item in value.items()}
 
 
@@ -210,12 +224,17 @@ def test_container_name_is_general_dev_dash_profile(
 
     words = run_args_of(override)
 
-    named = [words[position + 1] for position, word in enumerate(words) if word == "--name"]
+    named = [
+        words[position + 1] for position, word in enumerate(words) if word == "--name"
+    ]
     assert named == [f"{PROJECT}-{PROFILE}"], (
-        f"the container has one name and it is the project's and the profile's: {words!r}"
+        "the container has one name and it is the project's and the profile's: "
+        f"{words!r}"
     )
     assert not any(word.startswith("--name=") for word in words), words
-    assert CHECKOUT not in " ".join(words), "the name does not come from the checkout's folder"
+    assert CHECKOUT not in " ".join(words), (
+        "the name does not come from the checkout's folder"
+    )
     assert "--label" in words and "kept=yes" in labels_of(override), (
         "an argument the base had and the build does not own is kept"
     )
@@ -239,7 +258,9 @@ def test_labels_carry_project_profile_and_ref(tmp_path: Path) -> None:
 
     labels = labels_of(override)
 
-    assert sorted(label for label in labels if label.startswith("devcontainer.")) == sorted(
+    assert sorted(
+        label for label in labels if label.startswith("devcontainer.")
+    ) == sorted(
         [
             f"devcontainer.project={PROJECT}",
             f"devcontainer.profile={PROFILE}",
@@ -249,7 +270,9 @@ def test_labels_carry_project_profile_and_ref(tmp_path: Path) -> None:
     assert "team=platform" in labels, "a label the build does not own is kept"
 
 
-def test_workspace_mount_is_the_profile_volume_at_the_workspaces_root(tmp_path: Path) -> None:
+def test_workspace_mount_is_the_profile_volume_at_the_workspaces_root(
+    tmp_path: Path,
+) -> None:
     override = override_of(tmp_path)
 
     assert override["workspaceMount"] == (
@@ -257,17 +280,24 @@ def test_workspace_mount_is_the_profile_volume_at_the_workspaces_root(tmp_path: 
     )
 
 
-def test_workspace_folder_does_not_depend_on_the_mac_folder_name(tmp_path: Path) -> None:
+def test_workspace_folder_does_not_depend_on_the_mac_folder_name(
+    tmp_path: Path,
+) -> None:
     config = a_checkout_config(tmp_path)
 
     override = override_of(tmp_path, values={"CONFIG_DIR": str(config)})
 
-    assert CHECKOUT in str(config), "the checkout of this case is in a folder not called for it"
+    assert CHECKOUT in str(config), (
+        "the checkout of this case is in a folder not called for it"
+    )
     assert override["workspaceFolder"] == f"{WORKSPACES_ROOT}/{PROJECT}", (
         "the base resolved it to the checkout's folder, and the override replaces that"
     )
     named = json.dumps(
-        {key: override[key] for key in ("workspaceFolder", "workspaceMount", "runArgs", "mounts")}
+        {
+            key: override[key]
+            for key in ("workspaceFolder", "workspaceMount", "runArgs", "mounts")
+        }
         | {"containerEnv": override["containerEnv"]}
     )
     assert CHECKOUT not in named, f"a name or a path comes from the folder: {named}"
@@ -278,14 +308,17 @@ def test_workspace_folder_does_not_depend_on_the_mac_folder_name(tmp_path: Path)
 # ---------------------------------------------------------------------------
 
 
-def test_claude_config_dir_matches_the_claude_volume_mount_target(tmp_path: Path) -> None:
+def test_claude_config_dir_matches_the_claude_volume_mount_target(
+    tmp_path: Path,
+) -> None:
     override = override_of(tmp_path)
 
     claude_volume = f"{PROJECT}-{PROFILE}-claude"
     mounted = volume_mounts_of(override)
     assert claude_volume in mounted, f"the claude volume is mounted: {mounted!r}"
     assert container_env_of(override)["CLAUDE_CONFIG_DIR"] == mounted[claude_volume], (
-        "Claude reads its state from where the volume is mounted, so the two are one path"
+        "Claude reads its state from where the volume is mounted, so the two are one "
+        "path"
     )
     assert mounted[claude_volume] == CLAUDE_STATE_DIR
 
@@ -295,7 +328,9 @@ def test_claude_config_dir_matches_the_claude_volume_mount_target(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(tmp_path: Path) -> None:
+def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(
+    tmp_path: Path,
+) -> None:
     first = override_of(tmp_path / "first", profile="alpha")
     second = override_of(tmp_path / "second", profile="beta")
 
@@ -303,7 +338,8 @@ def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(tmp_path: Pa
         mounted = volume_mounts_of(override)
         for source, target in SERVER_VOLUMES:
             assert mounted.get(source) == target, (
-                f"the server cache volume {source} is mounted at {target} on every engine, "
+                f"the server cache volume {source} is mounted at {target} on every "
+                "engine, "
                 f"for any profile: {mounted!r}"
             )
         for source in mounted:
@@ -317,13 +353,17 @@ def test_vscode_server_volumes_are_not_keyed_by_the_checkout_folder(tmp_path: Pa
 # 8: the cloud engines keep the patch they always had
 # ---------------------------------------------------------------------------
 
-# What each kind adds to the container's environment, besides what every build adds. An engine
-# that is not a cloud one adds nothing, an ssh engine adds the prefix empty, as it always did.
+# What each kind adds to the container's environment, besides what every build adds. An
+# engine that is not a cloud one adds nothing, an ssh engine adds the prefix empty, as
+# it always did.
 ENGINE_PATCHES = {
     "local": {},
     "ec2": {"DEVCONTAINER_SSM_PREFIX": SSM_PREFIX},
     "ssh": {"DEVCONTAINER_SSM_PREFIX": ""},
-    "azure": {"DEVCONTAINER_ENGINE_KIND": "azure", "DEVCONTAINER_VAULT_NAME": VAULT_NAME},
+    "azure": {
+        "DEVCONTAINER_ENGINE_KIND": "azure",
+        "DEVCONTAINER_VAULT_NAME": VAULT_NAME,
+    },
     "gcp": {
         "DEVCONTAINER_ENGINE_KIND": "gcp",
         "DEVCONTAINER_GCP_PROJECT": GCP_PROJECT,
@@ -337,7 +377,9 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
     override = override_of(tmp_path, kind=kind, values=ENGINE_VALUES)
 
     added = {
-        key: value for key, value in container_env_of(override).items() if key not in ("KEPT",)
+        key: value
+        for key, value in container_env_of(override).items()
+        if key not in ("KEPT",)
     }
 
     expected = {
@@ -347,8 +389,8 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         **ENGINE_PATCHES[kind],
     }
     assert added == expected, (
-        f"an {kind} engine's patch is exactly its own keys; the other kinds' values given to "
-        "the command are not passed on"
+        f"an {kind} engine's patch is exactly its own keys; the other kinds' values "
+        "given to the command are not passed on"
     )
 
 
@@ -378,13 +420,16 @@ def test_each_cloud_kind_keeps_its_env_patch(tmp_path: Path, kind: str) -> None:
         "empty",
     ],
 )
-def test_a_base_configuration_without_configuration_fails(tmp_path: Path, stdin: str) -> None:
+def test_a_base_configuration_without_configuration_fails(
+    tmp_path: Path, stdin: str
+) -> None:
     done = run_override(stdin, settings_for(a_profile(tmp_path)))
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
     assert done.stdout == "", "a failure prints no half of an override"
     assert "configuration" in done.stderr and "read-configuration" in done.stderr, (
-        f"the message names what was expected and the command that makes it: {done.stderr!r}"
+        "the message names what was expected and the command that makes it: "
+        f"{done.stderr!r}"
     )
 
 
@@ -414,7 +459,9 @@ def test_the_dockerfile_and_context_are_made_absolute_and_the_config_path_is_dro
     }, "a build with no context is built from the folder the config is in"
 
 
-def test_what_the_base_sets_and_the_build_does_not_own_is_carried_through(tmp_path: Path) -> None:
+def test_what_the_base_sets_and_the_build_does_not_own_is_carried_through(
+    tmp_path: Path,
+) -> None:
     override = override_of(tmp_path)
 
     assert override["remoteUser"] == "vscode"
@@ -431,12 +478,15 @@ def test_what_the_base_sets_and_the_build_does_not_own_is_carried_through(tmp_pa
 def test_the_container_user_keeps_the_images_uid_on_every_engine(
     tmp_path: Path, kind: str, in_the_base: bool | None
 ) -> None:
-    """The workspace is a named volume this build seeds, owned by the image's uid and not by a
-    bind of the host. The Dev Containers CLI, on a Linux host, changes the uid of `remoteUser` to
-    the host user's unless `updateRemoteUserUID` is false, and then the seeded files belong to
-    someone else: with the seed's umask nobody else can read them, so postCreate cannot even read
-    its own script. Whatever the host and whatever the base says, the override says false."""
-    said: dict[str, object] = {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
+    """The workspace is a named volume this build seeds, owned by the image's uid and
+    not by a bind of the host. The Dev Containers CLI, on a Linux host, changes the uid
+    of `remoteUser` to the host user's unless `updateRemoteUserUID` is false, and then
+    the seeded files belong to someone else: with the seed's umask nobody else can read
+    them, so postCreate cannot even read its own script. Whatever the host and whatever
+    the base says, the override says false."""
+    said: dict[str, object] = (
+        {} if in_the_base is None else {"updateRemoteUserUID": in_the_base}
+    )
 
     override = override_of(
         tmp_path, base=base_configuration(**said), kind=kind, values=ENGINE_VALUES
@@ -445,7 +495,9 @@ def test_the_container_user_keeps_the_images_uid_on_every_engine(
     assert override["updateRemoteUserUID"] is False, (
         "the host's uid must not matter to a container whose files a named volume holds"
     )
-    assert override["remoteUser"] == "vscode", "the setting is about the user the base names"
+    assert override["remoteUser"] == "vscode", (
+        "the setting is about the user the base names"
+    )
 
 
 @pytest.mark.parametrize(
@@ -463,7 +515,8 @@ def test_a_cloud_engine_without_a_value_it_needs_fails_naming_it(
     values = {key: value for key, value in ENGINE_VALUES.items() if key != missing}
 
     done = run_override(
-        json.dumps(base_configuration()), settings_for(a_profile(tmp_path), kind, **values)
+        json.dumps(base_configuration()),
+        settings_for(a_profile(tmp_path), kind, **values),
     )
 
     assert done.returncode == 1, (done.returncode, done.stderr[-300:])
@@ -479,7 +532,12 @@ def test_a_cloud_engine_without_a_value_it_needs_fails_naming_it(
         ({"CONFIG_DIR": ""}, "CONFIG_DIR"),
         ({"PROFILE_FILE": "/nowhere/demo/profile.json"}, "profile.json"),
     ],
-    ids=["unknown engine kind", "empty ref", "empty config dir", "profile file missing"],
+    ids=[
+        "unknown engine kind",
+        "empty ref",
+        "empty config dir",
+        "profile file missing",
+    ],
 )
 def test_a_setting_that_cannot_be_used_fails_naming_it(
     tmp_path: Path, change: dict[str, str], expected: str
@@ -502,13 +560,21 @@ def test_a_setting_that_cannot_be_used_fails_naming_it(
         (None, ("not-a-pair",), "not-a-pair"),
         (None, ("PROFILE_REF=again",), "PROFILE_REF"),
     ],
-    ids=["no profile file", "no kind", "unknown key", "no equals sign", "key given twice"],
+    ids=[
+        "no profile file",
+        "no kind",
+        "unknown key",
+        "no equals sign",
+        "key given twice",
+    ],
 )
 def test_the_arguments_are_checked_before_anything_is_read(
     tmp_path: Path, drop: str | None, words: tuple[str, ...], expected: str
 ) -> None:
     settings = {
-        key: value for key, value in settings_for(a_profile(tmp_path)).items() if key != drop
+        key: value
+        for key, value in settings_for(a_profile(tmp_path)).items()
+        if key != drop
     }
 
     done = run_override(json.dumps(base_configuration()), settings, *words)
@@ -519,7 +585,8 @@ def test_the_arguments_are_checked_before_anything_is_read(
 
 
 # ---------------------------------------------------------------------------
-# 10: the workspaces root is one absolute path, because it is written into a mount option
+# 10: the workspaces root is one absolute path, because it is written into a
+# mount option
 # ---------------------------------------------------------------------------
 
 _ROOT_VARIABLE = "CONTAINER_WORKSPACES_ROOT"
@@ -551,8 +618,9 @@ _ROOT_VARIABLE = "CONTAINER_WORKSPACES_ROOT"
 def test_a_workspaces_root_that_is_not_one_absolute_path_is_refused(
     tmp_path: Path, root: str, reason: str
 ) -> None:
-    """The root becomes `target=<root>` in a `--mount` string, which splits on a comma and on a
-    quote. Refusing it where it is read keeps a value from adding an option the build never set."""
+    """The root becomes `target=<root>` in a `--mount` string, which splits on a comma
+    and on a quote. Refusing it where it is read keeps a value from adding an option the
+    build never set."""
     settings = {**settings_for(a_profile(tmp_path)), _ROOT_VARIABLE: root}
 
     done = run_override(json.dumps(base_configuration()), settings)
@@ -571,7 +639,10 @@ def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_
 
     override = override_of(tmp_path, values={_ROOT_VARIABLE: root})
 
-    assert override["workspaceMount"] == f"source={PROJECT}-{PROFILE},target={root},type=volume"
+    assert (
+        override["workspaceMount"]
+        == f"source={PROJECT}-{PROFILE},target={root},type=volume"
+    )
     assert override["workspaceFolder"] == f"{root}/{PROJECT}"
 
 
@@ -579,14 +650,15 @@ def test_a_workspaces_root_other_than_the_default_is_used_for_the_mount_and_the_
 # 11: the features, which are the core and the bundles the profile lists
 # ---------------------------------------------------------------------------
 #
-# The Dev Containers CLI reads the override in place of `devcontainer.json`, so the override's
-# `features` is what is installed: the core, which the static file holds and `read-configuration`
-# prints, and then the file of each bundle the profile lists, from the `bundles` folder beside the
-# static file. These cases run against this repository's own files.
+# The Dev Containers CLI reads the override in place of `devcontainer.json`, so the
+# override's `features` is what is installed: the core, which the static file holds and
+# `read-configuration` prints, and then the file of each bundle the profile lists, from
+# the `bundles` folder beside the static file. These cases run against this repository's
+# own files.
 
 
-# A pinned release of the tooling, and a commit id of the shape a profile may pin on a developer's
-# machine; neither is read by the override, which only records the text.
+# A pinned release of the tooling, and a commit id of the shape a profile may pin on a
+# developer's machine; neither is read by the override, which only records the text.
 RELEASE_TAG = "devcontainer--v2.0.0"
 
 
@@ -595,24 +667,28 @@ def features_of(override: Mapping[str, object]) -> dict[str, object]:
 
 
 def canonical(names: list[str]) -> list[str]:
-    """`names` in the canonical order of the bundles, whatever order they were given in."""
+    """`names` in the canonical order of the bundles, whatever order they were given
+    in."""
     return [name for name in BUNDLES if name in names]
 
 
 def expected_pipx(*bundles: str) -> list[str]:
-    """The pipx tools of `bundles`, once each and sorted, from this repository's own files."""
+    """The pipx tools of `bundles`, once each and sorted, from this repository's own
+    files."""
     return sorted({tool for name in bundles for tool in bundle_pipx(name)})
 
 
 def expected_features(*bundles: str) -> dict[str, object]:
-    """The core, whose Python feature installs the pipx tools of `bundles`, and then the features
-    of each of `bundles`, from this repository's own files."""
+    """The core, whose Python feature installs the pipx tools of `bundles`, and then the
+    features of each of `bundles`, from this repository's own files."""
     features = core_features()
     tools = expected_pipx(*bundles)
     for feature_id, options in features.items():
         if feature_basename(feature_id) == "python":
             assert isinstance(options, dict)
-            installing = {key: value for key, value in options.items() if key != "toolsToInstall"}
+            installing = {
+                key: value for key, value in options.items() if key != "toolsToInstall"
+            }
             installing["installTools"] = "true" if tools else "false"
             if tools:
                 installing["toolsToInstall"] = ",".join(tools)
@@ -629,12 +705,13 @@ def a_config_folder(
     replaced: Mapping[str, str] | None = None,
     dockerfile: str | None = None,
 ) -> Path:
-    """A config folder in `tmp_path` holding a copy of this repository's `bundles` folder and of
-    its Dockerfile.
+    """A config folder in `tmp_path` holding a copy of this repository's `bundles`
+    folder and of its Dockerfile.
 
-    The files of the bundles in `without` are left out, and each file in `replaced` holds the text
-    it is given in place of its own. `dockerfile` is the text of the Dockerfile in place of the
-    repository's, and an empty text leaves the Dockerfile out.
+    The files of the bundles in `without` are left out, and each file in `replaced`
+    holds the text it is given in place of its own. `dockerfile` is the text of the
+    Dockerfile in place of the repository's, and an empty text leaves the Dockerfile
+    out.
     """
     source = REPO_CONFIG_DIR / "bundles"
     assert source.is_dir(), f"{source} does not exist"
@@ -654,7 +731,8 @@ def a_config_folder(
 
 
 def a_config_folder_without_bundles(tmp_path: Path) -> Path:
-    """A config folder with no `bundles` folder, which no build can read its bundles from."""
+    """A config folder with no `bundles` folder, which no build can read its bundles
+    from."""
     config = tmp_path / "config-without-bundles"
     config.mkdir()
     return config
@@ -669,52 +747,67 @@ def refused(
     base: Mapping[str, object] | None = None,
     **settings: str,
 ) -> str:
-    """What the command says on standard error when it refuses the input, which it must."""
+    """What the command says on standard error when it refuses the input, which it
+    must."""
     profile_file = a_profile(tmp_path, bundles=bundles, tool_ref=tool_ref)
     done = run_override(
         json.dumps(base_configuration() if base is None else base),
         settings_for(profile_file, kind, **settings),
     )
-    assert done.returncode == 1, (done.returncode, done.stdout[:300], done.stderr[-300:])
+    assert done.returncode == 1, (
+        done.returncode,
+        done.stdout[:300],
+        done.stderr[-300:],
+    )
     assert done.stdout == "", "a refusal prints no half of an override"
     assert done.stderr.startswith("ERROR:"), done.stderr
     assert "Traceback" not in done.stderr, done.stderr
     return done.stderr
 
 
-def test_the_features_are_the_core_and_the_bundles_the_profile_lists(tmp_path: Path) -> None:
+def test_the_features_are_the_core_and_the_bundles_the_profile_lists(
+    tmp_path: Path,
+) -> None:
     override = override_of(tmp_path, bundles=["terraform", "aws"])
 
     features = features_of(override)
 
     assert features == expected_features("aws", "terraform")
     assert list(features) == list(expected_features("aws", "terraform")), (
-        "the core in the order its file holds it, then the bundles in the canonical order, "
-        "whatever order the profile listed them in"
+        "the core in the order its file holds it, then the bundles in the canonical "
+        "order, whatever order the profile listed them in"
     )
     for left_out in ("azure", "k8s", "node"):
         installed = sorted(set(features) & set(bundle_features(left_out)))
-        assert installed == [], f"the {left_out} bundle is not listed and {installed} is installed"
+        assert installed == [], (
+            f"the {left_out} bundle is not listed and {installed} is installed"
+        )
 
 
-def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(tmp_path: Path) -> None:
-    """The core is whatever the config's `devcontainer.json` holds, which `read-configuration`
-    prints. The override does not pick the core out of it by name, so a feature added there is
-    installed, and the bundles follow what the base held."""
+def test_what_the_base_holds_is_the_core_and_is_kept_in_its_order(
+    tmp_path: Path,
+) -> None:
+    """The core is whatever the config's `devcontainer.json` holds, which
+    `read-configuration` prints. The override does not pick the core out of it by name,
+    so a feature added there is installed, and the bundles follow what the base held."""
     local: dict[str, object] = {"ghcr.io/example/features/local:1": {"version": "1"}}
     base = base_configuration(features={**local, **core_features()})
 
     override = override_of(tmp_path, base=base, bundles=["aws"])
 
-    assert list(features_of(override)) == [*local, *core_features(), *bundle_features("aws")]
+    assert list(features_of(override)) == [
+        *local,
+        *core_features(),
+        *bundle_features("aws"),
+    ]
 
 
-def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_default_bundles(
+def test_a_profile_without_bundles_gets_the_core_and_the_four_default_bundles_features(
     tmp_path: Path,
 ) -> None:
-    """The default is the four bundles `aws`, `azure`, `k8s` and `terraform`, so its features are
-    the ones in their files, with the tools of the `aws` bundle installed by the Python feature of
-    the core."""
+    """The default is the four bundles `aws`, `azure`, `k8s` and `terraform`, so its
+    features are the ones in their files, with the tools of the `aws` bundle installed
+    by the Python feature of the core."""
     override = override_of(tmp_path)
 
     features = features_of(override)
@@ -727,12 +820,12 @@ def test_a_profile_without_bundles_gets_the_core_and_the_features_of_the_four_de
         )
 
 
-def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_canonical_order(
+def test_the_features_of_the_default_are_the_core_then_each_bundle_in_canonical_order(
     tmp_path: Path,
 ) -> None:
-    """Nothing reads the order of the keys, so it is pinned here as what it is: the core in the
-    file's order and then the features of each default bundle, in the order of `BUNDLES`, each
-    bundle's own in the order of its file."""
+    """Nothing reads the order of the keys, so it is pinned here as what it is: the core
+    in the file's order and then the features of each default bundle, in the order of
+    `BUNDLES`, each bundle's own in the order of its file."""
     override = override_of(tmp_path)
 
     expected = [
@@ -748,14 +841,16 @@ def test_the_features_of_the_default_are_the_core_and_then_each_bundle_in_the_ca
     assert list(features_of(override)) == expected
 
 
-def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(tmp_path: Path) -> None:
+def test_a_profile_with_no_bundles_gets_the_core_and_nothing_else(
+    tmp_path: Path,
+) -> None:
     override = override_of(tmp_path, bundles=[])
 
     assert features_of(override) == core_features()
     assert list(features_of(override)) == list(core_features())
     assert container_env_of(override).get(BUNDLES_ENV) == "", (
-        "the variable is there and empty, so no bundles differs from a container built before "
-        "the record existed, which has no variable"
+        "the variable is there and empty, so no bundles differs from a container built "
+        "before the record existed, which has no variable"
     )
 
 
@@ -809,7 +904,9 @@ def test_an_ec2_engine_whose_profile_leaves_out_aws_is_refused(
     )
 
     assert "ec2" in stderr and "aws" in stderr, stderr
-    assert '"bundles"' in stderr, f"the message names the profile key to change: {stderr!r}"
+    assert '"bundles"' in stderr, (
+        f"the message names the profile key to change: {stderr!r}"
+    )
 
 
 @pytest.mark.parametrize("bundles", [None, ["aws"], ["aws", "terraform"]])
@@ -825,12 +922,16 @@ def test_an_ec2_engine_whose_profile_installs_aws_is_built(
 def test_an_engine_that_is_not_ec2_is_built_whether_or_not_the_profile_installs_aws(
     tmp_path: Path, kind: str
 ) -> None:
-    override = override_of(tmp_path, kind=kind, bundles=["terraform"], values=ENGINE_VALUES)
+    override = override_of(
+        tmp_path, kind=kind, bundles=["terraform"], values=ENGINE_VALUES
+    )
 
     assert not set(bundle_features("aws")) & set(features_of(override))
 
 
-def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     config = a_config_folder(tmp_path, without=("terraform",))
 
     stderr = refused(tmp_path, bundles=["aws", "terraform"], CONFIG_DIR=str(config))
@@ -839,9 +940,13 @@ def test_a_listed_bundle_with_no_file_is_refused_naming_the_path(tmp_path: Path)
 
 
 def test_a_bundle_the_profile_does_not_list_may_have_no_file(tmp_path: Path) -> None:
-    config = a_config_folder(tmp_path, without=("terraform",), replaced={"azure": "{not json"})
+    config = a_config_folder(
+        tmp_path, without=("terraform",), replaced={"azure": "{not json"}
+    )
 
-    override = override_of(tmp_path, bundles=["aws"], values={"CONFIG_DIR": str(config)})
+    override = override_of(
+        tmp_path, bundles=["aws"], values={"CONFIG_DIR": str(config)}
+    )
 
     assert features_of(override) == expected_features("aws")
 
@@ -856,22 +961,28 @@ def test_a_bundle_file_that_is_not_what_it_is_taken_for_is_refused_naming_the_fi
     assert str(config / "bundles" / "aws.json") in stderr, stderr
 
 
-def test_a_bundle_that_repeats_a_feature_of_the_core_is_refused_naming_the_file_and_the_id(
+def test_a_bundle_repeating_a_feature_of_the_core_is_refused_naming_the_file_and_the_id(
     tmp_path: Path,
 ) -> None:
     repeated = next(iter(core_features()))
-    config = a_config_folder(tmp_path, replaced={"azure": json.dumps({"features": {repeated: {}}})})
+    config = a_config_folder(
+        tmp_path, replaced={"azure": json.dumps({"features": {repeated: {}}})}
+    )
 
     stderr = refused(tmp_path, bundles=["azure"], CONFIG_DIR=str(config))
 
-    assert str(config / "bundles" / "azure.json") in stderr and repeated in stderr, stderr
+    assert str(config / "bundles" / "azure.json") in stderr and repeated in stderr, (
+        stderr
+    )
 
 
 def test_a_bundle_that_repeats_a_feature_of_another_bundle_is_refused_naming_both_files(
     tmp_path: Path,
 ) -> None:
     (repeated,) = bundle_features("azure")
-    config = a_config_folder(tmp_path, replaced={"k8s": json.dumps({"features": {repeated: {}}})})
+    config = a_config_folder(
+        tmp_path, replaced={"k8s": json.dumps({"features": {repeated: {}}})}
+    )
 
     stderr = refused(tmp_path, bundles=["azure", "k8s"], CONFIG_DIR=str(config))
 
@@ -885,21 +996,23 @@ def test_a_bundle_that_repeats_a_feature_of_another_bundle_is_refused_naming_bot
     [None, [], ["aws"], list(DEFAULT_BUNDLES)],
     ids=["no bundles key", "the core only", "one bundle", "the default four"],
 )
-def test_a_config_folder_with_no_bundles_folder_is_refused_naming_the_folder_and_the_checkout(
+def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_the_checkout(
     tmp_path: Path, listed: list[str] | None
 ) -> None:
-    """Every build reads the bundle files of its config, so a folder without them is refused
-    whatever the profile selects."""
+    """Every build reads the bundle files of its config, so a folder without them is
+    refused whatever the profile selects."""
     config = a_config_folder_without_bundles(tmp_path)
 
     stderr = refused(tmp_path, bundles=listed, CONFIG_DIR=str(config))
 
     assert f"the config folder {config} has no bundles folder" in stderr, stderr
     assert "a checkout must hold .devcontainer/bundles" in stderr, stderr
-    assert "tool_ref" not in stderr, "a profile that pins nothing has no tool_ref to name"
+    assert "tool_ref" not in stderr, (
+        "a profile that pins nothing has no tool_ref to name"
+    )
 
 
-def test_the_tool_ref_of_the_profile_is_named_when_its_config_folder_has_no_bundles_folder(
+def test_the_profile_tool_ref_is_named_when_its_config_folder_has_no_bundles_folder(
     tmp_path: Path,
 ) -> None:
     config = a_config_folder_without_bundles(tmp_path)
@@ -908,13 +1021,16 @@ def test_the_tool_ref_of_the_profile_is_named_when_its_config_folder_has_no_bund
     stderr = refused(tmp_path, tool_ref="devcontainer--v1.0.1", CONFIG_DIR=str(config))
 
     assert "this profile's tool_ref is 'devcontainer--v1.0.1'" in stderr, stderr
-    assert f"a tool_ref must be {floor}, a later release, or a branch or commit that contains" in (
-        stderr
+    assert (
+        f"a tool_ref must be {floor}, a later release, or a branch or commit that "
+        "contains" in (stderr)
     ), stderr
     assert "a checkout must hold" not in stderr, "a pinned profile builds from its ref"
 
 
-def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> None:
+def test_the_help_says_the_override_sets_the_features_and_records_the_selection() -> (
+    None
+):
     done = subprocess.run(
         [sys.executable, "-m", "devcontainer_config.cli", "profile-override", "--help"],
         capture_output=True,
@@ -927,13 +1043,23 @@ def test_the_help_says_the_override_sets_the_features_and_records_the_selection(
     help_text = collapse(done.stdout)
     assert done.returncode == 0, done.stderr[-300:]
     assert (
-        "sets the features to the core of the base and the bundles the profile lists, read from "
-        "the bundles folder of CONFIG_DIR" in help_text
+        "sets the features to the core of the base and the bundles the profile lists, "
+        "read from the bundles folder of CONFIG_DIR" in help_text
     ), help_text
-    assert "records the bundles and the tool_ref in the container's environment" in help_text
-    assert "installs the pipx tools of the bundles through the Python feature" in help_text
-    assert "merges the extensions and the settings of the bundles into the base's" in help_text
-    assert "passes the bundles to the image build as the argument GD_BUNDLES" in help_text
+    assert (
+        "records the bundles and the tool_ref in the container's environment"
+        in help_text
+    )
+    assert (
+        "installs the pipx tools of the bundles through the Python feature" in help_text
+    )
+    assert (
+        "merges the extensions and the settings of the bundles into the base's"
+        in help_text
+    )
+    assert (
+        "passes the bundles to the image build as the argument GD_BUNDLES" in help_text
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -965,7 +1091,8 @@ def settings_of(override: Mapping[str, object]) -> dict[str, object]:
 
 def core_extensions() -> list[str]:
     return [
-        str(entry) for entry in sequence(mapping(core_customizations()["vscode"])["extensions"])
+        str(entry)
+        for entry in sequence(mapping(core_customizations()["vscode"])["extensions"])
     ]
 
 
@@ -982,7 +1109,13 @@ def core_settings() -> dict[str, object]:
         (["terraform"], None),
         ([], None),
     ],
-    ids=["the default", "python", "python and aws", "a bundle with no tool", "the core only"],
+    ids=[
+        "the default",
+        "python",
+        "python and aws",
+        "a bundle with no tool",
+        "the core only",
+    ],
 )
 def test_the_python_feature_installs_the_sorted_union_of_the_pipx_tools_of_the_bundles(
     tmp_path: Path, listed: list[str] | None, tools: str | None
@@ -997,12 +1130,13 @@ def test_the_python_feature_installs_the_sorted_union_of_the_pipx_tools_of_the_b
     else:
         assert options["installTools"] == "true"
         assert options["toolsToInstall"] == tools
-    assert options["version"] == python_options_of({"features": core_features()})["version"], (
-        "the rest of the core's Python feature is what it was"
-    )
+    assert (
+        options["version"]
+        == python_options_of({"features": core_features()})["version"]
+    ), "the rest of the core's Python feature is what it was"
 
 
-def test_the_extensions_are_the_cores_and_then_each_listed_bundles_in_the_canonical_order(
+def test_the_extensions_are_the_cores_then_each_listed_bundles_in_canonical_order(
     tmp_path: Path,
 ) -> None:
     override = override_of(tmp_path, bundles=["terraform", "aws"])
@@ -1014,9 +1148,13 @@ def test_the_extensions_are_the_cores_and_then_each_listed_bundles_in_the_canoni
     ]
 
 
-def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: Path) -> None:
+def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(
+    tmp_path: Path,
+) -> None:
     claimed = "dbaeumer.vscode-eslint"
-    assert f"-{claimed}" in core_extensions(), "the core excludes what the node feature adds"
+    assert f"-{claimed}" in core_extensions(), (
+        "the core excludes what the node feature adds"
+    )
 
     with_node = extensions_of(override_of(tmp_path / "with", bundles=["node"]))
     without = extensions_of(override_of(tmp_path / "without", bundles=["aws"]))
@@ -1025,7 +1163,7 @@ def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: 
     assert f"-{claimed}" in without and claimed not in without
 
 
-def test_an_exclusion_a_bundle_makes_reaches_the_override_unless_something_lists_the_extension(
+def test_a_bundles_exclusion_reaches_the_override_unless_something_lists_the_extension(
     tmp_path: Path,
 ) -> None:
     toolkit = "-AmazonWebServices.aws-toolkit-vscode"
@@ -1033,7 +1171,7 @@ def test_an_exclusion_a_bundle_makes_reaches_the_override_unless_something_lists
     assert toolkit in extensions_of(override_of(tmp_path, bundles=["aws"]))
 
 
-def test_a_container_of_the_core_only_has_the_cores_extensions_and_settings_and_no_other(
+def test_a_core_only_container_has_the_cores_extensions_and_settings_and_no_other(
     tmp_path: Path,
 ) -> None:
     override = override_of(tmp_path, bundles=[])
@@ -1043,7 +1181,7 @@ def test_a_container_of_the_core_only_has_the_cores_extensions_and_settings_and_
 
 
 @pytest.mark.parametrize("name", ["node", "python"])
-def test_a_bundles_settings_are_in_the_override_when_the_bundle_is_listed_and_not_otherwise(
+def test_a_bundles_settings_are_in_the_override_when_it_is_listed_and_not_otherwise(
     tmp_path: Path, name: str
 ) -> None:
     listed = settings_of(override_of(tmp_path / "on", bundles=[name]))
@@ -1061,20 +1199,31 @@ def test_every_bundle_listed_adds_its_extensions_and_settings_to_the_core(
     claimed = "dbaeumer.vscode-eslint"
     expected = [
         entry
-        for entry in [*core_extensions(), *(e for n in BUNDLES for e in bundle_extensions(n))]
+        for entry in [
+            *core_extensions(),
+            *(e for n in BUNDLES for e in bundle_extensions(n)),
+        ]
         if entry != f"-{claimed}"
     ]
     assert extensions_of(override) == expected
     assert settings_of(override) == {
         **core_settings(),
-        **{key: value for name in BUNDLES for key, value in bundle_settings(name).items()},
+        **{
+            key: value
+            for name in BUNDLES
+            for key, value in bundle_settings(name).items()
+        },
     }
 
 
 def test_what_else_the_base_holds_in_its_customizations_is_kept(tmp_path: Path) -> None:
     base = base_configuration(
         customizations={
-            "vscode": {"extensions": ["core.one"], "settings": {"a.b": 1}, "mcp": {"servers": {}}},
+            "vscode": {
+                "extensions": ["core.one"],
+                "settings": {"a.b": 1},
+                "mcp": {"servers": {}},
+            },
             "another-tool": {"setting": True},
         }
     )
@@ -1088,7 +1237,9 @@ def test_what_else_the_base_holds_in_its_customizations_is_kept(tmp_path: Path) 
     assert settings_of(override) == {"a.b": 1, **bundle_settings("node")}
 
 
-def test_a_base_with_no_customizations_gets_those_of_the_bundles(tmp_path: Path) -> None:
+def test_a_base_with_no_customizations_gets_those_of_the_bundles(
+    tmp_path: Path,
+) -> None:
     base = base_configuration()
     configuration = mapping(base["configuration"])
     configuration.pop("customizations")
@@ -1116,7 +1267,9 @@ def test_a_base_and_bundles_with_no_customizations_give_none_and_no_empty_key(
         bundles=["k8s"],
     )
 
-    assert not bundle_extensions("k8s") and not bundle_settings("k8s"), "k8s adds no customization"
+    assert not bundle_extensions("k8s") and not bundle_settings("k8s"), (
+        "k8s adds no customization"
+    )
     assert "customizations" not in override
 
 
@@ -1132,8 +1285,8 @@ def test_a_base_and_bundles_with_no_customizations_give_none_and_no_empty_key(
 def test_a_part_of_the_customizations_the_base_lacks_and_no_bundle_fills_is_not_made(
     tmp_path: Path, held: dict[str, object]
 ) -> None:
-    """Nothing is made empty: an `extensions`, a `settings` or a `vscode` that the base did not
-    hold and that the bundles add nothing to stays out."""
+    """Nothing is made empty: an `extensions`, a `settings` or a `vscode` that the base
+    did not hold and that the bundles add nothing to stays out."""
     base = base_configuration(customizations=held)
 
     override = override_of(tmp_path, base=base, bundles=["k8s"])
@@ -1160,7 +1313,9 @@ def test_a_setting_two_bundles_give_different_values_is_refused_naming_both_file
     def document(value: str) -> str:
         return json.dumps({"customizations": {"vscode": {"settings": {"x.y": value}}}})
 
-    config = a_config_folder(tmp_path, replaced={"azure": document("one"), "k8s": document("two")})
+    config = a_config_folder(
+        tmp_path, replaced={"azure": document("one"), "k8s": document("two")}
+    )
 
     stderr = refused(tmp_path, bundles=["azure", "k8s"], CONFIG_DIR=str(config))
 
@@ -1169,12 +1324,16 @@ def test_a_setting_two_bundles_give_different_values_is_refused_naming_both_file
         assert str(config / "bundles" / f"{name}.json") in stderr, stderr
 
 
-def test_a_setting_the_core_and_a_bundle_give_the_same_value_is_set_once(tmp_path: Path) -> None:
+def test_a_setting_the_core_and_a_bundle_give_the_same_value_is_set_once(
+    tmp_path: Path,
+) -> None:
     (key, value) = next(iter(core_settings().items()))
     same = {"customizations": {"vscode": {"settings": {key: value}}}}
     config = a_config_folder(tmp_path, replaced={"azure": json.dumps(same)})
 
-    override = override_of(tmp_path, bundles=["azure"], values={"CONFIG_DIR": str(config)})
+    override = override_of(
+        tmp_path, bundles=["azure"], values={"CONFIG_DIR": str(config)}
+    )
 
     assert settings_of(override) == core_settings()
 
@@ -1230,12 +1389,12 @@ def test_pipx_tools_with_no_python_feature_in_the_core_are_refused_naming_the_fe
 # 13: the build argument that gates the steps of the Dockerfile
 # ---------------------------------------------------------------------------
 #
-# The Session Manager plugin and the Google Cloud CLI are installed by steps of the Dockerfile, so a
-# profile that leaves their bundles out must not get them. Each step runs only when the build
-# argument `GD_BUNDLES`, which the override sets under `build.args`, names its bundle
-# (`tests/test_dockerfile_steps.py` holds the gate itself). The Dev Containers CLI hands
-# `build.args` to the image build as `--build-arg`, so the override sets it and nothing else
-# carries it.
+# The Session Manager plugin and the Google Cloud CLI are installed by steps of the
+# Dockerfile, so a profile that leaves their bundles out must not get them. Each step
+# runs only when the build argument `GD_BUNDLES`, which the override sets under
+# `build.args`, names its bundle (`tests/test_dockerfile_steps.py` holds the gate
+# itself). The Dev Containers CLI hands `build.args` to the image build as
+# `--build-arg`, so the override sets it and nothing else carries it.
 
 BUILD_ARG = "GD_BUNDLES"
 UNGATED_DOCKERFILE = "FROM base:1\nRUN echo nothing here is gated\n"
@@ -1260,7 +1419,13 @@ def build_args_of(override: Mapping[str, object]) -> dict[str, object]:
         (None, ",".join(DEFAULT_BUNDLES)),
         (list(reversed(BUNDLES)), ",".join(BUNDLES)),
     ],
-    ids=["two, out of order", "three, out of order", "none", "the default", "all, reversed"],
+    ids=[
+        "two, out of order",
+        "three, out of order",
+        "none",
+        "the default",
+        "all, reversed",
+    ],
 )
 def test_the_build_argument_lists_the_bundles_of_the_profile_in_the_canonical_order(
     tmp_path: Path, listed: list[str] | None, argument: str
@@ -1268,10 +1433,14 @@ def test_the_build_argument_lists_the_bundles_of_the_profile_in_the_canonical_or
     override = override_of(tmp_path, bundles=listed)
 
     assert build_args_of(override)[BUILD_ARG] == argument
-    assert container_env_of(override)[BUNDLES_ENV] == argument, "the record says the same"
+    assert container_env_of(override)[BUNDLES_ENV] == argument, (
+        "the record says the same"
+    )
 
 
-def test_the_build_keeps_the_arguments_the_base_holds_and_sets_the_bundles(tmp_path: Path) -> None:
+def test_the_build_keeps_the_arguments_the_base_holds_and_sets_the_bundles(
+    tmp_path: Path,
+) -> None:
     base = base_configuration(
         build={
             "dockerfile": "Dockerfile",
@@ -1300,7 +1469,7 @@ def test_a_base_whose_build_arguments_are_not_an_object_is_refused_at_the_field(
     assert "`build.args`" in stderr, stderr
 
 
-def test_a_bundle_that_claims_a_step_the_dockerfile_lacks_is_refused_naming_the_file_and_it(
+def test_bundle_claiming_a_step_the_dockerfile_lacks_is_refused_naming_the_file_and_it(
     tmp_path: Path,
 ) -> None:
     config = a_config_folder(tmp_path, dockerfile=UNGATED_DOCKERFILE)
@@ -1309,7 +1478,9 @@ def test_a_bundle_that_claims_a_step_the_dockerfile_lacks_is_refused_naming_the_
 
     assert str(config / "Dockerfile") in stderr, stderr
     assert "aws" in stderr and DOCKERFILE_STEPS["aws"] in stderr, stderr
-    assert DOCKERFILE_STEPS["gcp"] not in stderr, "only the bundle that lacks a step is named"
+    assert DOCKERFILE_STEPS["gcp"] not in stderr, (
+        "only the bundle that lacks a step is named"
+    )
 
 
 def test_a_bundle_that_claims_no_step_is_built_whatever_steps_the_dockerfile_has(
@@ -1324,7 +1495,9 @@ def test_a_bundle_that_claims_no_step_is_built_whatever_steps_the_dockerfile_has
     assert build_args_of(override)[BUILD_ARG] == "k8s,terraform"
 
 
-def test_a_gate_that_is_malformed_is_refused_whatever_the_bundles_are(tmp_path: Path) -> None:
+def test_a_gate_that_is_malformed_is_refused_whatever_the_bundles_are(
+    tmp_path: Path,
+) -> None:
     config = a_config_folder(tmp_path, dockerfile=MALFORMED_DOCKERFILE)
 
     stderr = refused(tmp_path, bundles=["terraform"], CONFIG_DIR=str(config))
@@ -1332,7 +1505,9 @@ def test_a_gate_that_is_malformed_is_refused_whatever_the_bundles_are(tmp_path: 
     assert str(config / "Dockerfile") in stderr and "gate" in stderr, stderr
 
 
-def test_a_config_folder_without_its_dockerfile_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_config_folder_without_its_dockerfile_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     config = a_config_folder(tmp_path, dockerfile="")
 
     stderr = refused(tmp_path, bundles=["terraform"], CONFIG_DIR=str(config))

@@ -274,7 +274,8 @@ _INSPECTABLE_ROLES: tuple[str, ...] = (ROLE_CLIENT, ROLE_CA)
 # certificate material yet (AC-FUNC-006's empty-inventory edge case).
 _REPORT_HEADER = "INSTANCE   ROLE     EXPIRES       DAYS  STATUS"
 _NO_CERTIFICATES_LINE = (
-    "No certificates found. Run gd-env-setup-remote to issue the first instance's material."
+    "No certificates found. Run gd-env-setup-remote to issue the first instance's "
+    "material."
 )
 
 # spec Section 5.3's Parameter Store layout for TLS material.
@@ -372,7 +373,8 @@ class CertsError(RuntimeError):
 
 
 def _validate_instance(instance: str) -> None:
-    """Reject a path-unsafe or over-length instance name before it reaches any path composition.
+    """Reject a path-unsafe or over-length instance name before it reaches any path
+    composition.
 
     Delegates to `instances.validate_name` (`devcontainer_config.instances`),
     the single owner spec Section 4.5 assigns the naming rule, rather than a
@@ -558,7 +560,9 @@ class ParameterStoreUnclassifiedError(ParameterStoreError):
 Runner = Callable[[Sequence[str], "str | None"], subprocess.CompletedProcess[str]]
 
 
-def subprocess_runner(argv: Sequence[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+def subprocess_runner(
+    argv: Sequence[str], stdin: str | None
+) -> subprocess.CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its stdin.
 
     This is what a caller outside the test suite constructs a
@@ -566,7 +570,9 @@ def subprocess_runner(argv: Sequence[str], stdin: str | None) -> subprocess.Comp
     `subprocess.run`, so nothing here needs patching to be tested
     hermetically.
     """
-    return subprocess.run(list(argv), input=stdin, capture_output=True, text=True, check=False)
+    return subprocess.run(
+        list(argv), input=stdin, capture_output=True, text=True, check=False
+    )
 
 
 def _unavailable_no_binary_message(path: str) -> str:
@@ -637,11 +643,15 @@ def _parse_response_json(stdout: str, path: str, operation: str) -> dict[str, ob
         payload = json.loads(stdout)
     except json.JSONDecodeError as exc:
         raise ParameterStoreError(
-            _malformed_response_message(path, operation, "the response is not valid JSON")
+            _malformed_response_message(
+                path, operation, "the response is not valid JSON"
+            )
         ) from exc
     if not isinstance(payload, dict):
         raise ParameterStoreError(
-            _malformed_response_message(path, operation, "the response is not a JSON object")
+            _malformed_response_message(
+                path, operation, "the response is not a JSON object"
+            )
         )
     return payload
 
@@ -683,7 +693,9 @@ def _unclassified_failure_message(path: str, operation: str, returncode: int) ->
     )
 
 
-def _raise_for_failure(path: str, operation: str, returncode: int, stderr: str) -> NoReturn:
+def _raise_for_failure(
+    path: str, operation: str, returncode: int, stderr: str
+) -> NoReturn:
     if PARAMETER_NOT_FOUND_MARKER in stderr:
         raise ParameterNotFoundError(_not_found_message(path))
     if ACCESS_DENIED_MARKER in stderr:
@@ -738,7 +750,9 @@ class ParameterStoreClient:
         try:
             result = self._runner(argv, stdin)
         except FileNotFoundError as exc:
-            raise ParameterStoreUnavailableError(_unavailable_no_binary_message(path)) from exc
+            raise ParameterStoreUnavailableError(
+                _unavailable_no_binary_message(path)
+            ) from exc
         if result.returncode != 0:
             _raise_for_failure(path, operation, result.returncode, result.stderr)
         return result
@@ -780,7 +794,8 @@ class ParameterStoreClient:
         *,
         description: str | None = None,
     ) -> int:
-        """Store `value` at the fully-qualified `path`, overwriting any existing version.
+        """Store `value` at the fully-qualified `path`, overwriting any existing
+        version.
 
         The one place in this repository a parameter is written. The argv
         invariant is structural rather than a discipline a caller has to
@@ -810,10 +825,14 @@ class ParameterStoreClient:
             document["Description"] = description
         with tempfile.TemporaryDirectory() as directory:
             document_path = Path(directory) / PUT_DOCUMENT_FILENAME
-            descriptor = os.open(document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            descriptor = os.open(
+                document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+            )
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 handle.write(json.dumps(document))
-            argv = self._argv(PUT_PARAMETER_OP, "--cli-input-json", f"file://{document_path}")
+            argv = self._argv(
+                PUT_PARAMETER_OP, "--cli-input-json", f"file://{document_path}"
+            )
             result = self._invoke(argv, None, path, operation=PUT_PARAMETER_OP)
         payload = _parse_response_json(result.stdout, path, PUT_PARAMETER_OP)
         version = payload.get("Version")
@@ -933,11 +952,17 @@ def _raise_keyvault_for_failure(
     secret_name: str, vault_name: str, operation: str, returncode: int, stderr: str
 ) -> NoReturn:
     if SECRET_NOT_FOUND_MARKER in stderr:
-        raise KeyVaultSecretNotFoundError(_keyvault_not_found_message(secret_name, vault_name))
+        raise KeyVaultSecretNotFoundError(
+            _keyvault_not_found_message(secret_name, vault_name)
+        )
     if FORBIDDEN_MARKER in stderr:
-        raise KeyVaultUnauthorizedError(_keyvault_unauthorized_message(secret_name, vault_name))
+        raise KeyVaultUnauthorizedError(
+            _keyvault_unauthorized_message(secret_name, vault_name)
+        )
     if AZURE_LOGIN_MARKER in stderr:
-        raise KeyVaultUnavailableError(_keyvault_unavailable_no_login_message(secret_name))
+        raise KeyVaultUnavailableError(
+            _keyvault_unavailable_no_login_message(secret_name)
+        )
     raise KeyVaultUnclassifiedError(
         _keyvault_unclassified_failure_message(secret_name, operation, returncode)
     )
@@ -1045,7 +1070,11 @@ class KeyVaultClient:
             ) from exc
         if result.returncode != 0:
             _raise_keyvault_for_failure(
-                secret_name, self._vault_name, operation, result.returncode, result.stderr
+                secret_name,
+                self._vault_name,
+                operation,
+                result.returncode,
+                result.stderr,
             )
         return result
 
@@ -1066,7 +1095,9 @@ class KeyVaultClient:
             KeyVaultUnclassifiedError: the vault rejected the operation
                 for a reason this client does not classify.
         """
-        result = self._invoke(self._show_argv(secret_name), secret_name, operation=KEYVAULT_SHOW_OP)
+        result = self._invoke(
+            self._show_argv(secret_name), secret_name, operation=KEYVAULT_SHOW_OP
+        )
         if result.stdout.strip() == "":
             raise KeyVaultError(
                 f"ERROR: the read of {secret_name} returned nothing\n"
@@ -1096,7 +1127,9 @@ class KeyVaultClient:
         """
         with tempfile.TemporaryDirectory() as directory:
             document_path = Path(directory) / PUT_SECRET_FILENAME
-            descriptor = os.open(document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            descriptor = os.open(
+                document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+            )
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 handle.write(value)
             argv = self._set_argv(secret_name, document_path)
@@ -1207,7 +1240,9 @@ def _secret_not_found_message(secret_id: str, project_id: str) -> str:
     )
 
 
-def _secret_unclassified_failure_message(secret_id: str, operation: str, returncode: int) -> str:
+def _secret_unclassified_failure_message(
+    secret_id: str, operation: str, returncode: int
+) -> str:
     return (
         f"ERROR: cannot complete '{operation}' for {secret_id}\n"
         f"The gcloud CLI exited with status {returncode}; this is not a missing "
@@ -1223,13 +1258,19 @@ def _raise_for_secret_failure(
     secret_id: str, project_id: str, operation: str, returncode: int, stderr: str
 ) -> NoReturn:
     if any(marker in stderr for marker in SECRET_NOT_FOUND_MARKERS):
-        raise SecretManagerSecretNotFoundError(_secret_not_found_message(secret_id, project_id))
+        raise SecretManagerSecretNotFoundError(
+            _secret_not_found_message(secret_id, project_id)
+        )
     if any(marker in stderr for marker in GCLOUD_PERMISSION_MARKERS):
-        raise SecretManagerUnauthorizedError(_secret_unauthorized_message(secret_id, project_id))
+        raise SecretManagerUnauthorizedError(
+            _secret_unauthorized_message(secret_id, project_id)
+        )
     if GCLOUD_AUTH_MARKER in stderr or any(
         marker in stderr for marker in GCLOUD_NO_CREDENTIALS_MARKERS
     ):
-        raise SecretManagerUnavailableError(_secret_unavailable_no_login_message(secret_id))
+        raise SecretManagerUnavailableError(
+            _secret_unavailable_no_login_message(secret_id)
+        )
     raise SecretManagerUnclassifiedError(
         _secret_unclassified_failure_message(secret_id, operation, returncode)
     )
@@ -1341,7 +1382,9 @@ class SecretManagerClient:
             SecretManagerUnclassifiedError: any other failure.
         """
         try:
-            self._invoke(self._describe_argv(secret_id), secret_id, operation=SECRETS_DESCRIBE_OP)
+            self._invoke(
+                self._describe_argv(secret_id), secret_id, operation=SECRETS_DESCRIBE_OP
+            )
         except SecretManagerSecretNotFoundError:
             return False
         return True
@@ -1367,7 +1410,9 @@ class SecretManagerClient:
             SecretManagerUnclassifiedError: the store rejected the
                 operation for a reason this client does not classify.
         """
-        result = self._invoke(self._access_argv(secret_id), secret_id, operation=SECRETS_ACCESS_OP)
+        result = self._invoke(
+            self._access_argv(secret_id), secret_id, operation=SECRETS_ACCESS_OP
+        )
         if result.stdout == "":
             raise SecretManagerError(
                 f"ERROR: the read of {secret_id} returned nothing\n"
@@ -1401,7 +1446,9 @@ class SecretManagerClient:
         """
         with tempfile.TemporaryDirectory() as directory:
             document_path = Path(directory) / PUT_SECRET_DATA_FILENAME
-            descriptor = os.open(document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            descriptor = os.open(
+                document_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+            )
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 handle.write(value)
             if self.secret_exists(secret_id):
@@ -1440,7 +1487,8 @@ def _publication_contents(paths: CertPaths) -> dict[str, str]:
 
 
 def publish(paths: CertPaths, client: ParameterStoreClient) -> tuple[str, ...]:
-    """Publish `paths.instance`'s TLS material to Parameter Store, returning the paths written.
+    """Publish `paths.instance`'s TLS material to Parameter Store, returning the paths
+    written.
 
     `issue_server` returns the server key and certificate as PEM text and
     persists neither, precisely so this function can hand them to Parameter
@@ -1488,7 +1536,9 @@ def publish(paths: CertPaths, client: ParameterStoreClient) -> tuple[str, ...]:
         stored = client.read_parameter(entry.parameter_path)
         if stored != value:
             raise CertsError(
-                _read_back_mismatch_message(entry.parameter_path, paths, len(value), len(stored))
+                _read_back_mismatch_message(
+                    entry.parameter_path, paths, len(value), len(stored)
+                )
             )
         written.append(entry.parameter_path)
     return tuple(written)
@@ -1510,7 +1560,8 @@ def _read_back_mismatch_message(
 
 
 def publish_to_key_vault(paths: CertPaths, client: KeyVaultClient) -> tuple[str, ...]:
-    """Publish `paths.instance`'s TLS material to its Key Vault, returning the secrets written.
+    """Publish `paths.instance`'s TLS material to its Key Vault, returning the secrets
+    written.
 
     The azure twin of `publish`, and it inherits that function's guarantees
     wholesale by consuming the same `_publication_contents` head and the
@@ -1535,7 +1586,9 @@ def publish_to_key_vault(paths: CertPaths, client: KeyVaultClient) -> tuple[str,
     written: list[str] = []
     for secret_name in azure_publication_set(paths.instance):
         filename = next(
-            candidate for candidate, secret in AZURE_PUBLISHABLE.items() if secret == secret_name
+            candidate
+            for candidate, secret in AZURE_PUBLISHABLE.items()
+            if secret == secret_name
         )
         value = contents[filename]
         client.write_secret(secret_name, value)
@@ -1755,7 +1808,8 @@ def _require_ca(paths: CertPaths) -> None:
         raise CertsError(
             f"ERROR: no certificate authority exists for instance {paths.instance!r}\n"
             f"Expected {paths.ca_key} and {paths.ca_cert} to already exist.\n"
-            f"Run {RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to create one first."
+            f"Run {RENEW_INVOCATION_TEMPLATE.format(instance=paths.instance)} to "
+            "create one first."
         )
     for component in (paths.ca_key, paths.ca_cert):
         _require_parseable_ca_component(component, paths.instance)
@@ -1786,7 +1840,8 @@ def _ca_already_exists_message(paths: CertPaths) -> str:
     existing = [str(path) for path in (paths.ca_key, paths.ca_cert) if path.exists()]
     verb = "is" if len(existing) == 1 else "are"
     return (
-        f"ERROR: a certificate authority already exists for instance {paths.instance!r}\n"
+        "ERROR: a certificate authority already exists for instance "
+        f"{paths.instance!r}\n"
         f"{' and '.join(existing)} {verb} already present.\n"
         "Overwriting it would silently invalidate every certificate already issued "
         "from this CA and every daemon that already trusts it. Remove the existing "
@@ -1795,7 +1850,8 @@ def _ca_already_exists_message(paths: CertPaths) -> str:
 
 
 def create_ca(paths: CertPaths) -> None:
-    """Create the authority for `paths.instance`: `ca-key.pem` (0600) and `ca.pem` (0644).
+    """Create the authority for `paths.instance`: `ca-key.pem` (0600) and `ca.pem`
+    (0644).
 
     Creates `paths.instance_dir` at `INSTANCE_DIR_MODE` (0700) if it does not
     exist yet. The existence check below runs before any filesystem mutation
@@ -1861,7 +1917,9 @@ def create_ca(paths: CertPaths) -> None:
         raise
 
 
-def _commit_pair(key_out: Path, cert_out: Path, issued_key: Path, issued_cert: Path) -> None:
+def _commit_pair(
+    key_out: Path, cert_out: Path, issued_key: Path, issued_cert: Path
+) -> None:
     """Install `issued_key`/`issued_cert` at `key_out`/`cert_out` as a single unit.
 
     Whichever of `key_out`/`cert_out` already exists is moved aside first,
@@ -1913,7 +1971,8 @@ def _commit_pair(key_out: Path, cert_out: Path, issued_key: Path, issued_cert: P
         if backed_up_cert:
             os.replace(cert_backup, cert_out)
         raise CertsError(
-            f"ERROR: cannot install the replacement certificate at {key_out} and {cert_out}\n"
+            f"ERROR: cannot install the replacement certificate at {key_out} and "
+            f"{cert_out}\n"
             f"{exc.strerror or exc}\n"
             "The previous key and certificate at these paths, if any, remain in place "
             "unchanged. Check filesystem permissions for the certificate material root "
@@ -2025,7 +2084,9 @@ def issue_server(paths: CertPaths) -> ServerCertificate:
     """
     _require_openssl()
     _require_ca(paths)
-    lifetime = _resolve_lifetime_days(CERT_SERVER_DAYS_ENV_VAR, CERT_SERVER_DAYS_DEFAULT)
+    lifetime = _resolve_lifetime_days(
+        CERT_SERVER_DAYS_ENV_VAR, CERT_SERVER_DAYS_DEFAULT
+    )
     with tempfile.TemporaryDirectory(prefix="devcontainer-certs-server-") as tmp_dir:
         key_path = Path(tmp_dir) / SERVER_KEY_FILENAME
         cert_path = Path(tmp_dir) / SERVER_CERT_FILENAME
@@ -2060,7 +2121,9 @@ def issue_client(paths: CertPaths) -> None:
     """
     _require_openssl()
     _require_ca(paths)
-    lifetime = _resolve_lifetime_days(CERT_CLIENT_DAYS_ENV_VAR, CERT_CLIENT_DAYS_DEFAULT)
+    lifetime = _resolve_lifetime_days(
+        CERT_CLIENT_DAYS_ENV_VAR, CERT_CLIENT_DAYS_DEFAULT
+    )
     _ensure_instance_dir(paths)
     _issue_certificate(
         paths,
@@ -2073,7 +2136,8 @@ def issue_client(paths: CertPaths) -> None:
 
 
 def rotate_client(paths: CertPaths) -> None:
-    """Rotate the client certificate and key at `paths.client_cert`/`paths.client_key` (AC-10.9).
+    """Rotate the client certificate and key at `paths.client_cert`/`paths.client_key`
+    (AC-10.9).
 
     Calls `issue_client` and does nothing else: it is the standing name spec
     Section 4.5 and `.agents/skills/gd-cert-lifecycle/SKILL.md`'s
@@ -2127,7 +2191,8 @@ def _ca_key_publication_denied_message(name: str) -> str:
         "ca.pem to verify a client, and an instance holding the CA key could mint "
         "its own client certificates after a compromise and drive any daemon that "
         "trusts the same authority.\n"
-        "Call publication_set() with no arguments for the entries that may be published."
+        "Call publication_set() with no arguments for the entries that may be "
+        "published."
     )
 
 
@@ -2166,7 +2231,8 @@ def _validated_publication_names(
 def publication_set(
     instance: str, filenames: Sequence[str] | None = None
 ) -> tuple[PublicationEntry, ...]:
-    """The Parameter Store entries `instance`'s material is allowed to publish (spec Section 5.3).
+    """The Parameter Store entries `instance`'s material is allowed to publish (spec
+    Section 5.3).
 
     With `filenames` omitted, returns exactly the three entries spec Section
     5.3 names for TLS material: `tls/server-key.pem` and `tls/server-cert.pem`
@@ -2193,7 +2259,9 @@ def publication_set(
     return tuple(entries)
 
 
-def azure_publication_set(instance: str, filenames: Sequence[str] | None = None) -> tuple[str, ...]:
+def azure_publication_set(
+    instance: str, filenames: Sequence[str] | None = None
+) -> tuple[str, ...]:
     """The Key Vault secret names `instance`'s material may publish (the azure kind).
 
     The azure twin of `publication_set`: the same three filenames, refused
@@ -2264,7 +2332,9 @@ def gcp_material_checksum(contents: dict[str, str]) -> str:
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def gcp_publication_set(instance: str, filenames: Sequence[str] | None = None) -> tuple[str, ...]:
+def gcp_publication_set(
+    instance: str, filenames: Sequence[str] | None = None
+) -> tuple[str, ...]:
     """The Secret Manager secret ids `instance`'s material may publish (the gcp kind).
 
     The gcp twin of `publication_set` and `azure_publication_set`: the
@@ -2302,7 +2372,8 @@ def gcp_publication_set(instance: str, filenames: Sequence[str] | None = None) -
 def publish_to_secret_manager(
     paths: CertPaths, client: SecretManagerClient, *, prefix: str
 ) -> tuple[str, ...]:
-    """Publish `paths.instance`'s TLS material to Secret Manager, returning the ids written.
+    """Publish `paths.instance`'s TLS material to Secret Manager, returning the ids
+    written.
 
     The gcp twin of `publish` and `publish_to_key_vault`, and it inherits
     their guarantees wholesale by consuming the same `_publication_contents`
@@ -2355,7 +2426,9 @@ def publish_to_secret_manager(
         client.write_secret(secret_id, value)
         stored = client.read_secret(secret_id)
         if stored != value:
-            raise CertsError(_read_back_mismatch_message(secret_id, paths, len(value), len(stored)))
+            raise CertsError(
+                _read_back_mismatch_message(secret_id, paths, len(value), len(stored))
+            )
         written.append(secret_id)
     return tuple(written)
 
@@ -2400,7 +2473,9 @@ def not_after(cert_path: Path) -> datetime.datetime:
     return parsed.replace(tzinfo=datetime.UTC)
 
 
-def days_remaining(cert_not_after: datetime.datetime, reference_time: datetime.datetime) -> int:
+def days_remaining(
+    cert_not_after: datetime.datetime, reference_time: datetime.datetime
+) -> int:
     """The whole number of days from `reference_time` until `cert_not_after`.
 
     Negative once `cert_not_after` has already passed `reference_time`.
@@ -2415,7 +2490,8 @@ def days_remaining(cert_not_after: datetime.datetime, reference_time: datetime.d
 def classify(
     cert_not_after: datetime.datetime, reference_time: datetime.datetime, warn_days: int
 ) -> str:
-    """`STATUS_EXPIRED`, `STATUS_RENEW` or `STATUS_OK` for one certificate (spec Section 4.1.2).
+    """`STATUS_EXPIRED`, `STATUS_RENEW` or `STATUS_OK` for one certificate (spec Section
+    4.1.2).
 
     `STATUS_EXPIRED` once `cert_not_after` has passed `reference_time`;
     `STATUS_RENEW` from that instant through `warn_days` days out inclusive
@@ -2436,7 +2512,8 @@ def classify(
 
 
 def _resolve_cert_warn_days() -> int:
-    """`CERT_WARN_DAYS` (spec Section 7.3), read fresh, exactly once per report (AC-FUNC-007).
+    """`CERT_WARN_DAYS` (spec Section 7.3), read fresh, exactly once per report
+    (AC-FUNC-007).
 
     Zero is a valid window (only an already-expired certificate warns).
     Raises before `status_rows` renders a single row, naming the variable,
@@ -2485,7 +2562,8 @@ class CertStatusRow:
 
 
 def _discover_instances(root: Path) -> tuple[str, ...]:
-    """Every instance name with a directory directly under `root`, sorted for a stable report.
+    """Every instance name with a directory directly under `root`, sorted for a stable
+    report.
 
     `root` not existing at all is the identical "nothing configured yet"
     case as an existing, empty `root` (AC-FUNC-006's empty-inventory edge
@@ -2553,7 +2631,9 @@ def _instance_rows(
     partial material set and raises naming the missing role, rather than
     rendering a table with a blank row (Error Handling Contract).
     """
-    present = {role: _role_cert_path(paths, role).is_file() for role in _INSPECTABLE_ROLES}
+    present = {
+        role: _role_cert_path(paths, role).is_file() for role in _INSPECTABLE_ROLES
+    }
     if not any(present.values()):
         return ()
     for role, is_present in present.items():
@@ -2602,7 +2682,8 @@ def _format_row(row: CertStatusRow) -> str:
 
 
 def render_report(rows: Sequence[CertStatusRow]) -> str:
-    """The full `make cert-status` report text for `rows` (spec Section 4.1.2), header included.
+    """The full `make cert-status` report text for `rows` (spec Section 4.1.2), header
+    included.
 
     An empty `rows` is not an error (AC-FUNC-006): the header still prints,
     followed by a line directing the operator to `gd-env-setup-remote`
@@ -2617,7 +2698,8 @@ def render_report(rows: Sequence[CertStatusRow]) -> str:
 
 
 def _current_time() -> datetime.datetime:
-    """The real clock, read through this one seam so `main`'s `status` command is testable.
+    """The real clock, read through this one seam so `main`'s `status` command is
+    testable.
 
     Every other function above takes its reference time as a parameter
     (AC-FUNC-001); this is the one place `main` itself resolves "now" from,
@@ -2640,7 +2722,9 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     def add_instance_arguments(subparser: argparse.ArgumentParser) -> None:
-        subparser.add_argument("--instance", required=True, help="The remote instance name.")
+        subparser.add_argument(
+            "--instance", required=True, help="The remote instance name."
+        )
         subparser.add_argument(
             "--root",
             type=Path,
@@ -2696,7 +2780,8 @@ def _build_parser() -> argparse.ArgumentParser:
 
     status_parser = subparsers.add_parser(
         "status",
-        help="Report client and CA certificate expiry for every instance (make cert-status).",
+        help="Report client and CA certificate expiry for every instance (make "
+        "cert-status).",
     )
     status_parser.add_argument(
         "--root",
@@ -2769,7 +2854,9 @@ def _run_publish(args: argparse.Namespace) -> int:
         except instances.InstancesError as exc:
             raise CertsError(str(exc)) from exc
         written = publish_to_secret_manager(
-            paths, SecretManagerClient(subprocess_runner, project_id=project_id), prefix=prefix
+            paths,
+            SecretManagerClient(subprocess_runner, project_id=project_id),
+            prefix=prefix,
         )
         for secret_id in written:
             print(f"published {secret_id}")

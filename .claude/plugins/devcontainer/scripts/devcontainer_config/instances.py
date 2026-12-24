@@ -195,7 +195,9 @@ _IDENTITY_FIELD_NOTE = (
 
 def _has_forbidden_identity_character(value: str) -> bool:
     """Whether `value` carries any character `_IDENTITY_FIELD_NOTE` refuses."""
-    return any(character.isspace() for character in value) or "@" in value or ":" in value
+    return (
+        any(character.isspace() for character in value) or "@" in value or ":" in value
+    )
 
 
 # spec Section 5.5: certificate material lives under `~/.docker/certs/<name>/`
@@ -255,19 +257,23 @@ class InstancesError(RuntimeError):
 
 
 class InvalidInstanceNameError(InstancesError):
-    """Raised when a name fails `validate_name` before it reaches any path, context or prefix."""
+    """Raised when a name fails `validate_name` before it reaches any path, context or
+    prefix."""
 
 
 class UnknownInstanceError(InstancesError):
-    """Raised when `INSTANCE` or `DEFAULT_REMOTE_INSTANCE` names no configured directory."""
+    """Raised when `INSTANCE` or `DEFAULT_REMOTE_INSTANCE` names no configured
+    directory."""
 
 
 class NoInstancesConfiguredError(InstancesError):
-    """Raised when `remote-instances/` configures no instance at all on a remote backend."""
+    """Raised when `remote-instances/` configures no instance at all on a remote
+    backend."""
 
 
 class AmbiguousInstanceError(InstancesError):
-    """Raised when more than one instance is configured and neither selector chose one."""
+    """Raised when more than one instance is configured and neither selector chose
+    one."""
 
 
 class ForwardedPortNotRecordedError(InstancesError):
@@ -312,7 +318,8 @@ class Resolution:
 
 
 def validate_name(name: str) -> None:
-    """Raise `InvalidInstanceNameError` unless `name` is safe to use in a path, context or prefix.
+    """Raise `InvalidInstanceNameError` unless `name` is safe to use in a path, context
+    or prefix.
 
     Applies `_NAME_SEGMENT_PATTERN`'s character-class rule and the
     `MAX_INSTANCE_NAME_LENGTH` bound in one check. Every derivation
@@ -367,13 +374,15 @@ def discover(root: Path) -> tuple[str, ...]:
 
 
 def terragrunt_dir(root: Path, name: str) -> Path:
-    """spec Section 9: `remote-instances/<name>/`, the Terragrunt directory for `name`."""
+    """spec Section 9: `remote-instances/<name>/`, the Terragrunt directory for
+    `name`."""
     validate_name(name)
     return root / INSTANCES_DIR_NAME / name
 
 
 def state_key(name: str) -> str:
-    """spec Section 9: `<name>/terraform.tfstate`, the Terragrunt state key for `name`."""
+    """spec Section 9: `<name>/terraform.tfstate`, the Terragrunt state key for
+    `name`."""
     validate_name(name)
     return f"{name}/{STATE_KEY_FILENAME}"
 
@@ -403,7 +412,8 @@ def docker_context(root: Path, name: str) -> str:
 
 
 def parameter_prefix(name: str) -> str:
-    """spec Section 5.3 / 9: `/devcontainer/<name>/`, the Parameter Store prefix for `name`.
+    """spec Section 5.3 / 9: `/devcontainer/<name>/`, the Parameter Store prefix for
+    `name`.
 
     `PARAMETER_ROOT` supplies the leading `/devcontainer` segment (the
     same reuse `devcontainer_config.certs`'s own `PARAMETER_ROOT` already
@@ -429,12 +439,17 @@ def certs_root() -> Path:
     this addressing table points at another.
     """
     docker_config = os.environ.get(DOCKER_CONFIG_ENV_VAR)
-    base = Path(docker_config) if docker_config else Path.home() / _DEFAULT_DOCKER_HOME_DIRNAME
+    base = (
+        Path(docker_config)
+        if docker_config
+        else Path.home() / _DEFAULT_DOCKER_HOME_DIRNAME
+    )
     return base / _CERTS_SUBDIRNAME
 
 
 def certs_dir(name: str) -> Path:
-    """spec Section 5.5 / 9: `~/.docker/certs/<name>/`, honoring `DOCKER_CONFIG` when set.
+    """spec Section 5.5 / 9: `~/.docker/certs/<name>/`, honoring `DOCKER_CONFIG` when
+    set.
 
     Unlike the other five derivations, this one takes no `root`:
     certificate material addresses the operator's home, not the
@@ -530,7 +545,8 @@ def _validated_tcp_addr(value: str) -> str:
     if not separator or not host:
         raise _field_refusal(
             "docker_addr",
-            "A 'tcp://<host>:<port>' docker address must carry <host>:<port> after the scheme.",
+            "A 'tcp://<host>:<port>' docker address must carry <host>:<port> after the "
+            "scheme.",
         )
     if ":" in host:
         raise _field_refusal(
@@ -620,7 +636,8 @@ def validate_engine_values(payload: object) -> dict[str, object]:
     if isinstance(port, bool) or not isinstance(port, int):
         raise _field_refusal(
             "port",
-            f"The port must be an integer between {MIN_ENGINE_PORT} and {MAX_ENGINE_PORT}.",
+            f"The port must be an integer between {MIN_ENGINE_PORT} and "
+            f"{MAX_ENGINE_PORT}.",
         )
     if not MIN_ENGINE_PORT <= port <= MAX_ENGINE_PORT:
         raise _field_refusal(
@@ -767,7 +784,8 @@ def sanitize_gcp_name(name: str) -> str:
     if len(sanitized) > GCP_NAME_MAX_LENGTH:
         raise InvalidGCPNameError(
             f"ERROR: invalid gcp resource name {name!r}\n"
-            f"The sanitized form {sanitized!r} is {len(sanitized)} characters, above the "
+            f"The sanitized form {sanitized!r} is {len(sanitized)} characters, above "
+            "the "
             f"{GCP_NAME_MAX_LENGTH} bound this repository pins so the platform's "
             "derived names built from it stay legal.\n"
             f"Choose a shorter instance name (at most {GCP_NAME_MAX_LENGTH} characters "
@@ -878,7 +896,9 @@ def write_engine_address(root: Path, name: str, data: dict[str, object]) -> None
     """
     path = engine_address_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=path.name, suffix=".tmp"
+    )
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(data, handle, indent=2, sort_keys=True)
@@ -979,7 +999,9 @@ _GCP_ZONE_PATTERN_SCAFFOLD = re.compile(r'^\s*zone\s*=\s*"([^"]*)"', re.MULTILIN
 _GCP_REGION_PATTERN_SCAFFOLD = re.compile(r'^\s*region\s*=\s*"([^"]*)"', re.MULTILINE)
 
 
-def _gcp_scaffold_input(root: Path, name: str, key: str, pattern: re.Pattern[str]) -> str:
+def _gcp_scaffold_input(
+    root: Path, name: str, key: str, pattern: re.Pattern[str]
+) -> str:
     """One gcp input assignment from `name`'s scaffolded terragrunt.hcl.
 
     The scaffold owns the line's exact shape; a hand-edited file that
@@ -1227,7 +1249,10 @@ def gcp_region(root: Path, name: str) -> str:
     """
     validate_name(name)
     return _validated_gcp_record_value(
-        engine_address(root, name).get(REGION_KEY), REGION_KEY, REGION_PATTERN, instance=name
+        engine_address(root, name).get(REGION_KEY),
+        REGION_KEY,
+        REGION_PATTERN,
+        instance=name,
     )
 
 
@@ -1308,7 +1333,8 @@ def gcp_state_bucket(root: Path, name: str) -> str:
 
 
 def _recorded_local_port(runner: CommandRunner, context_name: str) -> int | None:
-    """The local TCP port `context_name`'s docker context endpoint records, or `None` if absent.
+    """The local TCP port `context_name`'s docker context endpoint records, or `None` if
+    absent.
 
     Delegates to `hostprobe.docker_context_forwarded_port`, the single
     `docker context inspect` reader `devcontainer_config.transport`
@@ -1326,7 +1352,8 @@ def _recorded_local_port(runner: CommandRunner, context_name: str) -> int | None
 
 
 def forwarded_port(root: Path, name: str, runner: CommandRunner) -> int:
-    """spec Section 9: the local forwarded port already allocated and recorded for `name`.
+    """spec Section 9: the local forwarded port already allocated and recorded for
+    `name`.
 
     Reads `docker_context(root, name)`'s own endpoint (spec Section 9;
     `devcontainer_config.transport`'s module docstring: "The record is the
@@ -1356,7 +1383,8 @@ def forwarded_port(root: Path, name: str, runner: CommandRunner) -> int:
 
 
 def _ambiguous_instance_error(candidates: tuple[str, ...]) -> AmbiguousInstanceError:
-    """spec Section 4.1.1's worked example: every configured name, plus both remedies."""
+    """spec Section 4.1.1's worked example: every configured name, plus both
+    remedies."""
     listed = "\n".join(f"          {candidate}" for candidate in candidates)
     return AmbiguousInstanceError(
         f"ERROR: Which instance? {len(candidates)} are configured and "
@@ -1373,7 +1401,8 @@ def _unknown_instance_error(
     """Names the offending value and lists every instance actually configured."""
     listed = ", ".join(candidates) if candidates else "(none)"
     return UnknownInstanceError(
-        f"ERROR: {source_env_var}={name!r} names no directory under {INSTANCES_DIR_NAME}/\n"
+        f"ERROR: {source_env_var}={name!r} names no directory under "
+        f"{INSTANCES_DIR_NAME}/\n"
         f"Configured instances: {listed}\n"
         "Create the directory, or name one of the instances listed above."
     )
@@ -1405,7 +1434,8 @@ def resolve(root: Path, *, local_backend_active: bool) -> Resolution:
             return Resolution(
                 instance=None,
                 warning=(
-                    f"WARNING: {INSTANCE_ENV_VAR}={instance_arg!r} is set but the local "
+                    f"WARNING: {INSTANCE_ENV_VAR}={instance_arg!r} is set but the "
+                    "local "
                     "backend is active; it names nothing on this backend and is unused."
                 ),
             )

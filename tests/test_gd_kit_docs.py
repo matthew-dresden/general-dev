@@ -1,9 +1,11 @@
-"""The documents for `gd-kit`, the GitHub settings targets and the two decisions behind them.
+"""The documents for `gd-kit`, the GitHub settings targets and the two decisions behind
+them.
 
-Documentation is part of the change, so what a reader is told is held to what exists: the page names
-only make targets the Makefile defines and only modules the package carries, the README reaches the
-page, every relative link in the new documents resolves, and each decision record carries the
-sections a record needs and the fact it exists to keep.
+Documentation is part of the change, so what a reader is told is held to what exists:
+the page names only make targets the Makefile defines and only modules the package
+carries, the README reaches the page, every relative link in the new documents resolves,
+and each decision record carries the sections a record needs and the fact it exists to
+keep.
 
 It reads files and runs nothing.
 """
@@ -23,7 +25,12 @@ _PAGE = Path("docs") / "gd-kit.md"
 _ADR_DIRECTORY = Path("docs") / "adr"
 _ADR_SHARED = _ADR_DIRECTORY / "0001-shared-gd-kit.md"
 _ADR_MERGE = _ADR_DIRECTORY / "0002-autonomous-merge.md"
-_NEW_DOCUMENTS = (_PAGE, _ADR_SHARED, _ADR_MERGE, Path("packages") / "gd-kit" / "README.md")
+_NEW_DOCUMENTS = (
+    _PAGE,
+    _ADR_SHARED,
+    _ADR_MERGE,
+    Path("packages") / "gd-kit" / "README.md",
+)
 _ADR_SECTIONS = ("## Status", "## Context", "## Decision", "## Consequences")
 _MODULES = (
     "conventional",
@@ -68,7 +75,9 @@ def test_the_page_is_reachable_from_the_readme() -> None:
     assert "(docs/adr/0001-shared-gd-kit.md)" in readme or "docs/adr/" in readme
 
 
-def test_the_readme_layout_names_the_package_the_config_and_the_decision_records() -> None:
+def test_the_readme_layout_names_the_package_the_config_and_the_decision_records() -> (
+    None
+):
     layout = _text(Path("README.md")).split("## Layout", 1)[1]
 
     for path in (
@@ -98,14 +107,21 @@ def test_the_page_tells_another_repository_how_to_pin_the_kit() -> None:
 def test_the_page_documents_the_settings_targets_and_the_backup_variable() -> None:
     page = _text(_PAGE)
 
-    for target in ("make github-verify", "make github-apply", "make release", "make pr-title"):
+    for target in (
+        "make github-verify",
+        "make github-apply",
+        "make release",
+        "make pr-title",
+    ):
         assert f"`{target}" in page, target
     assert "RULESET_BACKUP" in page
     assert "config/github-settings.json" in page
 
 
 def test_every_make_target_the_page_names_exists() -> None:
-    defined = set(re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", _makefile_text(), re.MULTILINE))
+    defined = set(
+        re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", _makefile_text(), re.MULTILINE)
+    )
     named = set(re.findall(r"`make ([a-z][a-z0-9-]*)", _text(_PAGE)))
 
     assert named, "the page names no make target"
@@ -179,36 +195,48 @@ def test_the_page_lists_every_merge_setting_and_every_required_check_once() -> N
     declared = json.loads(_text(Path("config") / "github-settings.json"))
 
     for context in _required_contexts():
-        assert f"`{context}`" in section, f"the settings section does not list the check {context}"
+        assert f"`{context}`" in section, (
+            f"the settings section does not list the check {context}"
+        )
     for fact in ("squash", "auto-merge", "pull request title", "blank", "deleted"):
         assert fact in section, f"the settings section does not state: {fact}"
     for ruleset in declared["rulesets"]:
         name = ruleset["name"]
-        assert f"`{name}`" in section, f"the settings section does not list the ruleset {name}"
+        assert f"`{name}`" in section, (
+            f"the settings section does not list the ruleset {name}"
+        )
 
 
 def test_no_other_document_lists_the_required_checks() -> None:
-    """A second list would drift from `config/github-settings.json` the first time a check moves."""
+    """A second list would drift from `config/github-settings.json` the first time a
+    check moves."""
     contexts = _required_contexts()
     listing = [
         str(relative)
         for relative in _markdown_files()
-        if sum(f"`{context}`" in _text(relative) for context in contexts) >= len(contexts) - 1
+        if sum(f"`{context}`" in _text(relative) for context in contexts)
+        >= len(contexts) - 1
     ]
 
     assert listing == [str(_PAGE)]
 
 
 @pytest.mark.parametrize("relative", [Path("README.md"), Path("docs") / "skills.md"])
-def test_a_document_that_names_the_settings_file_links_the_one_list(relative: Path) -> None:
-    named = [block for block in blocks(_text(relative)) if "config/github-settings.json" in block]
+def test_a_document_that_names_the_settings_file_links_the_one_list(
+    relative: Path,
+) -> None:
+    named = [
+        block
+        for block in blocks(_text(relative))
+        if "config/github-settings.json" in block
+    ]
 
     assert named, f"{relative} no longer names config/github-settings.json"
     for block in named:
         assert "gd-kit.md#github-settings" in block, f"{relative}: {block[:100]}"
 
 
-def test_the_page_says_what_a_ruleset_target_is_and_lists_each_tag_ruleset_with_its_tags() -> None:
+def test_page_defines_a_ruleset_target_and_lists_each_tag_ruleset_with_tags() -> None:
     section = collapse(_settings_section())
     declared = json.loads(_text(Path("config") / "github-settings.json"))
     tags = [r for r in declared.get("rulesets", []) if r["target"] == "tag"]
@@ -222,7 +250,7 @@ def test_the_page_says_what_a_ruleset_target_is_and_lists_each_tag_ruleset_with_
             assert f"`{pattern}`" in section
 
 
-def test_the_release_tags_bullet_says_how_a_tag_pushed_in_error_is_moved_or_deleted() -> None:
+def test_the_release_tags_bullet_says_how_a_mistaken_tag_is_moved_or_deleted() -> None:
     (bullet,) = [
         block
         for block in blocks(_settings_section())
@@ -231,38 +259,50 @@ def test_the_release_tags_bullet_says_how_a_tag_pushed_in_error_is_moved_or_dele
     text = collapse(bullet)
 
     assert (
-        "It has no bypass actor, so a release tag pushed in error can be moved or deleted only "
+        "It has no bypass actor, so a release tag pushed in error can be moved or "
+        "deleted only "
         "after the declaration sets this ruleset's enforcement to `disabled` and "
-        "`make github-apply` is run, and the ruleset is set back to `active` and applied again "
+        "`make github-apply` is run, and the ruleset is set back to `active` and "
+        "applied again "
         "afterwards."
     ) in text
     assert text.count("bypass actor") == 1
 
 
-def test_the_page_says_what_every_ruleset_declares_and_that_a_file_without_it_is_refused() -> None:
+def test_page_says_what_each_ruleset_declares_and_file_without_it_is_refused() -> None:
     section = collapse(_settings_section())
 
     assert (
-        "Every ruleset also declares its `enforcement` (`active`, `evaluate` or `disabled`), "
+        "Every ruleset also declares its `enforcement` (`active`, `evaluate` or "
+        "`disabled`), "
         "`conditions.ref_name.include` as a non-empty list of refs, "
-        "`conditions.ref_name.exclude` as a list of refs and `bypass_actors` as a list, and its "
-        "name has no leading or trailing white space; a file that does not is refused before "
+        "`conditions.ref_name.exclude` as a list of refs and `bypass_actors` as a "
+        "list, and its "
+        "name has no leading or trailing white space; a file that does not is refused "
+        "before "
         "anything is read or written."
     ) in section
 
 
-def test_the_skills_page_names_the_branch_ruleset_by_the_name_the_file_gives_it() -> None:
+def test_the_skills_page_names_the_branch_ruleset_by_the_name_the_file_gives_it() -> (
+    None
+):
     declared = json.loads(_text(Path("config") / "github-settings.json"))
     (branch,) = [r for r in declared["rulesets"] if r["target"] == "branch"]
     skills = collapse(_text(Path("docs") / "skills.md"))
 
-    assert f"the `{branch['name']}` ruleset requires that check to pass before a merge" in skills
+    assert (
+        f"the `{branch['name']}` ruleset requires that check to pass before a merge"
+        in skills
+    )
     assert "the `main` ruleset" not in skills
 
 
-def test_the_verify_bullet_says_each_difference_names_its_ruleset_and_what_is_not_one() -> None:
+def test_verify_bullet_says_each_diff_names_its_ruleset_and_what_is_not_one() -> None:
     (bullet,) = [
-        block for block in blocks(_settings_section()) if block.startswith("- `make github-verify`")
+        block
+        for block in blocks(_settings_section())
+        if block.startswith("- `make github-verify`")
     ]
     text = collapse(bullet)
 
@@ -272,17 +312,22 @@ def test_the_verify_bullet_says_each_difference_names_its_ruleset_and_what_is_no
 
 
 def test_the_page_does_not_say_the_make_target_exits_one() -> None:
-    """The tool exits 1 on drift; make reports a failed recipe as its own non-zero status."""
+    """The tool exits 1 on drift; make reports a failed recipe as its own non-zero
+    status."""
     section = _settings_section()
-    (bullet,) = [block for block in blocks(section) if block.startswith("- `make github-verify`")]
+    (bullet,) = [
+        block for block in blocks(section) if block.startswith("- `make github-verify`")
+    ]
 
     assert "non-zero" in bullet
-    assert "exits 1" in section, "the module's own exit code is still stated, for the module"
+    assert "exits 1" in section, (
+        "the module's own exit code is still stated, for the module"
+    )
     assert "python3 -m gd_kit.github_settings verify" in section
     assert "exits 1" not in bullet
 
 
-def test_the_merge_record_covers_the_human_review_principle_and_the_advisory_guidance() -> None:
+def test_merge_record_covers_the_human_review_principle_and_advisory_guidance() -> None:
     text = _text(_ADR_MERGE)
 
     assert "reviewed and approved by a human developer" in text
@@ -300,7 +345,9 @@ def test_the_merge_record_links_the_settings_list_instead_of_repeating_it() -> N
 
 def test_the_quality_skill_calls_the_workflow_review_advisory() -> None:
     skill = _text(Path(".agents") / "skills" / "gd-quality" / "SKILL.md")
-    (entry,) = [block for block in blocks(skill) if block.startswith("- `lint-workflows`")]
+    (entry,) = [
+        block for block in blocks(skill) if block.startswith("- `lint-workflows`")
+    ]
 
     assert "flag the change for human review" not in entry
     assert "advisory" in entry
@@ -314,7 +361,7 @@ def test_the_shared_kit_record_states_the_name_grammar_without_a_caveat() -> Non
     assert "admits a name with a trailing or doubled hyphen" not in text
 
 
-def test_the_package_docstring_lists_every_module_group_including_the_profile_package() -> None:
+def test_package_docstring_lists_every_module_group_including_profile_package() -> None:
     import gd_kit
 
     assert gd_kit.__doc__ is not None
@@ -322,7 +369,7 @@ def test_the_package_docstring_lists_every_module_group_including_the_profile_pa
     assert "- `nesting`:" in gd_kit.__doc__
 
 
-def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_rulesets() -> None:
+def test_merge_record_says_the_backup_holds_repository_settings_and_rulesets() -> None:
     text = collapse(_text(_ADR_MERGE))
 
     assert "the backup of the live repository settings and rulesets" in text
@@ -332,7 +379,9 @@ def test_the_merge_record_says_the_backup_holds_the_repository_settings_and_the_
 
 def test_the_skills_page_links_the_merge_method_instead_of_restating_it() -> None:
     section = _text(Path("docs") / "skills.md").split("## Releasing the plugin", 1)[1]
-    (bullet,) = [item for item in blocks(section) if item.startswith("- A pull request merges")]
+    (bullet,) = [
+        item for item in blocks(section) if item.startswith("- A pull request merges")
+    ]
 
     assert "gd-kit.md#github-settings" in bullet
     assert "empty body" not in bullet
@@ -345,13 +394,13 @@ def test_the_conventional_module_says_semver_calculates_and_release_publishes() 
     doc = collapse(conventional.__doc__ or "")
 
     assert (
-        "`gd_kit.semver`, which reads the subjects merged since the last release and calculates"
-        in doc
+        "`gd_kit.semver`, which reads the subjects merged since the last release and "
+        "calculates" in doc
     )
     assert "`gd_kit.release` then publishes" in doc
 
 
-def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error_code() -> None:
+def test_tolerated_exit_code_is_documented_as_callers_reserved_non_error_code() -> None:
     from gd_kit import gitcmd
 
     doc = collapse(gitcmd.run_git.__doc__ or "")
@@ -361,7 +410,7 @@ def test_the_tolerated_exit_code_is_documented_as_the_callers_reserved_non_error
     assert "merge-base" in doc
 
 
-def test_the_kit_page_lists_the_commands_a_repository_can_call_instead_of_writing_glue() -> None:
+def test_kit_page_lists_the_commands_a_repo_can_call_instead_of_writing_glue() -> None:
     text = _text(Path("docs") / "gd-kit.md")
 
     for command in (
@@ -422,11 +471,14 @@ def test_the_apply_bullet_says_auto_merge_needs_an_active_gating_ruleset() -> No
 
     assert (
         "refuses to turn auto-merge on unless the declared branch ruleset is active, "
-        "includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status check"
+        "includes `~DEFAULT_BRANCH`, excludes no ref and requires at least one status "
+        "check"
     ) in bullet
 
 
-def test_the_apply_bullet_says_what_the_backup_holds_and_the_order_of_the_writes() -> None:
+def test_the_apply_bullet_says_what_the_backup_holds_and_the_order_of_the_writes() -> (
+    None
+):
     bullet = collapse(_github_apply_bullet())
 
     assert "the live state of every declared ruleset" in bullet
@@ -447,8 +499,8 @@ def test_the_apply_target_says_what_it_saves_in_the_words_the_page_uses() -> Non
     makefile = _makefile_text()
 
     assert (
-        "The live repository settings and rulesets are saved there before anything is written."
-        in makefile
+        "The live repository settings and rulesets are saved there before anything is "
+        "written." in makefile
     )
     assert "The live ruleset is saved there" not in makefile
     assert "The live repository settings and ruleset are saved there" not in makefile
@@ -463,8 +515,10 @@ def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> No
     text = collapse(_text(_PAGE))
 
     assert (
-        "`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` commands and not "
-        "the kit's, because they add this repository's hostcreds and `shell.env` detectors and "
+        "`make lint-secrets` and `make hooks-run-push` run `devcontainer_config` "
+        "commands and not "
+        "the kit's, because they add this repository's hostcreds and `shell.env` "
+        "detectors and "
         "print their count lines, which only this repository can supply."
     ) in text
     assert text.count("run `devcontainer_config` commands and not the kit's") == 1
@@ -475,11 +529,11 @@ def test_the_page_says_why_two_targets_run_this_repositorys_own_commands() -> No
 # ---------------------------------------------------------------------------
 
 
-def test_the_readme_row_and_the_page_introduction_mention_the_commands_and_the_profile_module() -> (
-    None
-):
+def test_readme_row_and_page_introduction_mention_commands_and_profile_module() -> None:
     entry = next(
-        item for item in blocks(_text(Path("README.md"))) if item.startswith("- `docs/gd-kit.md`:")
+        item
+        for item in blocks(_text(Path("README.md")))
+        if item.startswith("- `docs/gd-kit.md`:")
     )
     introduction = _text(_PAGE).split("## Modules")[0]
 
@@ -497,7 +551,11 @@ _RULE = "turns the failure of any recipe into its own exit status of 2"
 
 
 def _commands_section() -> str:
-    text = _text(_PAGE).split("## Commands")[1].split("## How this repository consumes it")[0]
+    text = (
+        _text(_PAGE)
+        .split("## Commands")[1]
+        .split("## How this repository consumes it")[0]
+    )
     return collapse(text)
 
 
@@ -545,7 +603,9 @@ def test_the_comment_of_a_target_that_runs_a_module_command_links_the_exit_statu
     assert "its own exit 2" in comment, comment
 
 
-def test_the_hooks_check_comment_does_not_promise_a_remedy_the_check_never_prints() -> None:
+def test_the_hooks_check_comment_does_not_promise_a_remedy_the_check_never_prints() -> (
+    None
+):
     assert "remedy" not in _comment_above("hooks-check")
 
 
@@ -564,11 +624,21 @@ def test_the_profile_check_comment_gives_the_module_command_the_exit_codes() -> 
 def test_the_introduction_says_which_commands_the_commands_section_covers() -> None:
     introduction = collapse(_text(_PAGE).split("## Modules")[0])
 
-    assert "covers the hook and scan commands a repository calls without glue" in introduction
+    assert (
+        "covers the hook and scan commands a repository calls without glue"
+        in introduction
+    )
     assert "two that run as commands" not in introduction
 
 
-_NUMBER_WORDS = {9: "Nine", 10: "Ten", 11: "Eleven", 12: "Twelve", 13: "Thirteen", 14: "Fourteen"}
+_NUMBER_WORDS = {
+    9: "Nine",
+    10: "Ten",
+    11: "Eleven",
+    12: "Twelve",
+    13: "Thirteen",
+    14: "Fourteen",
+}
 
 
 def test_the_page_counts_the_generic_detectors_the_kit_has() -> None:
@@ -576,4 +646,6 @@ def test_the_page_counts_the_generic_detectors_the_kit_has() -> None:
 
     count = len(secrets_scan.GENERIC_DETECTORS)
 
-    assert f"- `secrets_scan`: {_NUMBER_WORDS[count]} generic detectors" in collapse(_text(_PAGE))
+    assert f"- `secrets_scan`: {_NUMBER_WORDS[count]} generic detectors" in collapse(
+        _text(_PAGE)
+    )

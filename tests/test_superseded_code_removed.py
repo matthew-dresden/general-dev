@@ -1,14 +1,15 @@
-"""The code that moved into `gd_kit` is gone from `devcontainer_config`, and nothing refers to it.
+"""The code that moved into `gd_kit` is gone from `devcontainer_config`, and nothing
+refers to it.
 
-A function that moved is replaced in one change: every caller, test and document points at the new
-home, and the old definition is deleted rather than kept as a second copy that could drift. These
-cases are that rule made executable, in four parts:
+A function that moved is replaced in one change: every caller, test and document points
+at the new home, and the old definition is deleted rather than kept as a second copy
+that could drift. These cases are that rule made executable, in four parts:
 
 - the modules that moved whole no longer exist under `devcontainer_config`;
 - the modules that moved in part no longer define what moved;
 - no tracked file outside this one names a moved module or function by its old address;
-- no tracked file outside this one names a removed name at all, bare or qualified, in code, a
-  docstring, a comment or a document.
+- no tracked file outside this one names a removed name at all, bare or qualified, in
+  code, a docstring, a comment or a document.
 
 This file is excluded from its own scan, so it names what it checks.
 """
@@ -61,9 +62,10 @@ _MOVED_IN_PART = {
         "empty_tree_object_id",
         "RangeFinding",
     ),
-    # The rules for a secret entry moved to `gd_kit.profile.secret_entry`, which a profile's
-    # `secrets` reads too: the name grammar, the reserved names, the label rule, the AWS variable
-    # names the reserved set holds, and the messages built from them.
+    # The rules for a secret entry moved to `gd_kit.profile.secret_entry`, which a
+    # profile's `secrets` reads too: the name grammar, the reserved names, the label
+    # rule, the AWS variable names the reserved set holds, and the messages built from
+    # them.
     "hostcreds": (
         "_CREDENTIAL_NAME_PATTERN",
         "_RESERVED_CREDENTIAL_NAMES",
@@ -77,10 +79,11 @@ _MOVED_IN_PART = {
 }
 
 
-# Names the move deleted outright: no module defines any of them now, so a bare mention anywhere is
-# a reference to something that does not exist. Each is checked below against the modules that
-# could define it, so the list cannot go stale silently. This file is excluded from its own scan
-# (see `_tracked_text_files`), so it may spell them out.
+# Names the move deleted outright: no module defines any of them now, so a bare mention
+# anywhere is a reference to something that does not exist. Each is checked below
+# against the modules that could define it, so the list cannot go stale silently. This
+# file is excluded from its own scan (see `_tracked_text_files`), so it may spell them
+# out.
 _REMOVED_NAMES = (
     "ScanSources",
     "_scan_sources",
@@ -110,7 +113,15 @@ def _defined_names(relative: Path) -> set[str]:
 
 def _tracked_text_files() -> list[Path]:
     done = subprocess.run(
-        ["git", "-C", str(_root()), "ls-files", "--cached", "--others", "--exclude-standard"],
+        [
+            "git",
+            "-C",
+            str(_root()),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -147,15 +158,18 @@ def test_a_module_that_moved_in_part_no_longer_defines_what_moved(
     assert sorted(defined & set(names)) == []
 
 
-# The one place an old address survives on purpose: the marker line an earlier release wrote into
-# every hook it installed. `gd_kit.githooks` still recognizes that exact line so it can upgrade the
-# hook, so the line quotes the old module name as text a hook file holds, not as an import.
+# The one place an old address survives on purpose: the marker line an earlier release
+# wrote into every hook it installed. `gd_kit.githooks` still recognizes that exact line
+# so it can upgrade the hook, so the line quotes the old module name as text a hook file
+# holds, not as an import.
 _LEGACY_MARKER_LEAD = "# Written by "
 
 
 def test_no_file_names_a_moved_module_by_its_old_address() -> None:
     old_addresses = [
-        rf"(?<!{re.escape(_LEGACY_MARKER_LEAD)})" + re.escape(f"{_PACKAGE}.{module}") + r"\b"
+        rf"(?<!{re.escape(_LEGACY_MARKER_LEAD)})"
+        + re.escape(f"{_PACKAGE}.{module}")
+        + r"\b"
         for module in _MOVED_WHOLE
     ] + [rf"from {_PACKAGE} import [^\n]*\b{module}\b" for module in _MOVED_WHOLE]
     pattern = re.compile("|".join(old_addresses))
@@ -171,7 +185,8 @@ def test_no_file_names_a_moved_module_by_its_old_address() -> None:
 
 
 def test_no_file_reads_a_moved_function_from_the_modules_it_left() -> None:
-    """`secrets.run_git` is an old address; `gd_kit.gitcmd.run_git` and `secrets_scan.X` are not."""
+    """`secrets.run_git` is an old address; `gd_kit.gitcmd.run_git` and `secrets_scan.X`
+    are not."""
     attribute_forms = [
         rf"(?:(?<![\w.])|(?<={_PACKAGE}\.)){module}\.{name}\b"
         for module, names in _MOVED_IN_PART.items()
@@ -183,7 +198,9 @@ def test_no_file_reads_a_moved_function_from_the_modules_it_left() -> None:
         for number, line in enumerate(
             (_root() / relative).read_text(encoding="utf-8").splitlines(), start=1
         ):
-            offenders.extend(f"{relative}:{number}: {hit}" for hit in pattern.findall(line))
+            offenders.extend(
+                f"{relative}:{number}: {hit}" for hit in pattern.findall(line)
+            )
 
     assert offenders == []
 
@@ -199,20 +216,29 @@ def _module_files() -> list[Path]:
 
 @pytest.mark.parametrize("name", _REMOVED_NAMES)
 def test_a_removed_name_is_defined_nowhere(name: str) -> None:
-    """The list above only means something while it names things that really are gone."""
-    definers = [str(relative) for relative in _module_files() if name in _defined_names(relative)]
+    """The list above only means something while it names things that really are
+    gone."""
+    definers = [
+        str(relative)
+        for relative in _module_files()
+        if name in _defined_names(relative)
+    ]
 
     assert definers == []
 
 
 def test_no_file_mentions_a_removed_name() -> None:
     """A docstring that cites a deleted class sends the reader looking for it."""
-    pattern = re.compile(r"(?<![\w.])(?:" + "|".join(map(re.escape, _REMOVED_NAMES)) + r")(?![\w])")
+    pattern = re.compile(
+        r"(?<![\w.])(?:" + "|".join(map(re.escape, _REMOVED_NAMES)) + r")(?![\w])"
+    )
     offenders: list[str] = []
     for relative in _tracked_text_files():
         for number, line in enumerate(
             (_root() / relative).read_text(encoding="utf-8").splitlines(), start=1
         ):
-            offenders.extend(f"{relative}:{number}: {hit}" for hit in pattern.findall(line))
+            offenders.extend(
+                f"{relative}:{number}: {hit}" for hit in pattern.findall(line)
+            )
 
     assert offenders == []

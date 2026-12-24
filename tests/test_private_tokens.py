@@ -1,25 +1,29 @@
 """No tracked file in this public repository holds a name from the private denylist.
 
-This repository is public, and the profiles that carry a person's real accounts, organizations,
-domains and repository names live in a private one. The names that must never reach this one are
-kept here only as SHA-256 digests, so the list itself leaks nothing: a file is read as text, split
-into tokens on every character outside `[A-Za-z0-9_.@-]`, each token lowercased and hashed, and a
-digest on the list is a finding. A token that holds dots or `@` is also read as every run of its
-dot-or-at separated parts, so a denied domain is found inside an address (`user@<domain>`), a
-subdomain and a file name, and a name followed by a full stop at the end of a sentence is found too.
+This repository is public, and the profiles that carry a person's real accounts,
+organizations, domains and repository names live in a private one. The names that must
+never reach this one are kept here only as SHA-256 digests, so the list itself leaks
+nothing: a file is read as text, split into tokens on every character outside
+`[A-Za-z0-9_.@-]`, each token lowercased and hashed, and a digest on the list is a
+finding. A token that holds dots or `@` is also read as every run of its dot-or-at
+separated parts, so a denied domain is found inside an address (`user@<domain>`), a
+subdomain and a file name, and a name followed by a full stop at the end of a sentence
+is found too.
 
-A name is also found when it is written some other way than as itself. Each line is read as written
-and again after each decoding that turns another spelling into the characters a name is made of:
-percent-encoding (`%40` for `@`, the form `.git-credentials` uses, `%2E`, `%5F`), HTML references
-(`&#64;`), the backslash-u and backslash-x escapes, and the removal of backslashes, alone and one
-after the other, and a finding in any of those readings counts once. A file that is not UTF-8 is
-decoded rather than skipped, as UTF-16 when it starts with a byte order mark and as Latin-1
-otherwise, and a symlink is read as the text of its target, since a name can be the target.
+A name is also found when it is written some other way than as itself. Each line is read
+as written and again after each decoding that turns another spelling into the characters
+a name is made of: percent-encoding (`%40` for `@`, the form `.git-credentials` uses,
+`%2E`, `%5F`), HTML references (`&#64;`), the backslash-u and backslash-x escapes, and
+the removal of backslashes, alone and one after the other, and a finding in any of those
+readings counts once. A file that is not UTF-8 is decoded rather than skipped, as UTF-16
+when it starts with a byte order mark and as Latin-1 otherwise, and a symlink is read as
+the text of its target, since a name can be the target.
 
-A finding names the file, the line and the first characters of the digest, and never the token, so
-the failure of this test on a public runner cannot publish what it found. The cases below run the
-scanner over synthetic tokens whose digests they compute, which proves the scanner and the tree walk
-without writing a denied name anywhere; the one case that reads the real tree uses the list.
+A finding names the file, the line and the first characters of the digest, and never the
+token, so the failure of this test on a public runner cannot publish what it found. The
+cases below run the scanner over synthetic tokens whose digests they compute, which
+proves the scanner and the tree walk without writing a denied name anywhere; the one
+case that reads the real tree uses the list.
 """
 
 from __future__ import annotations
@@ -39,7 +43,8 @@ from pathlib import Path
 import pytest
 from devcontainer_config.repo import find_root
 
-# SHA-256 of each lowercased denied token. Add a digest to deny another name; never add the name.
+# SHA-256 of each lowercased denied token. Add a digest to deny another name; never add
+# the name.
 DENIED_DIGESTS: frozenset[str] = frozenset(
     {
         "013da187e89e37a3c1758f661ab7444a1813b3785282ac74108b1948bbd992ea",
@@ -58,9 +63,10 @@ DENIED_DIGESTS: frozenset[str] = frozenset(
 _OUTSIDE_A_TOKEN = re.compile(r"[^A-Za-z0-9_.@-]+")
 _SEPARATOR = re.compile(r"([.@])")
 
-# The most dot-or-at separated parts one denied token can hold. A longer run is never a denied
-# name, so it is not expanded: that keeps a minified line of ten thousand dots from costing a
-# quadratic number of hashes. Raise it before denying a name with more parts.
+# The most dot-or-at separated parts one denied token can hold. A longer run is never a
+# denied name, so it is not expanded: that keeps a minified line of ten thousand dots
+# from costing a quadratic number of hashes. Raise it before denying a name with more
+# parts.
 _MAX_PARTS = 6
 
 _DIGEST_PREFIX = 12
@@ -75,7 +81,9 @@ class Finding:
     digest_prefix: str
 
     def __str__(self) -> str:
-        return f"{self.path}:{self.line}: a denied token (sha256 {self.digest_prefix}...)"
+        return (
+            f"{self.path}:{self.line}: a denied token (sha256 {self.digest_prefix}...)"
+        )
 
 
 def digest(token: str) -> str:
@@ -83,7 +91,8 @@ def digest(token: str) -> str:
 
 
 def candidates(token: str) -> Iterator[str]:
-    """`token`, then each run of its dot-or-at separated parts, with the separators kept."""
+    """`token`, then each run of its dot-or-at separated parts, with the separators
+    kept."""
     pieces = _SEPARATOR.split(token)
     parts = len(pieces) // 2 + 1
     if parts == 1:
@@ -100,14 +109,17 @@ _ESCAPE = re.compile(r"\\(?:u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2}))")
 
 
 def _decode_escapes(line: str) -> str:
-    return _ESCAPE.sub(lambda match: chr(int(match.group(1) or match.group(2), 16)), line)
+    return _ESCAPE.sub(
+        lambda match: chr(int(match.group(1) or match.group(2), 16)), line
+    )
 
 
 def _drop_backslashes(line: str) -> str:
     return line.replace("\\", "")
 
 
-# The decodings, in the order they are chained: a `%5Cu0040` is a backslash escape once unquoted.
+# The decodings, in the order they are chained: a `%5Cu0040` is a backslash escape once
+# unquoted.
 _DECODINGS: tuple[Callable[[str], str], ...] = (
     urllib.parse.unquote,
     html.unescape,
@@ -117,7 +129,8 @@ _DECODINGS: tuple[Callable[[str], str], ...] = (
 
 
 def views(line: str) -> tuple[str, ...]:
-    """`line` as written, after each decoding alone, and after the decodings one after another."""
+    """`line` as written, after each decoding alone, and after the decodings one after
+    another."""
     found = [line, *(decoding(line) for decoding in _DECODINGS)]
     chained = line
     for decoding in _DECODINGS:
@@ -141,7 +154,8 @@ def findings_in(path: str, text: str, denied: Collection[str]) -> list[Finding]:
 
 
 def decode(data: bytes) -> str:
-    """`data` as text: UTF-16 with a byte order mark, else UTF-8, else Latin-1 (never fails)."""
+    """`data` as text: UTF-16 with a byte order mark, else UTF-8, else Latin-1 (never
+    fails)."""
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return data.decode("utf-16", errors="replace")
     try:
@@ -151,14 +165,23 @@ def decode(data: bytes) -> str:
 
 
 def _git_env(home: Path | None = None) -> dict[str, str]:
-    """Only what git needs to run, so no `GIT_*` variable of the process around the test, such as
-    the `GIT_DIR` a git hook sets, can point a command at another repository."""
+    """Only what git needs to run, so no `GIT_*` variable of the process around the
+    test, such as the `GIT_DIR` a git hook sets, can point a command at another
+    repository."""
     return {"PATH": os.environ["PATH"], "HOME": str(home or os.environ.get("HOME", ""))}
 
 
 def _listed_files(root: Path) -> list[str]:
     done = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard"],
+        [
+            "git",
+            "-C",
+            str(root),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -168,10 +191,11 @@ def _listed_files(root: Path) -> list[str]:
 
 
 def scan_tree(root: Path, denied: Collection[str]) -> list[Finding]:
-    """Every denied token in every file git lists under `root`, tracked or not yet added.
+    """Every denied token in every file git lists under `root`, tracked or not yet
+    added.
 
-    A symlink is read as the text of its target, never followed; any other file is decoded by
-    `decode`, so no file is skipped for the way it is encoded.
+    A symlink is read as the text of its target, never followed; any other file is
+    decoded by `decode`, so no file is skipped for the way it is encoded.
     """
     found: list[Finding] = []
     for name in _listed_files(root):
@@ -199,7 +223,8 @@ def test_no_file_in_the_repository_holds_a_denied_token() -> None:
     findings = scan_tree(_root(), DENIED_DIGESTS)
 
     assert [str(finding) for finding in findings] == [], (
-        "a name that belongs to the private profiles repository is in this public one; replace "
+        "a name that belongs to the private profiles repository is in this "
+        "public one; replace "
         "it with a placeholder such as personal-user, example-org or you@example.com"
     )
 
@@ -207,7 +232,9 @@ def test_no_file_in_the_repository_holds_a_denied_token() -> None:
 def test_the_denylist_holds_only_digests() -> None:
     assert len(DENIED_DIGESTS) == 9
     for value in DENIED_DIGESTS:
-        assert re.fullmatch(r"[0-9a-f]{64}", value), "an entry is not a lowercase SHA-256 digest"
+        assert re.fullmatch(r"[0-9a-f]{64}", value), (
+            "an entry is not a lowercase SHA-256 digest"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -216,8 +243,11 @@ def test_the_denylist_holds_only_digests() -> None:
 
 
 def _synthetic(*parts: str) -> tuple[str, frozenset[str]]:
-    """A token no real name collides with, and the one-entry denylist that holds its digest."""
-    token = ".".join([*parts, f"x{uuid.uuid4().hex}"]) if parts else f"x{uuid.uuid4().hex}"
+    """A token no real name collides with, and the one-entry denylist that holds its
+    digest."""
+    token = (
+        ".".join([*parts, f"x{uuid.uuid4().hex}"]) if parts else f"x{uuid.uuid4().hex}"
+    )
     return token, frozenset({digest(token)})
 
 
@@ -264,7 +294,9 @@ def test_a_dotted_denied_name_is_found_as_the_tail_of_a_longer_dotted_token() ->
 
 
 @pytest.mark.parametrize("template", ["x{token}", "{token}x", "{token}_x", "x-{token}"])
-def test_a_token_that_only_contains_a_denied_name_is_not_a_finding(template: str) -> None:
+def test_a_token_that_only_contains_a_denied_name_is_not_a_finding(
+    template: str,
+) -> None:
     token, denied = _synthetic()
 
     assert findings_in("f", template.format(token=token), denied) == []
@@ -344,7 +376,9 @@ def test_the_walk_finds_a_denied_token_in_a_tracked_file_and_in_one_not_yet_adde
     tmp_path: Path,
 ) -> None:
     token, denied = _synthetic()
-    root = _repository(tmp_path / "repo", {"tracked.md": f"a {token}\n", "clean.md": "nothing\n"})
+    root = _repository(
+        tmp_path / "repo", {"tracked.md": f"a {token}\n", "clean.md": "nothing\n"}
+    )
     _git(root, "add", "tracked.md")
     (root / "new.md").write_text(f"b\n{token}\n", encoding="utf-8")
 
@@ -356,9 +390,13 @@ def test_the_walk_finds_a_denied_token_in_a_tracked_file_and_in_one_not_yet_adde
     ]
 
 
-def test_the_walk_catches_a_token_planted_in_a_copy_of_a_clean_tree(tmp_path: Path) -> None:
+def test_the_walk_catches_a_token_planted_in_a_copy_of_a_clean_tree(
+    tmp_path: Path,
+) -> None:
     token, denied = _synthetic()
-    root = _repository(tmp_path / "repo", {"docs/a.md": "clean\n", "src/b.py": "x = 1\n"})
+    root = _repository(
+        tmp_path / "repo", {"docs/a.md": "clean\n", "src/b.py": "x = 1\n"}
+    )
     assert scan_tree(root, denied) == []
 
     (root / "docs" / "a.md").write_text(f"clean\nleaked {token}\n", encoding="utf-8")
@@ -366,7 +404,9 @@ def test_the_walk_catches_a_token_planted_in_a_copy_of_a_clean_tree(tmp_path: Pa
     assert [(f.path, f.line) for f in scan_tree(root, denied)] == [("docs/a.md", 2)]
 
 
-def test_the_walk_skips_files_git_ignores_and_does_not_follow_a_symlink(tmp_path: Path) -> None:
+def test_the_walk_skips_files_git_ignores_and_does_not_follow_a_symlink(
+    tmp_path: Path,
+) -> None:
     token, denied = _synthetic()
     outside = tmp_path / "outside.txt"
     outside.write_text(f"{token}\n", encoding="utf-8")
@@ -428,10 +468,15 @@ def test_the_walk_reports_files_in_the_order_git_lists_them(tmp_path: Path) -> N
 # a name written some other way than as itself
 # ---------------------------------------------------------------------------
 
-# (case id, the denied name, how a line writes it). `{h}` is the run-time part of the name.
+# (case id, the denied name, how a line writes it). `{h}` is the run-time part of the
+# name.
 _DISGUISES = [
     ("percent-at", "someone@x{h}", "someone%40x{h}"),
-    ("percent-at-in-a-credentials-line", "someone@x{h}", "https://someone%40x{h}:pw@host/"),
+    (
+        "percent-at-in-a-credentials-line",
+        "someone@x{h}",
+        "https://someone%40x{h}:pw@host/",
+    ),
     ("percent-dot", "a.x{h}", "a%2Ex{h}"),
     ("percent-dot-lowercase", "a.x{h}", "a%2ex{h}"),
     ("percent-underscore", "x_{h}", "x%5F{h}"),
@@ -475,7 +520,8 @@ def test_a_denied_name_written_another_way_is_found(
 def test_a_disguise_is_what_the_raw_reading_misses(
     denied_template: str, written_template: str
 ) -> None:
-    """The cases above would pass on a scanner that never decodes if the raw reading found them."""
+    """The cases above would pass on a scanner that never decodes if the raw reading
+    found them."""
     unique = uuid.uuid4().hex
     denied = frozenset({digest(denied_template.format(h=unique))})
     line = written_template.format(h=unique)
@@ -523,10 +569,13 @@ def test_a_disguised_name_is_found_in_a_tree_and_the_report_still_hides_it(
     unique = uuid.uuid4().hex
     name = f"someone@x{unique}"
     root = _repository(
-        tmp_path / "repo", {".git-credentials": f"https://someone%40x{unique}:pw@github.com\n"}
+        tmp_path / "repo",
+        {".git-credentials": f"https://someone%40x{unique}:pw@github.com\n"},
     )
 
     found = scan_tree(root, frozenset({digest(name)}))
 
-    assert [(finding.path, finding.line) for finding in found] == [(".git-credentials", 1)]
+    assert [(finding.path, finding.line) for finding in found] == [
+        (".git-credentials", 1)
+    ]
     assert unique not in str(found[0])

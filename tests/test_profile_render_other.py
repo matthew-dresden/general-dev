@@ -1,15 +1,15 @@
 """The AWS and Claude renderers, and what holds for every renderer.
 
-`render_aws_config` is the only writer of `~/.aws/config` now that the `jq` program postCreate ran
-has been removed. Its text is the same bytes that program wrote: the golden file
-`tests/data/profiles/golden/aws-config` is that program's own output for the fixture's profiles, and
-this suite is its only specification. The Claude renderer takes the provider template the caller
-loaded and returns the managed settings, adding the three Bedrock variables from the profile when
-the provider is Bedrock.
+`render_aws_config` is the only writer of `~/.aws/config` now that the `jq` program
+postCreate ran has been removed. Its text is the same bytes that program wrote: the
+golden file `tests/data/profiles/golden/aws-config` is that program's own output for the
+fixture's profiles, and this suite is its only specification. The Claude renderer takes
+the provider template the caller loaded and returns the managed settings, adding the
+three Bedrock variables from the profile when the provider is Bedrock.
 
-Every renderer is pure and deterministic: nothing here imports a module that reaches the file
-system or a process, and the same profile gives the same output in every interpreter, whatever its
-hash seed.
+Every renderer is pure and deterministic: nothing here imports a module that reaches the
+file system or a process, and the same profile gives the same output in every
+interpreter, whatever its hash seed.
 """
 
 from __future__ import annotations
@@ -26,10 +26,19 @@ from typing import Any
 
 import pytest
 from devcontainer_config.repo import find_root
-from profile_support import FIXTURE, changed, fixture_document, golden, profile_module, template
+from profile_support import (
+    FIXTURE,
+    changed,
+    fixture_document,
+    golden,
+    profile_module,
+    template,
+)
 
 
-def _profile(*edits: tuple[tuple[str, ...], object], document: dict[str, Any] | None = None) -> Any:
+def _profile(
+    *edits: tuple[tuple[str, ...], object], document: dict[str, Any] | None = None
+) -> Any:
     base = fixture_document() if document is None else document
     return profile_module().parse_profile(changed(base, *edits), name="demo")
 
@@ -38,7 +47,10 @@ def _bedrock(region: str = "us-east-1", aws_profile: str = "example-dev") -> Any
     return _profile(
         (
             ("claude",),
-            {"provider": "bedrock", "bedrock": {"aws_profile": aws_profile, "region": region}},
+            {
+                "provider": "bedrock",
+                "bedrock": {"aws_profile": aws_profile, "region": region},
+            },
         )
     )
 
@@ -52,9 +64,11 @@ def test_the_aws_config_is_the_golden_file_byte_for_byte() -> None:
     assert profile_module().render_aws_config(_profile()) == golden("aws-config")
 
 
-def test_the_fixture_gives_each_aws_profile_an_account_name_that_is_not_its_key() -> None:
-    """A renderer that read the key for the account name would pass the golden file if the two
-    were equal, so the fixture keeps them apart."""
+def test_the_fixture_gives_each_aws_profile_an_account_name_that_is_not_its_key() -> (
+    None
+):
+    """A renderer that read the key for the account name would pass the golden file if
+    the two were equal, so the fixture keeps them apart."""
     profiles = fixture_document()["aws"]["profiles"]
 
     assert profiles
@@ -72,7 +86,9 @@ def test_every_profile_is_a_block_and_a_blank_line_follows_each() -> None:
 
 def test_the_profiles_are_written_in_the_order_the_file_declares_them() -> None:
     document = fixture_document()
-    document["aws"]["profiles"] = dict(reversed(list(document["aws"]["profiles"].items())))
+    document["aws"]["profiles"] = dict(
+        reversed(list(document["aws"]["profiles"].items()))
+    )
     document["aws"]["export"] = []
 
     text = profile_module().render_aws_config(_profile(document=document))
@@ -109,7 +125,10 @@ def test_each_line_maps_one_profile_field_to_the_key_the_cli_reads() -> None:
     entry = document["aws"]["profiles"]["example-dev"]
     lines = dict(
         line.split(" = ", 1)
-        for line in profile_module().render_aws_config(_profile()).split("\n\n")[0].splitlines()[1:]
+        for line in profile_module()
+        .render_aws_config(_profile())
+        .split("\n\n")[0]
+        .splitlines()[1:]
     )
 
     assert lines == {
@@ -127,7 +146,9 @@ def test_each_line_maps_one_profile_field_to_the_key_the_cli_reads() -> None:
 def test_a_profile_built_by_hand_with_aws_profiles_and_no_output_is_refused() -> None:
     module = profile_module()
     profile = _profile()
-    unfinished = dataclasses.replace(profile, aws=dataclasses.replace(profile.aws, output=None))
+    unfinished = dataclasses.replace(
+        profile, aws=dataclasses.replace(profile.aws, output=None)
+    )
 
     with pytest.raises(module.RenderError, match="aws.output"):
         module.render_aws_config(unfinished)
@@ -142,9 +163,9 @@ def test_a_profile_built_by_hand_with_aws_profiles_and_no_output_is_refused() ->
 def test_a_provider_without_bedrock_gets_its_template_unchanged(provider: str) -> None:
     profile = _profile((("claude",), {"provider": provider}))
 
-    assert profile_module().render_claude_settings(profile, template(provider)) == template(
-        provider
-    )
+    assert profile_module().render_claude_settings(
+        profile, template(provider)
+    ) == template(provider)
 
 
 def test_the_template_is_copied_not_shared_and_is_left_as_it_was() -> None:
@@ -161,7 +182,9 @@ def test_the_template_is_copied_not_shared_and_is_left_as_it_was() -> None:
 
 def test_bedrock_adds_the_three_variables_from_the_profile() -> None:
     module = profile_module()
-    settings = module.render_claude_settings(_bedrock(region="eu-west-1"), template("bedrock"))
+    settings = module.render_claude_settings(
+        _bedrock(region="eu-west-1"), template("bedrock")
+    )
 
     assert settings["env"] == {
         **template("bedrock")["env"],
@@ -183,10 +206,16 @@ def test_the_bedrock_region_is_the_one_in_claude_bedrock_not_the_profiles_own() 
 def test_bedrock_makes_the_env_block_when_the_template_has_none() -> None:
     settings = profile_module().render_claude_settings(_bedrock(), template("bare"))
 
-    assert sorted(settings["env"]) == ["AWS_PROFILE", "AWS_REGION", "CLAUDE_CODE_USE_BEDROCK"]
+    assert sorted(settings["env"]) == [
+        "AWS_PROFILE",
+        "AWS_REGION",
+        "CLAUDE_CODE_USE_BEDROCK",
+    ]
 
 
-@pytest.mark.parametrize("key", ["CLAUDE_CODE_USE_BEDROCK", "AWS_PROFILE", "AWS_REGION"])
+@pytest.mark.parametrize(
+    "key", ["CLAUDE_CODE_USE_BEDROCK", "AWS_PROFILE", "AWS_REGION"]
+)
 def test_a_template_that_already_sets_a_bedrock_variable_is_refused(key: str) -> None:
     module = profile_module()
     given = {"env": {key: "from-the-template"}}
@@ -214,9 +243,13 @@ def test_a_template_whose_env_is_not_an_object_is_refused(env: object) -> None:
         module.render_claude_settings(_bedrock(), {"env": env})
 
 
-def test_a_bedrock_profile_that_lost_its_settings_is_refused_rather_than_guessed() -> None:
+def test_a_bedrock_profile_that_lost_its_settings_is_refused_rather_than_guessed() -> (
+    None
+):
     module = profile_module()
-    broken = dataclasses.replace(_bedrock(), claude=module.Claude(provider="bedrock", bedrock=None))
+    broken = dataclasses.replace(
+        _bedrock(), claude=module.Claude(provider="bedrock", bedrock=None)
+    )
 
     with pytest.raises(module.RenderError, match="bedrock"):
         module.render_claude_settings(broken, template("bedrock"))
@@ -328,7 +361,11 @@ print(json.dumps({
 
 def _render_all(hash_seed: str) -> str:
     source = find_root(Path(__file__).resolve().parent) / "packages" / "gd-kit" / "src"
-    env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(source), "PYTHONHASHSEED": hash_seed}
+    env = {
+        "PATH": os.environ["PATH"],
+        "PYTHONPATH": str(source),
+        "PYTHONHASHSEED": hash_seed,
+    }
     done = subprocess.run(
         [sys.executable, "-c", _RENDER_ALL, str(FIXTURE)],
         env=env,

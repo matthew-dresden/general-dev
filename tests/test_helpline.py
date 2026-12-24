@@ -36,17 +36,20 @@ _ANSI_SUFFIX = "\033[0m"
 
 
 def _printf_equivalent(target: str, scope: str, description: str) -> str:
-    """What the recipe's `'  %-23s %-7s %s\\n'`-shaped printf produces for these columns."""
+    """What the recipe's `'  %-23s %-7s %s\\n'`-shaped printf produces for these
+    columns."""
     return f"  {_ANSI_PREFIX}{target:<23}{_ANSI_SUFFIX} {scope:<7} {description}\n"
 
 
 def test_short_row_matches_the_recipe_printf_byte_for_byte() -> None:
     """A row under the cap renders exactly what the recipe's printf produces."""
     rendered = render_row("make up", "both", "Get working from any state.")
-    assert rendered == _printf_equivalent("make up", "both", "Get working from any state.")
-    assert len(rendered.splitlines()[0].replace(_ANSI_PREFIX, "").replace(_ANSI_SUFFIX, "")) <= (
-        helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX
+    assert rendered == _printf_equivalent(
+        "make up", "both", "Get working from any state."
     )
+    assert len(
+        rendered.splitlines()[0].replace(_ANSI_PREFIX, "").replace(_ANSI_SUFFIX, "")
+    ) <= (helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX)
 
 
 def test_description_cap_boundary_inline_at_180_wraps_at_181() -> None:
@@ -66,7 +69,8 @@ def test_description_cap_boundary_inline_at_180_wraps_at_181() -> None:
     assert lines[1] == " " * helpline.INSTRUCTION_COLUMN + "a" * 180
     assert lines[2] == " " * helpline.INSTRUCTION_COLUMN + "b"
     assert all(
-        len(line) <= helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX for line in lines
+        len(line) <= helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX
+        for line in lines
     )
 
 
@@ -96,7 +100,9 @@ def test_wrapped_row_scoped_columns_and_alignment() -> None:
     lines = rendered.splitlines()
     assert lines[0] == f"  {_ANSI_PREFIX}ENGINE=local|<name>{_ANSI_SUFFIX}"
     wrapped_lines = lines[1:]
-    assert wrapped_lines, "the description must start on the line below, not stay inline"
+    assert wrapped_lines, (
+        "the description must start on the line below, not stay inline"
+    )
     for line in wrapped_lines:
         assert line.startswith(" " * helpline.INSTRUCTION_COLUMN)
         assert line[helpline.INSTRUCTION_COLUMN] != " "
@@ -118,7 +124,8 @@ def test_wrapped_row_with_scope_keeps_both_columns_on_line_one() -> None:
     assert lines[0] == f"  {_ANSI_PREFIX}{target:<23}{_ANSI_SUFFIX} host"
     assert " ".join(line.strip() for line in lines[1:]) == description
     assert all(
-        len(line) <= helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX for line in lines
+        len(line) <= helpline.INSTRUCTION_COLUMN + helpline.DESCRIPTION_MAX
+        for line in lines
     )
 
 
@@ -141,7 +148,9 @@ def test_rendered_lines_each_end_with_one_newline() -> None:
         assert "\n\n" not in rendered
 
 
-def test_main_renders_three_arguments_to_stdout(capsys: pytest.CaptureFixture[str]) -> None:
+def test_main_renders_three_arguments_to_stdout(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """The module entry point renders the three columns it is handed."""
     exit_code = helpline.main(["make x", "both", "Renders a row."])
     assert exit_code == 0

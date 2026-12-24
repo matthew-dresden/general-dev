@@ -1,14 +1,16 @@
 """`profile-init`: a new profile as a copy of an existing one, or a named refusal.
 
-`devcontainer_config.profile_init.init_profile` writes `profiles/<name>/profile.json` as a copy of
-the profile it is given and nothing else. It checks the new name with the one name check
-`profile_select` holds before it builds a path, reads the source through `profile_select.locate`,
-so the source has to exist and be valid in a clone of the profiles repository, and makes the folder
-with `mkdir`, so a name that is taken is never replaced or merged into.
+`devcontainer_config.profile_init.init_profile` writes `profiles/<name>/profile.json` as
+a copy of the profile it is given and nothing else. It checks the new name with the one
+name check `profile_select` holds before it builds a path, reads the source through
+`profile_select.locate`, so the source has to exist and be valid in a clone of the
+profiles repository, and makes the folder with `mkdir`, so a name that is taken is never
+replaced or merged into.
 
-The cases run it in-process over a real profiles repository under `tmp_path` and a fake git for the
-checks of the repository, and the command in a child process for what it prints and its exit code.
-The suite that runs the real make target is `tests/test_profile_make_targets.py`.
+The cases run it in-process over a real profiles repository under `tmp_path` and a fake
+git for the checks of the repository, and the command in a child process for what it
+prints and its exit code. The suite that runs the real make target is
+`tests/test_profile_make_targets.py`.
 """
 
 from __future__ import annotations
@@ -80,7 +82,9 @@ def _tree(root: Path) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_the_new_profile_is_a_byte_for_byte_copy_in_a_folder_of_its_own(tmp_path: Path) -> None:
+def test_the_new_profile_is_a_byte_for_byte_copy_in_a_folder_of_its_own(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(SOURCE))
     profile_file(root, SOURCE).write_text(
         json.dumps(fixture_document(), indent=4, sort_keys=True), encoding="utf-8"
@@ -105,7 +109,8 @@ def test_what_it_prints_is_the_file_and_the_next_step(tmp_path: Path) -> None:
 
     assert first == f"created {profile_file(root, NEW)}, a copy of the profile {SOURCE}"
     assert second == (
-        f"next: edit it, run make profile-validate PROFILE={NEW}, then open a pull request in "
+        f"next: edit it, run make profile-validate PROFILE={NEW}, then open a pull "
+        "request in "
         f'the profiles repository titled "feat({NEW}): add the profile"'
     )
 
@@ -131,7 +136,18 @@ def test_the_variables_are_read_from_the_environment(
 
 @pytest.mark.parametrize(
     "name",
-    ["repo", "Bad_Name", "UPPER", "-lead", "trail-", "a b", "a/b", "../escape", "a..b", ""],
+    [
+        "repo",
+        "Bad_Name",
+        "UPPER",
+        "-lead",
+        "trail-",
+        "a b",
+        "a/b",
+        "../escape",
+        "a..b",
+        "",
+    ],
 )
 def test_a_name_outside_the_grammar_is_refused_before_any_path_is_built(
     tmp_path: Path, name: str
@@ -144,16 +160,22 @@ def test_a_name_outside_the_grammar_is_refused_before_any_path_is_built(
 
     assert "PROFILE is not " in message
     assert _tree(root) == before
-    assert runner.calls == [], "the name is checked before git or the file system is asked"
+    assert runner.calls == [], (
+        "the name is checked before git or the file system is asked"
+    )
 
 
-def test_a_missing_name_says_so_and_a_bad_one_stops_before_the_repository_is_read() -> None:
+def test_a_missing_name_says_so_and_a_bad_one_stops_before_the_repository_is_read() -> (
+    None
+):
     assert "PROFILE is not set" in _refusal(None, name=None)
 
     message = _refusal(None, name="repo")
 
     assert "reserved" in message
-    assert PROFILES_VARIABLE not in message, "the name is what is wrong, and only the name is said"
+    assert PROFILES_VARIABLE not in message, (
+        "the name is what is wrong, and only the name is said"
+    )
 
 
 def test_a_name_that_is_taken_is_never_replaced_or_merged_into(tmp_path: Path) -> None:
@@ -199,7 +221,9 @@ def test_a_source_that_is_not_set_lists_the_profiles_there_are(tmp_path: Path) -
     assert not profile_file(root, NEW).exists()
 
 
-def test_a_source_that_does_not_exist_lists_the_profiles_there_are(tmp_path: Path) -> None:
+def test_a_source_that_does_not_exist_lists_the_profiles_there_are(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents("alpha", "beta"))
 
     message = _refusal(root, source="gamma")
@@ -209,7 +233,9 @@ def test_a_source_that_does_not_exist_lists_the_profiles_there_are(tmp_path: Pat
     assert not profile_file(root, NEW).exists()
 
 
-def test_a_source_name_that_is_not_a_name_is_refused_naming_its_variable(tmp_path: Path) -> None:
+def test_a_source_name_that_is_not_a_name_is_refused_naming_its_variable(
+    tmp_path: Path,
+) -> None:
     root = profiles_repo(tmp_path, valid_documents(SOURCE))
 
     message = _refusal(root, source="../source")
@@ -220,14 +246,18 @@ def test_a_source_name_that_is_not_a_name_is_refused_naming_its_variable(tmp_pat
 
 
 def test_a_source_that_is_not_a_valid_profile_is_not_copied(tmp_path: Path) -> None:
-    broken = changed(fixture_document(), (("schema",), 2), (("github", "default"), "nobody"))
+    broken = changed(
+        fixture_document(), (("schema",), 2), (("github", "default"), "nobody")
+    )
     root = profiles_repo(tmp_path, {SOURCE: broken})
     before = _tree(root)
 
     message = _refusal(root)
 
     assert "github.default" in message
-    assert len([line for line in message.splitlines() if line.startswith("ERROR:")]) >= 2
+    assert (
+        len([line for line in message.splitlines() if line.startswith("ERROR:")]) >= 2
+    )
     assert _tree(root) == before
 
 
@@ -235,7 +265,9 @@ def test_a_directory_that_is_not_a_clone_of_the_profiles_repository_is_refused(
     tmp_path: Path,
 ) -> None:
     root = profiles_repo(tmp_path, valid_documents(SOURCE))
-    not_a_clone = FakeGit(toplevel=completed("", GIT_FATAL, "fatal: not a git repository"))
+    not_a_clone = FakeGit(
+        toplevel=completed("", GIT_FATAL, "fatal: not a git repository")
+    )
 
     message = _refusal(root, runner=not_a_clone)
 
@@ -244,7 +276,9 @@ def test_a_directory_that_is_not_a_clone_of_the_profiles_repository_is_refused(
 
 
 @pytest.mark.parametrize("profiles_dir", [None, ""], ids=["unset", "empty"])
-def test_a_profiles_directory_that_is_not_set_is_refused(profiles_dir: str | None) -> None:
+def test_a_profiles_directory_that_is_not_set_is_refused(
+    profiles_dir: str | None,
+) -> None:
     message = _refusal(profiles_dir)
 
     assert f"{PROFILES_VARIABLE} is not set" in message
@@ -330,7 +364,8 @@ def test_the_command_prints_the_next_step_and_exits_0(tmp_path: Path) -> None:
     )
     assert done.stderr == ""
     assert git(root, "status", "--porcelain").splitlines() == [f"?? profiles/{NEW}/"], (
-        "the profile is written and not staged or committed: the developer edits it first"
+        "the profile is written and not staged or committed: the developer edits it "
+        "first"
     )
 
 

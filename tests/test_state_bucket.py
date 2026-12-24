@@ -60,7 +60,9 @@ def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -78,10 +80,16 @@ class _FakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -118,19 +126,25 @@ def test_compose_substitutes_every_component_in_the_template_order() -> None:
 
 def test_compose_raises_naming_the_template_when_it_is_missing() -> None:
     with pytest.raises(StateBucketError, match="state_bucket_name"):
-        state_bucket.compose_from_root_hcl("locals {\n}\n", _instance_name(), "us-east-1", "1" * 12)
+        state_bucket.compose_from_root_hcl(
+            "locals {\n}\n", _instance_name(), "us-east-1", "1" * 12
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_missing() -> None:
     without_suffix = ROOT_HCL.replace('  state_bucket_suffix = "9d81aa"\n', "")
     with pytest.raises(StateBucketError, match="state_bucket_suffix"):
-        state_bucket.compose_from_root_hcl(without_suffix, _instance_name(), "us-east-1", "1" * 12)
+        state_bucket.compose_from_root_hcl(
+            without_suffix, _instance_name(), "us-east-1", "1" * 12
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_empty() -> None:
     empty_suffix = ROOT_HCL.replace("9d81aa", "")
     with pytest.raises(StateBucketError, match="state_bucket_suffix"):
-        state_bucket.compose_from_root_hcl(empty_suffix, _instance_name(), "us-east-1", "1" * 12)
+        state_bucket.compose_from_root_hcl(
+            empty_suffix, _instance_name(), "us-east-1", "1" * 12
+        )
 
 
 def test_compose_raises_naming_an_unsupplied_component() -> None:
@@ -243,7 +257,10 @@ def test_nosuch_bucket_error_also_answers_the_bootstrap_form(tmp_path: Path) -> 
     runner.queue(_ok(f"{_account_id()}\n"))
     runner.queue(_err("NoSuchBucket: The specified bucket does not exist"))
 
-    assert state_bucket.init_form(root, _instance_name(), "us-east-1", runner) == "bootstrap"
+    assert (
+        state_bucket.init_form(root, _instance_name(), "us-east-1", runner)
+        == "bootstrap"
+    )
 
 
 def test_forbidden_bucket_raises_instead_of_bootstrapping(tmp_path: Path) -> None:
@@ -293,7 +310,11 @@ def test_missing_head_bucket_binary_raises(tmp_path: Path) -> None:
             self._inner = inner
 
         def __call__(
-            self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+            self,
+            argv: Sequence[str],
+            stdin: str | None,
+            *,
+            env: Mapping[str, str] | None = None,
         ) -> subprocess.CompletedProcess[str]:
             if "head-bucket" in argv:
                 raise FileNotFoundError(2, "No such file or directory", argv[0])
@@ -388,7 +409,9 @@ def test_bucket_name_pattern_matches_the_composed_name(tmp_path: Path) -> None:
     root = _root_with_root_hcl(tmp_path)
     pattern = state_bucket.bucket_name_pattern(root)
     assert pattern.fullmatch(_bucket_listing_name("inst-x", "us-east-1", "1" * 12))
-    assert pattern.fullmatch(_bucket_listing_name("weird_name-2", "eu-west-9", "9" * 12))
+    assert pattern.fullmatch(
+        _bucket_listing_name("weird_name-2", "eu-west-9", "9" * 12)
+    )
     assert not pattern.fullmatch("tg-state-other-suffix-3734c3")
     assert not pattern.fullmatch("someone-elses-bucket")
 
@@ -408,7 +431,11 @@ def test_list_buckets_reports_configured_and_orphaned(
     other = "some-other-repos-bucket"
     runner = _FakeRunner()
     runner.queue(_ok(f"{account}\n"))  # the configured instances' account lookup
-    runner.queue(_ok(json.dumps({"Buckets": [{"Name": orphan}, {"Name": other}, {"Name": ours}]})))
+    runner.queue(
+        _ok(
+            json.dumps({"Buckets": [{"Name": orphan}, {"Name": other}, {"Name": ours}]})
+        )
+    )
 
     listings = state_bucket.list_buckets(root, runner)
 
@@ -443,7 +470,9 @@ def test_delete_bucket_purges_every_version_then_deletes(tmp_path: Path) -> None
     versions = json.dumps(
         {
             "Versions": [{"Key": "inst-x/terraform.tfstate", "VersionId": "v1"}],
-            "DeleteMarkers": [{"Key": "inst-x/terraform.tfstate.tflock", "VersionId": "v2"}],
+            "DeleteMarkers": [
+                {"Key": "inst-x/terraform.tfstate.tflock", "VersionId": "v2"}
+            ],
         }
     )
     runner = _FakeRunner()
@@ -456,7 +485,15 @@ def test_delete_bucket_purges_every_version_then_deletes(tmp_path: Path) -> None
 
     assert "deleted" in message and "2 version(s)" in message
     calls = runner.calls
-    assert calls[0] == ("aws", "s3api", "head-bucket", "--bucket", bucket, "--region", "us-east-1")
+    assert calls[0] == (
+        "aws",
+        "s3api",
+        "head-bucket",
+        "--bucket",
+        bucket,
+        "--region",
+        "us-east-1",
+    )
     assert calls[2][0:3] == ("aws", "s3api", "delete-objects")
     assert calls[3] == (
         "aws",
@@ -469,7 +506,9 @@ def test_delete_bucket_purges_every_version_then_deletes(tmp_path: Path) -> None
     )
 
 
-def test_delete_bucket_reports_an_absent_bucket_without_touching_anything(tmp_path: Path) -> None:
+def test_delete_bucket_reports_an_absent_bucket_without_touching_anything(
+    tmp_path: Path,
+) -> None:
     account = "1" * 12
     bucket = _bucket_listing_name("inst-x", "us-east-1", account)
     runner = _FakeRunner()
@@ -529,7 +568,8 @@ def test_delete_matching_buckets_scopes_to_the_region(
     runner.queue(_ok(""))  # delete east
     runner.queue(
         _err(
-            "An error occurred (301) when calling the HeadBucket operation: Moved Permanently",
+            "An error occurred (301) when calling the HeadBucket operation: Moved "
+            "Permanently",
             returncode=1,
         )
     )  # head: west lives in another region
@@ -538,7 +578,11 @@ def test_delete_matching_buckets_scopes_to_the_region(
 
     assert len(messages) == 2
     assert east in messages[0] and "deleted" in messages[0]
-    assert west in messages[1] and "skipped" in messages[1] and "different region" in messages[1]
+    assert (
+        west in messages[1]
+        and "skipped" in messages[1]
+        and "different region" in messages[1]
+    )
 
 
 def test_main_list_and_delete_all_run_end_to_end(
@@ -580,7 +624,9 @@ def test_main_list_and_delete_all_run_end_to_end(
     assert bucket in out and "orphaned" in out
 
     runner.queue(_ok(f"{account}\n"))  # delete-all's account lookup
-    runner.queue(_ok(json.dumps({"Buckets": [{"Name": bucket}]})))  # delete-all's own listing
+    runner.queue(
+        _ok(json.dumps({"Buckets": [{"Name": bucket}]}))
+    )  # delete-all's own listing
     runner.queue(_ok(""))  # head: exists
     runner.queue(_ok(json.dumps({})))  # purge: empty
     runner.queue(_ok(""))  # delete

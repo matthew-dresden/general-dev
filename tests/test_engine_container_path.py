@@ -127,7 +127,9 @@ def _resolver_block(tmp_path: Path, *, kind: str) -> str:
     certs_dir = tmp_path / "certs"
     certs_dir.mkdir(exist_ok=True)
     if kind != "azure":
-        (certs_dir / "instance-id").write_text(_synthetic_instance_id(17) + "\n", encoding="utf-8")
+        (certs_dir / "instance-id").write_text(
+            _synthetic_instance_id(17) + "\n", encoding="utf-8"
+        )
     if kind == "ssh":
         host = _engine_host()
         user = _engine_user()
@@ -242,7 +244,9 @@ def _run_snippet(
 # ---------------------------------------------------------------------------
 
 
-def test_ssh_resolution_satisfies_remote_config_without_any_aws_value(tmp_path: Path) -> None:
+def test_ssh_resolution_satisfies_remote_config_without_any_aws_value(
+    tmp_path: Path,
+) -> None:
     """KIND=ssh needs only the docker context: no id store, no AWS variable."""
     bin_dir = _fake_resolver_bin(tmp_path, _resolver_block(tmp_path, kind="ssh"))
     result = _run_snippet(
@@ -265,12 +269,16 @@ def test_ssh_remote_config_still_demands_the_docker_context(tmp_path: Path) -> N
     )
     bin_dir = _fake_resolver_bin(tmp_path, block)
     result = _run_snippet(
-        "rd_resolve_instance_quiet\nunset REMOTE_DOCKER_CONTEXT\nrd_require_remote_config\n",
+        "rd_resolve_instance_quiet\nunset "
+        "REMOTE_DOCKER_CONTEXT\nrd_require_remote_config\n",
         path_prepend=bin_dir,
     )
-    assert result.returncode != 0, "a missing REMOTE_DOCKER_CONTEXT must still be refused"
+    assert result.returncode != 0, (
+        "a missing REMOTE_DOCKER_CONTEXT must still be refused"
+    )
     assert "REMOTE_DOCKER_CONTEXT must be set" in result.stderr, (
-        f"the refusal must name the one variable ssh demands; stderr={result.stderr[:400]!r}"
+        "the refusal must name the one variable ssh demands; "
+        f"stderr={result.stderr[:400]!r}"
     )
 
 
@@ -282,7 +290,8 @@ def test_ec2_remote_config_is_unchanged(tmp_path: Path) -> None:
     )
     assert missing.returncode != 0, "EC2 without AWS values must still be refused"
     assert "REMOTE_AWS_REGION must be set" in missing.stderr, (
-        f"the EC2 refusal must be the AWS one, unchanged; stderr={missing.stderr[:400]!r}"
+        "the EC2 refusal must be the AWS one, unchanged; "
+        f"stderr={missing.stderr[:400]!r}"
     )
     satisfied = _run_snippet(
         "REMOTE_AWS_REGION=us-east-1\n"
@@ -295,7 +304,9 @@ def test_ec2_remote_config_is_unchanged(tmp_path: Path) -> None:
     assert satisfied.returncode == 0, (
         f"EC2 with its values must pass; stderr={satisfied.stderr[:400]!r}"
     )
-    assert "id=i-" in satisfied.stdout, "the id-store read must still feed the requirement"
+    assert "id=i-" in satisfied.stdout, (
+        "the id-store read must still feed the requirement"
+    )
 
 
 def test_azure_resolution_satisfies_remote_config_without_any_aws_value(
@@ -327,12 +338,16 @@ def test_azure_remote_config_still_demands_the_docker_context(tmp_path: Path) ->
     )
     bin_dir = _fake_resolver_bin(tmp_path, block)
     result = _run_snippet(
-        "rd_resolve_instance_quiet\nunset REMOTE_DOCKER_CONTEXT\nrd_require_remote_config\n",
+        "rd_resolve_instance_quiet\nunset "
+        "REMOTE_DOCKER_CONTEXT\nrd_require_remote_config\n",
         path_prepend=bin_dir,
     )
-    assert result.returncode != 0, "a missing REMOTE_DOCKER_CONTEXT must still be refused"
+    assert result.returncode != 0, (
+        "a missing REMOTE_DOCKER_CONTEXT must still be refused"
+    )
     assert "REMOTE_DOCKER_CONTEXT must be set" in result.stderr, (
-        f"the refusal must name the one variable azure demands; stderr={result.stderr[:400]!r}"
+        "the refusal must name the one variable azure demands; "
+        f"stderr={result.stderr[:400]!r}"
     )
 
 
@@ -340,7 +355,9 @@ def test_ssh_prereqs_skip_the_aws_tools(tmp_path: Path) -> None:
     """KIND=ssh: rd_check_prereqs passes with neither aws tool on PATH."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    result = _run_snippet("KIND=ssh\nrd_check_prereqs\nprintf 'ok\\n'\n", path_only=str(bin_dir))
+    result = _run_snippet(
+        "KIND=ssh\nrd_check_prereqs\nprintf 'ok\\n'\n", path_only=str(bin_dir)
+    )
     assert result.returncode == 0, (
         f"ssh prereqs must not demand the aws tools; stderr={result.stderr[:400]!r}"
     )
@@ -384,7 +401,9 @@ def test_azure_prereqs_demand_az_alone(tmp_path: Path) -> None:
     assert "ok" in satisfied.stdout
 
 
-def test_engine_diagnosis_for_ssh_names_the_forward_and_never_the_aws_path(tmp_path: Path) -> None:
+def test_engine_diagnosis_for_ssh_names_the_forward_and_never_the_aws_path(
+    tmp_path: Path,
+) -> None:
     """Behavioral, with aws present and failing: ssh never reads that as an
     expired SSO session and never speaks of the SSM forward."""
     bin_dir = tmp_path / "bin"
@@ -402,16 +421,22 @@ def test_engine_diagnosis_for_ssh_names_the_forward_and_never_the_aws_path(tmp_p
         "rd_engine_diagnosis general-dev-fake-inst\n",
         path_only=str(bin_dir),
     )
-    assert result.returncode == 0, f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    )
     out = result.stdout
-    assert "ssh forward" in out, f"the ssh branch must name the ssh forward; got {out!r}"
+    assert "ssh forward" in out, (
+        f"the ssh branch must name the ssh forward; got {out!r}"
+    )
     assert "make connect-refresh INSTANCE=fake-inst" in out, (
         f"the ssh remedy must name the refresh; got {out!r}"
     )
     assert "aws sso login" not in out, (
         f"ssh must never send the operator to aws sso login; got {out!r}"
     )
-    assert "SSM port forward" not in out, f"ssh must never speak of the SSM session; got {out!r}"
+    assert "SSM port forward" not in out, (
+        f"ssh must never speak of the SSM session; got {out!r}"
+    )
 
 
 def test_engine_diagnosis_for_azure_names_the_relay_forward_and_never_the_aws_path(
@@ -435,9 +460,13 @@ def test_engine_diagnosis_for_azure_names_the_relay_forward_and_never_the_aws_pa
         "rd_engine_diagnosis general-dev-fake-inst\n",
         path_only=str(bin_dir),
     )
-    assert result.returncode == 0, f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    )
     out = result.stdout
-    assert "relay forward" in out, f"the azure branch must name the relay forward; got {out!r}"
+    assert "relay forward" in out, (
+        f"the azure branch must name the relay forward; got {out!r}"
+    )
     assert "general-dev-fake-inst" in out, (
         f"the relay diagnosis names the resolved context; got {out!r}"
     )
@@ -448,9 +477,12 @@ def test_engine_diagnosis_for_azure_names_the_relay_forward_and_never_the_aws_pa
         f"azure must never send the operator to aws sso login; got {out!r}"
     )
     assert "expired" not in out, (
-        f"azure must never read a failing aws call as its own expired session; got {out!r}"
+        "azure must never read a failing aws call as its own expired session; got "
+        f"{out!r}"
     )
-    assert "SSM port forward" not in out, f"azure must never speak of the SSM session; got {out!r}"
+    assert "SSM port forward" not in out, (
+        f"azure must never speak of the SSM session; got {out!r}"
+    )
 
 
 def test_engine_diagnosis_ec2_path_still_names_the_sso_remedy(tmp_path: Path) -> None:
@@ -473,7 +505,9 @@ def test_engine_diagnosis_ec2_path_still_names_the_sso_remedy(tmp_path: Path) ->
         "rd_engine_diagnosis general-dev-fake-inst\n",
         path_only=str(bin_dir),
     )
-    assert result.returncode == 0, f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"diagnosis must answer; stderr={result.stderr[:400]!r}"
+    )
     out = result.stdout
     assert "has expired" in out and "aws sso login --profile dev" in out, (
         f"the EC2 path keeps its sso remedy; got {out!r}"
@@ -495,7 +529,9 @@ def test_engine_diagnosis_ssh_branch_text_is_forward_only() -> None:
     assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
         "the ssh diagnosis names a forward-opening remedy"
     )
-    assert "REMOTE_INSTANCE_ID" not in branch, "the ssh diagnosis never names the EC2 id"
+    assert "REMOTE_INSTANCE_ID" not in branch, (
+        "the ssh diagnosis never names the EC2 id"
+    )
     assert "aws sso" not in branch, "the ssh diagnosis never names the sso login"
     assert "SSM" not in branch, "the ssh diagnosis never speaks of the SSM session"
 
@@ -514,7 +550,9 @@ def test_engine_diagnosis_azure_branch_text_is_relay_only() -> None:
     assert "refresh_remedy" in branch or "make connect-refresh" in branch, (
         "the azure diagnosis names a forward-opening remedy"
     )
-    assert "REMOTE_INSTANCE_ID" not in branch, "the azure diagnosis never names the EC2 id"
+    assert "REMOTE_INSTANCE_ID" not in branch, (
+        "the azure diagnosis never names the EC2 id"
+    )
     assert "ENGINE_ENDPOINT" not in branch, (
         "the azure diagnosis names the context, never the ssh engine's endpoint"
     )
@@ -546,20 +584,25 @@ def test_ensure_secrets_current_skips_the_aws_probe_for_ssh() -> None:
         "the ssh branch must sit between the remote requirements and the aws probe"
     )
     branch = body[kind_at : body.index("return 0", kind_at)]
-    assert "rd_aws" not in branch and "aws" not in branch, "the ssh branch makes no AWS call"
+    assert "rd_aws" not in branch and "aws" not in branch, (
+        "the ssh branch makes no AWS call"
+    )
     assert "volume" in branch, (
         "the ssh branch states that config seeds into the volume at build time"
     )
-    assert "rebuild" in branch, "the ssh branch states the payload is fresh on every rebuild"
+    assert "rebuild" in branch, (
+        "the ssh branch states the payload is fresh on every rebuild"
+    )
 
 
 def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
-    """The payload seed sits behind the engine kind, after the clone, and writes shell.env alone.
+    """The payload seed sits behind the engine kind, after the clone, and writes
+    shell.env alone.
 
-    The clone is `rdc_seed_volume`'s (the checkout's, or origin's for a remote engine); what the
-    container is told besides is `rdc_seed_environment`'s: the local engine's shell.env as it is,
-    an ssh engine's transformed payload, and nothing for the engines whose container bootstraps
-    from a store at postCreate.
+    The clone is `rdc_seed_volume`'s (the checkout's, or origin's for a remote engine);
+    what the container is told besides is `rdc_seed_environment`'s: the local engine's
+    shell.env as it is, an ssh engine's transformed payload, and nothing for the engines
+    whose container bootstraps from a store at postCreate.
     """
     container = _container_text()
     seed = _sh_function_body("rdc_seed_volume", container)
@@ -567,21 +610,30 @@ def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
     environment_at = seed.index("rdc_seed_environment")
     ok_at = seed.index('rd_ok "checkout seeded')
     assert clone_at < environment_at < ok_at, (
-        "the environment is seeded after the clone succeeds, and before the build reports it"
+        "the environment is seeded after the clone succeeds, and before the build "
+        "reports it"
     )
 
     environment = _sh_function_body("rdc_seed_environment", container)
     local_at = environment.index('"$(rdc_backend)" != "remote"')
     ssh_at = environment.index('"$(rd_engine_kind)" = "ssh"')
     payload_at = environment.index("rdc_seed_config_payload")
-    assert local_at < ssh_at < payload_at, "the payload seed runs only under the ssh guard"
-    assert "else" not in environment, "no other engine is seeded: ec2, azure and gcp bootstrap"
+    assert local_at < ssh_at < payload_at, (
+        "the payload seed runs only under the ssh guard"
+    )
+    assert "else" not in environment, (
+        "no other engine is seeded: ec2, azure and gcp bootstrap"
+    )
 
     origin_clone = _sh_function_body("rdc_seed_clone_from_origin", container)
-    assert "shell.env" not in origin_clone, "the EC2 clone heredoc must carry no payload write"
+    assert "shell.env" not in origin_clone, (
+        "the EC2 clone heredoc must carry no payload write"
+    )
 
     payload = _sh_function_body("rdc_seed_config_payload", container)
-    assert "write_shell_env_payload" in payload, "the payload is the shared transform's output"
+    assert "write_shell_env_payload" in payload, (
+        "the payload is the shared transform's output"
+    )
     assert "mktemp" in payload and "umask 077" in payload, (
         "the payload is rendered under a private temp directory"
     )
@@ -589,25 +641,31 @@ def test_seed_volume_writes_the_payload_only_for_ssh() -> None:
 
     seed_env = _sh_function_body("rdc_seed_shell_env", container)
     assert 'docker run --rm -i -v "${volume}:${CONTAINER_WORKSPACES_ROOT}"' in seed_env
-    assert '< "$source"' in seed_env, "the values ride the seed container's stdin, not an argv"
+    assert '< "$source"' in seed_env, (
+        "the values ride the seed container's stdin, not an argv"
+    )
     assert "umask 077" in seed_env and 'chown "$2"' in seed_env, (
         "the seeded file is private and handed to the container user"
     )
     assert "rd_fail" in seed_env and "rdc_discard_volume" not in container, (
-        "a failed write diagnoses, like the clone failure; the volume it leaves is the unfinished "
-        "one the script's exit removes (tests/test_build_failures.py runs both failures)"
+        "a failed write diagnoses, like the clone failure; the volume it leaves is the "
+        "unfinished "
+        "one the script's exit removes (tests/test_build_failures.py runs both "
+        "failures)"
     )
-    assert "RDC_UNFINISHED_VOLUME" in _sh_function_body("rdc_create_volume", container), (
-        "the volume is unfinished from the moment it is made"
-    )
+    assert "RDC_UNFINISHED_VOLUME" in _sh_function_body(
+        "rdc_create_volume", container
+    ), "the volume is unfinished from the moment it is made"
     assert "RDC_UNFINISHED_VOLUME" not in seed, (
-        "a finished seed does not finish the volume: no container mounts it until devcontainer up "
-        "has succeeded (tests/test_build_failures.py runs a build that stops before that)"
+        "a finished seed does not finish the volume: no container mounts it until "
+        "devcontainer up "
+        "has succeeded (tests/test_build_failures.py runs a build that stops before "
+        "that)"
     )
     build = _sh_function_body("rdc_build", container)
-    assert build.index("rd_devcontainer_up") < build.index('RDC_UNFINISHED_VOLUME=""'), (
-        "the volume is finished once devcontainer up has succeeded, and not before"
-    )
+    assert build.index("rd_devcontainer_up") < build.index(
+        'RDC_UNFINISHED_VOLUME=""'
+    ), "the volume is finished once devcontainer up has succeeded, and not before"
 
 
 def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
@@ -617,7 +675,9 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
     because one idles until interrupted and turns a Ctrl-C into a false
     success against a forward that has just closed."""
     body = _sh_function_body("rdc_up", _container_text())
-    ssh_at = body.index('if [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "ssh" ]')
+    ssh_at = body.index(
+        'if [ "$backend" = "remote" ] && [ "$(rd_engine_kind)" = "ssh" ]'
+    )
     ssm_at = body.index('elif [ "$backend" = "remote" ]', ssh_at)
     ssh_branch = body[ssh_at:ssm_at]
     assert "devcontainer_config.forwards open" in ssh_branch
@@ -627,8 +687,12 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
         "the flags come from the resolved block"
     )
     assert "transport connect" not in ssh_branch
-    assert "aws sso login" not in ssh_branch, "no aws sso login remedy in the ssh branch"
-    assert "make connect-refresh INSTANCE=" in ssh_branch, "the failure remedy names the refresh"
+    assert "aws sso login" not in ssh_branch, (
+        "no aws sso login remedy in the ssh branch"
+    )
+    assert "make connect-refresh INSTANCE=" in ssh_branch, (
+        "the failure remedy names the refresh"
+    )
 
     ssm_branch = body[ssm_at : body.index("\n    else\n", ssm_at)]
     assert "devcontainer_config.forwards open" in ssm_branch, (
@@ -645,7 +709,9 @@ def test_up_refresh_uses_the_forwards_cli_for_ssh() -> None:
         "no bare `transport connect` foreground invocation may remain: it idles "
         "until interrupted, so an up against a dead forward blocks forever"
     )
-    assert "aws sso login" in ssm_branch, "the sso remedy belongs to the ssm branch alone"
+    assert "aws sso login" in ssm_branch, (
+        "the sso remedy belongs to the ssm branch alone"
+    )
 
     # The Windows guidance is keyed on a unix-path docker_addr inside rdc_up.
     assert 'case "${ENGINE_DOCKER_ADDR:-}" in' in body
@@ -666,7 +732,9 @@ def test_status_backend_line_is_kind_aware_and_never_reads_the_ec2_id_for_ssh() 
     """
     body = _sh_function_body("rdc_status", _container_text())
     case_at = body.index('case "$(rd_engine_kind)" in')
-    ssh_branch = body[body.index("      ssh)", case_at) : body.index("      azure)", case_at)]
+    ssh_branch = body[
+        body.index("      ssh)", case_at) : body.index("      azure)", case_at)
+    ]
     assert "ENGINE_ENDPOINT" in ssh_branch, (
         "the ssh Backend line must identify the engine by its resolved endpoint"
     )
@@ -674,13 +742,17 @@ def test_status_backend_line_is_kind_aware_and_never_reads_the_ec2_id_for_ssh() 
         "the resolver leaves REMOTE_INSTANCE_ID unset for an ssh engine; a bare "
         "reference under set -u would abort `make status ENGINE=<ssh engine>`"
     )
-    azure_branch = body[body.index("      azure)", case_at) : body.index("      *)", case_at)]
+    azure_branch = body[
+        body.index("      azure)", case_at) : body.index("      *)", case_at)
+    ]
     assert "REMOTE_INSTANCE_ID" not in azure_branch, (
         "the resolver leaves REMOTE_INSTANCE_ID unset for an azure engine too; a bare "
         "reference under set -u would abort `make status INSTANCE=<azure instance>`"
     )
     ec2_branch = body[body.index("      *)", case_at) : body.index("    esac", case_at)]
-    assert "REMOTE_INSTANCE_ID" in ec2_branch, "the EC2 Backend line keeps the instance id"
+    assert "REMOTE_INSTANCE_ID" in ec2_branch, (
+        "the EC2 Backend line keeps the instance id"
+    )
     assert "${REMOTE_INSTANCE_ID:-" in ec2_branch, (
         "the id is read defaulted: the resolver unsets REMOTE_INSTANCE_ID for an EC2 "
         "instance that was never linked, and a bare reference under set -u would abort "
@@ -714,7 +786,9 @@ def test_dispatch_prelude_clears_the_ssm_prefix_for_an_ssh_engine() -> None:
     assert "unset DEVCONTAINER_SSM_PREFIX" in ssh_arm, (
         "the ssh arm must clear the variable, not default it"
     )
-    ssh_code = "\n".join(line for line in ssh_arm.splitlines() if not line.strip().startswith("#"))
+    ssh_code = "\n".join(
+        line for line in ssh_arm.splitlines() if not line.strip().startswith("#")
+    )
     assert "PARAMETER_PREFIX" not in ssh_code, (
         "the ssh arm must never dereference the prefix the ssh block omits"
     )
@@ -851,16 +925,24 @@ def test_shell_env_payload_applies_the_remote_transform(tmp_path: Path) -> None:
     ):
         assert gone not in transformed, f"{gone} must be stripped"
     assert "#" not in transformed, "comment lines are stripped"
-    assert all(line.strip() for line in transformed.splitlines()), "blank lines are stripped"
-    assert "export LOCAL_DOCKER_CONTEXT='orbstack'" in transformed, "unrelated lines pass through"
-    assert "export REMOTE_AWS_REGION='us-east-1'" in transformed, "unrelated lines pass through"
+    assert all(line.strip() for line in transformed.splitlines()), (
+        "blank lines are stripped"
+    )
+    assert "export LOCAL_DOCKER_CONTEXT='orbstack'" in transformed, (
+        "unrelated lines pass through"
+    )
+    assert "export REMOTE_AWS_REGION='us-east-1'" in transformed, (
+        "unrelated lines pass through"
+    )
     assert sorted(path.name for path in dest.iterdir()) == ["shell.env"], (
         "the payload is the one file: a container's configuration is its profile's"
     )
 
 
 def test_shell_env_payload_fails_fast_on_a_missing_source(tmp_path: Path) -> None:
-    result = _run_write_shell_env_payload(tmp_path, tmp_path / "no-such-shell.env", "general-dev")
+    result = _run_write_shell_env_payload(
+        tmp_path, tmp_path / "no-such-shell.env", "general-dev"
+    )
     assert result.returncode != 0, "a missing shell.env must fail the render"
     assert "shell.env not found" in result.stderr, f"stderr={result.stderr[:400]!r}"
 
@@ -876,7 +958,9 @@ def test_shell_env_payload_defaults_to_the_repository_source(tmp_path: Path) -> 
     `make build ENGINE=<ssh engine>` fell into.
     """
     root, source_env = _write_fixture_repo(tmp_path, name="defaulted")
-    explicit = _run_write_shell_env_payload(tmp_path, source_env, "general-dev", repo_root=root)
+    explicit = _run_write_shell_env_payload(
+        tmp_path, source_env, "general-dev", repo_root=root
+    )
     defaulted = _run_write_shell_env_payload(
         tmp_path, None, "general-dev", repo_root=root, dest_name="payload-defaulted"
     )
@@ -888,7 +972,9 @@ def test_shell_env_payload_defaults_to_the_repository_source(tmp_path: Path) -> 
     )
 
     pinned_env = (tmp_path / "payload-dest" / "shell.env").read_text(encoding="utf-8")
-    defaulted_env = (tmp_path / "payload-defaulted" / "shell.env").read_text(encoding="utf-8")
+    defaulted_env = (tmp_path / "payload-defaulted" / "shell.env").read_text(
+        encoding="utf-8"
+    )
     assert defaulted_env == pinned_env, (
         "the defaulted render must be byte-identical to the pinned one"
     )
@@ -897,12 +983,16 @@ def test_shell_env_payload_defaults_to_the_repository_source(tmp_path: Path) -> 
     )
 
 
-def test_shell_env_payload_explicit_source_wins_over_the_default(tmp_path: Path) -> None:
+def test_shell_env_payload_explicit_source_wins_over_the_default(
+    tmp_path: Path,
+) -> None:
     """A caller that pins the source renders from it, not from the tree
     REPO_ROOT names: the `:=` default may only fill an unset variable."""
     root_a, _shell_a = _write_fixture_repo(tmp_path, name="repo-a")
     _root_b, source_b = _write_fixture_repo(tmp_path, name="repo-b")
-    result = _run_write_shell_env_payload(tmp_path, source_b, "general-dev", repo_root=root_a)
+    result = _run_write_shell_env_payload(
+        tmp_path, source_b, "general-dev", repo_root=root_a
+    )
     assert result.returncode == 0, (
         f"the overridden render must succeed; stderr={result.stderr[:400]!r}"
     )
@@ -919,7 +1009,9 @@ def test_shell_env_payload_explicit_source_wins_over_the_default(tmp_path: Path)
 def test_push_secrets_consumes_the_one_shared_transform() -> None:
     """The sed rules live in config-payload.sh; push-secrets.sh sources them."""
     text = _push_secrets_text()
-    assert "config-payload.sh" in text, "push-secrets.sh must source the shared transform"
+    assert "config-payload.sh" in text, (
+        "push-secrets.sh must source the shared transform"
+    )
     assert "write_shell_env_payload" in text, "every publish source comes from it"
     assert "s|^export HOST_PROXY=" not in text, (
         "the inline transform is gone; a second copy would drift from the seed's"
@@ -937,7 +1029,9 @@ def test_the_payload_heredoc_round_trips_values_with_quotes(tmp_path: Path) -> N
     container = _container_text()
     # container.sh cannot be sourced (its prelude resolves and dispatches);
     # the one function this test needs is lifted out of it, verbatim.
-    escape_fn = f"rdc_sh_escape() {{\n{_sh_function_body('rdc_sh_escape', container)}\n}}\n"
+    escape_fn = (
+        f"rdc_sh_escape() {{\n{_sh_function_body('rdc_sh_escape', container)}\n}}\n"
+    )
     raw = 'export QUOTED="it\'s escaped"\nexport LAST=1\n'
     raw_file = tmp_path / "raw.env"
     raw_file.write_text(raw, encoding="utf-8")
@@ -961,7 +1055,8 @@ def test_the_payload_heredoc_round_trips_values_with_quotes(tmp_path: Path) -> N
         f"the heredoc round trip must succeed; stderr={result.stderr[:400]!r}"
     )
     assert out_file.read_text(encoding="utf-8") == raw, (
-        "the value must survive escape, heredoc expansion and the inner sh byte-for-byte"
+        "the value must survive escape, heredoc expansion and the inner sh "
+        "byte-for-byte"
     )
 
 
@@ -979,7 +1074,8 @@ def test_push_secrets_ssh_branch_resolves_first_and_delivers_over_stdin() -> Non
     selection = _sh_function_body("rd_deliver_config_payload_to_container", text)
     delivery = _sh_function_body("rd_deliver_config_payload_into", text)
     assert "label=devcontainer.project=${PROJECT_NAME}" in selection, (
-        "the containers are found by the project label, the same way container.sh finds them"
+        "the containers are found by the project label, the same way container.sh "
+        "finds them"
     )
     assert 'docker ps -aq "${filters[@]}"' in selection
     assert "docker exec -i" in delivery and "cat >" in delivery, (
@@ -1023,7 +1119,9 @@ def test_push_secrets_ssh_branch_never_touches_parameter_store() -> None:
     # has exited. Each negative pin reads code, not the comments that
     # explain the rule.
     def _code(region: str) -> str:
-        return "\n".join(line for line in region.splitlines() if not line.strip().startswith("#"))
+        return "\n".join(
+            line for line in region.splitlines() if not line.strip().startswith("#")
+        )
 
     assert "PARAMETER_PREFIX" not in _code(text[:branch_at]), (
         "nothing before the ssh branch may read PARAMETER_PREFIX"
@@ -1064,8 +1162,8 @@ def test_config_payload_is_sourced_by_both_consumers() -> None:
 # ---------------------------------------------------------------------------
 
 
-# The delivery run's project is the one the project pins, never what the environment says: the
-# run is given another name in PROJECT_NAME and must ignore it.
+# The delivery run's project is the one the project pins, never what the environment
+# says: the run is given another name in PROJECT_NAME and must ignore it.
 _DELIVERY_PROJECT = repo.PROJECT_NAME
 _ENVIRONMENT_PROJECT = "named-by-the-environment"
 
@@ -1188,7 +1286,9 @@ def _delivery_setup(tmp_path: Path) -> Path:
     return Path(_fake_resolver_bin(tmp_path, _resolver_block(tmp_path, kind="ssh")))
 
 
-def test_push_secrets_ssh_delivery_reaches_the_running_container(tmp_path: Path) -> None:
+def test_push_secrets_ssh_delivery_reaches_the_running_container(
+    tmp_path: Path,
+) -> None:
     """The run that would have caught the unbound CONTAINER_USER: the ssh
     delivery exits 0 and the payload file lands in the running container.
 
@@ -1214,7 +1314,8 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(tmp_path: Path)
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
         assert "-u vscode" in call, (
-            f"the default container user must be defined in this script and used; got {call!r}"
+            "the default container user must be defined in this script and used; got "
+            f"{call!r}"
         )
     assert f"cat > '{_DELIVERY_WORKSPACE}/shell.env'" in exec_calls[0]
     assert "[ -s " in exec_calls[1], "the delivery verifies the file landed non-empty"
@@ -1229,7 +1330,9 @@ def test_push_secrets_ssh_delivery_reaches_the_running_container(tmp_path: Path)
     assert "HTTP_PROXY" not in delivered_env and "#" not in delivered_env, (
         "the container receives the stripped remote flavor"
     )
-    assert "export LOCAL_DOCKER_CONTEXT='orbstack'" in delivered_env, "unrelated lines pass through"
+    assert "export LOCAL_DOCKER_CONTEXT='orbstack'" in delivered_env, (
+        "unrelated lines pass through"
+    )
 
 
 def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
@@ -1250,7 +1353,9 @@ def test_push_secrets_ssh_delivery_honors_a_pinned_user(tmp_path: Path) -> None:
     exec_calls = [call for call in calls if call.startswith("exec ")]
     assert len(exec_calls) == 2, f"one stdin write and one verify expected; got {calls}"
     for call in exec_calls:
-        assert "-u deployer" in call, f"the pinned user must reach every exec; got {call!r}"
+        assert "-u deployer" in call, (
+            f"the pinned user must reach every exec; got {call!r}"
+        )
     assert f"cat > '{_DELIVERY_WORKSPACE}/shell.env'" in exec_calls[0]
     assert (
         (capture / "stdin-exec-1")
@@ -1344,11 +1449,13 @@ def test_clean_takes_the_no_container_branch_on_an_ssh_engine(tmp_path: Path) ->
         for call in calls
     ), f"the profile's container lookup must run through the stub; calls={calls!r}"
     assert any(
-        call.startswith("volume inspect") and repo.workspace_volume("clean-profile") in call
+        call.startswith("volume inspect")
+        and repo.workspace_volume("clean-profile") in call
         for call in calls
     ), f"the profile's own workspace volume is the one looked for; calls={calls!r}"
     assert any(
-        call.startswith("volume inspect") and repo.claude_volume("clean-profile") in call
+        call.startswith("volume inspect")
+        and repo.claude_volume("clean-profile") in call
         for call in calls
     ), f"a clean also looks for the profile's Claude state volume; calls={calls!r}"
     assert not any("volume rm" in call for call in calls), (

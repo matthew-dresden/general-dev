@@ -246,7 +246,9 @@ FIELDS: Final[tuple[Field, ...]] = (
             "answer (spec Section 1.1)."
         ),
     ),
-    Field(name="developer_name", required=Requiredness.ALWAYS, validator=_text_validator),
+    Field(
+        name="developer_name", required=Requiredness.ALWAYS, validator=_text_validator
+    ),
     Field(
         name="git_provider_url",
         required=Requiredness.ALWAYS,
@@ -274,8 +276,14 @@ FIELDS: Final[tuple[Field, ...]] = (
             "left unchecked."
         ),
     ),
-    Field(name="template_name", required=Requiredness.ALWAYS, validator=_text_validator),
-    Field(name="local_docker_context", required=Requiredness.ALWAYS, validator=_text_validator),
+    Field(
+        name="template_name", required=Requiredness.ALWAYS, validator=_text_validator
+    ),
+    Field(
+        name="local_docker_context",
+        required=Requiredness.ALWAYS,
+        validator=_text_validator,
+    ),
     Field(name="host_proxy", required=Requiredness.ALWAYS, validator=_bool_validator),
     Field(
         name="host_proxy_url",
@@ -288,7 +296,8 @@ FIELDS: Final[tuple[Field, ...]] = (
         required=Requiredness.WHEN_REMOTE,
         validator=_instance_id_validator,
         notes=(
-            "AWS EC2 instance IDs are 'i-' plus exactly 8 (legacy) or 17 (current) hex characters."
+            "AWS EC2 instance IDs are 'i-' plus exactly 8 (legacy) or 17 (current) hex "
+            "characters."
         ),
     ),
     Field(
@@ -350,7 +359,8 @@ def validate(answers: Mapping[str, Any]) -> list[str]:
                     problems.append(f"'{f.name}' is required but was not provided")
                 else:
                     problems.append(
-                        f"'{f.name}' is required because {f.required.value} but was not provided"
+                        f"'{f.name}' is required because {f.required.value} but was "
+                        "not provided"
                     )
             continue
         problems.extend(f.validator(f.name, answers[f.name]))
@@ -378,5 +388,7 @@ def ensure_valid(answers: Mapping[str, Any]) -> dict[str, Any]:
     filled = apply_defaults(answers)
     problems = validate(filled)
     if problems:
-        raise AnswerError("invalid interview answers:\n" + "\n".join(f"- {p}" for p in problems))
+        raise AnswerError(
+            "invalid interview answers:\n" + "\n".join(f"- {p}" for p in problems)
+        )
     return filled

@@ -1,13 +1,14 @@
 """A profile's secrets and AWS sessions, as the credential specs the resolvers read.
 
-`specs_from_profile` turns `Profile.secrets` into keychain specs and `aws.export` into AWS export
-specs, in that order. A keychain spec keeps the `service` and `account` labels the profile gave it,
-and a secret with no `service` gets the default `devcontainer/<project>/<NAME>`. An exported
-session is a spec of its own: it is named `AWS_EXPORT_<PROFILE>`, the profile name upper-cased
-with each character outside letters and digits turned into an underscore, since the raw session
-document is exported under that name, and it is stored in `aws-export-<profile>.env` so that a
-name can be read back from the file name alone. Two exports that name one variable, or an export
-whose variable is a declared secret's, are refused.
+`specs_from_profile` turns `Profile.secrets` into keychain specs and `aws.export` into
+AWS export specs, in that order. A keychain spec keeps the `service` and `account`
+labels the profile gave it, and a secret with no `service` gets the default
+`devcontainer/<project>/<NAME>`. An exported session is a spec of its own: it is named
+`AWS_EXPORT_<PROFILE>`, the profile name upper-cased with each character outside letters
+and digits turned into an underscore, since the raw session document is exported under
+that name, and it is stored in `aws-export-<profile>.env` so that a name can be read
+back from the file name alone. Two exports that name one variable, or an export whose
+variable is a declared secret's, are refused.
 """
 
 from __future__ import annotations
@@ -23,12 +24,18 @@ _PROJECT = "demo-project"
 
 def _specs(*edits: Edit) -> tuple[CredentialSpec, ...]:
     hostcreds = module("hostcreds")
-    assert hasattr(hostcreds, "specs_from_profile"), "hostcreds.specs_from_profile does not exist"
-    specs: tuple[CredentialSpec, ...] = hostcreds.specs_from_profile(profile_of(*edits), _PROJECT)
+    assert hasattr(hostcreds, "specs_from_profile"), (
+        "hostcreds.specs_from_profile does not exist"
+    )
+    specs: tuple[CredentialSpec, ...] = hostcreds.specs_from_profile(
+        profile_of(*edits), _PROJECT
+    )
     return specs
 
 
-def test_the_secrets_of_a_profile_become_keychain_specs_with_the_labels_it_gave() -> None:
+def test_the_secrets_of_a_profile_become_keychain_specs_with_the_labels_it_gave() -> (
+    None
+):
     hostcreds = module("hostcreds")
 
     found = [(spec.name, spec.source, dict(spec.labels)) for spec in _specs()]
@@ -53,7 +60,11 @@ def test_each_exported_profile_is_an_aws_export_spec_after_the_secrets() -> None
     found = [(spec.name, spec.source, dict(spec.labels)) for spec in _specs()]
 
     assert found[2:] == [
-        ("AWS_EXPORT_EXAMPLE_DEV", hostcreds.SOURCE_AWS_EXPORT, {"profile": "example-dev"})
+        (
+            "AWS_EXPORT_EXAMPLE_DEV",
+            hostcreds.SOURCE_AWS_EXPORT,
+            {"profile": "example-dev"},
+        )
     ]
 
 
@@ -76,8 +87,8 @@ def test_the_fragment_of_a_spec_is_a_file_that_can_be_read_back_to_its_name() ->
 
 
 def test_two_exports_that_name_one_variable_are_refused() -> None:
-    """The profile schema accepts one export at most, so a profile with two is built past it to
-    pin the refusal of two names that become one variable."""
+    """The profile schema accepts one export at most, so a profile with two is built
+    past it to pin the refusal of two names that become one variable."""
     hostcreds = module("hostcreds")
     profile = profile_of()
     clash = replace(profile, aws=replace(profile.aws, export=("a-b", "a.b")))
@@ -88,7 +99,9 @@ def test_two_exports_that_name_one_variable_are_refused() -> None:
 
 def test_an_export_whose_variable_is_a_declared_secret_is_refused() -> None:
     hostcreds = module("hostcreds")
-    clash: tuple[Edit, ...] = ((("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),)
+    clash: tuple[Edit, ...] = (
+        (("secrets",), {"AWS_EXPORT_EXAMPLE_DEV": {"source": "keychain"}}),
+    )
 
     with pytest.raises(hostcreds.HostCredsError, match="AWS_EXPORT_EXAMPLE_DEV"):
         _specs(*clash)
@@ -96,7 +109,9 @@ def test_an_export_whose_variable_is_a_declared_secret_is_refused() -> None:
 
 def test_a_secret_that_is_not_from_the_keychain_is_refused() -> None:
     hostcreds = module("hostcreds")
-    assert hasattr(hostcreds, "specs_from_profile"), "hostcreds.specs_from_profile does not exist"
+    assert hasattr(hostcreds, "specs_from_profile"), (
+        "hostcreds.specs_from_profile does not exist"
+    )
     profile = profile_of()
     odd = replace(profile, secrets=(replace(profile.secrets[0], source="env"),))
 

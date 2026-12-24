@@ -56,20 +56,26 @@ def test_fleet_selection_takes_every_project_container(container_text: str) -> N
     """RDC_ALL widens the single-container contract; PROFILE alongside it is refused."""
     body = _function_body("rdc_selected_ids", container_text)
     assert "RDC_ALL:-0" in body
-    assert "rdc_container_ids" in body, "the fleet path reads the same label the single path does"
+    assert "rdc_container_ids" in body, (
+        "the fleet path reads the same label the single path does"
+    )
     assert "pass PROFILE=<name> or ALL=1, not both" in body
 
 
 def test_every_acting_target_selects_through_the_fleet_aware_helper(
     container_text: str,
 ) -> None:
-    """start, stop, restart, check and clean all act on the ids rdc_selected_ids names."""
+    """start, stop, restart, check and clean all act on the ids rdc_selected_ids
+    names."""
     for name in ("rdc_start", "rdc_stop", "rdc_restart", "rdc_check", "rdc_clean"):
         body = _function_body(name, container_text)
-        assert "rdc_for_each_selected" in body, f"{name} must select through the shared helper"
+        assert "rdc_for_each_selected" in body, (
+            f"{name} must select through the shared helper"
+        )
     helper = _function_body("rdc_for_each_selected", container_text)
     assert 'ids="$(rdc_selected_ids)" || exit $?' in helper, (
-        "the selection is read into a variable, so a refusal in it ends the run non-zero"
+        "the selection is read into a variable, so a refusal in it ends the run "
+        "non-zero"
     )
     assert "$(rdc_selected_ids)" not in container_text.replace(helper, ""), (
         "no other loop reads the selection in a for list, where a refusal is swallowed"
@@ -103,15 +109,16 @@ def test_every_fleet_target_dispatches_through_the_shared_define(
     """One dispatcher owns the loop; six thin recipes call it by subcommand name."""
     assert "define CONTAINER_FLEET_DISPATCH" in makefile_text
     for target in _FLEET_TARGETS:
-        assert re.search(rf"\$\(call CONTAINER_FLEET_DISPATCH,{target}[,)]", makefile_text), (
-            f"the {target} recipe must dispatch through the shared fleet define"
-        )
+        assert re.search(
+            rf"\$\(call CONTAINER_FLEET_DISPATCH,{target}[,)]", makefile_text
+        ), f"the {target} recipe must dispatch through the shared fleet define"
 
 
 def test_the_fleet_loop_covers_local_plus_every_configured_engine(
     makefile_text: str,
 ) -> None:
-    """The engine list is 'local' plus the run-time discovery, never a parse-time shell."""
+    """The engine list is 'local' plus the run-time discovery, never a parse-time
+    shell."""
     start = makefile_text.index("define CONTAINER_FLEET_DISPATCH")
     end = makefile_text.index("endef", start)
     define = makefile_text[start:end]
@@ -120,7 +127,8 @@ def test_the_fleet_loop_covers_local_plus_every_configured_engine(
         "discovery the instance targets use, computed at run time"
     )
     assert 'ENGINE="$$engine"' in define and "RDC_ALL=1" in define, (
-        "each iteration pins one engine through ENGINE and widens the script through RDC_ALL"
+        "each iteration pins one engine through ENGINE and widens the script through "
+        "RDC_ALL"
     )
 
 
@@ -136,7 +144,9 @@ def test_fleet_teardown_is_gated_behind_confirm_destroy(makefile_text: str) -> N
     start = makefile_text.index("define CONTAINER_FLEET_DISPATCH")
     end = makefile_text.index("endef", start)
     define = makefile_text[start:end]
-    assert '"$(1)" = "clean"' in define, "the CONFIRM gate is scoped to the clean subcommand"
+    assert '"$(1)" = "clean"' in define, (
+        "the CONFIRM gate is scoped to the clean subcommand"
+    )
     assert "make clean ALL=1 CONFIRM=destroy" in define, (
         "the refusal states the exact confirming command, like bucket-delete"
     )

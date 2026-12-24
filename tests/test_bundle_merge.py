@@ -1,22 +1,24 @@
-"""The rules that merge the bundles a profile lists into what the core of a container holds.
+"""The rules that merge the bundles a profile lists into what the core of a container
+holds.
 
-`devcontainer_config.bundle_merge` takes the core's side of the base configuration and the bundles
-`devcontainer_config.bundles` read, in the canonical order of the bundles, and says what the
-container holds:
+`devcontainer_config.bundle_merge` takes the core's side of the base configuration and
+the bundles `devcontainer_config.bundles` read, in the canonical order of the bundles,
+and says what the container holds:
 
-- the features are the core's and then each bundle's, and a feature belongs to one place whatever
-  tag its id carries;
-- the pipx tools are the sorted union of the `pipx` lists, and they are installed by the core's
-  Python feature, whose `toolsToInstall` is that union and whose `installTools` is `"true"` when
-  the union is not empty and `"false"` when it is;
-- the extensions are the core's list and then each bundle's, each once. An entry that starts with
-  `-` excludes an extension, and it is dropped when the core or any selected bundle lists that
-  extension positively, so a bundle can claim an extension the core excludes by default;
-- the settings are merged key by key. A key two sources set to different values is refused naming
-  both sources and the key, and equal values collapse.
+- the features are the core's and then each bundle's, and a feature belongs to one place
+  whatever tag its id carries;
+- the pipx tools are the sorted union of the `pipx` lists, and they are installed by the
+  core's Python feature, whose `toolsToInstall` is that union and whose `installTools`
+  is `"true"` when the union is not empty and `"false"` when it is;
+- the extensions are the core's list and then each bundle's, each once. An entry that
+  starts with `-` excludes an extension, and it is dropped when the core or any selected
+  bundle lists that extension positively, so a bundle can claim an extension the core
+  excludes by default;
+- the settings are merged key by key. A key two sources set to different values is
+  refused naming both sources and the key, and equal values collapse.
 
-The bundles are files made for each case, read by the reader, so these cases use the one seam the
-build uses.
+The bundles are files made for each case, read by the reader, so these cases use the one
+seam the build uses.
 """
 
 from __future__ import annotations
@@ -50,8 +52,8 @@ CORE_FEATURES: dict[str, object] = {
 
 
 def _merge() -> ModuleType:
-    """`devcontainer_config.bundle_merge`, imported now; the case fails naming what is not there
-    yet."""
+    """`devcontainer_config.bundle_merge`, imported now; the case fails naming what is
+    not there yet."""
     try:
         module = importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
@@ -97,7 +99,9 @@ def _refused(call: object, *arguments: object) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_the_features_are_the_core_and_then_each_bundle_in_the_order_given(tmp_path: Path) -> None:
+def test_the_features_are_the_core_and_then_each_bundle_in_the_order_given(
+    tmp_path: Path,
+) -> None:
     first: dict[str, object] = {"ghcr.io/example/features/first:1": {"option": "a"}}
     second: dict[str, object] = {"ghcr.io/example/features/second:1": {}}
     bundles = _bundles(
@@ -114,7 +118,9 @@ def test_no_bundle_adds_nothing_to_the_core_and_does_not_change_it() -> None:
     result = _merge().merged_features(CORE_FEATURES, [])
 
     assert result == CORE_FEATURES
-    assert result is not CORE_FEATURES, "the core the caller holds is not the object returned"
+    assert result is not CORE_FEATURES, (
+        "the core the caller holds is not the object returned"
+    )
 
 
 def test_a_bundle_with_no_features_adds_none(tmp_path: Path) -> None:
@@ -155,13 +161,15 @@ def test_a_feature_another_bundle_installs_is_refused_naming_both_files_and_the_
 
 
 @pytest.mark.parametrize(
-    "tag", [":3.12", ":latest", "@sha256:" + "0" * 64], ids=["a version", "latest", "a digest"]
+    "tag",
+    [":3.12", ":latest", "@sha256:" + "0" * 64],
+    ids=["a version", "latest", "a digest"],
 )
 def test_a_feature_the_core_installs_is_refused_in_a_bundle_at_any_other_tag(
     tmp_path: Path, tag: str
 ) -> None:
-    """The tag says which release of a feature installs, not which feature it is, so a bundle that
-    lists the core's Python feature at another tag asks for it twice."""
+    """The tag says which release of a feature installs, not which feature it is, so a
+    bundle that lists the core's Python feature at another tag asks for it twice."""
     other = _PYTHON + tag
     bundles = _bundles(tmp_path, ["python"], python={"features": {other: {}}})
 
@@ -191,7 +199,9 @@ def test_a_feature_another_bundle_installs_at_another_tag_is_refused_naming_both
     assert "ghcr.io/example/features/shared:2" in message
 
 
-def test_features_of_one_registry_that_differ_in_name_are_not_one_feature(tmp_path: Path) -> None:
+def test_features_of_one_registry_that_differ_in_name_are_not_one_feature(
+    tmp_path: Path,
+) -> None:
     bundles = _bundles(
         tmp_path,
         ["aws"],
@@ -209,7 +219,9 @@ def test_features_of_one_registry_that_differ_in_name_are_not_one_feature(tmp_pa
 # ---------------------------------------------------------------------------
 
 
-def test_the_pipx_tools_are_the_sorted_union_of_the_lists_of_the_bundles(tmp_path: Path) -> None:
+def test_the_pipx_tools_are_the_sorted_union_of_the_lists_of_the_bundles(
+    tmp_path: Path,
+) -> None:
     bundles = _bundles(
         tmp_path,
         ["aws", "python"],
@@ -246,7 +258,13 @@ def test_the_tools_are_joined_in_the_order_given() -> None:
 
 
 def test_no_tool_leaves_the_python_feature_installing_none_and_naming_none() -> None:
-    held = {_PYTHON + ":1": {"version": "3.14", "installTools": "true", "toolsToInstall": "old"}}
+    held = {
+        _PYTHON + ":1": {
+            "version": "3.14",
+            "installTools": "true",
+            "toolsToInstall": "old",
+        }
+    }
 
     result = _merge().with_pipx_tools(held, ())
 
@@ -270,14 +288,20 @@ def test_the_features_the_caller_holds_are_not_changed() -> None:
     assert json.dumps(CORE_FEATURES) == before
 
 
-@pytest.mark.parametrize("tag", [":1", ":2", ":3.0.1", ""], ids=["one", "two", "exact", "none"])
+@pytest.mark.parametrize(
+    "tag", [":1", ":2", ":3.0.1", ""], ids=["one", "two", "exact", "none"]
+)
 def test_the_python_feature_is_found_whatever_its_tag(tag: str) -> None:
     held: dict[str, object] = {_PYTHON + tag: {"version": "3.14"}}
 
     result = _merge().with_pipx_tools(held, ("ruff",))
 
     assert result == {
-        _PYTHON + tag: {"version": "3.14", "installTools": "true", "toolsToInstall": "ruff"}
+        _PYTHON + tag: {
+            "version": "3.14",
+            "installTools": "true",
+            "toolsToInstall": "ruff",
+        }
     }
 
 
@@ -298,12 +322,15 @@ def test_no_tool_and_no_python_feature_is_nothing_to_do() -> None:
 
 @pytest.mark.parametrize("tools", [("ruff",), ()], ids=["with tools", "with none"])
 @pytest.mark.parametrize(
-    "options", ["latest", None, ["version"], 7], ids=["a string", "null", "a list", "a number"]
+    "options",
+    ["latest", None, ["version"], 7],
+    ids=["a string", "null", "a list", "a number"],
 )
 def test_options_of_the_python_feature_that_are_not_an_object_are_refused_naming_it(
     options: object, tools: tuple[str, ...]
 ) -> None:
-    """Whether there is a tool to install or not: the options are read to set `installTools`."""
+    """Whether there is a tool to install or not: the options are read to set
+    `installTools`."""
     held: dict[str, object] = {_PYTHON + ":1": options}
 
     message = _refused(_merge().with_pipx_tools, held, tools)
@@ -312,7 +339,9 @@ def test_options_of_the_python_feature_that_are_not_an_object_are_refused_naming
     assert "not a JSON object" in message
 
 
-def test_a_feature_whose_name_only_starts_like_python_is_not_the_python_feature() -> None:
+def test_a_feature_whose_name_only_starts_like_python_is_not_the_python_feature() -> (
+    None
+):
     held: dict[str, object] = {"ghcr.io/devcontainers/features/python-extra:1": {}}
 
     message = _refused(_merge().with_pipx_tools, held, ("ruff",))
@@ -345,8 +374,12 @@ def test_an_id_loses_its_tag_or_digest_and_not_the_port_of_its_registry(
 def _extensions(
     tmp_path: Path, core: Sequence[str], order: Sequence[str], **lists: Sequence[str]
 ) -> list[str]:
-    documents = {name: _vscode(extensions=entries) for name, entries in lists.items() if entries}
-    bundles = _bundles(tmp_path, order, **{name: documents.get(name, {}) for name in lists})
+    documents = {
+        name: _vscode(extensions=entries) for name, entries in lists.items() if entries
+    }
+    bundles = _bundles(
+        tmp_path, order, **{name: documents.get(name, {}) for name in lists}
+    )
     result = _merge().merged_extensions(core, bundles)
     assert isinstance(result, list)
     return [str(entry) for entry in result]
@@ -366,7 +399,9 @@ def test_the_extensions_are_the_core_and_then_each_bundle_in_the_order_given(
     assert result == ["core.one", "core.two", "second.a", "first.a", "first.b"]
 
 
-def test_an_extension_two_sources_list_is_kept_once_at_its_first_place(tmp_path: Path) -> None:
+def test_an_extension_two_sources_list_is_kept_once_at_its_first_place(
+    tmp_path: Path,
+) -> None:
     result = _extensions(
         tmp_path,
         ["a.one", "b.two"],
@@ -379,7 +414,9 @@ def test_an_extension_two_sources_list_is_kept_once_at_its_first_place(tmp_path:
 
 
 def test_an_extension_is_the_same_whatever_the_case_of_its_id(tmp_path: Path) -> None:
-    result = _extensions(tmp_path, ["HashiCorp.terraform"], ["aws"], aws=["hashicorp.Terraform"])
+    result = _extensions(
+        tmp_path, ["HashiCorp.terraform"], ["aws"], aws=["hashicorp.Terraform"]
+    )
 
     assert result == ["HashiCorp.terraform"]
 
@@ -387,14 +424,21 @@ def test_an_extension_is_the_same_whatever_the_case_of_its_id(tmp_path: Path) ->
 def test_an_exclusion_the_core_makes_stands_when_no_bundle_lists_the_extension(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, ["-dbaeumer.vscode-eslint", "ms.one"], ["gcp"], gcp=["x.y"])
+    result = _extensions(
+        tmp_path, ["-dbaeumer.vscode-eslint", "ms.one"], ["gcp"], gcp=["x.y"]
+    )
 
     assert result == ["-dbaeumer.vscode-eslint", "ms.one", "x.y"]
 
 
-def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: Path) -> None:
+def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(
+    tmp_path: Path,
+) -> None:
     result = _extensions(
-        tmp_path, ["-dbaeumer.vscode-eslint", "ms.one"], ["node"], node=["dbaeumer.vscode-eslint"]
+        tmp_path,
+        ["-dbaeumer.vscode-eslint", "ms.one"],
+        ["node"],
+        node=["dbaeumer.vscode-eslint"],
     )
 
     assert result == ["ms.one", "dbaeumer.vscode-eslint"]
@@ -403,7 +447,9 @@ def test_a_bundle_that_lists_an_extension_the_core_excludes_claims_it(tmp_path: 
 def test_an_exclusion_a_bundle_makes_yields_to_the_core_listing_the_extension(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, ["tools.core"], ["aws"], aws=["-tools.core", "tools.other"])
+    result = _extensions(
+        tmp_path, ["tools.core"], ["aws"], aws=["-tools.core", "tools.other"]
+    )
 
     assert result == ["tools.core", "tools.other"]
 
@@ -411,7 +457,9 @@ def test_an_exclusion_a_bundle_makes_yields_to_the_core_listing_the_extension(
 def test_an_exclusion_yields_to_a_listing_in_another_bundle_wherever_it_comes(
     tmp_path: Path,
 ) -> None:
-    result = _extensions(tmp_path, [], ["aws", "azure"], aws=["-tools.x"], azure=["tools.x"])
+    result = _extensions(
+        tmp_path, [], ["aws", "azure"], aws=["-tools.x"], azure=["tools.x"]
+    )
 
     assert result == ["tools.x"]
 
@@ -434,7 +482,8 @@ def test_an_exclusion_stays_once_when_two_sources_make_it(tmp_path: Path) -> Non
 
 
 def test_an_exclusion_of_a_bundle_not_selected_is_not_made(tmp_path: Path) -> None:
-    """Only the bundles that are read count: the one left out does not exclude anything."""
+    """Only the bundles that are read count: the one left out does not exclude
+    anything."""
     result = _extensions(tmp_path, ["core.a"], ["aws"], aws=["on.a"], azure=["-core.a"])
 
     assert result == ["core.a", "on.a"]
@@ -455,7 +504,9 @@ def _settings(core: Mapping[str, object], bundles: list[object]) -> dict[str, ob
     return {str(key): value for key, value in result.items()}
 
 
-def test_the_settings_are_the_cores_and_then_each_bundles_key_by_key(tmp_path: Path) -> None:
+def test_the_settings_are_the_cores_and_then_each_bundles_key_by_key(
+    tmp_path: Path,
+) -> None:
     bundles = _bundles(
         tmp_path,
         ["azure", "aws"],
@@ -495,7 +546,9 @@ def test_a_setting_two_sources_give_different_values_is_refused_naming_both_and_
     assert "different" in message
 
 
-def test_two_bundles_that_give_a_setting_different_values_are_each_named(tmp_path: Path) -> None:
+def test_two_bundles_that_give_a_setting_different_values_are_each_named(
+    tmp_path: Path,
+) -> None:
     bundles = _bundles(
         tmp_path,
         ["aws", "azure"],

@@ -1,45 +1,49 @@
 """Observe a container: the state a profile push compares itself with, as names.
 
 `collect` runs one script in the container and turns its answer into a
-`gd_kit.profile.state.State`: the names of the secrets and the AWS sessions in `~/.hostcreds`,
-of the accounts in `~/.git-credentials` and in `hosts.yml`, the account each scope commits as,
-the managed files that exist, and the bundles and the ref that the container's environment records.
-The script is sent on stdin (`sh -s`), so the copy in this checkout is the one that runs and
-nothing has to be installed in the container. It prints a name for each thing and never a value: it
-reads the user part out of a `github.com` credential line and the account name out of `hosts.yml`
-in the container, and the rest of those files stays there.
+`gd_kit.profile.state.State`: the names of the secrets and the AWS sessions in
+`~/.hostcreds`, of the accounts in `~/.git-credentials` and in `hosts.yml`, the account
+each scope commits as, the managed files that exist, and the bundles and the ref that
+the container's environment records. The script is sent on stdin (`sh -s`), so the copy
+in this checkout is the one that runs and nothing has to be installed in the container.
+It prints a name for each thing and never a value: it reads the user part out of a
+`github.com` credential line and the account name out of `hosts.yml` in the container,
+and the rest of those files stays there.
 
-The environment records what a container was built with in two variables, and each is read with
-`printenv`, which tells a variable that is set and empty from one that is not set. That difference
-is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES` is there and empty) and not
-recorded (it is not there, as in a container built before bundles were recorded), which the state
-holds as None and never as a guess. A bundle name that is not in the vocabulary is held as
-`UNRECOGNIZED`, since the record is read out of the container like every name. The ref is held as
-text and compared, and no report prints it; an unset variable and an empty one both mean no ref.
+The environment records what a container was built with in two variables, and each is
+read with `printenv`, which tells a variable that is set and empty from one that is not
+set. That difference is the bundles' three states: a set, none (`DEVCONTAINER_BUNDLES`
+is there and empty) and not recorded (it is not there, as in a container built before
+bundles were recorded), which the state holds as None and never as a guess. A bundle
+name that is not in the vocabulary is held as `UNRECOGNIZED`, since the record is read
+out of the container like every name. The ref is held as text and compared, and no
+report prints it; an unset variable and an empty one both mean no ref.
 
-A user part is not always a name: a credential line a person or another tool wrote can hold a
-token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a user part only when
-it is a GitHub user name and holds `UNRECOGNIZED` in the place of any other, before a diff, a
-verify report or a message can print it. A token in that place is read into this process, as any
-answer of the container is, and goes no further.
+A user part is not always a name: a credential line a person or another tool wrote can
+hold a token there (`https://<token>:x-oauth-basic@github.com`). So `collect` keeps a
+user part only when it is a GitHub user name and holds `UNRECOGNIZED` in the place of
+any other, before a diff, a verify report or a message can print it. A token in that
+place is read into this process, as any answer of the container is, and goes no further.
 
-A line for any other host is not read at all. The profile's accounts are GitHub accounts, and a
-token of another service can fit the user-name grammar that `collect` tests a user part with (a
-GitLab access token is 26 characters of letters, digits and one hyphen), so the test cannot be
-what keeps it out of a report. A GitHub token is at least 40 characters and the grammar allows 39,
-so a token on a `github.com` line is the one shape the test does catch.
+A line for any other host is not read at all. The profile's accounts are GitHub
+accounts, and a token of another service can fit the user-name grammar that `collect`
+tests a user part with (a GitLab access token is 26 characters of letters, digits and
+one hyphen), so the test cannot be what keeps it out of a report. A GitHub token is at
+least 40 characters and the grammar allows 39, so a token on a `github.com` line is the
+one shape the test does catch.
 
-Two things are not a name and are compared instead of read. The Claude provider is found by
-asking the container whether the managed settings are byte for byte the render for the profile's
-own provider (`cmp` with the render on stdin): a file that differs is a changed provider, and no
-stamp is kept beside it. The identity files hold no secret, so `profile-identity` is read and
-parsed here: each organization's route, and the default account, which is the account whose
-`[user]` section the file starts with.
+Two things are not a name and are compared instead of read. The Claude provider is found
+by asking the container whether the managed settings are byte for byte the render for
+the profile's own provider (`cmp` with the render on stdin): a file that differs is a
+changed provider, and no stamp is kept beside it. The identity files hold no secret, so
+`profile-identity` is read and parsed here: each organization's route, and the default
+account, which is the account whose `[user]` section the file starts with.
 
-The seam to the container is `ContainerRunner`, a command run inside it with a stdin and an
-optional `root`. `DockerExec` is the production one, `docker exec -i` of one container, and
-every test fakes the runner. This module owns the seam and the small path script the push and
-the checks share (`TARGET_PRELUDE`), since it is the lowest layer that talks to the container.
+The seam to the container is `ContainerRunner`, a command run inside it with a stdin and
+an optional `root`. `DockerExec` is the production one, `docker exec -i` of one
+container, and every test fakes the runner. This module owns the seam and the small path
+script the push and the checks share (`TARGET_PRELUDE`), since it is the lowest layer
+that talks to the container.
 """
 
 from __future__ import annotations
@@ -64,28 +68,36 @@ from gd_kit.profile.render_git import (
     account_identity_path,
     render_identity,
 )
-from gd_kit.profile.state import DEFAULT_IDENTITY_SCOPE, GH_HOSTS_PATH, TOOL_ENTRY, State
+from gd_kit.profile.state import (
+    DEFAULT_IDENTITY_SCOPE,
+    GH_HOSTS_PATH,
+    TOOL_ENTRY,
+    State,
+)
 
 from devcontainer_config import hostcreds
 
 ROOT_USER = "root"
 
-# What a state holds in place of a name it cannot read: a provider whose managed settings are
-# not the render for the profile's own provider, and a default identity that no account's
-# `[user]` section starts the identity file with. It is not a provider or an account name.
+# What a state holds in place of a name it cannot read: a provider whose managed
+# settings are not the render for the profile's own provider, and a default identity
+# that no account's `[user]` section starts the identity file with. It is not a provider
+# or an account name.
 DIFFERS = "(differs)"
 
-# What a state holds in place of a git account's user part that is not a GitHub user name, which
-# may be a token. It is the name of no account, and every such part is the one entry.
+# What a state holds in place of a git account's user part that is not a GitHub user
+# name, which may be a token. It is the name of no account, and every such part is the
+# one entry.
 UNRECOGNIZED = "(unrecognized)"
 
-# The start of a path of the container: an absolute path is that path and any other is relative
-# to the home folder. The first argument of every script that names a file is such a path.
+# The start of a path of the container: an absolute path is that path and any other is
+# relative to the home folder. The first argument of every script that names a file is
+# such a path.
 TARGET_PRELUDE = 'case "$1" in /*) target="$1" ;; *) target="$HOME/$1" ;; esac'
 
 _IDENTITY_FOLDER, _, _ = IDENTITY_PATH.rpartition("/")
-# `.config/git/identity-`: what a path of an account's identity file starts with, taken from the
-# one place that names one, and the pattern of all of them.
+# `.config/git/identity-`: what a path of an account's identity file starts with, taken
+# from the one place that names one, and the pattern of all of them.
 IDENTITY_FILE_PREFIX = account_identity_path("x").removesuffix("x")
 _IDENTITY_GLOB = IDENTITY_FILE_PREFIX + "*"
 
@@ -99,11 +111,13 @@ _MANAGED_FILES = (
     AWS_CONFIG_PATH,
 )
 
-# Prints `gh-account <name>` for each account under `users:` of `github.com` in a `hosts.yml`,
-# and `gh-active <name>` for the account `gh` uses, and nothing else: the token lines of the
-# file are never matched. It reads the shape by indentation, so it does not depend on how many
-# spaces `gh` indents with, and it holds no single quote, so it can sit inside one in `sh`.
-GH_HOSTS_AWK = r"""
+# Prints `gh-account <name>` for each account under `users:` of `github.com` in a
+# `hosts.yml`, and `gh-active <name>` for the account `gh` uses, and nothing else: the
+# token lines of the file are never matched. It reads the shape by indentation, so it
+# does not depend on how many spaces `gh` indents with, and it holds no single quote, so
+# it can sit inside one in `sh`.
+GH_HOSTS_AWK = (
+    r"""
 function indent(line) { match(line, /^ */); return RLENGTH }
 /^[ \t]*(#|$)/ { next }
 {
@@ -112,7 +126,8 @@ function indent(line) { match(line, /^ */); return RLENGTH }
   sub(/^ */, "", key)
   sub(/:.*$/, "", key)
 }
-depth == 0 { host = (key == "github.com"); users = 0; child = -1; account_depth = -1; next }
+depth == 0 { host = (key == "github.com"); users = 0; """
+    r"""child = -1; account_depth = -1; next }
 !host { next }
 child < 0 { child = depth }
 depth == child {
@@ -130,8 +145,10 @@ users && depth > child {
   if (depth == account_depth) print "gh-account " key
 }
 """
+)
 
-_COLLECT_TEMPLATE = r"""set -u
+_COLLECT_TEMPLATE = (
+    r"""set -u
 settings="$1"
 prefix="$2"
 bundles_name="$3"
@@ -159,9 +176,12 @@ fi
 if [ -f "$HOME/@HOSTS@" ]; then
   awk '@AWK@' "$HOME/@HOSTS@"
 fi
-if value="$(printenv "$bundles_name" 2>/dev/null)"; then printf 'bundles %s\n' "$value"; fi
-if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then printf 'tool %s\n' "$value"; fi
+if value="$(printenv "$bundles_name" 2>/dev/null)"; then """
+    r"""printf 'bundles %s\n' "$value"; fi
+if value="$(printenv "$tool_ref_name" 2>/dev/null)"; then """
+    r"""printf 'tool %s\n' "$value"; fi
 """
+)
 
 COLLECT_SCRIPT = (
     _COLLECT_TEMPLATE.replace("@FILES@", " ".join(_MANAGED_FILES))
@@ -176,18 +196,21 @@ COLLECT_SCRIPT = (
 )
 
 _READ_SCRIPT = TARGET_PRELUDE + '; cat "$target"'
-_READ_IF_PRESENT_SCRIPT = TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$target"; fi'
+_READ_IF_PRESENT_SCRIPT = (
+    TARGET_PRELUDE + '; if [ -e "$target" ]; then cat "$target"; fi'
+)
 
-# What the collector prints a name for, and the places each name goes. The two lines that report
-# the environment's record are apart from the names, since each may be empty and means something
-# then: `bundles <comma list>` and `tool <ref text>`.
+# What the collector prints a name for, and the places each name goes. The two lines
+# that report the environment's record are apart from the names, since each may be empty
+# and means something then: `bundles <comma list>` and `tool <ref text>`.
 _GIT_ACCOUNT = "git-account"
 _NAME_KINDS = ("file", "secret", "aws-export", _GIT_ACCOUNT, "gh-account")
 _BUNDLES = "bundles"
 _TOOL = "tool"
 
 _ROUTE = re.compile(
-    rf'^\[includeIf "hasconfig:remote\.\*\.url:https://{re.escape(GITHUB_HOST)}/([^/"]+)/\*\*"\]\n'
+    r"^\[includeIf "
+    rf'"hasconfig:remote\.\*\.url:https://{re.escape(GITHUB_HOST)}/([^/"]+)/\*\*"\]\n'
     rf"\tpath = ~/{re.escape(_IDENTITY_FOLDER)}/identity-([^\n]+)$",
     re.MULTILINE,
 )
@@ -198,10 +221,11 @@ class CollectError(RuntimeError):
 
 
 class ContainerRunner(Protocol):
-    """A command run inside the container: its argv, an optional stdin, and whether as root.
+    """A command run inside the container: its argv, an optional stdin, and whether as
+    root.
 
-    A stdin of None is an empty one, so a command that reads stdin ends at once instead of
-    waiting on the caller's own.
+    A stdin of None is an empty one, so a command that reads stdin ends at once instead
+    of waiting on the caller's own.
     """
 
     def __call__(
@@ -212,9 +236,9 @@ class ContainerRunner(Protocol):
 class DockerExec:
     """`docker exec -i` of one container: the production `ContainerRunner`.
 
-    `docker` is the command and the options before `exec`, such as `("docker", "--context",
-    "engine")`, so a remote engine is reached by the same runner. `run` is a Mac-side runner
-    (`hostcreds.subprocess_runner`).
+    `docker` is the command and the options before `exec`, such as `("docker",
+    "--context", "engine")`, so a remote engine is reached by the same runner. `run` is
+    a Mac-side runner (`hostcreds.subprocess_runner`).
     """
 
     def __init__(
@@ -233,25 +257,32 @@ class DockerExec:
         return self._run(command, "" if stdin is None else stdin)
 
 
-def read_file(container: ContainerRunner, path: str, *, missing_ok: bool = False) -> str:
-    """The text of one file of the container: a path from the home folder, or an absolute one.
+def read_file(
+    container: ContainerRunner, path: str, *, missing_ok: bool = False
+) -> str:
+    """The text of one file of the container: a path from the home folder, or an
+    absolute one.
 
-    For files that hold no secret. A file that cannot be read is a `CollectError`; one that does
-    not exist is too, unless `missing_ok` says it is the empty text.
+    For files that hold no secret. A file that cannot be read is a `CollectError`; one
+    that does not exist is too, unless `missing_ok` says it is the empty text.
     """
     script = _READ_IF_PRESENT_SCRIPT if missing_ok else _READ_SCRIPT
     done = container(["sh", "-c", script, "read", path])
     if done.returncode != 0:
-        raise CollectError(f"reading {path} in the container failed: {first_line(done.stderr)}")
+        raise CollectError(
+            f"reading {path} in the container failed: {first_line(done.stderr)}"
+        )
     return done.stdout
 
 
-def collect(profile: Profile, container: ContainerRunner, expected_settings: str) -> State:
+def collect(
+    profile: Profile, container: ContainerRunner, expected_settings: str
+) -> State:
     """The `State` of `container`, found by one script and two comparisons.
 
-    `expected_settings` is the text the push writes as the managed settings for `profile`; the
-    provider is `profile.claude.provider` when the file is that text, `DIFFERS` when it is
-    something else, and None when there is no file.
+    `expected_settings` is the text the push writes as the managed settings for
+    `profile`; the provider is `profile.claude.provider` when the file is that text,
+    `DIFFERS` when it is something else, and None when there is no file.
 
     Raises:
         CollectError: the script fails, or its answer holds a line that is not a name.
@@ -279,7 +310,9 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
     if answer.settings_present:
         files.add(CLAUDE_SETTINGS_PATH)
     identity = (
-        _identity(profile, read_file(container, IDENTITY_PATH)) if IDENTITY_PATH in files else {}
+        _identity(profile, read_file(container, IDENTITY_PATH))
+        if IDENTITY_PATH in files
+        else {}
     )
     return State(
         secrets=frozenset(names["secret"]),
@@ -288,7 +321,9 @@ def collect(profile: Profile, container: ContainerRunner, expected_settings: str
         git_accounts=frozenset(names["git-account"]),
         identity=MappingProxyType(identity),
         provider=(
-            _provider(profile, container, expected_settings) if answer.settings_present else None
+            _provider(profile, container, expected_settings)
+            if answer.settings_present
+            else None
         ),
         bundles=answer.bundles,
         tool=MappingProxyType({TOOL_ENTRY: answer.tool_ref} if answer.tool_ref else {}),
@@ -304,17 +339,19 @@ def first_line(text: str) -> str:
 
 def _not_a_name() -> CollectError:
     return CollectError(
-        "a line of the collector's answer is not a name it knows, which means a file name in "
-        "the container holds a line break or a character that does not print; rename or remove "
+        "a line of the collector's answer is not a name it knows, which means a file "
+        "name in "
+        "the container holds a line break or a character that does not print; rename "
+        "or remove "
         "that file and run it again"
     )
 
 
 @dataclass(frozen=True)
 class _Answer:
-    """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings exist, the
-    bundles the environment records (None when it records none, which is not an empty set) and the
-    ref it records (empty for none)."""
+    """What `COLLECT_SCRIPT` printed: the names of each kind, whether the settings
+    exist, the bundles the environment records (None when it records none, which is not
+    an empty set) and the ref it records (empty for none)."""
 
     names: dict[str, list[str]]
     settings_present: bool
@@ -333,7 +370,8 @@ def _parse(output: str) -> _Answer:
         if line == "settings":
             settings_present = True
         elif kind == "gh-active" and separator:
-            continue  # which account is active is a check's to make, and a state has no place
+            # which account is active is a check's to make, and a state has no place
+            continue
         elif kind == _GIT_ACCOUNT and separator:
             found[kind].append(_account_name(name))
         elif kind == _BUNDLES and name.isprintable():
@@ -348,27 +386,33 @@ def _parse(output: str) -> _Answer:
 
 
 def _bundle_names(record: str) -> frozenset[str]:
-    """The bundles of a record, a comma list that is empty for none: each is a bundle of the
-    vocabulary, or `UNRECOGNIZED`, since what a container's environment holds is not trusted to be
-    a name."""
+    """The bundles of a record, a comma list that is empty for none: each is a bundle of
+    the vocabulary, or `UNRECOGNIZED`, since what a container's environment holds is not
+    trusted to be a name."""
     if not record:
         return frozenset()
-    return frozenset(name if name in BUNDLES else UNRECOGNIZED for name in record.split(","))
+    return frozenset(
+        name if name in BUNDLES else UNRECOGNIZED for name in record.split(",")
+    )
 
 
 def _account_name(user: str) -> str:
-    """The user part of a credential line when it is a GitHub user name, else `UNRECOGNIZED`."""
+    """The user part of a credential line when it is a GitHub user name, else
+    `UNRECOGNIZED`."""
     return user if github_username_problem(user) is None else UNRECOGNIZED
 
 
-def _provider(profile: Profile, container: ContainerRunner, expected_settings: str) -> str:
+def _provider(
+    profile: Profile, container: ContainerRunner, expected_settings: str
+) -> str:
     done = container(["cmp", "-s", "-", CLAUDE_SETTINGS_PATH], expected_settings)
     if done.returncode == 0:
         return profile.claude.provider
     if done.returncode == 1:
         return DIFFERS
     raise CollectError(
-        f"comparing the managed settings in the container failed (exit {done.returncode}): "
+        "comparing the managed settings in the container failed (exit "
+        f"{done.returncode}): "
         f"{first_line(done.stderr)}"
     )
 
@@ -377,7 +421,9 @@ def _identity(profile: Profile, text: str) -> dict[str, str]:
     """The account each scope commits as, read from the text of `profile-identity`."""
     identity = {DEFAULT_IDENTITY_SCOPE: DIFFERS}
     for account in profile.github.accounts:
-        alone = replace(profile, github=replace(profile.github, default=account.username, orgs=()))
+        alone = replace(
+            profile, github=replace(profile.github, default=account.username, orgs=())
+        )
         if text.startswith(render_identity(alone)[IDENTITY_PATH]):
             identity[DEFAULT_IDENTITY_SCOPE] = account.username
             break

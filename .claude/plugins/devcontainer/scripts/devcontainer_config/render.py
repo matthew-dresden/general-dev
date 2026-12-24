@@ -143,12 +143,14 @@ def comment_export(text: str, variable: str) -> str:
     typo in the variable name.
     """
     pattern = re.compile(
-        rf"^(?P<indent>[ \t]*)(?P<hash>#[ \t]*)?(?P<body>export[ \t]+{re.escape(variable)}=.*)$",
+        r"^(?P<indent>[ \t]*)(?P<hash>#[ \t]*)?(?P<body>export[ "
+        rf"\t]+{re.escape(variable)}=.*)$",
         re.MULTILINE,
     )
     if not pattern.search(text):
         raise RenderError(
-            f"no 'export {variable}=' line in {repo.example_for(repo.SHELL_ENV)} to comment out"
+            f"no 'export {variable}=' line in {repo.example_for(repo.SHELL_ENV)} to "
+            "comment out"
         )
 
     def _comment(match: re.Match[str]) -> str:
@@ -173,15 +175,23 @@ def replace_header(text: str) -> str:
     return RENDERED_HEADER + text[index:]
 
 
-def render_shell_env(validated: dict[str, Any], example: str, root: Path, home: Path) -> str:
+def render_shell_env(
+    validated: dict[str, Any], example: str, root: Path, home: Path
+) -> str:
     """`shell.env` content for the given, already-validated answers."""
     text = replace_header(example)
 
     text = set_export(text, "DEVELOPER_NAME", shell_quote(validated["developer_name"]))
-    text = set_export(text, "GIT_PROVIDER_URL", shell_quote(validated["git_provider_url"]))
-    text = set_export(text, "DEFAULT_GIT_BRANCH", shell_quote(validated["default_git_branch"]))
     text = set_export(
-        text, "BASH_ENV", shell_quote(f"{repo.container_workspace(root)}/{repo.SHELL_ENV}")
+        text, "GIT_PROVIDER_URL", shell_quote(validated["git_provider_url"])
+    )
+    text = set_export(
+        text, "DEFAULT_GIT_BRANCH", shell_quote(validated["default_git_branch"])
+    )
+    text = set_export(
+        text,
+        "BASH_ENV",
+        shell_quote(f"{repo.container_workspace(root)}/{repo.SHELL_ENV}"),
     )
 
     proxy_on = bool(validated["host_proxy"])
@@ -195,9 +205,15 @@ def render_shell_env(validated: dict[str, Any], example: str, root: Path, home: 
         text = set_export(text, variable, shell_quote(proxy_url))
 
     if validated["backend"] == _BACKEND_REMOTE:
-        text = set_export(text, "REMOTE_INSTANCE_ID", shell_quote(validated["remote_instance_id"]))
-        text = set_export(text, "REMOTE_AWS_REGION", shell_quote(validated["remote_aws_region"]))
-        text = set_export(text, "REMOTE_AWS_PROFILE", shell_quote(validated["remote_aws_profile"]))
+        text = set_export(
+            text, "REMOTE_INSTANCE_ID", shell_quote(validated["remote_instance_id"])
+        )
+        text = set_export(
+            text, "REMOTE_AWS_REGION", shell_quote(validated["remote_aws_region"])
+        )
+        text = set_export(
+            text, "REMOTE_AWS_PROFILE", shell_quote(validated["remote_aws_profile"])
+        )
     else:
         for variable in _REMOTE_VARIABLES:
             text = comment_export(text, variable)
@@ -216,7 +232,8 @@ def render_devcontainer_env_json(validated: dict[str, Any], example: str) -> str
 
     if "containerEnv" not in document:
         raise RenderError(
-            f"{repo.example_for(repo.DEVCONTAINER_ENV_JSON)} has no 'containerEnv' object"
+            f"{repo.example_for(repo.DEVCONTAINER_ENV_JSON)} has no 'containerEnv' "
+            "object"
         )
 
     document["template_name"] = validated["template_name"]
@@ -262,7 +279,9 @@ def render_all(raw_answers: dict[str, Any], root: Path, home: Path) -> dict[str,
         return (root / repo.example_for(relative)).read_text(encoding="utf-8")
 
     return {
-        repo.SHELL_ENV: render_shell_env(validated, example_text(repo.SHELL_ENV), root, home),
+        repo.SHELL_ENV: render_shell_env(
+            validated, example_text(repo.SHELL_ENV), root, home
+        ),
         repo.DEVCONTAINER_ENV_JSON: render_devcontainer_env_json(
             validated, example_text(repo.DEVCONTAINER_ENV_JSON)
         ),

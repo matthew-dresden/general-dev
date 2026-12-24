@@ -102,7 +102,9 @@ def _makefile_private_files(makefile_dir: Path) -> tuple[str, ...]:
     than a silently empty echo.
     """
     makefile = makefile_dir / "Makefile"
-    fragment_text = _MAKE_FRAGMENT_TEMPLATE.format(makefile=makefile, target=_PRINT_TARGET)
+    fragment_text = _MAKE_FRAGMENT_TEMPLATE.format(
+        makefile=makefile, target=_PRINT_TARGET
+    )
     with tempfile.NamedTemporaryFile(
         "w", suffix=".mk", delete=False, encoding="utf-8"
     ) as fragment_file:
@@ -136,7 +138,9 @@ def _makefile_private_files(makefile_dir: Path) -> tuple[str, ...]:
     return tuple(completed.stdout.split())
 
 
-def _set_equality_message(makefile_files: tuple[str, ...], python_files: tuple[str, ...]) -> str:
+def _set_equality_message(
+    makefile_files: tuple[str, ...], python_files: tuple[str, ...]
+) -> str:
     """Names the entries present on only one side and the file to edit for each.
 
     A bare "not equal" leaves the reader to work out which file to edit;
@@ -147,7 +151,8 @@ def _set_equality_message(makefile_files: tuple[str, ...], python_files: tuple[s
     only_in_makefile = sorted(set(makefile_files) - set(python_files))
     only_in_python = sorted(set(python_files) - set(makefile_files))
     lines = [
-        "PRIVATE_FILES disagrees between the Makefile and devcontainer_config.repo.PRIVATE_FILES."
+        "PRIVATE_FILES disagrees between the Makefile and "
+        "devcontainer_config.repo.PRIVATE_FILES."
     ]
     if only_in_makefile:
         lines.append(
@@ -214,12 +219,16 @@ def test_makefile_extraction_returns_nonempty_relative_paths() -> None:
 
 def test_real_makefile_and_repo_module_agree_as_sets() -> None:
     """AC-TEST-001."""
-    _assert_private_files_match_as_sets(_makefile_private_files(_repo_root()), repo.PRIVATE_FILES)
+    _assert_private_files_match_as_sets(
+        _makefile_private_files(_repo_root()), repo.PRIVATE_FILES
+    )
 
 
 def test_real_makefile_and_repo_module_agree_in_order() -> None:
     """AC-TEST-002."""
-    _assert_private_files_match_in_order(_makefile_private_files(_repo_root()), repo.PRIVATE_FILES)
+    _assert_private_files_match_in_order(
+        _makefile_private_files(_repo_root()), repo.PRIVATE_FILES
+    )
 
 
 def test_extra_makefile_entry_fails_naming_that_entry(tmp_path: Path) -> None:
@@ -234,7 +243,8 @@ def test_extra_makefile_entry_fails_naming_that_entry(tmp_path: Path) -> None:
 
 
 def test_missing_makefile_entry_fails_naming_the_missing_one(tmp_path: Path) -> None:
-    """AC-TEST-004: a Makefile declaring only two entries fails, naming the missing one."""
+    """AC-TEST-004: a Makefile declaring only two entries fails, naming the missing
+    one."""
     kept_entries = repo.PRIVATE_FILES[:-1]
     missing_entry = repo.PRIVATE_FILES[-1]
     fixture_dir = _write_fixture_makefile(tmp_path, kept_entries)
@@ -245,8 +255,11 @@ def test_missing_makefile_entry_fails_naming_the_missing_one(tmp_path: Path) -> 
         )
 
 
-def test_reordered_makefile_entries_fail_order_but_not_set_equality(tmp_path: Path) -> None:
-    """A reordered Makefile is a cosmetic divergence: set equality holds, order fails."""
+def test_reordered_makefile_entries_fail_order_but_not_set_equality(
+    tmp_path: Path,
+) -> None:
+    """A reordered Makefile is a cosmetic divergence: set equality holds, order
+    fails."""
     reordered_entries = tuple(reversed(repo.PRIVATE_FILES))
     fixture_dir = _write_fixture_makefile(tmp_path, reordered_entries)
     makefile_files = _makefile_private_files(fixture_dir)
@@ -260,7 +273,9 @@ def test_extraction_raises_when_makefile_has_no_private_files(tmp_path: Path) ->
     """AC-TEST-005: no PRIVATE_FILES at all raises, naming the command that was run."""
     fixture_dir = tmp_path / f"fixture-{uuid.uuid4().hex}"
     fixture_dir.mkdir()
-    (fixture_dir / "Makefile").write_text("SOME_UNRELATED_VARIABLE := value\n", encoding="utf-8")
+    (fixture_dir / "Makefile").write_text(
+        "SOME_UNRELATED_VARIABLE := value\n", encoding="utf-8"
+    )
 
     with pytest.raises(MakeInvocationError) as excinfo:
         _makefile_private_files(fixture_dir)
@@ -272,7 +287,8 @@ def test_extraction_raises_when_makefile_has_no_private_files(tmp_path: Path) ->
 def test_extraction_raises_when_make_binary_is_not_on_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The extraction fails loudly, rather than yielding an empty tuple, when make is absent."""
+    """The extraction fails loudly, rather than yielding an empty tuple, when make is
+    absent."""
     fixture_dir = _write_fixture_makefile(tmp_path, repo.PRIVATE_FILES)
     monkeypatch.setenv("PATH", "")
 
@@ -280,7 +296,18 @@ def test_extraction_raises_when_make_binary_is_not_on_path(
         _makefile_private_files(fixture_dir)
 
 
-_NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+_NUMBER_WORDS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+)
 
 
 @pytest.mark.parametrize("module_name", ["hostprobe", "verify"])
@@ -289,15 +316,17 @@ def test_a_docstring_that_counts_the_private_files_counts_the_ones_there_are(
 ) -> None:
     """`hostprobe` and `verify` name the check "the two files complete and consistent".
 
-    The number in that name is how many private files there are, which `repo.PRIVATE_FILES`
-    holds. A docstring that still counts the file there used to be would send a reader looking for
-    a third one, so each module's own count is read out of its docstring and compared.
+    The number in that name is how many private files there are, which
+    `repo.PRIVATE_FILES` holds. A docstring that still counts the file there used to be
+    would send a reader looking for a third one, so each module's own count is read out
+    of its docstring and compared.
     """
     module = importlib.import_module(f"devcontainer_config.{module_name}")
     docstring = collapse(module.__doc__ or "")
     counted = set(re.findall(rf"\b({'|'.join(_NUMBER_WORDS)})[ -]files\b", docstring))
     assert counted, f"the docstring of {module_name} no longer counts the private files"
     assert counted == {_NUMBER_WORDS[len(repo.PRIVATE_FILES)]}, (
-        f"the docstring of {module_name} counts the private files as {sorted(counted)}, "
+        f"the docstring of {module_name} counts the private files as "
+        f"{sorted(counted)}, "
         f"and repo.PRIVATE_FILES holds {len(repo.PRIVATE_FILES)}"
     )

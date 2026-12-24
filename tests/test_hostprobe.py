@@ -53,7 +53,8 @@ def _import_hostprobe() -> ModuleType:
 
 
 def _synthetic_dev_user_arn(account_id: str | None = None) -> str:
-    """An IAM user ARN shaped like `probe_aws_identity`'s fixtures, account id generated at runtime.
+    """An IAM user ARN shaped like `probe_aws_identity`'s fixtures, account id generated
+    at runtime.
 
     The account-id segment is exactly the shape
     `devcontainer_config.secrets._ACCOUNT_ID_PATTERN` keys on (twelve
@@ -154,10 +155,16 @@ def test_operating_system_probe_issues_exactly_the_expected_commands() -> None:
         pytest.param("23.1.0\n", "Darwin\n", "macos", id="macos"),
         pytest.param("6.5.0-generic\n", "Linux\n", "linux", id="linux"),
         pytest.param(
-            "5.15.90.1-microsoft-standard-WSL2\n", "Linux\n", "wsl", id="wsl-lowercase-kernel"
+            "5.15.90.1-microsoft-standard-WSL2\n",
+            "Linux\n",
+            "wsl",
+            id="wsl-lowercase-kernel",
         ),
         pytest.param(
-            "5.15.90.1-MICROSOFT-standard-WSL2\n", "Linux\n", "wsl", id="wsl-uppercase-kernel"
+            "5.15.90.1-MICROSOFT-standard-WSL2\n",
+            "Linux\n",
+            "wsl",
+            id="wsl-uppercase-kernel",
         ),
     ],
 )
@@ -206,7 +213,9 @@ def test_operating_system_probe_reports_uname_r_failure() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
         {
-            ("uname", "-r"): hostprobe.CommandResult(exit_code=1, stderr="permission denied"),
+            ("uname", "-r"): hostprobe.CommandResult(
+                exit_code=1, stderr="permission denied"
+            ),
         }
     )
     result = hostprobe.probe_operating_system(runner)
@@ -261,8 +270,11 @@ _TOOL_VERSION_FIXTURES: dict[str, tuple[tuple[str, ...], str, str]] = {
 }
 
 
-def _all_tools_present_responses(hostprobe: ModuleType) -> dict[tuple[str, ...], object]:
-    """Every prerequisite tool's command mapped to its recorded present-and-parseable output.
+def _all_tools_present_responses(
+    hostprobe: ModuleType,
+) -> dict[tuple[str, ...], object]:
+    """Every prerequisite tool's command mapped to its recorded present-and-parseable
+    output.
 
     `probe_tools` always issues all five tools' commands, one per tool
     (AC-TEST-003's "parametrizes the tool probe over every prerequisite"), so
@@ -291,7 +303,9 @@ def test_tool_probe_reports_a_present_and_parseable_tool(tool_name: str) -> None
 
 
 @pytest.mark.parametrize("tool_name", sorted(_TOOL_VERSION_FIXTURES))
-def test_tool_probe_reports_an_absent_tool_with_its_install_command(tool_name: str) -> None:
+def test_tool_probe_reports_an_absent_tool_with_its_install_command(
+    tool_name: str,
+) -> None:
     hostprobe = _import_hostprobe()
     command, _stdout, _expected = _TOOL_VERSION_FIXTURES[tool_name]
     responses = _all_tools_present_responses(hostprobe)
@@ -304,11 +318,12 @@ def test_tool_probe_reports_an_absent_tool_with_its_install_command(tool_name: s
     assert tool_name in result.remedy or command[0] in result.remedy
 
 
-def test_an_absent_devcontainer_cli_is_remedied_by_the_target_that_pins_its_version() -> None:
-    """The probe names `make devcontainer-cli`, the one install of the CLI at the pinned version.
+def test_an_absent_devcontainer_cli_is_remedied_by_the_version_pin_target() -> None:
+    """The probe names `make devcontainer-cli`, the one install of the CLI at the pinned
+    version.
 
-    A bare `npm install -g @devcontainers/cli` takes whatever release npm serves and leaves the
-    pin (`DEVCONTAINER_CLI_VERSION`) unchecked.
+    A bare `npm install -g @devcontainers/cli` takes whatever release npm serves and
+    leaves the pin (`DEVCONTAINER_CLI_VERSION`) unchecked.
     """
     hostprobe = _import_hostprobe()
     command, _stdout, _expected = _TOOL_VERSION_FIXTURES["devcontainer CLI"]
@@ -328,7 +343,9 @@ def test_tool_probe_distinguishes_unparsable_output_from_absent(tool_name: str) 
     hostprobe = _import_hostprobe()
     command, _stdout, _expected = _TOOL_VERSION_FIXTURES[tool_name]
     responses = _all_tools_present_responses(hostprobe)
-    responses[command] = hostprobe.CommandResult(exit_code=0, stdout="not a version string\n")
+    responses[command] = hostprobe.CommandResult(
+        exit_code=0, stdout="not a version string\n"
+    )
     runner = FakeRunner(responses)
     results = {result.check: result for result in hostprobe.probe_tools(runner)}
     result = results[f"tool: {tool_name}"]
@@ -341,7 +358,8 @@ def test_tool_probe_distinguishes_unparsable_output_from_absent(tool_name: str) 
 def test_tool_probe_distinguishes_a_failed_run_from_absent_and_unparsable(
     tool_name: str,
 ) -> None:
-    """A tool on PATH that exits non-zero is its own result, not folded into 'unparsable'."""
+    """A tool on PATH that exits non-zero is its own result, not folded into
+    'unparsable'."""
     hostprobe = _import_hostprobe()
     command, _stdout, _expected = _TOOL_VERSION_FIXTURES[tool_name]
     responses = _all_tools_present_responses(hostprobe)
@@ -385,7 +403,8 @@ def _healthy_docker_responses(
     contexts: str = "orbstack\n",
     selected: str = "orbstack\n",
 ) -> dict[tuple[str, ...], object]:
-    """The three docker commands' recorded output for an otherwise-healthy, single-context host.
+    """The three docker commands' recorded output for an otherwise-healthy,
+    single-context host.
 
     Docker context and handshake tests each exercise one failure at a time
     against a host where everything else works (AC-TEST-004's per-scenario
@@ -396,14 +415,18 @@ def _healthy_docker_responses(
     return {
         _CONTEXT_LS_COMMAND: hostprobe.CommandResult(exit_code=0, stdout=contexts),
         _CONTEXT_SHOW_COMMAND: hostprobe.CommandResult(exit_code=0, stdout=selected),
-        _DOCKER_VERSION_COMMAND: hostprobe.CommandResult(exit_code=0, stdout="28.6.0\n"),
+        _DOCKER_VERSION_COMMAND: hostprobe.CommandResult(
+            exit_code=0, stdout="28.6.0\n"
+        ),
     }
 
 
 def test_docker_probe_reports_context_list_and_selected_context() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        _healthy_docker_responses(hostprobe, contexts="default\norbstack\ngeneral-dev-sandbox\n")
+        _healthy_docker_responses(
+            hostprobe, contexts="default\norbstack\ngeneral-dev-sandbox\n"
+        )
     )
     results = {result.check: result for result in hostprobe.probe_docker(runner)}
     listing = results["docker: context list"]
@@ -438,24 +461,31 @@ def test_docker_probe_reports_whether_a_named_context_exists(
     requested: str, expected_ok: bool
 ) -> None:
     hostprobe = _import_hostprobe()
-    runner = FakeRunner(_healthy_docker_responses(hostprobe, contexts="default\norbstack\n"))
-    results = {result.check: result for result in hostprobe.probe_docker(runner, requested)}
+    runner = FakeRunner(
+        _healthy_docker_responses(hostprobe, contexts="default\norbstack\n")
+    )
+    results = {
+        result.check: result for result in hostprobe.probe_docker(runner, requested)
+    }
     named = results[f"docker: context '{requested}' exists"]
     assert named.ok is expected_ok
     if not expected_ok:
         assert named.remedy != ""
 
 
-def test_docker_probe_reports_a_missing_named_context_naming_the_actual_config_file() -> None:
+def test_docker_probe_reports_a_missing_named_context_naming_the_config_file() -> None:
     """The remedy for a missing named context must name where LOCAL_DOCKER_CONTEXT /
     REMOTE_DOCKER_CONTEXT actually live: `.devcontainer/remote-docker/config.env`
     (`docs/environment-files.md`, `Makefile`'s own disconnect error), never `shell.env`,
     which carries no context variable at all.
     """
     hostprobe = _import_hostprobe()
-    runner = FakeRunner(_healthy_docker_responses(hostprobe, contexts="default\norbstack\n"))
+    runner = FakeRunner(
+        _healthy_docker_responses(hostprobe, contexts="default\norbstack\n")
+    )
     results = {
-        result.check: result for result in hostprobe.probe_docker(runner, "general-dev-missing")
+        result.check: result
+        for result in hostprobe.probe_docker(runner, "general-dev-missing")
     }
     named = results["docker: context 'general-dev-missing' exists"]
     assert named.ok is False
@@ -475,7 +505,11 @@ def test_docker_probe_reports_missing_cli_never_as_an_empty_context_list() -> No
     """AC-FUNC-006: an absent docker CLI is its own result, not a zero-length list."""
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_CONTEXT_LS_COMMAND: hostprobe.CommandResult(exit_code=127, binary_missing=True)}
+        {
+            _CONTEXT_LS_COMMAND: hostprobe.CommandResult(
+                exit_code=127, binary_missing=True
+            )
+        }
     )
     results = hostprobe.probe_docker(runner)
     assert len(results) == 1
@@ -486,7 +520,8 @@ def test_docker_probe_reports_missing_cli_never_as_an_empty_context_list() -> No
 
 
 def test_docker_probe_reports_a_failed_context_list_never_as_ok() -> None:
-    """A non-zero `docker context ls` exit is its own failing result, not a passing '0 context(s)'.
+    """A non-zero `docker context ls` exit is its own failing result, not a passing '0
+    context(s)'.
 
     Reproduces the case where the docker CLI is present but the context
     store is unreadable (permission denied): the command runs, exits
@@ -512,7 +547,7 @@ def test_docker_probe_reports_a_failed_context_list_never_as_ok() -> None:
     assert result.remedy != ""
 
 
-def test_docker_probe_reports_a_failed_selected_context_distinctly_from_none_selected() -> None:
+def test_docker_probe_separates_a_failed_selected_context_from_none_selected() -> None:
     """A non-zero `docker context show` exit is distinct from 'no context selected'."""
     hostprobe = _import_hostprobe()
     responses = _healthy_docker_responses(hostprobe)
@@ -530,11 +565,15 @@ def test_docker_probe_reports_a_failed_selected_context_distinctly_from_none_sel
     assert selected.remedy != ""
 
 
-def test_docker_probe_reports_binary_missing_between_the_first_and_second_call() -> None:
+def test_docker_probe_reports_binary_missing_between_the_first_and_second_call() -> (
+    None
+):
     """docker disappearing between `context ls` and `context show` is its own result."""
     hostprobe = _import_hostprobe()
     responses = _healthy_docker_responses(hostprobe)
-    responses[_CONTEXT_SHOW_COMMAND] = hostprobe.CommandResult(exit_code=127, binary_missing=True)
+    responses[_CONTEXT_SHOW_COMMAND] = hostprobe.CommandResult(
+        exit_code=127, binary_missing=True
+    )
     runner = FakeRunner(responses)
     results = {result.check: result for result in hostprobe.probe_docker(runner)}
     selected = results["docker: selected context"]
@@ -576,7 +615,7 @@ def test_docker_context_endpoint_host_reads_the_recorded_endpoint() -> None:
     )
 
 
-def test_docker_context_endpoint_host_returns_none_when_the_context_does_not_exist() -> None:
+def test_docker_context_endpoint_host_is_none_when_the_context_is_absent() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
         {
@@ -592,17 +631,25 @@ def test_docker_context_endpoint_host_returns_none_when_the_context_does_not_exi
 def test_docker_context_endpoint_host_raises_when_docker_is_not_on_path() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(exit_code=127, binary_missing=True)}
+        {
+            _CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(
+                exit_code=127, binary_missing=True
+            )
+        }
     )
 
     with pytest.raises(hostprobe.HostProbeError, match="docker is not on PATH"):
         hostprobe.docker_context_endpoint_host(runner, "general-dev-sandbox")
 
 
-def test_docker_context_endpoint_host_raises_when_inspect_fails_for_another_reason() -> None:
+def test_docker_context_endpoint_host_raises_on_another_inspect_failure() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(exit_code=1, stderr="permission denied")}
+        {
+            _CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(
+                exit_code=1, stderr="permission denied"
+            )
+        }
     )
 
     with pytest.raises(hostprobe.HostProbeError, match="permission denied"):
@@ -612,7 +659,11 @@ def test_docker_context_endpoint_host_raises_when_inspect_fails_for_another_reas
 def test_docker_context_endpoint_host_raises_on_unparsable_json() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(exit_code=0, stdout="not-json")}
+        {
+            _CONTEXT_INSPECT_COMMAND: hostprobe.CommandResult(
+                exit_code=0, stdout="not-json"
+            )
+        }
     )
 
     with pytest.raises(hostprobe.HostProbeError, match="unparsable"):
@@ -629,10 +680,12 @@ def test_docker_context_forwarded_port_parses_the_tcp_endpoint() -> None:
         }
     )
 
-    assert hostprobe.docker_context_forwarded_port(runner, "general-dev-sandbox") == 54321
+    assert (
+        hostprobe.docker_context_forwarded_port(runner, "general-dev-sandbox") == 54321
+    )
 
 
-def test_docker_context_forwarded_port_returns_none_when_the_context_does_not_exist() -> None:
+def test_docker_context_forwarded_port_is_none_when_the_context_is_absent() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
         {
@@ -642,7 +695,9 @@ def test_docker_context_forwarded_port_returns_none_when_the_context_does_not_ex
         }
     )
 
-    assert hostprobe.docker_context_forwarded_port(runner, "general-dev-sandbox") is None
+    assert (
+        hostprobe.docker_context_forwarded_port(runner, "general-dev-sandbox") is None
+    )
 
 
 def test_docker_context_forwarded_port_raises_on_a_non_tcp_endpoint() -> None:
@@ -676,7 +731,9 @@ def test_docker_handshake_reports_the_engine_answering() -> None:
 def test_docker_handshake_reports_binary_missing() -> None:
     hostprobe = _import_hostprobe()
     responses = _healthy_docker_responses(hostprobe)
-    responses[_DOCKER_VERSION_COMMAND] = hostprobe.CommandResult(exit_code=127, binary_missing=True)
+    responses[_DOCKER_VERSION_COMMAND] = hostprobe.CommandResult(
+        exit_code=127, binary_missing=True
+    )
     runner = FakeRunner(responses)
     results = {result.check: result for result in hostprobe.probe_docker(runner)}
     handshake = results["docker: engine answers"]
@@ -703,7 +760,9 @@ def test_docker_handshake_reports_a_timeout_naming_what_was_awaited(
     hostprobe = _import_hostprobe()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "5")
     responses = _healthy_docker_responses(hostprobe)
-    responses[_DOCKER_VERSION_COMMAND] = hostprobe.CommandResult(exit_code=1, timed_out=True)
+    responses[_DOCKER_VERSION_COMMAND] = hostprobe.CommandResult(
+        exit_code=1, timed_out=True
+    )
     runner = FakeRunner(responses)
     results = {result.check: result for result in hostprobe.probe_docker(runner)}
     handshake = results["docker: engine answers"]
@@ -720,7 +779,9 @@ def test_docker_handshake_reads_timeout_from_its_environment_variable(
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", "7")
     runner = FakeRunner(_healthy_docker_responses(hostprobe))
     hostprobe.probe_docker(runner)
-    handshake_calls = [call for call in runner.calls if call[0] == _DOCKER_VERSION_COMMAND]
+    handshake_calls = [
+        call for call in runner.calls if call[0] == _DOCKER_VERSION_COMMAND
+    ]
     assert handshake_calls == [(_DOCKER_VERSION_COMMAND, 7.0)]
 
 
@@ -731,7 +792,9 @@ def test_docker_handshake_uses_the_documented_default_when_unset(
     monkeypatch.delenv("DOCKER_HANDSHAKE_TIMEOUT", raising=False)
     runner = FakeRunner(_healthy_docker_responses(hostprobe))
     hostprobe.probe_docker(runner)
-    handshake_calls = [call for call in runner.calls if call[0] == _DOCKER_VERSION_COMMAND]
+    handshake_calls = [
+        call for call in runner.calls if call[0] == _DOCKER_VERSION_COMMAND
+    ]
     assert handshake_calls == [(_DOCKER_VERSION_COMMAND, 30.0)]
 
 
@@ -753,7 +816,8 @@ def test_docker_handshake_rejects_an_unparsable_timeout_value(
 def test_docker_handshake_rejects_a_non_positive_or_non_finite_timeout(
     monkeypatch: pytest.MonkeyPatch, raw_value: str
 ) -> None:
-    """`float()` accepts 0, negatives, nan and inf; none of those is a usable deadline."""
+    """`float()` accepts 0, negatives, nan and inf; none of those is a usable
+    deadline."""
     hostprobe = _import_hostprobe()
     monkeypatch.setenv("DOCKER_HANDSHAKE_TIMEOUT", raw_value)
     runner = FakeRunner(_healthy_docker_responses(hostprobe))
@@ -764,21 +828,28 @@ def test_docker_handshake_rejects_a_non_positive_or_non_finite_timeout(
 def test_read_positive_seconds_returns_the_default_when_the_variable_is_unset(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`read_positive_seconds` is the single shared reader `_docker_handshake_timeout_seconds`
-    and `devcontainer_config.transport._handshake_timeout_seconds` (E6-F2-S1-T2) both call,
+    """`read_positive_seconds` is the single shared reader
+    `_docker_handshake_timeout_seconds` and
+    `devcontainer_config.transport._handshake_timeout_seconds` (E6-F2-S1-T2) both call,
     rather than each declaring an independent copy of an env-var's name, default and
     validation (code_review round 1, BLOCKING DRY)."""
     hostprobe = _import_hostprobe()
     monkeypatch.delenv("SOME_OTHER_POSITIVE_SECONDS_VAR", raising=False)
 
-    assert hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5) == 12.5
+    assert (
+        hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5) == 12.5
+    )
 
 
-def test_read_positive_seconds_reads_a_valid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_read_positive_seconds_reads_a_valid_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     hostprobe = _import_hostprobe()
     monkeypatch.setenv("SOME_OTHER_POSITIVE_SECONDS_VAR", "3.5")
 
-    assert hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5) == 3.5
+    assert (
+        hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5) == 3.5
+    )
 
 
 def test_read_positive_seconds_rejects_an_unparsable_value(
@@ -787,7 +858,9 @@ def test_read_positive_seconds_rejects_an_unparsable_value(
     hostprobe = _import_hostprobe()
     monkeypatch.setenv("SOME_OTHER_POSITIVE_SECONDS_VAR", "not-a-number")
 
-    with pytest.raises(hostprobe.HostProbeError, match="SOME_OTHER_POSITIVE_SECONDS_VAR"):
+    with pytest.raises(
+        hostprobe.HostProbeError, match="SOME_OTHER_POSITIVE_SECONDS_VAR"
+    ):
         hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5)
 
 
@@ -798,7 +871,9 @@ def test_read_positive_seconds_rejects_a_non_positive_or_non_finite_value(
     hostprobe = _import_hostprobe()
     monkeypatch.setenv("SOME_OTHER_POSITIVE_SECONDS_VAR", raw_value)
 
-    with pytest.raises(hostprobe.HostProbeError, match="SOME_OTHER_POSITIVE_SECONDS_VAR"):
+    with pytest.raises(
+        hostprobe.HostProbeError, match="SOME_OTHER_POSITIVE_SECONDS_VAR"
+    ):
         hostprobe.read_positive_seconds("SOME_OTHER_POSITIVE_SECONDS_VAR", 12.5)
 
 
@@ -829,7 +904,15 @@ def test_no_probe_calls_time_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
             ("docker", "--version"): hostprobe.CommandResult(
                 exit_code=0, stdout="Docker version 28.6.0, build 3c710e0\n"
             ),
-            ("aws", "sts", "get-caller-identity", "--profile", "default", "--output", "json"): (
+            (
+                "aws",
+                "sts",
+                "get-caller-identity",
+                "--profile",
+                "default",
+                "--output",
+                "json",
+            ): (
                 hostprobe.CommandResult(
                     exit_code=0, stdout=f'{{"Arn": "{_synthetic_dev_user_arn()}"}}\n'
                 )
@@ -864,7 +947,8 @@ def test_aws_probe_reports_a_valid_session() -> None:
         {
             _AWS_IDENTITY_COMMAND: hostprobe.CommandResult(
                 exit_code=0,
-                stdout=f'{{"UserId": "AID123", "Account": "{account_id}", "Arn": "{arn}"}}\n',
+                stdout=f'{{"UserId": "AID123", "Account": "{account_id}", "Arn": '
+                f'"{arn}"}}\n',
             )
         }
     )
@@ -874,10 +958,15 @@ def test_aws_probe_reports_a_valid_session() -> None:
 
 
 def test_aws_probe_reports_unparsable_json_distinctly_instead_of_raising() -> None:
-    """Exit-0 with non-JSON stdout is a `ProbeResult`, not an uncaught `JSONDecodeError`."""
+    """Exit-0 with non-JSON stdout is a `ProbeResult`, not an uncaught
+    `JSONDecodeError`."""
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_AWS_IDENTITY_COMMAND: hostprobe.CommandResult(exit_code=0, stdout="not json at all\n")}
+        {
+            _AWS_IDENTITY_COMMAND: hostprobe.CommandResult(
+                exit_code=0, stdout="not json at all\n"
+            )
+        }
     )
     result = hostprobe.probe_aws_identity(runner, "sandbox-profile")
     assert result.ok is False
@@ -886,7 +975,8 @@ def test_aws_probe_reports_unparsable_json_distinctly_instead_of_raising() -> No
 
 
 def test_aws_probe_reports_a_missing_arn_field_distinctly_instead_of_raising() -> None:
-    """Exit-0 valid JSON with no `Arn` field is a `ProbeResult`, not an uncaught `KeyError`."""
+    """Exit-0 valid JSON with no `Arn` field is a `ProbeResult`, not an uncaught
+    `KeyError`."""
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
         {
@@ -909,7 +999,8 @@ def test_aws_probe_reports_a_missing_arn_field_distinctly_instead_of_raising() -
 def test_aws_probe_reports_a_non_object_json_payload_distinctly_instead_of_raising(
     stdout: str,
 ) -> None:
-    """Exit-0 valid JSON that is not an object is a `ProbeResult`, never an uncaught `TypeError`.
+    """Exit-0 valid JSON that is not an object is a `ProbeResult`, never an uncaught
+    `TypeError`.
 
     `json.loads` happily parses `null`, a bare number, an array or a bare
     string, none of which supports the `"Arn" not in identity` membership
@@ -970,7 +1061,11 @@ def test_aws_probe_substitutes_the_callers_profile_not_a_fixed_name() -> None:
         "json",
     )
     runner = FakeRunner(
-        {command: hostprobe.CommandResult(exit_code=253, stderr="Unable to locate credentials")}
+        {
+            command: hostprobe.CommandResult(
+                exit_code=253, stderr="Unable to locate credentials"
+            )
+        }
     )
     result = hostprobe.probe_aws_identity(runner, "a-different-profile")
     assert result.remedy == "aws sso login --profile a-different-profile"
@@ -979,7 +1074,11 @@ def test_aws_probe_substitutes_the_callers_profile_not_a_fixed_name() -> None:
 def test_aws_probe_reports_binary_missing() -> None:
     hostprobe = _import_hostprobe()
     runner = FakeRunner(
-        {_AWS_IDENTITY_COMMAND: hostprobe.CommandResult(exit_code=127, binary_missing=True)}
+        {
+            _AWS_IDENTITY_COMMAND: hostprobe.CommandResult(
+                exit_code=127, binary_missing=True
+            )
+        }
     )
     result = hostprobe.probe_aws_identity(runner, "sandbox-profile")
     assert result.ok is False
@@ -1042,7 +1141,7 @@ def test_end_to_end_every_probe_passes_against_a_recorded_healthy_host() -> None
         assert result.prevents != "", f"{result.check} carries no 'prevents' text"
 
 
-def test_end_to_end_every_failure_names_its_remedy_against_a_recorded_unhealthy_host() -> None:
+def test_end_to_end_every_failure_names_a_remedy_on_a_recorded_unhealthy_host() -> None:
     """Docker CLI absent, AWS session expired, and the named context missing.
 
     A single unhealthy host, probed the same way as the healthy one above:
@@ -1051,13 +1150,19 @@ def test_end_to_end_every_failure_names_its_remedy_against_a_recorded_unhealthy_
     """
     hostprobe = _import_hostprobe()
     docker_absent_runner = FakeRunner(
-        {_CONTEXT_LS_COMMAND: hostprobe.CommandResult(exit_code=127, binary_missing=True)}
+        {
+            _CONTEXT_LS_COMMAND: hostprobe.CommandResult(
+                exit_code=127, binary_missing=True
+            )
+        }
     )
     docker_results = hostprobe.probe_docker(docker_absent_runner, "orbstack")
     assert len(docker_results) == 1
     assert docker_results[0].ok is False
     assert docker_results[0].remedy != ""
-    assert docker_results[0].prevents != "", f"{docker_results[0].check} carries no 'prevents' text"
+    assert docker_results[0].prevents != "", (
+        f"{docker_results[0].check} carries no 'prevents' text"
+    )
 
     aws_runner = FakeRunner(
         {

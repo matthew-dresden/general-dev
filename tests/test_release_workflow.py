@@ -1,11 +1,12 @@
 """Contract tests for `.github/workflows/release.yml`.
 
-The workflow is the only thing that turns a merge into a tag and a GitHub Release, so a change to it
-that stops it running, gives it too little permission to write the tag, or loses the history the
-version check reads would stop every later release without a failing build to say so. As in
-`tests/test_ci_workflow.py`, each assertion indexes into the parsed YAML, so only a key GitHub
-Actions itself would act on can satisfy it. The workflow runs one Makefile target, and a test finds
-that target in the Makefile, so a rename of the target fails a test and not the first release.
+The workflow is the only thing that turns a merge into a tag and a GitHub Release, so a
+change to it that stops it running, gives it too little permission to write the tag, or
+loses the history the version check reads would stop every later release without a
+failing build to say so. As in `tests/test_ci_workflow.py`, each assertion indexes into
+the parsed YAML, so only a key GitHub Actions itself would act on can satisfy it. The
+workflow runs one Makefile target, and a test finds that target in the Makefile, so a
+rename of the target fails a test and not the first release.
 """
 
 from __future__ import annotations

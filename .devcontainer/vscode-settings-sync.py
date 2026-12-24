@@ -70,10 +70,15 @@ def main() -> None:
 
     current = load(path)
     changed = {
-        key: value for key, value in desired.items() if key not in current or current[key] != value
+        key: value
+        for key, value in desired.items()
+        if key not in current or current[key] != value
     }
     if not changed:
-        print(f"vscode-settings-sync: all {len(desired)} setting(s) from {config} already applied")
+        print(
+            f"vscode-settings-sync: all {len(desired)} setting(s) from {config} "
+            "already applied"
+        )
         return
 
     current.update(changed)
@@ -81,8 +86,8 @@ def main() -> None:
         json.dump(current, handle, indent=4)
         handle.write("\n")
     print(
-        f"vscode-settings-sync: applied {len(changed)} changed setting(s) from {config}: "
-        f"{', '.join(sorted(changed))}"
+        f"vscode-settings-sync: applied {len(changed)} changed setting(s) from "
+        f"{config}: {', '.join(sorted(changed))}"
     )
 
 

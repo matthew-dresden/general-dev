@@ -1,15 +1,13 @@
 """Contract tests for the roots the `.gitignore` allowlist re-includes.
 
-`.gitignore` line 12 is `/*`, an allowlist root (spec Section 1.8): every
-path is ignored unless re-included by name below it. The allowlist
-re-includes more paths than these; this module pins `NOT_IGNORED_PATHS` --
-among them `.agents/`, `.claude/`, `.claude-plugin/`, `provider/`,
-`remote-instances/`, `pyproject.toml`, `tests/` and the two files that declare the development
-environment, the dependency lock `uv.lock` and the interpreter file `.python-version` -- as
-genuinely trackable, and pins the negative case a
-broader allowlist entry must never accidentally trip:
-`.claude/settings.local.json` and every entry of `repo.PRIVATE_FILES` must
-stay ignored.
+`.gitignore` line 12 is `/*`, an allowlist root (spec Section 1.8): every path is
+ignored unless re-included by name below it. The allowlist re-includes more paths than
+these; this module pins `NOT_IGNORED_PATHS` -- among them `.agents/`, `.claude/`,
+`.claude-plugin/`, `provider/`, `remote-instances/`, `pyproject.toml`, `tests/` and the
+two files that declare the development environment, the dependency lock `uv.lock` and
+the interpreter file `.python-version` -- as genuinely trackable, and pins the negative
+case a broader allowlist entry must never accidentally trip:
+`.claude/settings.local.json` and every entry of `repo.PRIVATE_FILES` must stay ignored.
 
 Every assertion goes through `git check-ignore` and the pattern (or exit
 code, for a root queried in directory form) it reports, never a text match
@@ -99,10 +97,10 @@ def _directory_only_reinclude_roots() -> tuple[str, ...]:
 
     Resolved by attribute lookup at collection time, the same guard
     `_directory_form_required` uses for `directory_form_required` itself: if
-    `gitignore_check` has not yet defined `DIRECTORY_ONLY_REINCLUDES`, this
-    returns a single sentinel case instead of raising `AttributeError` during
-    collection for the whole module, so `test_directory_form_selected_only_when_root_is_absent`'s
-    own assertion, not a bare collection error, is what reports the gap.
+    `gitignore_check` has not yet defined `DIRECTORY_ONLY_REINCLUDES`, this returns a
+    single sentinel case instead of raising `AttributeError` during collection for the
+    whole module, so `test_directory_form_selected_only_when_root_is_absent`'s own
+    assertion, not a bare collection error, is what reports the gap.
     """
     reincludes = getattr(gitignore_check, "DIRECTORY_ONLY_REINCLUDES", None)
     if reincludes is None:
@@ -120,7 +118,8 @@ def test_allowlisted_root_is_not_ignored(path: str) -> None:
     """
     result = check_ignore(path, as_directory=_directory_form_required(path))
     assert not result.ignored, (
-        f"{path!r} expected git check-ignore to report not ignored; evidence={result.evidence!r}"
+        f"{path!r} expected git check-ignore to report not ignored; "
+        f"evidence={result.evidence!r}"
     )
 
 
@@ -147,7 +146,9 @@ def test_directory_form_selected_only_when_root_is_absent(
         "directory-only re-includes must be declared exactly once, on "
         "gitignore_check, not duplicated in this test module"
     )
-    real_gitignore = (gitignore_check.repo_root() / ".gitignore").read_text(encoding="utf-8")
+    real_gitignore = (gitignore_check.repo_root() / ".gitignore").read_text(
+        encoding="utf-8"
+    )
     scratch_root = generated_root(tmp_path)
     init_repo(scratch_root)
     stage_text(scratch_root, ".gitignore", real_gitignore)
@@ -157,7 +158,8 @@ def test_directory_form_selected_only_when_root_is_absent(
     assert _directory_form_required(root_name) is True
     absent_result = check_ignore(root_name, as_directory=True)
     assert not absent_result.ignored, (
-        f"{root_name!r} absent: expected not ignored; evidence={absent_result.evidence!r}"
+        f"{root_name!r} absent: expected not ignored; "
+        f"evidence={absent_result.evidence!r}"
     )
 
     # Present-but-untracked state: root_name has an entry on disk (git can
@@ -182,11 +184,15 @@ def test_directory_form_selected_only_when_root_is_absent(
     assert _directory_form_required(root_name) is False
     present_result = check_ignore(root_name, as_directory=False)
     assert not present_result.ignored, (
-        f"{root_name!r} present: expected not ignored; evidence={present_result.evidence!r}"
+        f"{root_name!r} present: expected not ignored; "
+        f"evidence={present_result.evidence!r}"
     )
 
 
-STILL_IGNORED_PATHS: tuple[str, ...] = (".claude/settings.local.json", *repo.PRIVATE_FILES)
+STILL_IGNORED_PATHS: tuple[str, ...] = (
+    ".claude/settings.local.json",
+    *repo.PRIVATE_FILES,
+)
 
 
 @pytest.mark.parametrize("path", STILL_IGNORED_PATHS)
@@ -194,7 +200,8 @@ def test_still_ignored_path_remains_ignored(path: str) -> None:
     """The wider allowlist must never expose local settings or a private file."""
     result = check_ignore(path)
     assert result.ignored, (
-        f"{path!r} expected git check-ignore to report ignored; evidence={result.evidence!r}"
+        f"{path!r} expected git check-ignore to report ignored; "
+        f"evidence={result.evidence!r}"
     )
 
 
@@ -238,10 +245,13 @@ def test_gitignore_reincludes_comment_states_no_existence_claim() -> None:
     why the comment's *content*, unlike the allowlist's ignore *behavior*,
     has no other way to be pinned (AC-DOC-003).
     """
-    gitignore_text = (gitignore_check.repo_root() / ".gitignore").read_text(encoding="utf-8")
+    gitignore_text = (gitignore_check.repo_root() / ".gitignore").read_text(
+        encoding="utf-8"
+    )
     for phrase in STALE_EXISTENCE_PHRASES:
         assert phrase not in gitignore_text, (
-            f".gitignore still contains the stale existence claim {phrase!r} in the comment "
-            "above !/provider/ and !/remote-instances/; state why the trees are allowlisted "
-            "ahead of their first commit instead of whether either currently exists"
+            f".gitignore still contains the stale existence claim {phrase!r} in the "
+            "comment above !/provider/ and !/remote-instances/; state why the trees "
+            "are allowlisted ahead of their first commit instead of whether either "
+            "currently exists"
         )

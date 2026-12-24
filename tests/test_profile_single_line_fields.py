@@ -1,12 +1,14 @@
-"""A display name and an AWS account name are one line of text, by one rule, wherever it is asked.
+"""A display name and an AWS account name are one line of text, by one rule, wherever it
+is asked.
 
-The loader asks `single_line_problem` of both: not blank, no space at either end, and only
-characters that print. A renderer re-checks what it writes because `Profile` is a plain record that
-anything can build, and it must re-check with the same rule, not a weaker one, or a record the
-loader refuses (a blank name, a name with a leading space) could still be written.
+The loader asks `single_line_problem` of both: not blank, no space at either end, and
+only characters that print. A renderer re-checks what it writes because `Profile` is a
+plain record that anything can build, and it must re-check with the same rule, not a
+weaker one, or a record the loader refuses (a blank name, a name with a leading space)
+could still be written.
 
-Every case is run twice: through the loader, as a document, and through the renderer, as a record
-built by hand. A value is accepted by both or refused by both.
+Every case is run twice: through the loader, as a document, and through the renderer, as
+a record built by hand. A value is accepted by both or refused by both.
 """
 
 from __future__ import annotations
@@ -71,10 +73,14 @@ def _record_with_display_name(name: str) -> Any:
     profile = _profile()
     github = profile.github
     accounts = tuple(
-        dataclasses.replace(account, name=name) if account.username == "work-user" else account
+        dataclasses.replace(account, name=name)
+        if account.username == "work-user"
+        else account
         for account in github.accounts
     )
-    return dataclasses.replace(profile, github=dataclasses.replace(github, accounts=accounts))
+    return dataclasses.replace(
+        profile, github=dataclasses.replace(github, accounts=accounts)
+    )
 
 
 def _record_with_aws_account_name(name: str) -> Any:
@@ -94,7 +100,9 @@ def _render_aws_account_name(profile: Any) -> str:
     return text
 
 
-_FIELDS: dict[str, tuple[tuple[str, ...], Callable[[str], Any], Callable[[Any], str]]] = {
+_FIELDS: dict[
+    str, tuple[tuple[str, ...], Callable[[str], Any], Callable[[Any], str]]
+] = {
     "the display name of an account": (
         _DISPLAY_NAME,
         _record_with_display_name,
@@ -123,7 +131,9 @@ def test_the_loader_refuses_a_name_that_is_not_one_line_and_does_not_repeat_it(
 
 @pytest.mark.parametrize("field", _FIELDS)
 @pytest.mark.parametrize("value", _REFUSED.values(), ids=_REFUSED)
-def test_a_renderer_refuses_the_same_name_in_a_record_it_was_handed(field: str, value: str) -> None:
+def test_a_renderer_refuses_the_same_name_in_a_record_it_was_handed(
+    field: str, value: str
+) -> None:
     _, build, render = _FIELDS[field]
 
     with pytest.raises(profile_module("model").RenderError) as raised:
@@ -139,6 +149,8 @@ def test_the_loader_and_a_renderer_both_accept_a_name_that_is_one_line(
 ) -> None:
     path, build, render = _FIELDS[field]
 
-    load_profile(write_profile(tmp_path, changed(fixture_document(), (path, value)), "demo"))
+    load_profile(
+        write_profile(tmp_path, changed(fixture_document(), (path, value)), "demo")
+    )
 
     assert render(build(value))

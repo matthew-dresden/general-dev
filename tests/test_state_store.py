@@ -64,7 +64,9 @@ def _ok(stdout: str = "") -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -82,10 +84,16 @@ class _FakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -169,8 +177,12 @@ def test_compose_is_deterministic_and_charset_legal() -> None:
     instance = _instance_name()
     location = "westeurope"
     subscription = _subscription()
-    first = state_store.compose_from_root_hcl(ROOT_HCL, instance, location, subscription)
-    second = state_store.compose_from_root_hcl(ROOT_HCL, instance, location, subscription)
+    first = state_store.compose_from_root_hcl(
+        ROOT_HCL, instance, location, subscription
+    )
+    second = state_store.compose_from_root_hcl(
+        ROOT_HCL, instance, location, subscription
+    )
     assert first == second == _expected_name(instance, location, subscription)
     assert re.fullmatch(r"[a-z0-9]{3,24}", first), "azure's own name law must hold"
 
@@ -178,7 +190,9 @@ def test_compose_is_deterministic_and_charset_legal() -> None:
 def test_compose_stays_inside_the_length_law_for_long_names() -> None:
     """A 63-character instance name must still compose a legal account name."""
     long_name = "a" * 63
-    name = state_store.compose_from_root_hcl(ROOT_HCL, long_name, "westeurope", _subscription())
+    name = state_store.compose_from_root_hcl(
+        ROOT_HCL, long_name, "westeurope", _subscription()
+    )
     assert len(name) <= state_store.STORAGE_ACCOUNT_NAME_MAX
     assert re.fullmatch(r"[a-z0-9]+", name)
 
@@ -186,7 +200,9 @@ def test_compose_stays_inside_the_length_law_for_long_names() -> None:
 def test_compose_sanitizes_the_instance_component() -> None:
     """Uppercase, underscores and hyphens never reach the account name."""
     mixed = "Mixed_Case-Instance"
-    name = state_store.compose_from_root_hcl(ROOT_HCL, mixed, "westeurope", _subscription())
+    name = state_store.compose_from_root_hcl(
+        ROOT_HCL, mixed, "westeurope", _subscription()
+    )
     assert "Mixed" not in name and "_" not in name and "-" not in name
 
 
@@ -205,7 +221,9 @@ def test_compose_differentiates_across_locations_and_subscriptions(
     subscription = _subscription()
     base = state_store.compose_from_root_hcl(ROOT_HCL, instance, location, subscription)
     if component == "location":
-        other_name = state_store.compose_from_root_hcl(ROOT_HCL, instance, other, subscription)
+        other_name = state_store.compose_from_root_hcl(
+            ROOT_HCL, instance, other, subscription
+        )
     else:
         other_name = state_store.compose_from_root_hcl(
             ROOT_HCL, instance, location, _subscription()
@@ -217,26 +235,36 @@ def test_compose_differentiates_names_that_sanitize_alike() -> None:
     """Two names that sanitize to the same component must still get different
     accounts: the digest runs over the raw name, never the sanitized one."""
     subscription = _subscription()
-    first = state_store.compose_from_root_hcl(ROOT_HCL, "inst-one", "westeurope", subscription)
-    second = state_store.compose_from_root_hcl(ROOT_HCL, "inst-two", "westeurope", subscription)
+    first = state_store.compose_from_root_hcl(
+        ROOT_HCL, "inst-one", "westeurope", subscription
+    )
+    second = state_store.compose_from_root_hcl(
+        ROOT_HCL, "inst-two", "westeurope", subscription
+    )
     assert first != second
 
 
 def test_compose_raises_naming_the_template_when_it_is_missing() -> None:
     with pytest.raises(StateStoreError, match="state_storage_name_template"):
-        state_store.compose_from_root_hcl("locals {\n}\n", _instance_name(), "westeurope", "s")
+        state_store.compose_from_root_hcl(
+            "locals {\n}\n", _instance_name(), "westeurope", "s"
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_missing() -> None:
     without_suffix = ROOT_HCL.replace(f'state_store_suffix = "{SUFFIX}"\n', "")
     with pytest.raises(StateStoreError, match="state_store_suffix"):
-        state_store.compose_from_root_hcl(without_suffix, _instance_name(), "westeurope", "s")
+        state_store.compose_from_root_hcl(
+            without_suffix, _instance_name(), "westeurope", "s"
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_empty() -> None:
     empty_suffix = ROOT_HCL.replace(SUFFIX, "")
     with pytest.raises(StateStoreError, match="state_store_suffix"):
-        state_store.compose_from_root_hcl(empty_suffix, _instance_name(), "westeurope", "s")
+        state_store.compose_from_root_hcl(
+            empty_suffix, _instance_name(), "westeurope", "s"
+        )
 
 
 def test_compose_raises_naming_an_unsupplied_component() -> None:
@@ -254,9 +282,14 @@ def test_compose_caps_the_component_at_fifteen_when_the_template_allows() -> Non
     fixed parts leave room, the component still stops at fifteen."""
     template = "${local.instance_name}${local.state_store_suffix}"
     root_hcl = (
-        f'locals {{\n  state_store_suffix = "q"\n  state_storage_name_template = "{template}"\n}}\n'
+        "locals "
+        '{\n  state_store_suffix = "q"\n  state_storage_name_template = '
+        f'"{template}"\n'
+        "}\n"
     )
-    name = state_store.compose_from_root_hcl(root_hcl, "a" * 63, "westeurope", _subscription())
+    name = state_store.compose_from_root_hcl(
+        root_hcl, "a" * 63, "westeurope", _subscription()
+    )
     # 1 (suffix) + 15 (component cap) + 8 (digest) = 24, exactly the law.
     assert len(name) == state_store.STORAGE_ACCOUNT_NAME_MAX
     assert len(name) == 1 + 15 + 8
@@ -297,7 +330,9 @@ def test_storage_account_name_reads_root_hcl_location_and_subscription(
     name = state_store.storage_account_name(root, instance, runner)
 
     assert name == _expected_name(instance, "westeurope", subscription)
-    assert runner.calls == [("az", "account", "show", "--query", "id", "--output", "tsv")]
+    assert runner.calls == [
+        ("az", "account", "show", "--query", "id", "--output", "tsv")
+    ]
 
 
 def test_storage_account_name_refuses_an_invalid_instance_before_any_az_call(
@@ -341,7 +376,9 @@ def test_storage_account_name_raises_when_the_scaffold_has_no_location(
     message = str(exc_info.value)
     assert "location" in message
     assert f"make instance-init INSTANCE={instance}" in message
-    assert runner.calls == [], "a missing location must fail before the subscription lookup"
+    assert runner.calls == [], (
+        "a missing location must fail before the subscription lookup"
+    )
 
 
 def test_subscription_lookup_failure_raises_with_the_command(tmp_path: Path) -> None:
@@ -384,8 +421,8 @@ def test_confirmed_missing_account_answers_the_bootstrap_form(tmp_path: Path) ->
     runner.queue(_ok(f"{subscription}\n"))
     runner.queue(
         _err(
-            "ERROR: (ResourceNotFound) The Resource 'Microsoft.Storage/storageAccounts/x' "
-            "was not found.",
+            "ERROR: (ResourceNotFound) The Resource "
+            "'Microsoft.Storage/storageAccounts/x' was not found.",
             returncode=3,
         )
     )
@@ -482,18 +519,27 @@ def test_ensure_creates_group_account_and_container_when_all_missing(
     runner = _FakeRunner()
     runner.queue(_ok(f"{subscription}\n"))  # the name's subscription lookup
     runner.queue(
-        _err("(ResourceGroupNotFound) Resource group 'rg-x' could not be found.", returncode=3)
+        _err(
+            "(ResourceGroupNotFound) Resource group 'rg-x' could not be found.",
+            returncode=3,
+        )
     )
     runner.queue(_ok())  # group create
     runner.queue(_err("(ResourceNotFound) not found", returncode=3))  # account probe
     runner.queue(_ok())  # account create
     runner.queue(
-        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+        _ok(
+            "/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"
+        )
     )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("0\n"))  # the blob data role is not held yet
     runner.queue(_ok())  # role assignment create
-    runner.queue(_err("(ContainerNotFound) The specified container does not exist.", returncode=3))
+    runner.queue(
+        _err(
+            "(ContainerNotFound) The specified container does not exist.", returncode=3
+        )
+    )
     runner.queue(_ok())  # container create
 
     messages = state_store.ensure(root, instance, runner)
@@ -514,7 +560,10 @@ def test_ensure_creates_group_account_and_container_when_all_missing(
     assert "--sku" in create_account
     assert create_account[create_account.index("--sku") + 1] == "Standard_LRS"
     assert "--allow-blob-public-access" in create_account
-    assert create_account[create_account.index("--allow-blob-public-access") + 1] == "false"
+    assert (
+        create_account[create_account.index("--allow-blob-public-access") + 1]
+        == "false"
+    )
     create_container = runner.calls[10]
     assert create_container[:4] == ("az", "storage", "container", "create")
     assert "--auth-mode" in create_container
@@ -534,7 +583,9 @@ def test_ensure_writes_the_sidecar_the_azure_root_reads(tmp_path: Path) -> None:
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists and succeeded
     runner.queue(
-        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+        _ok(
+            "/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"
+        )
     )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
@@ -562,7 +613,9 @@ def test_ensure_replaces_a_stale_sidecar(tmp_path: Path) -> None:
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists
     runner.queue(
-        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+        _ok(
+            "/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"
+        )
     )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
@@ -576,7 +629,8 @@ def test_ensure_replaces_a_stale_sidecar(tmp_path: Path) -> None:
 
 
 def test_ensure_refuses_an_ensure_without_an_instance_directory(tmp_path: Path) -> None:
-    """No scaffold, no store: the failure names the init that writes one, before any az call."""
+    """No scaffold, no store: the failure names the init that writes one, before any az
+    call."""
     root = _root_with_root_hcl(tmp_path)
     instance = _instance_name()
     runner = _FakeRunner()
@@ -584,7 +638,9 @@ def test_ensure_refuses_an_ensure_without_an_instance_directory(tmp_path: Path) 
     with pytest.raises(StateStoreError, match="make instance-init"):
         state_store.ensure(root, instance, runner)
 
-    assert runner.calls == [], "a missing scaffold must fail before the subscription lookup"
+    assert runner.calls == [], (
+        "a missing scaffold must fail before the subscription lookup"
+    )
 
 
 def test_ensure_is_idempotent_when_everything_exists(tmp_path: Path) -> None:
@@ -596,7 +652,9 @@ def test_ensure_is_idempotent_when_everything_exists(tmp_path: Path) -> None:
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists and succeeded
     runner.queue(
-        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+        _ok(
+            "/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"
+        )
     )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
@@ -613,9 +671,9 @@ def test_ensure_is_idempotent_when_everything_exists(tmp_path: Path) -> None:
         "the side-car is rewritten even when the store already exists: it is the "
         "handoff terragrunt reads, and it must name the store that was just probed"
     )
-    assert all("create" not in call[1] or call[1] == "show" for call in runner.calls[1:]), (
-        "an existing store must create nothing: every call after the lookups is a probe"
-    )
+    assert all(
+        "create" not in call[1] or call[1] == "show" for call in runner.calls[1:]
+    ), "an existing store must create nothing: every call after the lookups is a probe"
 
 
 def test_ensure_refuses_an_unexpected_group_probe_answer(tmp_path: Path) -> None:
@@ -708,7 +766,9 @@ def test_list_stores_reports_configured_orphaned_and_skips_other_kinds(
     assert all(listing.instance != ec2_instance for listing in listings)
 
 
-def test_list_stores_raises_on_a_failed_or_unparseable_az_answer(tmp_path: Path) -> None:
+def test_list_stores_raises_on_a_failed_or_unparseable_az_answer(
+    tmp_path: Path,
+) -> None:
     root = _root_with_root_hcl(tmp_path)
     runner = _FakeRunner()
     runner.queue(_err("az: login required"))
@@ -744,7 +804,16 @@ def test_delete_account_purges_containers_then_deletes_account_and_group() -> No
     assert runner.calls[2][:3] == ("az", "storage", "container")
     assert runner.calls[3][:3] == ("az", "storage", "account")
     assert "--yes" in runner.calls[3]
-    assert runner.calls[5] == ("az", "group", "delete", "--name", rg, "--yes", "--output", "none")
+    assert runner.calls[5] == (
+        "az",
+        "group",
+        "delete",
+        "--name",
+        rg,
+        "--yes",
+        "--output",
+        "none",
+    )
 
 
 def test_delete_account_prefers_the_container_delete_and_purges_on_refusal() -> None:
@@ -752,11 +821,15 @@ def test_delete_account_prefers_the_container_delete_and_purges_on_refusal() -> 
     runner = _FakeRunner()
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok("tfstate\n"))  # the container listing
-    runner.queue(_err("(ContainerBeingDeleted) busy", returncode=3))  # the container delete refuses
+    runner.queue(
+        _err("(ContainerBeingDeleted) busy", returncode=3)
+    )  # the container delete refuses
     runner.queue(_ok())  # the blob purge
     runner.queue(_ok())  # the retried container delete
     runner.queue(_ok())  # the account delete
-    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))  # the group probe: gone
+    runner.queue(
+        _err("(ResourceGroupNotFound) missing", returncode=3)
+    )  # the group probe: gone
 
     message = state_store.delete_account(account, "rg-x-state", runner)
 
@@ -792,16 +865,22 @@ def test_delete_account_surfaces_a_failed_account_delete() -> None:
     runner = _FakeRunner()
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
-    runner.queue(_err("(AuthorizationFailed) denied", returncode=3))  # the account delete
+    runner.queue(
+        _err("(AuthorizationFailed) denied", returncode=3)
+    )  # the account delete
 
     with pytest.raises(StateStoreError, match="deleting storage account") as exc_info:
         state_store.delete_account(account, "rg-x-state", runner)
 
     assert "(AuthorizationFailed) denied" in str(exc_info.value)
-    assert len(runner.calls) == 3, "the group must not be touched when the account delete failed"
+    assert len(runner.calls) == 3, (
+        "the group must not be touched when the account delete failed"
+    )
 
 
-def test_delete_store_refuses_an_invalid_name_before_any_az_call(tmp_path: Path) -> None:
+def test_delete_store_refuses_an_invalid_name_before_any_az_call(
+    tmp_path: Path,
+) -> None:
     root = _root_with_root_hcl(tmp_path)
     runner = _FakeRunner()
 
@@ -823,7 +902,9 @@ def test_delete_store_removes_the_sidecar_with_the_store(tmp_path: Path) -> None
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))  # the group probe
+    runner.queue(
+        _err("(ResourceGroupNotFound) missing", returncode=3)
+    )  # the group probe
 
     message = state_store.delete_store(root, instance, runner)
 
@@ -832,14 +913,18 @@ def test_delete_store_removes_the_sidecar_with_the_store(tmp_path: Path) -> None
     assert not sidecar.exists()
 
 
-def test_delete_store_reports_no_sidecar_removal_when_none_exists(tmp_path: Path) -> None:
+def test_delete_store_reports_no_sidecar_removal_when_none_exists(
+    tmp_path: Path,
+) -> None:
     """An absent side-car is the desired end state and gets no removal mention."""
     root = _root_with_root_hcl(tmp_path)
     instance = _instance_name()
     _seed_azure_instance(root, instance)
     runner = _FakeRunner()
     runner.queue(_ok(f"{_subscription()}\n"))  # the name's subscription lookup
-    runner.queue(_err("(ResourceNotFound) was not found", returncode=3))  # absent account
+    runner.queue(
+        _err("(ResourceNotFound) was not found", returncode=3)
+    )  # absent account
 
     message = state_store.delete_store(root, instance, runner)
 
@@ -855,11 +940,19 @@ def test_delete_matching_stores_uses_each_listing_s_own_group(tmp_path: Path) ->
     ours = _expected_name(azure_instance, "westeurope", subscription)
     runner = _FakeRunner()
     runner.queue(_ok(f"{subscription}\n"))  # the listing's subscription lookup
-    runner.queue(_ok(json.dumps([{"name": ours, "location": "westeurope", "rg": "rg-ours-state"}])))
+    runner.queue(
+        _ok(
+            json.dumps(
+                [{"name": ours, "location": "westeurope", "rg": "rg-ours-state"}]
+            )
+        )
+    )
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))  # the group probe: gone
+    runner.queue(
+        _err("(ResourceGroupNotFound) missing", returncode=3)
+    )  # the group probe: gone
 
     messages = state_store.delete_matching_stores(root, runner)
 
@@ -903,7 +996,9 @@ def test_main_ensure_prints_one_message_per_step(
     runner.queue(_ok())  # group exists
     runner.queue(_ok("Succeeded\n"))  # account exists
     runner.queue(
-        _ok("/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n")
+        _ok(
+            "/subscriptions/s/resourceGroups/rg-x/providers/Microsoft.Storage/storageAccounts/n\n"
+        )
     )
     runner.queue(_ok(_PRINCIPAL_ID_HINT + "\n"))  # signed-in principal
     runner.queue(_ok("1\n"))  # the blob data role is already held
@@ -970,13 +1065,21 @@ def test_main_list_and_delete_run_end_to_end(
     )
     azure_instance = _instance_name()
     (root / "remote-instances").mkdir(exist_ok=True)
-    (root / "remote-instances" / "root-azure.hcl").write_text(ROOT_HCL, encoding="utf-8")
+    (root / "remote-instances" / "root-azure.hcl").write_text(
+        ROOT_HCL, encoding="utf-8"
+    )
     _seed_azure_instance(root, azure_instance)
     subscription = _subscription()
     account = _expected_name(azure_instance, "westeurope", subscription)
     runner = _FakeRunner()
     runner.queue(_ok(f"{subscription}\n"))  # list's subscription lookup
-    runner.queue(_ok(json.dumps([{"name": account, "location": "westeurope", "rg": "rg-x-state"}])))
+    runner.queue(
+        _ok(
+            json.dumps(
+                [{"name": account, "location": "westeurope", "rg": "rg-x-state"}]
+            )
+        )
+    )
     monkeypatch.setattr(state_store, "subprocess_runner", runner)
     monkeypatch.chdir(root)
 
@@ -988,6 +1091,8 @@ def test_main_list_and_delete_run_end_to_end(
     runner.queue(_ok("Succeeded\n"))  # the account probe
     runner.queue(_ok())  # the container listing: empty
     runner.queue(_ok())  # the account delete
-    runner.queue(_err("(ResourceGroupNotFound) missing", returncode=3))  # the group probe: gone
+    runner.queue(
+        _err("(ResourceGroupNotFound) missing", returncode=3)
+    )  # the group probe: gone
     assert state_store.main(["delete", azure_instance]) == 0
     assert "deleted" in capsys.readouterr().out

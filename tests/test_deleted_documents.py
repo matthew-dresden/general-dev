@@ -31,7 +31,9 @@ def _deleted_paths() -> tuple[str, ...]:
     assert _DATA.is_file(), f"{_DATA} is missing"
     paths = tuple(
         match.group(1)
-        for match in re.finditer(r"^- (\S+)$", _DATA.read_text(encoding="utf-8"), re.MULTILINE)
+        for match in re.finditer(
+            r"^- (\S+)$", _DATA.read_text(encoding="utf-8"), re.MULTILINE
+        )
     )
     assert paths, f"{_DATA} lists no paths; every assertion below would be vacuous"
     return paths
@@ -45,7 +47,8 @@ def _tracked_files() -> list[str]:
 
 
 def test_the_data_file_lists_the_paths_it_declares() -> None:
-    """A parser that silently stopped matching would pass this module while checking nothing."""
+    """A parser that silently stopped matching would pass this module while checking
+    nothing."""
     paths = _deleted_paths()
     assert all(path.endswith(".md") for path in paths), paths
 
@@ -82,6 +85,7 @@ def test_no_tracked_file_references_the_document(relative: str) -> None:
         if name in text:
             offenders.append(tracked)
     assert not offenders, (
-        f"{relative} was deleted at cutover but is still referenced by: {sorted(offenders)}\n"
+        f"{relative} was deleted at cutover but is still referenced by: "
+        f"{sorted(offenders)}\n"
         "Point the reference at what replaced it, or remove it."
     )

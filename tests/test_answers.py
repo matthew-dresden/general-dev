@@ -45,7 +45,8 @@ def _import_answers() -> ModuleType:
 
 
 # ---------------------------------------------------------------------------
-# AC-FUNC-001 / AC-TEST-001: the spec Section 5.1 field table, less the rows a profile replaces.
+# AC-FUNC-001 / AC-TEST-001: the spec Section 5.1 field table, less the rows a profile
+# replaces.
 # ---------------------------------------------------------------------------
 
 _FIELD_TABLE: tuple[tuple[str, str, Any], ...] = (
@@ -116,7 +117,8 @@ def test_a_payload_still_carrying_the_removed_field_is_rejected() -> None:
     payload["remote_ssh_key_path"] = "/home/someone/.ssh/old-key.pem"
     problems = answers.validate(payload)
     assert any("remote_ssh_key_path" in str(problem) for problem in problems), (
-        f"a payload carrying the removed field must be rejected naming that field, got: {problems}"
+        "a payload carrying the removed field must be rejected naming that field, got: "
+        f"{problems}"
     )
 
 
@@ -133,8 +135,12 @@ def test_backends_is_exactly_local_and_remote() -> None:
 # AC-FUNC-002 / AC-TEST-002: branching requiredness.
 # ---------------------------------------------------------------------------
 
-_ALWAYS_FIELD_NAMES = frozenset(name for name, label, _ in _FIELD_TABLE if label == "always")
-_REMOTE_FIELD_NAMES = frozenset({"remote_instance_id", "remote_aws_region", "remote_aws_profile"})
+_ALWAYS_FIELD_NAMES = frozenset(
+    name for name, label, _ in _FIELD_TABLE if label == "always"
+)
+_REMOTE_FIELD_NAMES = frozenset(
+    {"remote_instance_id", "remote_aws_region", "remote_aws_profile"}
+)
 
 
 @pytest.mark.parametrize(
@@ -191,10 +197,16 @@ _PATTERN_CASES: tuple[object, ...] = (
     ("git_provider_url", "", False),  # empty-string branch
     # remote_instance_id -- 'i-' plus exactly 8 or 17 hex chars (AC-FUNC-008)
     pytest.param(
-        "remote_instance_id", _VALID_8HEX_INSTANCE_ID, True, id="remote_instance_id-8-hex-True"
+        "remote_instance_id",
+        _VALID_8HEX_INSTANCE_ID,
+        True,
+        id="remote_instance_id-8-hex-True",
     ),
     pytest.param(
-        "remote_instance_id", _VALID_17HEX_INSTANCE_ID, True, id="remote_instance_id-17-hex-True"
+        "remote_instance_id",
+        _VALID_17HEX_INSTANCE_ID,
+        True,
+        id="remote_instance_id-17-hex-True",
     ),
     ("remote_instance_id", "i-0123abc", False),
     ("remote_instance_id", "i-01234abg", False),
@@ -228,7 +240,9 @@ _PATTERN_CASES: tuple[object, ...] = (
 )
 
 
-def _assert_validator_accepts_or_rejects(field_name: str, value: Any, expect_valid: bool) -> None:
+def _assert_validator_accepts_or_rejects(
+    field_name: str, value: Any, expect_valid: bool
+) -> None:
     """Shared body for both the pattern-case and scalar-case tables below.
 
     A rejection must name the field in every returned problem, so a failing
@@ -334,7 +348,9 @@ def test_validate_returns_no_problems_for_a_complete_local_payload() -> None:
     assert answers.validate(_valid_local_payload()) == []
 
 
-def test_validate_returns_no_problems_for_a_complete_remote_payload_with_proxy() -> None:
+def test_validate_returns_no_problems_for_a_complete_remote_payload_with_proxy() -> (
+    None
+):
     answers = _import_answers()
     payload = _valid_remote_payload()
     payload["host_proxy"] = True

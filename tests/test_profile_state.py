@@ -1,13 +1,15 @@
-"""`desired_state` and `diff`: what a profile declares, and how a container differs from it.
+"""`desired_state` and `diff`: what a profile declares, and how a container differs from
+it.
 
-The desired state holds names and nothing else: the names of the secrets, the AWS profiles the Mac
-exports, the accounts `gh` and git are signed in as, the account each scope commits as, the Claude
-provider, the bundles and the ref of the tooling the container is built with, and the paths of
-the files the push manages. The `actual` side is the same type, collected
-from a container by a later unit. `diff` says what the push would add, change and remove, again by
-name only, so a report of a difference never holds a value. The bundles are the one section whose
-actual side can be unknown: a container built before the build recorded them holds no record, and
-that is a state of its own, neither none nor every bundle.
+The desired state holds names and nothing else: the names of the secrets, the AWS
+profiles the Mac exports, the accounts `gh` and git are signed in as, the account each
+scope commits as, the Claude provider, the bundles and the ref of the tooling the
+container is built with, and the paths of the files the push manages. The `actual` side
+is the same type, collected from a container by a later unit. `diff` says what the push
+would add, change and remove, again by name only, so a report of a difference never
+holds a value. The bundles are the one section whose actual side can be unknown: a
+container built before the build recorded them holds no record, and that is a state of
+its own, neither none nor every bundle.
 """
 
 from __future__ import annotations
@@ -22,7 +24,9 @@ from profile_support import changed, fixture_document, golden, profile_module
 
 
 def _profile(*edits: tuple[tuple[str, ...], object]) -> Any:
-    return profile_module().parse_profile(changed(fixture_document(), *edits), name="demo")
+    return profile_module().parse_profile(
+        changed(fixture_document(), *edits), name="demo"
+    )
 
 
 def _empty_state() -> Any:
@@ -91,8 +95,9 @@ def test_the_state_is_made_of_names_only() -> None:
 
 
 def test_a_state_holds_what_a_push_compares_and_nothing_about_the_image() -> None:
-    """Every field is a set of names, or a provider or a ref, that `diff` compares. A container's
-    image is no part of a state: a push cannot change it, so no field records it."""
+    """Every field is a set of names, or a provider or a ref, that `diff` compares. A
+    container's image is no part of a state: a push cannot change it, so no field
+    records it."""
     names = [field.name for field in dataclasses.fields(profile_module().State)]
 
     assert names == [
@@ -133,9 +138,14 @@ def test_a_profile_without_gh_has_no_gh_account_and_no_hosts_file() -> None:
 
 def test_gh_signs_in_every_account_while_git_needs_only_the_ones_a_rule_uses() -> None:
     document = fixture_document()
-    document["github"]["accounts"]["spare-user"] = {"name": "Spare", "email": "spare@example.com"}
+    document["github"]["accounts"]["spare-user"] = {
+        "name": "Spare",
+        "email": "spare@example.com",
+    }
 
-    state = profile_module().desired_state(profile_module().parse_profile(document, name="demo"))
+    state = profile_module().desired_state(
+        profile_module().parse_profile(document, name="demo")
+    )
 
     assert "spare-user" in state.gh_accounts
     assert "spare-user" not in state.git_accounts
@@ -164,7 +174,9 @@ def test_the_default_scope_cannot_be_the_name_of_an_org() -> None:
     assert module.DEFAULT_IDENTITY_SCOPE == "(default)"
     with pytest.raises(module.ProfileError):
         module.parse_profile(
-            changed(fixture_document(), (("github", "orgs"), {"(default)": "work-user"})),
+            changed(
+                fixture_document(), (("github", "orgs"), {"(default)": "work-user"})
+            ),
             name="demo",
         )
 
@@ -188,7 +200,11 @@ def test_the_managed_files_follow_what_the_profile_declares() -> None:
 
 
 def test_the_managed_files_include_one_identity_file_per_routed_account() -> None:
-    orgs = {"alpha-org": "work-user", "beta-org": "work-user", "gamma-org": "personal-user"}
+    orgs = {
+        "alpha-org": "work-user",
+        "beta-org": "work-user",
+        "gamma-org": "personal-user",
+    }
 
     state = profile_module().desired_state(_profile((("github", "orgs"), orgs)))
 
@@ -213,14 +229,18 @@ def test_the_provider_is_the_profiles() -> None:
 @pytest.mark.parametrize(
     ("edits", "expected"),
     [
-        pytest.param((), frozenset(profile_module("bundles").DEFAULT_BUNDLES), id="the default"),
+        pytest.param(
+            (), frozenset(profile_module("bundles").DEFAULT_BUNDLES), id="the default"
+        ),
         pytest.param(
             ((("bundles",), ["terraform", "aws"]),),
             frozenset({"aws", "terraform"}),
             id="a list, whatever its order",
         ),
         pytest.param(((("bundles",), []),), frozenset(), id="none: the core only"),
-        pytest.param(((("bundles",), ["node"]),), frozenset({"node"}), id="an opt-in one"),
+        pytest.param(
+            ((("bundles",), ["node"]),), frozenset({"node"}), id="an opt-in one"
+        ),
     ],
 )
 def test_the_bundles_of_the_desired_state_are_the_ones_the_profile_resolves_to(
@@ -234,7 +254,7 @@ def test_the_bundles_of_the_desired_state_are_the_ones_the_profile_resolves_to(
     assert state.bundles == frozenset(profile.bundles)
 
 
-def test_a_profile_that_selects_no_bundle_wants_the_empty_set_and_not_an_unrecorded_one() -> None:
+def test_a_no_bundle_profile_wants_the_empty_set_not_an_unrecorded_one() -> None:
     state = profile_module().desired_state(_profile((("bundles",), [])))
 
     assert state.bundles is not None
@@ -245,9 +265,9 @@ def test_the_tool_is_empty_without_a_ref_and_names_the_ref_with_one() -> None:
     module = profile_module()
 
     assert dict(module.desired_state(_profile()).tool) == {}
-    assert dict(module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0"))).tool) == {
-        "ref": "devcontainer--v2.0.0"
-    }
+    assert dict(
+        module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0"))).tool
+    ) == {"ref": "devcontainer--v2.0.0"}
 
 
 def test_the_secrets_and_exports_are_the_names_the_profile_lists() -> None:
@@ -387,7 +407,7 @@ def test_a_different_set_of_bundles_is_added_and_removed_by_name() -> None:
     assert found.changed == ()
 
 
-def test_a_container_that_holds_the_bundles_the_profile_selects_has_no_difference_in_them() -> None:
+def test_a_container_holding_the_profiles_bundles_has_no_difference_in_them() -> None:
     module = profile_module()
     desired = module.desired_state(_profile((("bundles",), ["aws", "terraform"])))
 
@@ -398,7 +418,9 @@ def test_a_container_that_holds_the_bundles_the_profile_selects_has_no_differenc
     assert found.is_empty
 
 
-def test_a_container_built_with_no_bundle_is_missing_each_one_the_profile_selects() -> None:
+def test_a_container_built_with_no_bundle_is_missing_each_one_the_profile_selects() -> (
+    None
+):
     module = profile_module()
     desired = module.desired_state(_profile((("bundles",), ["aws", "terraform"])))
 
@@ -408,9 +430,10 @@ def test_a_container_built_with_no_bundle_is_missing_each_one_the_profile_select
     assert found.removed == () and found.changed == ()
 
 
-def test_bundles_that_were_never_recorded_are_one_change_and_not_each_bundle_added() -> None:
-    """None is not an empty set: the container may hold every bundle the profile selects, and the
-    state has no way to say so. One entry, under a name that is no bundle, says it."""
+def test_bundles_never_recorded_are_one_change_and_not_each_bundle_added() -> None:
+    """None is not an empty set: the container may hold every bundle the profile
+    selects, and the state has no way to say so. One entry, under a name that is no
+    bundle, says it."""
     module = profile_module()
     desired = module.desired_state(_profile())
 
@@ -426,7 +449,9 @@ def test_not_recorded_is_one_change_whichever_side_holds_it() -> None:
     desired = module.desired_state(_profile())
     unrecorded = dataclasses.replace(desired, bundles=None)
 
-    assert _entries(module.diff(unrecorded, desired).changed) == [("bundles", "(not recorded)")]
+    assert _entries(module.diff(unrecorded, desired).changed) == [
+        ("bundles", "(not recorded)")
+    ]
     assert module.diff(unrecorded, unrecorded).is_empty
 
 
@@ -443,9 +468,7 @@ def test_a_different_ref_is_a_change_named_ref_and_the_ref_is_in_no_entry() -> N
     assert wanted not in repr(found) and held not in repr(found)
 
 
-def test_a_ref_only_the_profile_holds_is_added_and_one_only_the_container_holds_is_removed() -> (
-    None
-):
+def test_a_profile_only_ref_is_added_and_a_container_only_ref_is_removed() -> None:
     module = profile_module()
     pinned = module.desired_state(_profile((("tool_ref",), "devcontainer--v2.0.0")))
     unpinned = module.desired_state(_profile())
@@ -472,10 +495,15 @@ def test_the_difference_names_what_differs_and_never_a_value() -> None:
     text = repr(found)
     for value in (other_account, other_provider, "work-user", "anthropic-oauth"):
         assert value not in text, value
-    assert {field.name for field in dataclasses.fields(module.Entry)} == {"section", "name"}
+    assert {field.name for field in dataclasses.fields(module.Entry)} == {
+        "section",
+        "name",
+    }
 
 
-def test_the_entries_come_back_in_one_order_whatever_order_the_input_was_built_in() -> None:
+def test_the_entries_come_back_in_one_order_whatever_order_the_input_was_built_in() -> (
+    None
+):
     module = profile_module()
     desired = module.desired_state(_profile())
     names = [f"SECRET_{index}" for index in range(8)]
@@ -514,7 +542,9 @@ def test_every_entry_belongs_to_a_known_section() -> None:
 
     found = module.diff(desired, _empty_state())
 
-    sections = {entry.section for entry in (*found.added, *found.changed, *found.removed)}
+    sections = {
+        entry.section for entry in (*found.added, *found.changed, *found.removed)
+    }
     assert sections <= set(module.SECTIONS)
     assert set(module.SECTIONS) == {
         "secrets",

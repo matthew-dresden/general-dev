@@ -1,27 +1,31 @@
-"""Host-resolved credentials: the two host resolvers, and the text that exports what they found.
+"""Host-resolved credentials: the two host resolvers, and the text that exports what
+they found.
 
-A devcontainer has no access to the developer's macOS keychain or to their AWS SSO session, and
-the point of this mechanism is that it never gains any. Instead, 'make push-creds PROFILE=<name>'
-runs on the host, resolves each secret and each exported AWS session a profile declares
-(`specs_from_profile`) from one of two sources, the macOS keychain or 'aws configure
-export-credentials', and pushes the resolved values into the container as one fragment per
-credential under ~/.hostcreds/. The container's shell startup sources those fragments; it never
-resolves anything itself.
+A devcontainer has no access to the developer's macOS keychain or to their AWS SSO
+session, and the point of this mechanism is that it never gains any. Instead, 'make
+push-creds PROFILE=<name>' runs on the host, resolves each secret and each exported AWS
+session a profile declares (`specs_from_profile`) from one of two sources, the macOS
+keychain or 'aws configure export-credentials', and pushes the resolved values into the
+container as one fragment per credential under ~/.hostcreds/. The container's shell
+startup sources those fragments; it never resolves anything itself.
 
 This module is the core of that mechanism: the specs a profile names, the two resolvers
-(`resolve_keychain`, `resolve_aws_export`, dispatched by `resolve`), and the two renderers
-(`render_startup_block`, `render_env_fragment`) whose text the push and postCreate install. The
-push (`devcontainer_config.profile_push`), the CLI (`devcontainer_config.cli`'s creds-init and
-shell-block) and the postCreate wiring build on this module; nothing here imports them.
+(`resolve_keychain`, `resolve_aws_export`, dispatched by `resolve`), and the two
+renderers (`render_startup_block`, `render_env_fragment`) whose text the push and
+postCreate install. The push (`devcontainer_config.profile_push`), the CLI
+(`devcontainer_config.cli`'s creds-init and shell-block) and the postCreate wiring build
+on this module; nothing here imports them.
 
-Argv discipline shapes every resolver: a resolved value travels only on a subprocess's stdout,
-never in its argv, so it never appears in the process table. Only labels appear on argv: the
-keychain service and account, and the aws profile, none of which is a secret. A failing command's
-diagnostic is its stderr, so `ResolutionError` quotes stderr and never stdout: an error message
-that repeated stdout would quote the very secret the call was made to fetch.
+Argv discipline shapes every resolver: a resolved value travels only on a subprocess's
+stdout, never in its argv, so it never appears in the process table. Only labels appear
+on argv: the keychain service and account, and the aws profile, none of which is a
+secret. A failing command's diagnostic is its stderr, so `ResolutionError` quotes stderr
+and never stdout: an error message that repeated stdout would quote the very secret the
+call was made to fetch.
 
-Runner injection keeps the whole module testable with no keychain, no aws and no network, and no
-test has to patch this module: every resolver takes the runner as an argument.
+Runner injection keeps the whole module testable with no keychain, no aws and no
+network, and no test has to patch this module: every resolver takes the runner as an
+argument.
 """
 
 from __future__ import annotations
@@ -39,36 +43,38 @@ from gd_kit.profile import fields, secret_entry
 from gd_kit.profile.model import Profile
 from gd_kit.semver import name_problem
 
-# The two sources a credential spec may name. Declared once each so the failure that lists the
-# allowed values, the resolver dispatch and the tests all quote identical spellings instead of
-# drifting literals. The keychain source and its two labels are the rules a profile shares, so they
-# are named by reference to `gd_kit.profile.secret_entry`, which also holds the name grammar, the
-# reserved names and the label rule a secret follows.
+# The two sources a credential spec may name. Declared once each so the failure that
+# lists the allowed values, the resolver dispatch and the tests all quote identical
+# spellings instead of drifting literals. The keychain source and its two labels are the
+# rules a profile shares, so they are named by reference to
+# `gd_kit.profile.secret_entry`, which also holds the name grammar, the reserved names
+# and the label rule a secret follows.
 SOURCE_KEYCHAIN = secret_entry.SOURCE_KEYCHAIN
 SOURCE_AWS_EXPORT = "aws-export"
 _SOURCES = (SOURCE_KEYCHAIN, SOURCE_AWS_EXPORT)
 
-# The label keys the sources understand: the keychain item's service and account, and the aws
-# profile an exported session is read from.
+# The label keys the sources understand: the keychain item's service and account, and
+# the aws profile an exported session is read from.
 KEYCHAIN_SERVICE_LABEL = secret_entry.KEYCHAIN_SERVICE_LABEL
 KEYCHAIN_ACCOUNT_LABEL = secret_entry.KEYCHAIN_ACCOUNT_LABEL
 AWS_PROFILE_LABEL = "profile"
 
-# The default keychain service derives from the project's name and the credential's name, so one
-# project's keychain items cannot collide with another's without the profile choosing an explicit
-# 'service' label.
+# The default keychain service derives from the project's name and the credential's
+# name, so one project's keychain items cannot collide with another's without the
+# profile choosing an explicit 'service' label.
 KEYCHAIN_SERVICE_PREFIX = "devcontainer"
 
-# The two executables this module ever asks a runner to invoke. Declared once each so the argv
-# builders and the missing-binary diagnostics quote identical names instead of drifting literals.
+# The two executables this module ever asks a runner to invoke. Declared once each so
+# the argv builders and the missing-binary diagnostics quote identical names instead of
+# drifting literals.
 SECURITY_EXECUTABLE = "security"
 AWS_EXECUTABLE = "aws"
 
 # The environment variables an aws-export fragment exports, named once in
-# `gd_kit.profile.secret_entry`, which also reserves them as entry names.
-# Two decisions here share them: an aws-export credential whose name is itself one of these three
-# skips the additional raw-document export (it would collide with a parsed export), and the
-# fragment renderer needs the spellings in the first place.
+# `gd_kit.profile.secret_entry`, which also reserves them as entry names. Two decisions
+# here share them: an aws-export credential whose name is itself one of these three
+# skips the additional raw-document export (it would collide with a parsed export), and
+# the fragment renderer needs the spellings in the first place.
 AWS_ACCESS_KEY_ID_VAR = secret_entry.AWS_ACCESS_KEY_ID_VAR
 AWS_SECRET_ACCESS_KEY_VAR = secret_entry.AWS_SECRET_ACCESS_KEY_VAR
 AWS_SESSION_TOKEN_VAR = secret_entry.AWS_SESSION_TOKEN_VAR
@@ -89,22 +95,25 @@ DEFAULT_STORE_DIR_NAME = ".hostcreds"
 _STORE_DIR_NAME_PATTERN: Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
-# What a message writes for the profile when the code that words it is not told which one. Every
-# acting target refuses to run without `PROFILE=<name>`, so a command in a message always has it.
+# What a message writes for the profile when the code that words it is not told which
+# one. Every acting target refuses to run without `PROFILE=<name>`, so a command in a
+# message always has it.
 PROFILE_PLACEHOLDER = "<name>"
 
 
 def make_command(target: str, profile: str) -> str:
-    """`make <target> PROFILE=<profile>`: how a message spells a command it tells someone to run.
+    """`make <target> PROFILE=<profile>`: how a message spells a command it tells
+    someone to run.
 
-    A message written where the profile is not known passes `PROFILE_PLACEHOLDER`, and one written
-    where it is passes the real name, so no message names an acting target without a profile.
+    A message written where the profile is not known passes `PROFILE_PLACEHOLDER`, and
+    one written where it is passes the real name, so no message names an acting target
+    without a profile.
     """
     return f"make {target} PROFILE={profile}"
 
 
-# The command a resolver's message tells someone to run again once the cause is fixed. A resolver
-# is handed a spec and not a profile, so the message cannot name one.
+# The command a resolver's message tells someone to run again once the cause is fixed. A
+# resolver is handed a spec and not a profile, so the message cannot name one.
 _PUSH_AGAIN = make_command("push-creds", PROFILE_PLACEHOLDER)
 
 
@@ -137,9 +146,10 @@ class CredentialSpec:
 
     `labels` carries the source-specific keys with all defaults already applied by
     `specs_from_profile` -- a keychain spec always holds a 'service' (its own, or the
-    devcontainer/<project>/<name> default) and may hold an 'account'; an aws-export spec always
-    holds a 'profile'. Only labels ever appear on a resolver's argv, which is why they are ordinary
-    strings rather than anything protected: none of them is a secret value.
+    devcontainer/<project>/<name> default) and may hold an 'account'; an aws-export spec
+    always holds a 'profile'. Only labels ever appear on a resolver's argv, which is why
+    they are ordinary strings rather than anything protected: none of them is a secret
+    value.
     """
 
     name: str
@@ -151,14 +161,14 @@ class CredentialSpec:
 class ResolvedCredential:
     """One spec plus the value its source produced on the host.
 
-    `value` is the secret. For the aws-export source it is the raw JSON document the aws CLI
-    printed, parsed again by `render_env_fragment` into the three AWS variables, and kept whole so
-    the raw-document export and the expiry field survive; for the keychain source it is the stored
-    password.
+    `value` is the secret. For the aws-export source it is the raw JSON document the aws
+    CLI printed, parsed again by `render_env_fragment` into the three AWS variables, and
+    kept whole so the raw-document export and the expiry field survive; for the keychain
+    source it is the stored password.
 
-    `expires_at` is the ISO 8601 string the aws CLI's Expiration field carried, or None for the
-    keychain source, which does not expire. It is stored as the original string, not a parsed
-    datetime, so the fragment renderer sees exactly what the CLI printed.
+    `expires_at` is the ISO 8601 string the aws CLI's Expiration field carried, or None
+    for the keychain source, which does not expire. It is stored as the original string,
+    not a parsed datetime, so the fragment renderer sees exactly what the CLI printed.
     """
 
     spec: CredentialSpec
@@ -237,7 +247,9 @@ def _command_failed_message(
     )
 
 
-def _empty_value_message(name: str, source: str, argv: Sequence[str], remedy: str) -> str:
+def _empty_value_message(
+    name: str, source: str, argv: Sequence[str], remedy: str
+) -> str:
     return (
         f"ERROR: cannot resolve {name} from the {source} source\n"
         f"The command '{shlex.join(argv)}' succeeded but produced an empty "
@@ -246,7 +258,9 @@ def _empty_value_message(name: str, source: str, argv: Sequence[str], remedy: st
     )
 
 
-def _malformed_output_message(name: str, source: str, argv: Sequence[str], reason: str) -> str:
+def _malformed_output_message(
+    name: str, source: str, argv: Sequence[str], reason: str
+) -> str:
     return (
         f"ERROR: cannot resolve {name} from the {source} source\n"
         f"The command '{shlex.join(argv)}' succeeded but its output is not "
@@ -282,7 +296,9 @@ def _invoke(
         raise ResolutionError(_missing_binary_message(name, source, argv[0])) from exc
     if result.returncode != 0:
         raise ResolutionError(
-            _command_failed_message(name, source, argv, result.returncode, result.stderr)
+            _command_failed_message(
+                name, source, argv, result.returncode, result.stderr
+            )
         )
     return result
 
@@ -319,12 +335,14 @@ def _require_label(spec: CredentialSpec, key: str) -> str:
 
 
 def _keychain_item_options(spec: CredentialSpec) -> list[str]:
-    """The options that say which keychain item `spec` is: its service and, if any, its account.
+    """The options that say which keychain item `spec` is: its service and, if any, its
+    account.
 
-    The one place an item is addressed, shared by the argv that reads the item and the argv that
-    only asks whether it is there, so the two can never address different items. Only labels
-    appear: the account is omitted entirely when the profile set none, not passed empty, because
-    an empty `-a` matches a different item than no account constraint at all.
+    The one place an item is addressed, shared by the argv that reads the item and the
+    argv that only asks whether it is there, so the two can never address different
+    items. Only labels appear: the account is omitted entirely when the profile set
+    none, not passed empty, because an empty `-a` matches a different item than no
+    account constraint at all.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label (a hand-built spec;
@@ -350,15 +368,20 @@ def keychain_find_argv(spec: CredentialSpec) -> tuple[str, ...]:
         HostCredsError: `spec` carries no 'service' label (a hand-built
             spec; `specs_from_profile` always applies the default).
     """
-    return (SECURITY_EXECUTABLE, "find-generic-password", "-w", *_keychain_item_options(spec))
+    return (
+        SECURITY_EXECUTABLE,
+        "find-generic-password",
+        "-w",
+        *_keychain_item_options(spec),
+    )
 
 
 def keychain_exists_argv(spec: CredentialSpec) -> tuple[str, ...]:
     """The `security find-generic-password` argv that asks whether `spec`'s item exists.
 
-    It addresses the item exactly as `keychain_find_argv` does and leaves out `-w`, so the command
-    prints the item's attributes and never its password: a caller that only needs to know the item
-    is there never has the value in hand.
+    It addresses the item exactly as `keychain_find_argv` does and leaves out `-w`, so
+    the command prints the item's attributes and never its password: a caller that only
+    needs to know the item is there never has the value in hand.
 
     Raises:
         HostCredsError: `spec` carries no 'service' label.
@@ -396,7 +419,9 @@ def resolve_keychain(spec: CredentialSpec, runner: Runner) -> ResolvedCredential
     return ResolvedCredential(spec=spec, value=value, expires_at=None)
 
 
-def _aws_export_payload(name: str, argv: Sequence[str], stdout: str) -> dict[str, object]:
+def _aws_export_payload(
+    name: str, argv: Sequence[str], stdout: str
+) -> dict[str, object]:
     """The JSON object `aws configure export-credentials` printed for one call.
 
     The resolver-side json boundary: exit-zero output that is not a JSON
@@ -424,7 +449,9 @@ def _aws_payload_error(name: str, argv: Sequence[str], reason: str) -> Resolutio
     traceback for debugging, while the rendered message names the failure
     without ever repeating the output itself.
     """
-    return ResolutionError(_malformed_output_message(name, SOURCE_AWS_EXPORT, argv, reason))
+    return ResolutionError(
+        _malformed_output_message(name, SOURCE_AWS_EXPORT, argv, reason)
+    )
 
 
 def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredential:
@@ -464,14 +491,20 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
         if not isinstance(field_value, str) or not field_value:
             raise ResolutionError(
                 _malformed_output_message(
-                    spec.name, spec.source, argv, f"the JSON object has no '{field}' field"
+                    spec.name,
+                    spec.source,
+                    argv,
+                    f"the JSON object has no '{field}' field",
                 )
             )
     expiration = payload.get(AWS_EXPIRATION_FIELD)
     if expiration is not None and not isinstance(expiration, str):
         raise ResolutionError(
             _malformed_output_message(
-                spec.name, spec.source, argv, f"the '{AWS_EXPIRATION_FIELD}' field is not a string"
+                spec.name,
+                spec.source,
+                argv,
+                f"the '{AWS_EXPIRATION_FIELD}' field is not a string",
             )
         )
     return ResolvedCredential(
@@ -485,7 +518,9 @@ def resolve_aws_export(spec: CredentialSpec, runner: Runner) -> ResolvedCredenti
 # the mapping from a source name to its resolver exists once; a source
 # outside the two a profile can name is absent from the mapping, which is
 # exactly how the unknown-source failure detects it.
-_SOURCE_RESOLVERS: Mapping[str, Callable[[CredentialSpec, Runner], ResolvedCredential]] = {
+_SOURCE_RESOLVERS: Mapping[
+    str, Callable[[CredentialSpec, Runner], ResolvedCredential]
+] = {
     SOURCE_KEYCHAIN: resolve_keychain,
     SOURCE_AWS_EXPORT: resolve_aws_export,
 }
@@ -571,7 +606,8 @@ _STORE_DIR_TOKEN = "__HOSTCREDS_STORE_DIR__"
 # and strand every fragment's exports there, so sourcing happens in the
 # caller's own shell, and the fragments' own stderr (their expiry
 # notices) passes through untouched: only the glob probe is silenced.
-_BLOCK_TEMPLATE = f"""\
+_BLOCK_TEMPLATE = (
+    f"""\
 {MARKER}
 # Sources every hostcreds credential fragment under "$HOME/{_STORE_DIR_TOKEN}/"
 # (written there by 'make push-creds PROFILE=<name>' on the host). Each fragment
@@ -582,7 +618,8 @@ _BLOCK_TEMPLATE = f"""\
 # credentials have not been pushed yet, and shell startup must stay silent and
 # non-fatal there. No value is ever echoed.
 if [ -d "$HOME/{_STORE_DIR_TOKEN}" ]; then
-  {{ __hostcreds_fragments="$(printf '%s\\n' "$HOME"/{_STORE_DIR_TOKEN}/*.env)"; }} 2>/dev/null
+  {{ __hostcreds_fragments="$(printf '%s\\n' "$HOME"/{_STORE_DIR_TOKEN}/*.env)"; }} """
+    """2>/dev/null
   while IFS= read -r __hostcreds_fragment; do
     [ -e "$__hostcreds_fragment" ] || continue
     . "$__hostcreds_fragment" || :
@@ -592,6 +629,7 @@ __HOSTCREDS_LIST__
   unset __hostcreds_fragments __hostcreds_fragment
 fi
 """
+)
 
 
 def _validate_store_dir_name(store_dir_name: str) -> None:
@@ -604,7 +642,10 @@ def _validate_store_dir_name(store_dir_name: str) -> None:
     '.' and '..' are rejected for the same traversal reason even though
     the pattern alone admits them.
     """
-    if _STORE_DIR_NAME_PATTERN.fullmatch(store_dir_name) is None or store_dir_name in {".", ".."}:
+    if _STORE_DIR_NAME_PATTERN.fullmatch(store_dir_name) is None or store_dir_name in {
+        ".",
+        "..",
+    }:
         raise HostCredsError(
             f"ERROR: invalid hostcreds store directory name {store_dir_name!r}\n"
             f"The name must be a single directory name under $HOME: letters, "
@@ -675,8 +716,8 @@ def _expiry_epoch(expires_at: str, name: str, profile: str) -> int:
             f"ERROR: cannot render the fragment for {name}\n"
             f"The credential's expires_at value {expires_at!r} is not an "
             f"ISO 8601 timestamp this module can parse.\n"
-            f"Re-run '{make_command('push-creds', profile)}' so the expiry is read fresh from "
-            f"the aws CLI, then retry."
+            f"Re-run '{make_command('push-creds', profile)}' so the expiry is read "
+            "fresh from the aws CLI, then retry."
         ) from exc
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=UTC)
@@ -726,8 +767,10 @@ def _plain_fragment_lines(
         FRAGMENT_MARKER,
         f"# {spec.name}: exported by the hostcreds shell-startup block. "
         f"'{make_command('push-creds', profile)}'",
-        f"# resolved this credential from the {spec.source} source on the host and wrote this",
-        "# fragment; the value below is the only place it is ever written down, and nothing",
+        f"# resolved this credential from the {spec.source} source on the host and "
+        "wrote this",
+        "# fragment; the value below is the only place it is ever written down, and "
+        "nothing",
         "# else ever echoes, prints or logs it.",
     ]
     actions = [f"export {spec.name}={_sh_single_quote(value)}"]
@@ -763,8 +806,8 @@ def _aws_export_fragment_lines(
             the refresh command, the push of `for_profile`.
     """
     refresh = (
-        f"Re-run '{make_command('push-creds', for_profile)}' so the fragment is written fresh "
-        "from a real resolution, then retry."
+        f"Re-run '{make_command('push-creds', for_profile)}' so the fragment is "
+        "written fresh from a real resolution, then retry."
     )
     try:
         payload: object = json.loads(value)
@@ -801,7 +844,8 @@ def _aws_export_fragment_lines(
     profile = _require_label(spec, AWS_PROFILE_LABEL)
     header = [
         FRAGMENT_MARKER,
-        f"# {spec.name}: AWS session credentials for profile {profile!r}, resolved on the",
+        f"# {spec.name}: AWS session credentials for profile {profile!r}, resolved on "
+        "the",
         f"# host by '{make_command('push-creds', for_profile)}' from 'aws configure",
         "# export-credentials' and exported",
         "# here as the three standard AWS variables so every SDK picks them up.",
@@ -812,11 +856,15 @@ def _aws_export_fragment_lines(
     ]
     session_token = payload.get(AWS_SESSION_TOKEN_FIELD)
     if isinstance(session_token, str) and session_token:
-        actions.append(f"export {AWS_SESSION_TOKEN_VAR}={_sh_single_quote(session_token)}")
+        actions.append(
+            f"export {AWS_SESSION_TOKEN_VAR}={_sh_single_quote(session_token)}"
+        )
     if spec.name not in secret_entry.AWS_ENVIRONMENT_VARS:
         header += [
-            "# The raw JSON document is exported under the credential's own name as well, so",
-            "# tooling can read the session's expiry without re-running the aws CLI (which",
+            "# The raw JSON document is exported under the credential's own name as "
+            "well, so",
+            "# tooling can read the session's expiry without re-running the aws CLI "
+            "(which",
             "# only the host can do).",
         ]
         actions.append(f"export {spec.name}={_sh_single_quote(value)}")
@@ -911,7 +959,8 @@ def secret_fragment_filename(name: str) -> str:
     if secret_entry.SECRET_NAME_PATTERN.fullmatch(name) is None:
         raise HostCredsError(
             f"ERROR: cannot name the fragment of {name!r}\n"
-            f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot be a file "
+            f"The name does not match {secret_entry.SECRET_NAME_GRAMMAR}, so it cannot "
+            "be a file "
             "name in the store directory. Correct the profile, then retry."
         )
     return f"{name}{FRAGMENT_SUFFIX}"
@@ -921,12 +970,14 @@ def aws_export_fragment_filename(profile: str) -> str:
     """The file in the store directory that holds the session of an AWS profile.
 
     Raises:
-        HostCredsError: the name is not an AWS profile name, so it is not safe in a path.
+        HostCredsError: the name is not an AWS profile name, so it is not safe in a
+            path.
     """
     if fields.aws_profile_name_problem(profile) is not None:
         raise HostCredsError(
             f"ERROR: cannot name the fragment of the AWS session {profile!r}\n"
-            "The profile name is not an AWS profile name, so it cannot be part of a file "
+            "The profile name is not an AWS profile name, so it cannot be part of a "
+            "file "
             "name. Correct the profile, then retry."
         )
     return f"{AWS_EXPORT_FILE_PREFIX}{profile}{FRAGMENT_SUFFIX}"
@@ -935,9 +986,9 @@ def aws_export_fragment_filename(profile: str) -> str:
 def fragment_filename(spec: CredentialSpec) -> str:
     """The file in the store directory that holds the fragment of `spec`.
 
-    A keychain spec is `<NAME>.env` and an AWS export is `aws-export-<profile>.env`. The name
-    is checked against the rule that made it safe to use in a path, since a spec built by hand
-    could carry a separator.
+    A keychain spec is `<NAME>.env` and an AWS export is `aws-export-<profile>.env`. The
+    name is checked against the rule that made it safe to use in a path, since a spec
+    built by hand could carry a separator.
 
     Raises:
         HostCredsError: the name or the profile label would not be a single file name.
@@ -948,15 +999,18 @@ def fragment_filename(spec: CredentialSpec) -> str:
 
 
 def specs_from_profile(profile: Profile, project: str) -> tuple[CredentialSpec, ...]:
-    """The credential specs a profile names: its secrets, then its exported AWS sessions.
+    """The credential specs a profile names: its secrets, then its exported AWS
+    sessions.
 
     A secret with no `service` label gets the default keychain service
-    `devcontainer/<project>/<NAME>`, so two projects' items never collide unless a profile says
-    so. An exported session is named `AWS_EXPORT_<PROFILE>` (see `AWS_EXPORT_NAME_PREFIX`).
+    `devcontainer/<project>/<NAME>`, so two projects' items never collide unless a
+    profile says so. An exported session is named `AWS_EXPORT_<PROFILE>` (see
+    `AWS_EXPORT_NAME_PREFIX`).
 
     Raises:
-        HostCredsError: a secret is not from the keychain, two exported sessions would share a
-            variable name, or an exported session's variable name is a declared secret's.
+        HostCredsError: a secret is not from the keychain, two exported sessions would
+            share a variable name, or an exported session's variable name is a declared
+            secret's.
     """
     specs: list[CredentialSpec] = []
     taken: dict[str, str] = {}
@@ -975,14 +1029,19 @@ def specs_from_profile(profile: Profile, project: str) -> tuple[CredentialSpec, 
         labels = {KEYCHAIN_SERVICE_LABEL: service}
         if secret.account is not None:
             labels[KEYCHAIN_ACCOUNT_LABEL] = secret.account
-        specs.append(CredentialSpec(name=secret.name, source=SOURCE_KEYCHAIN, labels=labels))
+        specs.append(
+            CredentialSpec(name=secret.name, source=SOURCE_KEYCHAIN, labels=labels)
+        )
         taken[secret.name] = f"the secret {secret.name}"
     for exported in profile.aws.export:
-        name = AWS_EXPORT_NAME_PREFIX + _NOT_IN_A_VARIABLE_NAME.sub("_", exported).upper()
+        name = (
+            AWS_EXPORT_NAME_PREFIX + _NOT_IN_A_VARIABLE_NAME.sub("_", exported).upper()
+        )
         if name in taken:
             raise HostCredsError(
                 f"ERROR: the AWS session {exported!r} would be exported as {name}\n"
-                f"That is already the name of {taken[name]}. Rename the AWS profile or the "
+                f"That is already the name of {taken[name]}. Rename the AWS profile or "
+                "the "
                 "secret so the two differ by more than punctuation, then retry."
             )
         taken[name] = f"the AWS session {exported!r}"

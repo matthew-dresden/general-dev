@@ -1,10 +1,10 @@
 """The functions behind `profile-override`, called directly.
 
-`tests/test_override_config.py` runs the command and reads what it prints. These cases call the
-functions it is made of, for what a command's output makes awkward to say: that the names the
-override gives are the names the selection prints (one source for both), that the path Claude keeps
-its state in is one value in two places (decision D17), and that a base configuration of the wrong
-shape is refused at the field that is wrong.
+`tests/test_override_config.py` runs the command and reads what it prints. These cases
+call the functions it is made of, for what a command's output makes awkward to say: that
+the names the override gives are the names the selection prints (one source for both),
+that the path Claude keeps its state in is one value in two places (decision D17), and
+that a base configuration of the wrong shape is refused at the field that is wrong.
 """
 
 from __future__ import annotations
@@ -44,12 +44,12 @@ def override_for(
     tool_ref: str | None = None,
     config_dir: str = str(REPO_CONFIG_DIR),
 ) -> override_config.JsonObject:
-    """The override for `profile`, by default over this repository's own config folder, which
-    holds the core in its `devcontainer.json` and the files of the bundles in its `bundles` folder,
-    and the four default bundles.
+    """The override for `profile`, by default over this repository's own config folder,
+    which holds the core in its `devcontainer.json` and the files of the bundles in its
+    `bundles` folder, and the four default bundles.
 
-    The base is what `read-configuration` prints for that folder unless the case gives its own
-    keys, which are added to the features of the core."""
+    The base is what `read-configuration` prints for that folder unless the case gives
+    its own keys, which are added to the features of the core."""
     base = (
         base_configuration()["configuration"]
         if configuration is None
@@ -103,10 +103,14 @@ def test_claude_state_is_one_path_for_the_mount_and_the_environment() -> None:
     mounts = override["mounts"]
     assert isinstance(environment, dict) and isinstance(mounts, list)
     claude = [
-        m for m in mounts if isinstance(m, dict) and m["source"] == repo.claude_volume(PROFILE)
+        m
+        for m in mounts
+        if isinstance(m, dict) and m["source"] == repo.claude_volume(PROFILE)
     ]
     assert [mount["target"] for mount in claude] == [repo.CLAUDE_STATE_DIR]
-    assert environment[override_config.CLAUDE_CONFIG_DIR_VARIABLE] == repo.CLAUDE_STATE_DIR
+    assert (
+        environment[override_config.CLAUDE_CONFIG_DIR_VARIABLE] == repo.CLAUDE_STATE_DIR
+    )
     assert repo.CLAUDE_STATE_DIR == "/home/vscode/.claude-state"
 
 
@@ -125,12 +129,12 @@ def test_a_base_without_a_build_section_is_carried_through_without_one() -> None
     assert override["image"] == "an-image"
 
 
-def test_a_base_without_a_build_section_is_refused_for_a_bundle_that_claims_a_dockerfile_step() -> (
-    None
-):
+def test_a_base_with_no_build_section_is_refused_for_a_dockerfile_step_claim() -> None:
     configuration = {"image": "an-image", "remoteUser": "vscode"}
 
-    with pytest.raises(override_config.OverrideConfigError, match="aws.*builds no Dockerfile"):
+    with pytest.raises(
+        override_config.OverrideConfigError, match="aws.*builds no Dockerfile"
+    ):
         override_for(configuration, bundles=("aws",))
 
 
@@ -144,7 +148,9 @@ def test_a_base_without_a_build_section_is_refused_for_a_bundle_that_claims_a_do
         ("mounts", "source=a,target=b", "array"),
     ],
 )
-def test_a_field_of_the_wrong_shape_is_refused_by_name(key: str, value: object, shape: str) -> None:
+def test_a_field_of_the_wrong_shape_is_refused_by_name(
+    key: str, value: object, shape: str
+) -> None:
     with pytest.raises(override_config.OverrideConfigError, match=f"`{key}`.*{shape}"):
         override_for({key: value})
 
@@ -160,13 +166,20 @@ def test_every_problem_with_the_arguments_is_in_the_one_failure() -> None:
         override_config.parse_settings(["PROFILE_REF=", "nonsense", "ENGINE_KIND=moon"])
 
     message = str(raised.value)
-    for fragment in ("PROFILE_REF is empty", "'nonsense' is not KEY=VALUE", "moon", "PROFILE_FILE"):
+    for fragment in (
+        "PROFILE_REF is empty",
+        "'nonsense' is not KEY=VALUE",
+        "moon",
+        "PROFILE_FILE",
+    ):
         assert fragment in message, message
 
 
 def test_an_engine_that_names_no_kind_is_refused_by_the_patch_itself() -> None:
     with pytest.raises(override_config.OverrideConfigError, match="not a kind"):
-        override_config.engine_patch(override_config.EngineEnvironment(kind="moon", values={}))
+        override_config.engine_patch(
+            override_config.EngineEnvironment(kind="moon", values={})
+        )
 
 
 def test_what_the_container_is_told_has_no_value_in_it() -> None:
@@ -187,16 +200,19 @@ def test_what_the_container_is_told_has_no_value_in_it() -> None:
 # ---------------------------------------------------------------------------
 
 EC2 = override_config.EngineEnvironment(
-    kind="ec2", values={override_config.SSM_PREFIX_VARIABLE: "/devcontainer/general-dev"}
+    kind="ec2",
+    values={override_config.SSM_PREFIX_VARIABLE: "/devcontainer/general-dev"},
 )
 
 
-def test_the_bundle_an_ec2_engine_needs_is_the_one_that_puts_the_aws_cli_on_the_path() -> None:
+def test_the_ec2_engine_bundle_is_the_one_that_puts_the_aws_cli_on_the_path() -> None:
     assert "aws" in BUNDLE_COMMANDS[override_config.AWS_BUNDLE]
 
 
-def test_the_override_installs_the_core_and_the_bundles_it_is_given_and_records_them() -> None:
-    override = override_for(bundles=("aws", "terraform"), tool_ref="devcontainer--v2.0.0")
+def test_the_override_installs_the_core_and_given_bundles_and_records_them() -> None:
+    override = override_for(
+        bundles=("aws", "terraform"), tool_ref="devcontainer--v2.0.0"
+    )
 
     features = override["features"]
     environment = override["containerEnv"]
@@ -218,11 +234,12 @@ def test_a_profile_that_pins_nothing_records_an_empty_tool_ref_and_not_none() ->
     assert environment[BUNDLES_ENV] == ",".join(DEFAULT_BUNDLES)
 
 
-def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_the_checkout_it_needs(
+def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_its_checkout(
     tmp_path: Path,
 ) -> None:
-    """A profile that pins nothing builds from a checkout, so the message asks for one that holds
-    the bundle files and names no `tool_ref`, which the profile does not have."""
+    """A profile that pins nothing builds from a checkout, so the message asks for one
+    that holds the bundle files and names no `tool_ref`, which the profile does not
+    have."""
     floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
 
     with pytest.raises(override_config.OverrideConfigError) as raised:
@@ -230,16 +247,18 @@ def test_a_config_folder_with_no_bundles_folder_is_refused_naming_it_and_the_che
 
     assert str(raised.value) == (
         f"ERROR: the config folder {tmp_path} has no bundles folder\n"
-        "Every build reads the bundle files of its config, so a config without them cannot be "
-        f"built: a checkout must hold .devcontainer/bundles, which {floor} and later releases do."
+        "Every build reads the bundle files of its config, so a config without them "
+        "cannot be "
+        f"built: a checkout must hold .devcontainer/bundles, which {floor} and later "
+        "releases do."
     )
 
 
-def test_a_pinned_config_folder_with_no_bundles_folder_is_refused_naming_the_ref_and_the_floor(
+def test_a_pinned_config_folder_with_no_bundles_folder_is_refused_naming_ref_and_floor(
     tmp_path: Path,
 ) -> None:
-    """A profile that pins a `tool_ref` is told which ref it pinned and what a ref must be: the
-    floor, a release after it, or a branch or commit that contains it."""
+    """A profile that pins a `tool_ref` is told which ref it pinned and what a ref must
+    be: the floor, a release after it, or a branch or commit that contains it."""
     floor = TOOL_REF_FLOOR[SCHEMA_VERSION]
 
     with pytest.raises(override_config.OverrideConfigError) as raised:
@@ -247,8 +266,9 @@ def test_a_pinned_config_folder_with_no_bundles_folder_is_refused_naming_the_ref
 
     assert str(raised.value) == (
         f"ERROR: the config folder {tmp_path} has no bundles folder\n"
-        "Every build reads the bundle files of its config, so a config without them cannot be "
-        "built: this profile's tool_ref is 'devcontainer--v1.0.1', and a tool_ref must be "
+        "Every build reads the bundle files of its config, so a config without them "
+        "cannot be built: this profile's tool_ref is 'devcontainer--v1.0.1', and a "
+        "tool_ref must be "
         f"{floor}, a later release, or a branch or commit that contains {floor}."
     )
 
@@ -270,13 +290,16 @@ def test_a_bundle_file_that_cannot_be_used_is_an_override_error_that_names_it(
     (tmp_path / "bundles" / "aws.json").write_text("not json", encoding="utf-8")
 
     with pytest.raises(
-        override_config.OverrideConfigError, match=re.escape(str(tmp_path / "bundles" / "aws.json"))
+        override_config.OverrideConfigError,
+        match=re.escape(str(tmp_path / "bundles" / "aws.json")),
     ):
         override_for(bundles=("aws",), config_dir=str(tmp_path))
 
 
-def test_a_bundle_name_that_is_not_a_bundle_cannot_reach_the_record_of_the_bundles() -> None:
-    """The names are written to the container's environment joined by commas, so a name with a
-    comma in it, which a file can be called, would record two."""
-    with pytest.raises(override_config.OverrideConfigError, match="is not the name of a bundle"):
+def test_a_name_that_is_not_a_bundle_cannot_reach_the_record_of_the_bundles() -> None:
+    """The names are written to the container's environment joined by commas, so a name
+    with a comma in it, which a file can be called, would record two."""
+    with pytest.raises(
+        override_config.OverrideConfigError, match="is not the name of a bundle"
+    ):
         override_for(bundles=("evil,aws",))

@@ -1,22 +1,25 @@
-"""The unpushed-work guard over the clone a pinned build makes: a tag that no branch contains.
+"""The unpushed-work guard over the clone a pinned build makes: a tag that no branch
+contains.
 
-A profile that pins a `tool_ref` is built from a clone of origin at that ref, whatever the engine.
-The seed clones origin, by the name of the ref for a tag or a branch, and then detaches HEAD at the
-commit the resolver found (`rdc_origin_checkout_steps` in
-`.devcontainer/remote-docker/container.sh`), so the volume holds a detached HEAD. The guard that
-`make check` runs, and that `make clean` and `make rebuild` run before they remove the volume,
-reads a detached HEAD's commits as unpushed when no remote-tracking ref and no local branch
-contains them.
+A profile that pins a `tool_ref` is built from a clone of origin at that ref, whatever
+the engine. The seed clones origin, by the name of the ref for a tag or a branch, and
+then detaches HEAD at the commit the resolver found (`rdc_origin_checkout_steps` in
+`.devcontainer/remote-docker/container.sh`), so the volume holds a detached HEAD. The
+guard that `make check` runs, and that `make clean` and `make rebuild` run before they
+remove the volume, reads a detached HEAD's commits as unpushed when no remote-tracking
+ref and no local branch contains them.
 
-A clone of origin holds every branch of origin as a remote-tracking ref. So a release tag on a
-commit that a branch of origin contains is not unpushed work, and a tag whose commit no branch
-contains is. These cases prove both against two real repositories, an origin and the clone of it,
-made with real git and the lines the seed runs, which are the ones the function prints
-(`tests/seed_steps_support.py`), and run the guard unchanged:
+A clone of origin holds every branch of origin as a remote-tracking ref. So a release
+tag on a commit that a branch of origin contains is not unpushed work, and a tag whose
+commit no branch contains is. These cases prove both against two real repositories, an
+origin and the clone of it, made with real git and the lines the seed runs, which are
+the ones the function prints (`tests/seed_steps_support.py`), and run the guard
+unchanged:
 
 - a tag on `main`: the guard finds nothing, and its exit status is 0;
-- a tag that no branch contains: the guard finds the detached HEAD, naming the commit, and its exit
-  status is 1, which is why a clean or a rebuild of such a container needs `FORCE=1`;
+- a tag that no branch contains: the guard finds the detached HEAD, naming the commit,
+  and its exit status is 1, which is why a clean or a rebuild of such a container needs
+  `FORCE=1`;
 - the same two for the commit form of the seed.
 
 The guard is not changed, and these cases are the proof that `docs/profiles.md` states.
@@ -33,8 +36,9 @@ from profile_select_support import git, subprocess_timeout
 from seed_steps_support import origin_checkout_steps, run_steps
 from test_workspace_guard import Report, branch_of, guard, pairs, scan
 
-# What the seed names the folder of the clone in the workspace: any one name will do here, since the
-# guard reads every repository under the workspace and a name is only what a finding calls it.
+# What the seed names the folder of the clone in the workspace: any one name will do
+# here, since the guard reads every repository under the workspace and a name is only
+# what a finding calls it.
 CLONE_FOLDER = "general-dev"
 
 TAG_ON_A_BRANCH = "release-on-a-branch"
@@ -43,8 +47,8 @@ TAG_ONLY_COMMIT_SUBJECT = "a commit that only a tag holds"
 
 
 class Origin:
-    """A repository that stands for origin: a branch with a release tag on it, and a second tag on a
-    commit that no branch holds."""
+    """A repository that stands for origin: a branch with a release tag on it, and a
+    second tag on a commit that no branch holds."""
 
     def __init__(self, tmp_path: Path) -> None:
         self.path = generated_root(tmp_path)
@@ -54,7 +58,9 @@ class Origin:
         git(self.path, "tag", TAG_ON_A_BRANCH)
         self.tag_on_a_branch = rev_parse(self.path, "HEAD")
         git(self.path, "checkout", "--quiet", "--detach")
-        self.tag_only = commit_text(self.path, "only-the-tag.txt", "x\n", TAG_ONLY_COMMIT_SUBJECT)
+        self.tag_only = commit_text(
+            self.path, "only-the-tag.txt", "x\n", TAG_ONLY_COMMIT_SUBJECT
+        )
         git(self.path, "tag", TAG_ON_NO_BRANCH)
         git(self.path, "checkout", "--quiet", self.branch)
 
@@ -70,9 +76,12 @@ def is_detached(clone: Path) -> bool:
     return done.returncode != 0
 
 
-def seeded_workspace(origin: Origin, tmp_path: Path, ref: str, kind: str, commit: str) -> Path:
-    """The workspace of a container the seed made: the lines the seed runs, which the function that
-    prints them gives, run over a clone of origin read as a URL, as a container reads it."""
+def seeded_workspace(
+    origin: Origin, tmp_path: Path, ref: str, kind: str, commit: str
+) -> Path:
+    """The workspace of a container the seed made: the lines the seed runs, which the
+    function that prints them gives, run over a clone of origin read as a URL, as a
+    container reads it."""
     workspace = generated_root(tmp_path)
     steps = origin_checkout_steps(
         ref, f"file://{origin.path}", str(workspace / CLONE_FOLDER), kind, commit
@@ -106,7 +115,9 @@ def test_the_origin_the_cases_use_has_a_tag_a_branch_holds_and_a_tag_none_does(
 ) -> None:
     origin = Origin(tmp_path)
 
-    on_a_branch = git(origin.path, "branch", "--contains", origin.tag_on_a_branch).split()
+    on_a_branch = git(
+        origin.path, "branch", "--contains", origin.tag_on_a_branch
+    ).split()
     on_no_branch = git(origin.path, "branch", "--contains", origin.tag_only).split()
 
     assert origin.branch in on_a_branch

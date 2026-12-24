@@ -1,10 +1,12 @@
-"""The git credential of one account: what is asked of this machine's helper and what is said.
+"""The git credential of one account: what is asked of this machine's helper and what is
+said.
 
-`devcontainer_config.gitcreds` asks this machine's git credential helper for each account a
-profile names, renders the `~/.git-credentials` document of the answers, and keeps every secret out
-of an argument list, a repr and a message. `tests/test_gitcreds_profile.py` covers which accounts
-are asked for and in what order, and the `gh` token. These cases cover the document, the exact
-words an operator reads when an account cannot be resolved, and where a secret may not be.
+`devcontainer_config.gitcreds` asks this machine's git credential helper for each
+account a profile names, renders the `~/.git-credentials` document of the answers, and
+keeps every secret out of an argument list, a repr and a message.
+`tests/test_gitcreds_profile.py` covers which accounts are asked for and in what order,
+and the `gh` token. These cases cover the document, the exact words an operator reads
+when an account cannot be resolved, and where a secret may not be.
 
 Every test runs against a fake runner: no git, no network.
 """
@@ -23,7 +25,8 @@ _SECRETS = {
     "work_user": "work-secret-value",
 }
 _REMEDY = (
-    "on this machine (for example run git ls-remote on one of its private repositories, "
+    "on this machine (for example run git ls-remote on one of its private "
+    "repositories, "
     "or gh auth login), then retry."
 )
 
@@ -66,7 +69,10 @@ def test_an_account_never_shows_its_secret_in_its_repr() -> None:
 def test_the_credentials_file_has_one_line_per_account() -> None:
     text = gitcreds.render_credentials(
         _HOST,
-        [gitcreds.Account("personal-user", "a:b@c/d"), gitcreds.Account("work_user", "plain")],
+        [
+            gitcreds.Account("personal-user", "a:b@c/d"),
+            gitcreds.Account("work_user", "plain"),
+        ],
     )
     assert (
         text
@@ -77,7 +83,10 @@ def test_the_credentials_file_has_one_line_per_account() -> None:
 def test_the_not_a_bare_host_message_is_exact() -> None:
     with pytest.raises(gitcreds.GitCredsError) as raised:
         gitcreds.resolve_profile_accounts("a/b", ("one-user",), _answering(""))
-    assert str(raised.value) == "'a/b' is not a bare hostname (no scheme, path, port or user)"
+    assert (
+        str(raised.value)
+        == "'a/b' is not a bare hostname (no scheme, path, port or user)"
+    )
 
 
 def test_the_missing_account_message_is_exact() -> None:
@@ -94,7 +103,9 @@ def test_the_missing_account_message_is_exact() -> None:
 
 def test_an_answer_without_a_password_is_refused_with_an_exact_message() -> None:
     with pytest.raises(gitcreds.GitCredsError) as raised:
-        gitcreds.resolve_profile_accounts(_HOST, ("one-user",), _answering("username=one-user\n"))
+        gitcreds.resolve_profile_accounts(
+            _HOST, ("one-user",), _answering("username=one-user\n")
+        )
 
     assert str(raised.value) == (
         "the credential helper gave no complete credential for one-user on "
@@ -109,7 +120,8 @@ def test_an_answer_for_another_account_has_an_exact_message() -> None:
         gitcreds.resolve_profile_accounts(_HOST, ("wanted",), runner)
 
     assert str(raised.value) == (
-        "asked for wanted on github.com, the credential helper answered for another account. "
+        "asked for wanted on github.com, the credential helper answered for another "
+        "account. "
         f"Sign wanted in to github.com {_REMEDY}"
     )
 

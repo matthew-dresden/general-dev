@@ -92,7 +92,8 @@ def _provisioning_flow_row() -> str:
         if step.first.startswith("`shell.env` sourcing"):
             return f"{step.first}: {step.second}"
     raise AssertionError(
-        f"no 'shell.env sourcing' step found in the provisioning-flow list of {_DOCS_RELATIVE_PATH}"
+        "no 'shell.env sourcing' step found in the provisioning-flow list of "
+        f"{_DOCS_RELATIVE_PATH}"
     )
 
 
@@ -101,22 +102,27 @@ def _provisioning_flow_row() -> str:
     _REQUIRED_ROW_SUBSTRINGS,
     ids=[fact_id for fact_id, _ in _REQUIRED_ROW_SUBSTRINGS],
 )
-def test_provisioning_flow_row_states_startup_block_fact(fact_id: str, needle: str) -> None:
+def test_provisioning_flow_row_states_startup_block_fact(
+    fact_id: str, needle: str
+) -> None:
     row = _provisioning_flow_row()
     found = row.endswith(needle) if fact_id in _ANCHORED_FACTS else needle in row
     assert found, (
-        f"provisioning-flow row is missing fact {fact_id!r}: expected {needle!r} in {row!r}"
+        f"provisioning-flow row is missing fact {fact_id!r}: expected {needle!r} in "
+        f"{row!r}"
     )
 
 
 def test_exit_with_error_enumeration_names_the_startup_block_render() -> None:
     prose = _provisioning_flow_required_steps_prose()
     assert "hostcreds startup block render" in prose, (
-        f"{_DOCS_RELATIVE_PATH}'s exit_with_error enumeration does not name the hostcreds "
+        f"{_DOCS_RELATIVE_PATH}'s exit_with_error enumeration does not name the "
+        "hostcreds "
         "startup block render (AC-DOC-003)."
     )
     assert "worse than a container that failed to create" in prose, (
-        f"{_DOCS_RELATIVE_PATH}'s exit_with_error enumeration no longer states why a non-zero "
+        f"{_DOCS_RELATIVE_PATH}'s exit_with_error enumeration no longer states why a "
+        "non-zero "
         "render is fatal (AC-DOC-003)."
     )
 
@@ -138,13 +144,16 @@ def test_configure_shell_env_routes_the_render_call_through_exit_with_error() ->
     )
 
 
-def test_render_hostcreds_shell_block_invokes_python3_module_with_pythonpath_set() -> None:
+def test_render_hostcreds_shell_block_invokes_python3_module_with_pythonpath_set() -> (
+    None
+):
     """AC-DOC-002 / AC-DOC-004: the row's `python3` + `devcontainer_config`
     on `PYTHONPATH` dependency matches the actual invocation."""
     body = _function_body("render_hostcreds_shell_block")
     assert "PYTHONPATH=" in body, (
         "render_hostcreds_shell_block does not set PYTHONPATH; docs/devcontainer.md's "
-        "provisioning-flow row would then document a dependency the script does not have "
+        "provisioning-flow row would then document a dependency the script does not "
+        "have "
         "(AC-DOC-004)."
     )
     assert "python3 -m devcontainer_config.cli shell-block" in body, (

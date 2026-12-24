@@ -11,14 +11,13 @@ resulting structure, so only a job and step that GitHub Actions itself would
 execute can satisfy it.
 
 `.github/workflows/ci.yml` is not Python production source under
-`.claude/plugins/devcontainer/scripts/devcontainer_config` (this task's
-Changes Manifest carries no rows there), so unlike the modules that test Python production source
-this module needs no deferred-import convention: the
-TDD RED gate stashes only the workflow file itself back to its pre-change,
-`lint`-only state, and the file continues to exist either way. `yaml` and
-`gitignore_check` both import cleanly regardless of which state the
-workflow is in, so a module-level import never risks turning a genuine test
-failure into a collection error.
+`.claude/plugins/devcontainer/scripts/devcontainer_config` (this task's Changes Manifest
+carries no rows there), so unlike the modules that test Python production source this
+module needs no deferred-import convention: the TDD RED gate stashes only the workflow
+file itself back to its pre-change, `lint`-only state, and the file continues to exist
+either way. `yaml` and `gitignore_check` both import cleanly regardless of which state
+the workflow is in, so a module-level import never risks turning a genuine test failure
+into a collection error.
 
 The `shell: bash` requirement for every `run` step is checked for all the
 workflows at once by `tests/test_workflow_shell.py`.
@@ -59,7 +58,11 @@ import pytest
 import yaml
 from conftest import _makefile_text, _resolve_make_refs
 from gitignore_check import repo_root
-from python_version_support import PYTHON_VERSION_FILE, interpreter_selections, python_version_text
+from python_version_support import (
+    PYTHON_VERSION_FILE,
+    interpreter_selections,
+    python_version_text,
+)
 from workflow_steps import load_workflow, run_steps, workflow_names
 
 # Mirrors `[tool.coverage.run] source` in pyproject.toml (E1-F1-S1-T1): the plugin's
@@ -106,7 +109,8 @@ def _zsh_install_step_indices(run_steps: list[tuple[int, dict[str, Any]]]) -> li
     return [
         index
         for index, step in run_steps
-        if _ZSH_INSTALL_COMMAND_MARKER in step["run"] and _ZSH_PACKAGE_MARKER in step["run"]
+        if _ZSH_INSTALL_COMMAND_MARKER in step["run"]
+        and _ZSH_PACKAGE_MARKER in step["run"]
     ]
 
 
@@ -138,7 +142,8 @@ def _ci_zsh_install_package_name(workflow: dict[str, Any]) -> str:
     steps = _jobs(workflow)["test"].get("steps", [])
     install_steps = [step for step in steps if step.get("name") == "Install zsh"]
     assert len(install_steps) == 1, (
-        f"expected exactly one step named 'Install zsh' in the test job, found {len(install_steps)}"
+        "expected exactly one step named 'Install zsh' in the test job, found "
+        f"{len(install_steps)}"
     )
     return _apt_get_package_name(install_steps[0]["run"])
 
@@ -153,13 +158,19 @@ def _makefile_test_row_linux_package_name(makefile_text: str) -> str:
     (Linux) command specifically, even though the same row also carries a
     `brew install` (macOS) command for the same tool.
     """
-    help_recipe_match = re.search(r"^help:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE)
+    help_recipe_match = re.search(
+        r"^help:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE
+    )
     assert help_recipe_match is not None, "no help target found in Makefile"
     help_body = help_recipe_match.group(1)
 
-    row_pattern = re.compile(r"^\t@printf '  %-23s %s\\n' \"test\"\s+\"([^\"]*)\"$", re.MULTILINE)
+    row_pattern = re.compile(
+        r"^\t@printf '  %-23s %s\\n' \"test\"\s+\"([^\"]*)\"$", re.MULTILINE
+    )
     row_match = row_pattern.search(help_body)
-    assert row_match is not None, "no PREREQUISITES row found for 'test' in the help recipe"
+    assert row_match is not None, (
+        "no PREREQUISITES row found for 'test' in the help recipe"
+    )
     row = _resolve_make_refs(makefile_text, row_match.group(1))
 
     return _apt_get_package_name(row)
@@ -236,7 +247,9 @@ def test_test_job_runs_a_coverage_gate_step_running_make_coverage() -> None:
     jobs = _jobs(_load_workflow())
 
     test_job_commands = _run_step_commands(jobs["test"])
-    coverage_commands = [command for command in test_job_commands if command == _COVERAGE_COMMAND]
+    coverage_commands = [
+        command for command in test_job_commands if command == _COVERAGE_COMMAND
+    ]
 
     assert len(coverage_commands) == 1, (
         f"expected exactly one run step whose command is exactly "
@@ -245,10 +258,15 @@ def test_test_job_runs_a_coverage_gate_step_running_make_coverage() -> None:
 
 
 def test_the_coverage_step_comment_names_both_packages_the_gate_measures() -> None:
-    """A red coverage gate can come from either package, so the comment says it measures both."""
-    text = (repo_root() / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    """A red coverage gate can come from either package, so the comment says it measures
+    both."""
+    text = (repo_root() / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
     lines = text.splitlines()
-    step = next(i for i, line in enumerate(lines) if line.strip() == "- name: coverage gate")
+    step = next(
+        i for i, line in enumerate(lines) if line.strip() == "- name: coverage gate"
+    )
     comment: list[str] = []
     for line in reversed(lines[:step]):
         if not line.strip().startswith("#"):
@@ -265,8 +283,12 @@ def test_coverage_step_is_separate_from_the_make_test_step() -> None:
     jobs = _jobs(_load_workflow())
 
     test_job_commands = _run_step_commands(jobs["test"])
-    make_test_commands = [command for command in test_job_commands if command == _MAKE_TEST_COMMAND]
-    coverage_commands = [command for command in test_job_commands if command == _COVERAGE_COMMAND]
+    make_test_commands = [
+        command for command in test_job_commands if command == _MAKE_TEST_COMMAND
+    ]
+    coverage_commands = [
+        command for command in test_job_commands if command == _COVERAGE_COMMAND
+    ]
 
     assert make_test_commands
     assert coverage_commands
@@ -293,7 +315,9 @@ def test_test_job_installs_zsh_before_running_make_test() -> None:
         f"zsh-parametrized cases have an interpreter to run against"
     )
 
-    make_test_index = next(index for index, step in run_steps if step["run"] == _MAKE_TEST_COMMAND)
+    make_test_index = next(
+        index for index, step in run_steps if step["run"] == _MAKE_TEST_COMMAND
+    )
     assert zsh_install_indices[0] < make_test_index, (
         "the zsh install step must run before the make test step"
     )
@@ -319,7 +343,14 @@ def test_zsh_install_step_indices_accepts_a_real_install_command() -> None:
     """A run step whose command actually installs zsh via apt-get is detected."""
     run_steps = [
         (0, {"run": "echo unrelated"}),
-        (1, {"run": "set -euo pipefail\nsudo apt-get update\nsudo apt-get install -y zsh"}),
+        (
+            1,
+            {
+                "run": "set -euo pipefail\nsudo apt-get update\nsudo apt-get install "
+                "-y "
+                "zsh"
+            },
+        ),
     ]
 
     assert _zsh_install_step_indices(run_steps) == [1]
@@ -343,7 +374,7 @@ def test_apt_get_package_name_fails_fast_when_no_install_command_is_present() ->
         _apt_get_package_name("echo hello")
 
 
-def test_makefile_test_row_linux_package_name_reads_the_apt_get_command_not_the_brew_one() -> None:
+def test_makefile_test_row_linux_package_name_reads_apt_get_not_the_brew_one() -> None:
     """The Linux (`apt-get`) command is read even when the same row's macOS
 
     (`brew install`) command names a different-looking package immediately
@@ -419,17 +450,19 @@ def test_makefile_parsing_helpers_are_defined_once() -> None:
         )
 
 
-# A `uv sync` or `uv run` given no `--locked` installs whatever the resolver picks that day, so a
-# stale uv.lock would not fail the job. Every job here installs through a make target, which the
-# Makefile locks (tests/test_project_config.py runs that for real); a command typed into a step
-# needs the flag itself.
+# A `uv sync` or `uv run` given no `--locked` installs whatever the resolver picks that
+# day, so a stale uv.lock would not fail the job. Every job here installs through a make
+# target, which the Makefile locks (tests/test_project_config.py runs that for real); a
+# command typed into a step needs the flag itself.
 _UV_INSTALL_COMMAND = re.compile(r"(?<![\w.-])uv\s+(?:sync|run)\b[^\n]*")
 
 
 def _unlocked_uv_commands(script: str) -> list[str]:
     """Each `uv sync` or `uv run` command in `script` that is not given `--locked`."""
     logical = script.replace("\\\n", " ")
-    code = "\n".join(line for line in logical.splitlines() if not line.lstrip().startswith("#"))
+    code = "\n".join(
+        line for line in logical.splitlines() if not line.lstrip().startswith("#")
+    )
     return [
         match.group(0).strip()
         for match in _UV_INSTALL_COMMAND.finditer(code)
@@ -445,7 +478,8 @@ def test_no_workflow_step_installs_with_uv_outside_the_lock(workflow: str) -> No
         for command in _unlocked_uv_commands(step["run"])
     ]
     assert unlocked == [], (
-        f"{workflow} runs uv without --locked, so a stale uv.lock would be re-resolved instead of "
+        f"{workflow} runs uv without --locked, so a stale uv.lock would be re-resolved "
+        "instead of "
         f"refused: {unlocked}"
     )
 
@@ -481,15 +515,17 @@ def test_the_scan_for_unlocked_uv_commands_reads_commands_and_nothing_else(
     assert _unlocked_uv_commands(script) == found
 
 
-# Without an interpreter of its own, every `uv run` a job makes reads `.python-version` from the
-# checkout, as it does on a developer's machine, and so does the action's cache key. A value named
-# in the workflow would override the file, and a value equal to the file today is a second copy
-# that differs from it after the next edit, so any value named here fails, equal or not.
-# `tests/test_project_config.py` runs the same scan over the Makefile.
+# Without an interpreter of its own, every `uv run` a job makes reads `.python-version`
+# from the checkout, as it does on a developer's machine, and so does the action's cache
+# key. A value named in the workflow would override the file, and a value equal to the
+# file today is a second copy that differs from it after the next edit, so any value
+# named here fails, equal or not. `tests/test_project_config.py` runs the same scan over
+# the Makefile.
 
 
 def _declared_interpreters(workflow: dict[str, Any]) -> list[str]:
-    """Each place `workflow` names an interpreter for uv instead of leaving it to the file."""
+    """Each place `workflow` names an interpreter for uv instead of leaving it to the
+    file."""
     declared: list[str] = []
 
     def in_environment(scope: dict[str, Any], where: str) -> None:
@@ -506,12 +542,17 @@ def _declared_interpreters(workflow: dict[str, Any]) -> list[str]:
             version = (step.get("with") or {}).get("python-version")
             if version is not None:
                 declared.append(f"{where}: python-version {version}")
-            declared += [f"{where}: {line}" for line in interpreter_selections(step.get("run", ""))]
+            declared += [
+                f"{where}: {line}"
+                for line in interpreter_selections(step.get("run", ""))
+            ]
     return declared
 
 
 @pytest.mark.parametrize("workflow", workflow_names())
-def test_a_workflow_leaves_the_interpreter_to_the_python_version_file(workflow: str) -> None:
+def test_a_workflow_leaves_the_interpreter_to_the_python_version_file(
+    workflow: str,
+) -> None:
     requested = python_version_text().strip()
     declared = _declared_interpreters(load_workflow(workflow))
     assert declared == [], (
@@ -521,26 +562,37 @@ def test_a_workflow_leaves_the_interpreter_to_the_python_version_file(workflow: 
     )
 
 
-def _workflow_of(*steps: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, Any]:
-    return {"env": env, "jobs": {"test": {"runs-on": "ubuntu-latest", "steps": list(steps)}}}
+def _workflow_of(
+    *steps: dict[str, Any], env: dict[str, str] | None = None
+) -> dict[str, Any]:
+    return {
+        "env": env,
+        "jobs": {"test": {"runs-on": "ubuntu-latest", "steps": list(steps)}},
+    }
 
 
 @pytest.mark.parametrize(
     ("workflow", "named"),
     [
         pytest.param(
-            _workflow_of({"uses": "astral-sh/setup-uv@v5", "with": {"python-version": "3.13"}}),
+            _workflow_of(
+                {"uses": "astral-sh/setup-uv@v5", "with": {"python-version": "3.13"}}
+            ),
             "python-version 3.13",
             id="setup-uv-input",
         ),
-        pytest.param(_workflow_of(env={"UV_PYTHON": "3.12"}), "UV_PYTHON=3.12", id="workflow-env"),
+        pytest.param(
+            _workflow_of(env={"UV_PYTHON": "3.12"}), "UV_PYTHON=3.12", id="workflow-env"
+        ),
         pytest.param(
             {"jobs": {"test": {"env": {"UV_PYTHON": "3.12"}, "steps": []}}},
             "job test: env UV_PYTHON=3.12",
             id="job-env",
         ),
         pytest.param(
-            _workflow_of({"name": "t", "env": {"UV_PYTHON": "3.12"}, "run": "make test"}),
+            _workflow_of(
+                {"name": "t", "env": {"UV_PYTHON": "3.12"}, "run": "make test"}
+            ),
             "step t: env UV_PYTHON=3.12",
             id="step-env",
         ),

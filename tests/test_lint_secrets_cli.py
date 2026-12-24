@@ -24,7 +24,8 @@ positive sample is built at run time from `gd_kit.secrets_scan
 file itself never becomes something a future `make lint-secrets` run would
 flag.
 
-The detector for the keychain values of the profiles is `tests/test_lint_secrets_profiles.py`'s.
+The detector for the keychain values of the profiles is
+`tests/test_lint_secrets_profiles.py`'s.
 """
 
 from __future__ import annotations
@@ -87,7 +88,8 @@ def _repo_root() -> Path:
 def test_staged_credential_reported_and_exit_code_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-004: a staged credential is reported, exit 1."""
+    """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-004: a staged credential is reported, exit
+    1."""
     root = generated_root(tmp_path)
     init_repo(root)
     stage_text(root, "src/config.py", credential_line())
@@ -104,7 +106,8 @@ def test_staged_credential_reported_and_exit_code_one(
 def test_index_scanned_not_working_tree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-TEST-002: the staged index is scanned, not a working-tree edit made afterward."""
+    """AC-TEST-002: the staged index is scanned, not a working-tree edit made
+    afterward."""
     root = generated_root(tmp_path)
     init_repo(root)
     path = stage_text(root, "src/config.py", credential_line())
@@ -121,7 +124,8 @@ def test_index_scanned_not_working_tree(
 def test_clean_staged_tree_exits_zero_with_header(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-TEST-003 / AC-FUNC-002 / AC-FUNC-003: a clean staged file exits 0 with a header."""
+    """AC-TEST-003 / AC-FUNC-002 / AC-FUNC-003: a clean staged file exits 0 with a
+    header."""
     root = generated_root(tmp_path)
     init_repo(root)
     stage_text(root, "README.md", "nothing sensitive here\n")
@@ -138,7 +142,8 @@ def test_clean_staged_tree_exits_zero_with_header(
 def test_empty_index_exits_zero_and_reports_zero_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-TEST-003 / AC-FUNC-002: nothing staged exits 0 and says zero paths were scanned."""
+    """AC-TEST-003 / AC-FUNC-002: nothing staged exits 0 and says zero paths were
+    scanned."""
     root = generated_root(tmp_path)
     init_repo(root)
 
@@ -156,7 +161,9 @@ def test_shell_env_lines_counted_in_header(
     root = generated_root(tmp_path)
     init_repo(root)
     marker = uuid.uuid4().hex
-    (root / "shell.env").write_text(f"VAR_ONE={marker}\nVAR_TWO=example\n", encoding="utf-8")
+    (root / "shell.env").write_text(
+        f"VAR_ONE={marker}\nVAR_TWO=example\n", encoding="utf-8"
+    )
     stage_text(root, "README.md", "nothing sensitive here\n")
 
     exit_code = run_cli(monkeypatch, root, ["lint-secrets"])
@@ -169,7 +176,8 @@ def test_shell_env_lines_counted_in_header(
 def test_outside_git_work_tree_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Error Handling Contract: invoked outside a git work tree, exit non-zero with ERROR."""
+    """Error Handling Contract: invoked outside a git work tree, exit non-zero with
+    ERROR."""
     root = generated_root(tmp_path)
 
     exit_code = run_cli(monkeypatch, root, ["lint-secrets"])
@@ -181,11 +189,14 @@ def test_outside_git_work_tree_errors(
 
 
 def test_staged_paths_raises_when_root_is_not_a_git_work_tree(tmp_path: Path) -> None:
-    """Error Handling Contract: `secrets_scan.staged_paths` itself refuses a non-repository root."""
+    """Error Handling Contract: `secrets_scan.staged_paths` itself refuses a
+    non-repository root."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
 
-    with pytest.raises(secrets_scan.SecretScanError, match="not a git work tree") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="not a git work tree"
+    ) as exc_info:
         secrets_scan.staged_paths(root)
 
     assert str(root) in str(exc_info.value)
@@ -194,7 +205,8 @@ def test_staged_paths_raises_when_root_is_not_a_git_work_tree(tmp_path: Path) ->
 def test_staged_paths_raises_when_git_is_not_installed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Error Handling Contract: `secrets_scan.staged_paths` names the missing `git` binary."""
+    """Error Handling Contract: `secrets_scan.staged_paths` names the missing `git`
+    binary."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     monkeypatch.setenv("PATH", "")
@@ -206,7 +218,8 @@ def test_staged_paths_raises_when_git_is_not_installed(
 def test_non_utf8_staged_blob_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Error Handling Contract: a staged blob that is not valid UTF-8, exit non-zero with ERROR."""
+    """Error Handling Contract: a staged blob that is not valid UTF-8, exit non-zero
+    with ERROR."""
     root = generated_root(tmp_path)
     init_repo(root)
     stage_bytes(root, "binary.dat", b"\xff\xfe\x00not-utf8")
@@ -267,7 +280,8 @@ def _stage_gitlink(root: Path, relative: str) -> None:
 def test_staged_gitlink_errors_without_traceback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Error Handling Contract: `git show` cannot read a staged gitlink; ERROR, no traceback."""
+    """Error Handling Contract: `git show` cannot read a staged gitlink; ERROR, no
+    traceback."""
     root = generated_root(tmp_path)
     init_repo(root)
     _stage_gitlink(root, "sub")
@@ -283,20 +297,24 @@ def test_staged_gitlink_errors_without_traceback(
 
 
 def test_staged_blob_raises_when_git_show_fails_on_a_gitlink(tmp_path: Path) -> None:
-    """Error Handling Contract: `secrets_scan.staged_blob` itself converts the git failure."""
+    """Error Handling Contract: `secrets_scan.staged_blob` itself converts the git
+    failure."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     _stage_gitlink(root, "sub")
 
-    with pytest.raises(secrets_scan.SecretScanError, match="cannot read staged content of sub"):
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="cannot read staged content of sub"
+    ):
         secrets_scan.staged_blob(root, "sub")
 
 
 def test_render_redacts_credential_bearing_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Approach step 8: the worked report shape, with a credential-bearing match redacted."""
+    """Approach step 8: the worked report shape, with a credential-bearing match
+    redacted."""
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
@@ -312,7 +330,8 @@ def test_render_redacts_credential_bearing_finding(
 
 
 def test_makefile_lint_secrets_is_a_lint_prerequisite() -> None:
-    """AC-TEST-005 / AC-FUNC-005: `lint-secrets` is a prerequisite of the `lint` target."""
+    """AC-TEST-005 / AC-FUNC-005: `lint-secrets` is a prerequisite of the `lint`
+    target."""
     makefile_text = (_repo_root() / "Makefile").read_text(encoding="utf-8")
 
     match = re.search(r"^lint:(.*)$", makefile_text, re.MULTILINE)
@@ -323,7 +342,8 @@ def test_makefile_lint_secrets_is_a_lint_prerequisite() -> None:
 
 
 def test_makefile_lint_secrets_target_uses_the_source_path_variable() -> None:
-    """The lint-secrets recipe names the source trees through a Makefile variable, not a path."""
+    """The lint-secrets recipe names the source trees through a Makefile variable, not a
+    path."""
     makefile_text = (_repo_root() / "Makefile").read_text(encoding="utf-8")
 
     match = re.search(r"^lint-secrets:.*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE)
@@ -343,7 +363,9 @@ def test_makefile_help_documents_lint_secrets_as_a_host_target() -> None:
     assert help_match is not None, "no help target found in Makefile"
     help_recipe = help_match.group(1)
 
-    lint_secrets_rows = [line for line in help_recipe.splitlines() if '"make lint-secrets"' in line]
+    lint_secrets_rows = [
+        line for line in help_recipe.splitlines() if '"make lint-secrets"' in line
+    ]
     assert len(lint_secrets_rows) == 1
     assert '"host"' in lint_secrets_rows[0]
 
@@ -387,7 +409,9 @@ def _sys_exit_call_sites(tree: ast.Module) -> list[ast.FunctionDef]:
     return call_sites
 
 
-def _exit_call_sites_match_public_entry_points(tree: ast.Module) -> tuple[set[str], set[str]]:
+def _exit_call_sites_match_public_entry_points(
+    tree: ast.Module,
+) -> tuple[set[str], set[str]]:
     """The functions that call `sys.exit` and the module's public entry points.
 
     AC-FUNC-006's invariant, stated in entry-point terms: 'only public
@@ -410,17 +434,21 @@ def _exit_call_sites_match_public_entry_points(tree: ast.Module) -> tuple[set[st
 def test_sys_exit_pin_rejects_a_private_helper_that_exits() -> None:
     """AC-TEST-001: a private helper calling `sys.exit` must not satisfy the pin."""
     source = (
-        "import sys\n\ndef main() -> None:\n    pass\n\ndef _helper() -> None:\n    sys.exit(1)\n"
+        "import sys\n\ndef main() -> None:\n    pass\n\ndef _helper() -> None:\n    "
+        "sys.exit(1)\n"
     )
     tree = ast.parse(source)
 
-    exit_call_names, public_entry_point_names = _exit_call_sites_match_public_entry_points(tree)
+    exit_call_names, public_entry_point_names = (
+        _exit_call_sites_match_public_entry_points(tree)
+    )
 
     assert exit_call_names != public_entry_point_names
 
 
 def test_sys_exit_pin_rejects_a_public_function_that_never_exits() -> None:
-    """AC-TEST-002: a public function that never calls `sys.exit` must not satisfy the pin."""
+    """AC-TEST-002: a public function that never calls `sys.exit` must not satisfy the
+    pin."""
     source = (
         "import sys\n"
         "\n"
@@ -432,7 +460,9 @@ def test_sys_exit_pin_rejects_a_public_function_that_never_exits() -> None:
     )
     tree = ast.parse(source)
 
-    exit_call_names, public_entry_point_names = _exit_call_sites_match_public_entry_points(tree)
+    exit_call_names, public_entry_point_names = (
+        _exit_call_sites_match_public_entry_points(tree)
+    )
 
     assert exit_call_names != public_entry_point_names
 
@@ -446,7 +476,9 @@ def test_sys_exit_call_sites_are_exactly_the_public_entry_points() -> None:
     cli_source = _plugin_scripts_module_path("cli.py").read_text(encoding="utf-8")
     cli_tree = ast.parse(cli_source)
 
-    exit_call_names, public_entry_point_names = _exit_call_sites_match_public_entry_points(cli_tree)
+    exit_call_names, public_entry_point_names = (
+        _exit_call_sites_match_public_entry_points(cli_tree)
+    )
 
     assert exit_call_names == public_entry_point_names
     assert exit_call_names != set()
@@ -458,7 +490,9 @@ def test_sys_exit_call_sites_are_exactly_the_public_entry_points() -> None:
     }
     for name in exit_call_names:
         entry_point = entry_points_by_name[name]
-        exit_calls_in_body = [inner for inner in ast.walk(entry_point) if _is_sys_exit_call(inner)]
+        exit_calls_in_body = [
+            inner for inner in ast.walk(entry_point) if _is_sys_exit_call(inner)
+        ]
         assert len(exit_calls_in_body) == 1, name
         last_statement = entry_point.body[-1]
         assert isinstance(last_statement, ast.Expr), name
@@ -468,14 +502,16 @@ def test_sys_exit_call_sites_are_exactly_the_public_entry_points() -> None:
 @pytest.mark.parametrize(
     "module_path",
     [
-        pytest.param(_plugin_scripts_module_path("secrets.py"), id="devcontainer_config.secrets"),
+        pytest.param(
+            _plugin_scripts_module_path("secrets.py"), id="devcontainer_config.secrets"
+        ),
     ],
 )
 def test_the_secrets_modules_never_call_sys_exit(module_path: Path) -> None:
     """AC-FUNC-006: the secrets modules raise SecretScanError and never exit.
 
-    The kit's `gd_kit.secrets_scan` is a command as well as a library, so it exits from its program
-    guard alone; `tests/test_secrets_scan.py` holds that narrower rule.
+    The kit's `gd_kit.secrets_scan` is a command as well as a library, so it exits from
+    its program guard alone; `tests/test_secrets_scan.py` holds that narrower rule.
     """
     secrets_tree = ast.parse(module_path.read_text(encoding="utf-8"))
 
@@ -484,7 +520,8 @@ def test_the_secrets_modules_never_call_sys_exit(module_path: Path) -> None:
 
 
 def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
-    """Every name a bypass mechanism would need: a parameter, an attribute, or a constant."""
+    """Every name a bypass mechanism would need: a parameter, an attribute, or a
+    constant."""
     identifiers: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Name):
@@ -499,13 +536,20 @@ def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
 
 
 def test_cli_module_has_no_allowlist_or_bypass_mechanism() -> None:
-    """AC-FUNC-007: no argument, environment variable or marker comment suppresses a finding."""
+    """AC-FUNC-007: no argument, environment variable or marker comment suppresses a
+    finding."""
     source = _plugin_scripts_module_path("cli.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
 
     assert "os" not in _imported_top_level_modules(tree)
 
-    forbidden_substrings = ("allowlist", "allow_list", "ignorelist", "ignore_list", "suppress")
+    forbidden_substrings = (
+        "allowlist",
+        "allow_list",
+        "ignorelist",
+        "ignore_list",
+        "suppress",
+    )
     identifiers = _defined_or_referenced_identifiers(tree)
     offending = {
         identifier
@@ -515,7 +559,9 @@ def test_cli_module_has_no_allowlist_or_bypass_mechanism() -> None:
     assert offending == set()
 
 
-def test_lint_secrets_help_states_exit_code_contract(capsys: pytest.CaptureFixture[str]) -> None:
+def test_lint_secrets_help_states_exit_code_contract(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     """AC-DOC-002: the `lint-secrets --help` text states the exit-code contract."""
     cli = import_cli()
 

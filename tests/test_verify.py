@@ -89,7 +89,9 @@ def _with_placeholder_appended(text: str, variable: str) -> str:
     "token in a value that is otherwise well formed" case) rather than
     replacing the value outright.
     """
-    pattern = re.compile(rf"^export {re.escape(variable)}=(?P<value>'.*')$", re.MULTILINE)
+    pattern = re.compile(
+        rf"^export {re.escape(variable)}=(?P<value>'.*')$", re.MULTILINE
+    )
     match = pattern.search(text)
     assert match is not None, f"no active 'export {variable}=' line found to corrupt"
     quoted = match.group("value")
@@ -113,7 +115,9 @@ def _remove_export(root: Path, variable: str) -> None:
         count=1,
         flags=re.MULTILINE,
     )
-    assert without_export != text, f"no active 'export {variable}=' line found to remove"
+    assert without_export != text, (
+        f"no active 'export {variable}=' line found to remove"
+    )
     path.write_text(without_export, encoding="utf-8")
 
 
@@ -151,7 +155,8 @@ def _inject_shell_env_placeholder(root: Path) -> None:
 
 
 def _inject_devcontainer_json_placeholder(root: Path) -> None:
-    """Append `_PLACEHOLDER_TOKEN` into devcontainer-environment-variables.json's `cli_version`.
+    """Append `_PLACEHOLDER_TOKEN` into devcontainer-environment-variables.json's
+    `cli_version`.
 
     `cli_version` is outside `containerEnv`, so this corruption cannot also
     trip the identity-consistency check.
@@ -183,7 +188,9 @@ def test_verify_all_returns_no_findings_for_a_rendered_configuration(
     payload = payload_factory()
     root = _rendered_root(tmp_path, payload)
 
-    assert verify.verify_all(root) == [], f"unexpected findings for the {label!r} payload"
+    assert verify.verify_all(root) == [], (
+        f"unexpected findings for the {label!r} payload"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -206,7 +213,9 @@ def test_verify_all_finds_missing_private_file(tmp_path: Path, relative: str) ->
 
 
 @pytest.mark.parametrize("relative", list(repo.PRIVATE_FILES))
-def test_verify_all_finds_a_private_file_that_is_not_utf8(tmp_path: Path, relative: str) -> None:
+def test_verify_all_finds_a_private_file_that_is_not_utf8(
+    tmp_path: Path, relative: str
+) -> None:
     """code_review Finding 2: a private file containing a byte sequence that
     is not valid UTF-8 must produce the same shaped completeness finding as
     a missing file, rather than let `UnicodeDecodeError` propagate out of
@@ -258,7 +267,9 @@ def test_verify_all_finds_json_that_parses_but_is_not_an_object(
     """
     verify = _import_verify()
     root = _rendered_root(tmp_path, _valid_local_payload())
-    (root / relative).write_text(json.dumps(["not", "an", "object"]) + "\n", encoding="utf-8")
+    (root / relative).write_text(
+        json.dumps(["not", "an", "object"]) + "\n", encoding="utf-8"
+    )
 
     findings = verify.verify_all(root)
 
@@ -326,7 +337,9 @@ def test_verify_all_finds_bash_env_mismatch(tmp_path: Path) -> None:
     findings = verify.verify_all(root)
 
     matching = [
-        finding for finding in findings if finding.check.startswith("consistency: BASH_ENV")
+        finding
+        for finding in findings
+        if finding.check.startswith("consistency: BASH_ENV")
     ]
     assert len(matching) == 1
     expected = f"{repo.container_workspace(root)}/{repo.SHELL_ENV}"
@@ -386,7 +399,10 @@ def test_unshell_quote_reverses_home_relative(tmp_path: Path) -> None:
     double_quoted = render_module.home_relative(str(key_path), home)
 
     assert double_quoted.startswith('"') and double_quoted.endswith('"')
-    assert verify._unshell_quote(double_quoted) == f"${{HOME}}/{key_path.relative_to(home)}"
+    assert (
+        verify._unshell_quote(double_quoted)
+        == f"${{HOME}}/{key_path.relative_to(home)}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -423,7 +439,9 @@ def test_verify_all_accepts_unquoted_but_correct_export_values(tmp_path: Path) -
     devcontainer_env_path = root / repo.DEVCONTAINER_ENV_JSON
     document = json.loads(devcontainer_env_path.read_text(encoding="utf-8"))
     document["containerEnv"]["DEVELOPER_NAME"] = unquoted_name
-    devcontainer_env_path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    devcontainer_env_path.write_text(
+        json.dumps(document, indent=2) + "\n", encoding="utf-8"
+    )
 
     assert verify.verify_all(root) == []
 
@@ -442,14 +460,18 @@ def test_verify_all_finds_identity_variable_mismatch(tmp_path: Path) -> None:
     findings = verify.verify_all(root)
 
     matching = [
-        finding for finding in findings if finding.check.startswith("consistency: DEVELOPER_NAME")
+        finding
+        for finding in findings
+        if finding.check.startswith("consistency: DEVELOPER_NAME")
     ]
     assert len(matching) == 1
     assert "shell.env" in matching[0].found
     assert repo.DEVCONTAINER_ENV_JSON in matching[0].check
 
 
-def test_verify_all_finds_identity_variable_missing_from_shell_env(tmp_path: Path) -> None:
+def test_verify_all_finds_identity_variable_missing_from_shell_env(
+    tmp_path: Path,
+) -> None:
     """Round-4 code_review Finding 1: a `containerEnv` key with no active
     export line in `shell.env` at all must produce its own completeness
     finding naming the variable and both files, rather than defaulting the
@@ -519,7 +541,8 @@ def test_verify_all_finds_missing_container_env_object(tmp_path: Path) -> None:
     matching = [
         finding
         for finding in findings
-        if repo.DEVCONTAINER_ENV_JSON in finding.found and "containerEnv" in finding.found
+        if repo.DEVCONTAINER_ENV_JSON in finding.found
+        and "containerEnv" in finding.found
     ]
     assert matching, f"no finding for the missing containerEnv object: {findings}"
     assert matching[0].check.startswith("completeness")
@@ -545,7 +568,8 @@ def test_verify_all_finds_container_env_that_is_not_an_object(tmp_path: Path) ->
     matching = [
         finding
         for finding in findings
-        if repo.DEVCONTAINER_ENV_JSON in finding.found and "containerEnv" in finding.found
+        if repo.DEVCONTAINER_ENV_JSON in finding.found
+        and "containerEnv" in finding.found
     ]
     assert matching, f"no finding for the non-object containerEnv: {findings}"
     assert matching[0].check.startswith("completeness")
@@ -602,11 +626,14 @@ def test_end_to_end_zero_then_three_findings(tmp_path: Path) -> None:
     for finding in findings:
         assert finding.remedy.strip()
     assert any(
-        finding.check.startswith("completeness") and repo.DEVCONTAINER_ENV_JSON in finding.found
+        finding.check.startswith("completeness")
+        and repo.DEVCONTAINER_ENV_JSON in finding.found
         for finding in findings
     )
     assert any(finding.check.startswith("no placeholders") for finding in findings)
-    assert any(finding.check.startswith("consistency: BASH_ENV") for finding in findings)
+    assert any(
+        finding.check.startswith("consistency: BASH_ENV") for finding in findings
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -628,7 +655,9 @@ def test_verify_module_has_no_write_path() -> None:
         "shutil.",
     )
     for token in forbidden:
-        assert token not in source, f"verify.py must not write, chmod or delete: found {token!r}"
+        assert token not in source, (
+            f"verify.py must not write, chmod or delete: found {token!r}"
+        )
 
 
 def test_verify_module_imports_only_stdlib_and_local_package() -> None:

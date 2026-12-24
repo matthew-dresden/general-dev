@@ -1,10 +1,11 @@
-"""`gd_kit.semver`: versions, the latest tag for a prefix, the next version, and the path filter.
+"""`gd_kit.semver`: versions, the latest tag for a prefix, the next version, and the
+path filter.
 
-The version arithmetic and the name grammar are pure and are driven from tables. The tag and
-history questions run real git against a temporary repository, because what they promise is what
-git answers: the newest tag for one prefix chosen by value while other prefixes and other tag
-forms are ignored, and a commit count narrowed by include and exclude pathspecs. A fake runner
-covers the command lines and each failing command.
+The version arithmetic and the name grammar are pure and are driven from tables. The tag
+and history questions run real git against a temporary repository, because what they
+promise is what git answers: the newest tag for one prefix chosen by value while other
+prefixes and other tag forms are ignored, and a commit count narrowed by include and
+exclude pathspecs. A fake runner covers the command lines and each failing command.
 """
 
 from __future__ import annotations
@@ -44,7 +45,9 @@ EXCLUDE = ":(exclude)"
 
 
 def _tag(root: Path, name: str) -> None:
-    subprocess.run(["git", "-C", str(root), "tag", name], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "tag", name], check=True, capture_output=True
+    )
 
 
 def _repo_with_commits(tmp_path: Path, commits: list[tuple[str, str]]) -> Path:
@@ -69,7 +72,9 @@ def _repo_with_commits(tmp_path: Path, commits: list[tuple[str, str]]) -> Path:
         pytest.param("10.20.30", (10, 20, 30), id="multi-digit"),
     ],
 )
-def test_a_semver_text_is_its_three_numbers(text: str, numbers: tuple[int, int, int]) -> None:
+def test_a_semver_text_is_its_three_numbers(
+    text: str, numbers: tuple[int, int, int]
+) -> None:
     assert parse_version(text) == numbers
     assert format_version(numbers) == text
 
@@ -97,7 +102,9 @@ def test_a_text_that_is_not_strict_semver_has_no_version(text: str) -> None:
     ("tag", "version"),
     [
         pytest.param(f"{PREFIX}1.2.3", (1, 2, 3), id="a release of the series"),
-        pytest.param(f"{PREFIX}0.10.0", (0, 10, 0), id="a version that is newer by value"),
+        pytest.param(
+            f"{PREFIX}0.10.0", (0, 10, 0), id="a version that is newer by value"
+        ),
         pytest.param(f"{PREFIX}1.2.3-rc1", None, id="a pre-release"),
         pytest.param(f"{PREFIX}1.2", None, id="two parts"),
         pytest.param(f"{PREFIX}01.2.3", None, id="a leading zero"),
@@ -118,12 +125,18 @@ def test_a_tag_is_a_release_of_a_series_only_as_its_prefix_and_a_strict_version(
     ("tag", "prefix"),
     [
         pytest.param("devcontainer--v2.0.0", "devcontainer--v", id="the floor tag"),
-        pytest.param("app-v10.0.0", "app-v", id="the shortest prefix of a multi-digit version"),
-        pytest.param("a/b.c_d-v0.0.1", "a/b.c_d-v", id="every character a prefix may hold"),
+        pytest.param(
+            "app-v10.0.0", "app-v", id="the shortest prefix of a multi-digit version"
+        ),
+        pytest.param(
+            "a/b.c_d-v0.0.1", "a/b.c_d-v", id="every character a prefix may hold"
+        ),
         pytest.param("v1.2.3", "v", id="a one letter prefix"),
     ],
 )
-def test_the_prefix_of_a_release_tag_is_the_text_before_its_version(tag: str, prefix: str) -> None:
+def test_the_prefix_of_a_release_tag_is_the_text_before_its_version(
+    tag: str, prefix: str
+) -> None:
     assert series_prefix(tag) == prefix
     assert version_of(tag, series_prefix(tag)) is not None
 
@@ -140,7 +153,9 @@ def test_the_prefix_of_a_release_tag_is_the_text_before_its_version(tag: str, pr
         pytest.param("app*-v1.2.3", id="a glob character in the prefix"),
     ],
 )
-def test_a_tag_that_is_not_a_prefix_and_a_version_has_no_series_prefix(tag: str) -> None:
+def test_a_tag_that_is_not_a_prefix_and_a_version_has_no_series_prefix(
+    tag: str,
+) -> None:
     with pytest.raises(SemverError, match="ERROR: "):
         series_prefix(tag)
 
@@ -155,7 +170,9 @@ def test_bump_moves_one_part_and_resets_the_parts_below_it(
     assert bump((1, 4, 7), level) == after
 
 
-def test_the_release_tag_and_version_are_spelled_from_the_prefix_and_the_numbers() -> None:
+def test_the_release_tag_and_version_are_spelled_from_the_prefix_and_the_numbers() -> (
+    None
+):
     release = Release(PREFIX, (0, 12, 3))
     assert release.version == "0.12.3"
     assert release.tag == f"{PREFIX}0.12.3"
@@ -172,7 +189,9 @@ def test_the_release_tag_and_version_are_spelled_from_the_prefix_and_the_numbers
 def test_next_release_follows_the_highest_title_since_the_last(
     subjects: list[str], after: tuple[int, int, int]
 ) -> None:
-    assert next_release(PREFIX, Release(PREFIX, (0, 3, 0)), subjects) == Release(PREFIX, after)
+    assert next_release(PREFIX, Release(PREFIX, (0, 3, 0)), subjects) == Release(
+        PREFIX, after
+    )
 
 
 def test_the_first_release_is_the_initial_version_whatever_the_level() -> None:
@@ -191,7 +210,8 @@ def test_no_approved_title_is_no_release(subjects: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "prefix", ["v", "devcontainer--v", "profiles-demo--v", "a/b.c_d-v", "app-", "app-1-", "a/"]
+    "prefix",
+    ["v", "devcontainer--v", "profiles-demo--v", "a/b.c_d-v", "app-", "app-1-", "a/"],
 )
 def test_a_plain_prefix_is_accepted_and_returned(prefix: str) -> None:
     assert validate_prefix(prefix) == prefix
@@ -212,18 +232,23 @@ def test_a_plain_prefix_is_accepted_and_returned(prefix: str) -> None:
         pytest.param("v1.", id="ends-in-a-dot"),
     ],
 )
-def test_a_prefix_git_would_read_as_a_pattern_or_an_option_is_refused(prefix: str) -> None:
+def test_a_prefix_git_would_read_as_a_pattern_or_an_option_is_refused(
+    prefix: str,
+) -> None:
     with pytest.raises(SemverError, match="tag prefix"):
         validate_prefix(prefix)
 
 
-def test_a_prefix_that_ends_where_a_version_could_begin_is_refused_with_the_reason() -> None:
-    """`app` and `app1` would both claim the tag `app10.0.0`: version 10.0.0 or `app1` 0.0.0."""
+def test_a_prefix_ending_where_a_version_could_begin_is_refused_with_a_reason() -> None:
+    """`app` and `app1` would both claim the tag `app10.0.0`: version 10.0.0 or `app1`
+    0.0.0."""
     with pytest.raises(SemverError, match="digit or a dot"):
         validate_prefix("app1")
 
 
-def test_a_prefix_that_extends_another_with_a_digit_is_its_own_series(tmp_path: Path) -> None:
+def test_a_prefix_that_extends_another_with_a_digit_is_its_own_series(
+    tmp_path: Path,
+) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "a.txt", "a\n", "feat: a")
@@ -242,7 +267,9 @@ def test_a_release_refuses_an_unusable_prefix() -> None:
         Release("a*", (1, 0, 0))
 
 
-@pytest.mark.parametrize("name", ["a", "demo", "demo-2", "0", "9lives", "a-b-c", "a-0-b"])
+@pytest.mark.parametrize(
+    "name", ["a", "demo", "demo-2", "0", "9lives", "a-b-c", "a-0-b"]
+)
 def test_a_name_in_the_grammar_is_accepted_and_returned(name: str) -> None:
     assert validate_name(name, reserved=frozenset()) == name
 
@@ -265,7 +292,9 @@ def test_a_name_in_the_grammar_is_accepted_and_returned(name: str) -> None:
         pytest.param("a-b-", id="trailing-hyphen-after-a-segment"),
     ],
 )
-def test_a_name_outside_the_grammar_is_refused_with_the_grammar_named(name: str) -> None:
+def test_a_name_outside_the_grammar_is_refused_with_the_grammar_named(
+    name: str,
+) -> None:
     with pytest.raises(SemverError, match=re.escape(NAME_GRAMMAR)):
         validate_name(name, reserved=frozenset())
 
@@ -276,7 +305,9 @@ def test_a_name_in_the_grammar_has_no_problem(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["", "A", "a--b", "a-", "demo\n"])
-def test_a_name_outside_the_grammar_has_a_problem_that_names_the_grammar(name: str) -> None:
+def test_a_name_outside_the_grammar_has_a_problem_that_names_the_grammar(
+    name: str,
+) -> None:
     problem = name_problem(name, reserved=frozenset())
 
     assert problem is not None
@@ -346,7 +377,9 @@ def test_includes_come_before_excludes_in_the_order_given() -> None:
     )
 
 
-def test_an_exclude_without_an_include_is_refused_so_the_scope_is_never_implied() -> None:
+def test_an_exclude_without_an_include_is_refused_so_the_scope_is_never_implied() -> (
+    None
+):
     with pytest.raises(SemverError, match="needs at least one include"):
         PathFilter(exclude=(f"{EXCLUDE}profiles/",))
 
@@ -364,21 +397,29 @@ _OTHER_EXCLUSION_SPELLINGS = (":!profiles/", ":^profiles/", ":(top,exclude)profi
     "spec",
     [
         pytest.param(f"{EXCLUDE}profiles/", id="exclude-long-form"),
-        *(pytest.param(spec, id=f"exclude-{spec[:12]}") for spec in _OTHER_EXCLUSION_SPELLINGS),
+        *(
+            pytest.param(spec, id=f"exclude-{spec[:12]}")
+            for spec in _OTHER_EXCLUSION_SPELLINGS
+        ),
         pytest.param(":(top)profiles/", id="top-magic"),
         pytest.param(":/profiles/", id="top-short-form"),
         pytest.param(":(glob)profiles/*", id="glob-magic"),
         pytest.param(":", id="bare-colon"),
     ],
 )
-def test_an_include_that_starts_with_a_colon_is_refused_as_pathspec_magic(spec: str) -> None:
+def test_an_include_that_starts_with_a_colon_is_refused_as_pathspec_magic(
+    spec: str,
+) -> None:
     with pytest.raises(SemverError, match="pathspec magic"):
         PathFilter(include=(spec,))
 
 
 @pytest.mark.parametrize(
     "spec",
-    [pytest.param(spec, id=f"exclude-{spec[:12]}") for spec in _OTHER_EXCLUSION_SPELLINGS]
+    [
+        pytest.param(spec, id=f"exclude-{spec[:12]}")
+        for spec in _OTHER_EXCLUSION_SPELLINGS
+    ]
     + [
         pytest.param(EXCLUDE, id="bare-exclude"),
         pytest.param(f"{EXCLUDE}   ", id="exclude-of-a-blank-path"),
@@ -388,7 +429,9 @@ def test_an_include_that_starts_with_a_colon_is_refused_as_pathspec_magic(spec: 
         pytest.param(":(EXCLUDE)profiles/", id="uppercase"),
     ],
 )
-def test_an_exclude_must_be_exactly_the_exclusion_form_over_a_non_blank_path(spec: str) -> None:
+def test_an_exclude_must_be_exactly_the_exclusion_form_over_a_non_blank_path(
+    spec: str,
+) -> None:
     with pytest.raises(SemverError, match="exclusion pathspec"):
         PathFilter(include=(".",), exclude=(spec,))
 
@@ -410,10 +453,14 @@ def test_the_newest_release_is_chosen_by_value_not_by_text(tmp_path: Path) -> No
     root = _repo_with_commits(tmp_path, [("a.txt", "feat: a")])
     for tag in (f"{PREFIX}0.9.0", f"{PREFIX}0.10.0", f"{PREFIX}0.2.0"):
         _tag(root, tag)
-    assert latest_release(subprocess_runner, root, PREFIX) == Release(PREFIX, (0, 10, 0))
+    assert latest_release(subprocess_runner, root, PREFIX) == Release(
+        PREFIX, (0, 10, 0)
+    )
 
 
-def test_tags_of_other_prefixes_and_other_forms_are_not_releases(tmp_path: Path) -> None:
+def test_tags_of_other_prefixes_and_other_forms_are_not_releases(
+    tmp_path: Path,
+) -> None:
     root = _repo_with_commits(tmp_path, [("a.txt", "feat: a")])
     for tag in (
         LATEST,
@@ -432,8 +479,12 @@ def test_each_prefix_is_its_own_series(tmp_path: Path) -> None:
     root = _repo_with_commits(tmp_path, [("a.txt", "feat: a")])
     for tag in ("one--v1.0.0", "one--v1.1.0", "two--v5.0.0", "two-x--v9.0.0"):
         _tag(root, tag)
-    assert latest_release(subprocess_runner, root, "one--v") == Release("one--v", (1, 1, 0))
-    assert latest_release(subprocess_runner, root, "two--v") == Release("two--v", (5, 0, 0))
+    assert latest_release(subprocess_runner, root, "one--v") == Release(
+        "one--v", (1, 1, 0)
+    )
+    assert latest_release(subprocess_runner, root, "two--v") == Release(
+        "two--v", (5, 0, 0)
+    )
     assert latest_release(subprocess_runner, root, "three--v") is None
 
 
@@ -452,7 +503,14 @@ def test_a_repository_without_a_tag_has_no_release(tmp_path: Path) -> None:
 def test_latest_release_lists_only_the_tags_of_its_prefix() -> None:
     runner = FakeRunner(tags=[LATEST])
     assert latest_release(runner, Path("repo"), PREFIX) == Release(PREFIX, (0, 3, 0))
-    assert runner.call("tag --list") == ["git", "-C", "repo", "tag", "--list", f"{PREFIX}*"]
+    assert runner.call("tag --list") == [
+        "git",
+        "-C",
+        "repo",
+        "tag",
+        "--list",
+        f"{PREFIX}*",
+    ]
 
 
 def test_an_unusable_prefix_is_refused_before_any_command_runs() -> None:
@@ -479,7 +537,9 @@ def test_a_missing_git_is_named_not_left_as_a_traceback() -> None:
 
 def test_the_subjects_are_read_since_the_release_tag() -> None:
     runner = FakeRunner(tags=[], subjects=["fix: a"])
-    assert subjects_since(runner, Path("repo"), Release(PREFIX, (0, 3, 0))) == ["fix: a"]
+    assert subjects_since(runner, Path("repo"), Release(PREFIX, (0, 3, 0))) == [
+        "fix: a"
+    ]
     assert runner.call("log --format=%s") == [
         "git",
         "-C",
@@ -498,7 +558,9 @@ def test_before_a_release_every_commit_is_read() -> None:
 
 def test_the_path_filter_follows_a_separator_on_the_command_line() -> None:
     runner = FakeRunner(tags=[])
-    path_filter = PathFilter(include=("profiles/demo/", "docs/"), exclude=(f"{EXCLUDE}docs/x/",))
+    path_filter = PathFilter(
+        include=("profiles/demo/", "docs/"), exclude=(f"{EXCLUDE}docs/x/",)
+    )
     subjects_since(runner, Path("repo"), Release(PREFIX, (0, 3, 0)), path_filter)
     assert runner.call("log --format=%s")[5:] == [
         f"refs/tags/{LATEST}..HEAD",
@@ -576,7 +638,9 @@ def test_an_exclude_removes_the_commits_that_only_touch_it(tmp_path: Path) -> No
 
 def test_an_exclude_narrows_an_include_to_the_rest_of_its_tree(tmp_path: Path) -> None:
     root, release = _tagged_history(tmp_path)
-    path_filter = PathFilter(include=("profiles/",), exclude=(f"{EXCLUDE}profiles/other/",))
+    path_filter = PathFilter(
+        include=("profiles/",), exclude=(f"{EXCLUDE}profiles/other/",)
+    )
     assert subjects_since(subprocess_runner, root, release, path_filter) == [
         "feat(demo): more demo"
     ]
@@ -591,7 +655,9 @@ def test_several_includes_count_a_commit_touching_either(tmp_path: Path) -> None
     ]
 
 
-def test_before_a_release_the_filter_still_narrows_the_whole_history(tmp_path: Path) -> None:
+def test_before_a_release_the_filter_still_narrows_the_whole_history(
+    tmp_path: Path,
+) -> None:
     root, _ = _tagged_history(tmp_path)
     path_filter = PathFilter(include=("profiles/demo/",))
     assert subjects_since(subprocess_runner, root, None, path_filter) == [
@@ -601,20 +667,29 @@ def test_before_a_release_the_filter_still_narrows_the_whole_history(tmp_path: P
 
 
 @pytest.mark.parametrize("spec", _OTHER_EXCLUSION_SPELLINGS)
-def test_git_reads_another_spelling_as_an_exclusion_so_the_filter_refuses_it_as_an_include(
+def test_git_reads_another_spelling_as_exclusion_so_the_filter_refuses_it_as_include(
     tmp_path: Path, spec: str
 ) -> None:
-    """Why only `:(exclude)` is allowed: these spellings change the filter into the opposite.
+    """Why only `:(exclude)` is allowed: these spellings change the filter into the
+    opposite.
 
-    Handed to `git log` as the only pathspec, each one counts what the declared exclusion counts,
-    every commit except those touching `profiles/`, and not the commits touching it, which is what
-    an include named `profiles/` was meant to count.
+    Handed to `git log` as the only pathspec, each one counts what the declared
+    exclusion counts, every commit except those touching `profiles/`, and not the
+    commits touching it, which is what an include named `profiles/` was meant to count.
     """
     root, release = _tagged_history(tmp_path)
 
     def subjects(*pathspecs: str) -> list[str]:
         done = subprocess.run(
-            ["git", "-C", str(root), "log", "--format=%s", f"refs/tags/{release.tag}..HEAD", "--"]
+            [
+                "git",
+                "-C",
+                str(root),
+                "log",
+                "--format=%s",
+                f"refs/tags/{release.tag}..HEAD",
+                "--",
+            ]
             + list(pathspecs),
             capture_output=True,
             text=True,

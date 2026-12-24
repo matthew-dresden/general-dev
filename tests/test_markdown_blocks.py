@@ -102,9 +102,11 @@ def test_a_blank_line_inside_a_fence_is_not_a_block() -> None:
     assert blocks(text) == ["alpha", "beta"]
 
 
-# The two ways a whitespace collapse gets written out again: a `re.sub` of the runs and a
-# join of a split.
-_COLLAPSE_SPELLINGS = re.compile(r"""re\.sub\(r"\\s\+", " "|["'] ["']\.join\(.*\.split\(\)""")
+# The two ways a whitespace collapse gets written out again: a `re.sub` of the runs and
+# a join of a split.
+_COLLAPSE_SPELLINGS = re.compile(
+    r"""re\.sub\(r"\\s\+", " "|["'] ["']\.join\(.*\.split\(\)"""
+)
 
 
 def test_the_whitespace_collapse_is_defined_once() -> None:
@@ -176,7 +178,11 @@ def test_a_wider_row_carries_its_nested_cells_by_header() -> None:
         Record(
             "`location`",
             "",
-            {"Type": "`string`", "Required": "always required", "Effect": "The region."},
+            {
+                "Type": "`string`",
+                "Required": "always required",
+                "Effect": "The region.",
+            },
         ),
     ]
 
@@ -220,5 +226,7 @@ def test_text_with_no_list_has_no_records() -> None:
     ("cell", "expected"),
     [("`name`", "name"), ("  `name`  ", "name"), ("plain", "plain")],
 )
-def test_strip_code_removes_the_backticks_around_a_name(cell: str, expected: str) -> None:
+def test_strip_code_removes_the_backticks_around_a_name(
+    cell: str, expected: str
+) -> None:
     assert strip_code(cell) == expected

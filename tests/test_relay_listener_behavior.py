@@ -127,7 +127,9 @@ def test_a_file_url_is_refused_rather_than_read(
     listener: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token_file = tmp_path / "token.json"
-    token_file.write_text(json.dumps({"access_token": "read-from-disk"}), encoding="utf-8")
+    token_file.write_text(
+        json.dumps({"access_token": "read-from-disk"}), encoding="utf-8"
+    )
     monkeypatch.setattr(listener, "IMDS_TOKEN_URL", token_file.as_uri())
     with pytest.raises(RuntimeError, match="identity token unavailable"):
         listener.fetch_identity_token()
@@ -152,7 +154,8 @@ def _accept_for(request_head: bytes) -> str:
 class _ServerSocket:
     """A socket whose peer answers the upgrade with `accept` derived from the request.
 
-    With `refusal`, the peer sends those bytes instead, as a relay that refuses the upgrade does.
+    With `refusal`, the peer sends those bytes instead, as a relay that refuses the
+    upgrade does.
     """
 
     def __init__(self, *, correct: bool, refusal: bytes | None = None) -> None:
@@ -170,7 +173,9 @@ class _ServerSocket:
     def recv(self, _size: int) -> bytes:
         if self._refusal is not None:
             return self._refusal
-        accept = _accept_for(self._sent) if self._correct else "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        accept = (
+            _accept_for(self._sent) if self._correct else "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        )
         return (
             "HTTP/1.1 101 Switching Protocols\r\n"
             "Upgrade: websocket\r\n"
@@ -194,7 +199,9 @@ def test_the_accept_key_for_the_rfc_sample_key_is_the_rfc_sample_answer(
 
 def test_a_correct_accept_value_completes_the_handshake(listener: ModuleType) -> None:
     peer = _ServerSocket(correct=True)
-    listener.RelayWebSocket("wss://relay.example/hc", None, timeout_seconds=1.0, dial=_dial(peer))
+    listener.RelayWebSocket(
+        "wss://relay.example/hc", None, timeout_seconds=1.0, dial=_dial(peer)
+    )
     assert not peer.closed
 
 
@@ -212,10 +219,11 @@ def test_a_wrong_accept_value_fails_the_handshake_and_closes_the_socket(
 def test_a_refused_upgrade_raises_the_handshake_error_with_the_token_scrubbed(
     listener: ModuleType,
 ) -> None:
-    """A relay that answers the upgrade with a status other than 101 is a handshake error.
+    """A relay that answers the upgrade with a status other than 101 is a handshake
+    error.
 
-    The status line and the response head are what the journal keeps, so neither may carry
-    the connection's own token, which an error page can reflect back.
+    The status line and the response head are what the journal keeps, so neither may
+    carry the connection's own token, which an error page can reflect back.
     """
     token = "secret-token-value"
     head = f"HTTP/1.1 401 Unauthorized\r\nX-Reflected: {token}\r\n\r\n"

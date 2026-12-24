@@ -1,26 +1,29 @@
-"""A `python3` first on PATH that answers the profile commands and runs everything else for real.
+"""A `python3` first on PATH that answers the profile commands and runs everything else
+for real.
 
-`container.sh` and the Makefile reach `python3 -m devcontainer_config.cli` for several things: they
-resolve the instance and the profile, generate the override configuration, and push, verify and
-diff a profile. A suite about the wiring of the last three does not want the command itself, which
-needs a Mac with a keychain and a container with files, so it puts this stand-in first on PATH:
+`container.sh` and the Makefile reach `python3 -m devcontainer_config.cli` for several
+things: they resolve the instance and the profile, generate the override configuration,
+and push, verify and diff a profile. A suite about the wiring of the last three does not
+want the command itself, which needs a Mac with a keychain and a container with files,
+so it puts this stand-in first on PATH:
 
-- A call of one of the named subcommands is recorded, answers what the case said (status, stdout
-  and stderr) and does nothing else. The record holds the subcommand and its arguments, and the
-  first word of every call the `devcontainer` stand-in had recorded by then, so a case can say that
-  a push came after `devcontainer up`.
-- A case may also ask for more of what a call was given: the number of calls the shared timeline of
-  the engine stand-ins held when the call was made (`timeline`), so a case can say which engine
-  calls came before it; the standard input of the subcommands it names (`reading`); and the value
-  of the variables it names (`environment`). A call may be answered by blocking until it is
-  signalled (`hang`), which is how a case shows that a bound on the call is read from
-  configuration.
-- Every other call is run by the next `python3` on PATH after this one, with the arguments and the
-  standard input it was given, so the rest of a run is the real run, and a stand-in resolver that
-  sits behind this one still answers what it answers.
+- A call of one of the named subcommands is recorded, answers what the case said
+  (status, stdout and stderr) and does nothing else. The record holds the subcommand and
+  its arguments, and the first word of every call the `devcontainer` stand-in had
+  recorded by then, so a case can say that a push came after `devcontainer up`.
+- A case may also ask for more of what a call was given: the number of calls the shared
+  timeline of the engine stand-ins held when the call was made (`timeline`), so a case
+  can say which engine calls came before it; the standard input of the subcommands it
+  names (`reading`); and the value of the variables it names (`environment`). A call may
+  be answered by blocking until it is signalled (`hang`), which is how a case shows that
+  a bound on the call is read from configuration.
+- Every other call is run by the next `python3` on PATH after this one, with the
+  arguments and the standard input it was given, so the rest of a run is the real run,
+  and a stand-in resolver that sits behind this one still answers what it answers.
 
-The stand-in is a Python script whose shebang is the interpreter that runs the tests and whose
-state directory is written into it, so nothing depends on the environment a make target hands down.
+The stand-in is a Python script whose shebang is the interpreter that runs the tests and
+whose state directory is written into it, so nothing depends on the environment a make
+target hands down.
 """
 
 from __future__ import annotations
@@ -31,7 +34,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# The module the stand-in recognizes a call by, as every script in this repository starts it.
+# The module the stand-in recognizes a call by, as every script in this repository
+# starts it.
 CLI_MODULE = "devcontainer_config.cli"
 
 # What a run answers for a subcommand a case did not give an answer for.
@@ -95,15 +99,17 @@ sys.exit("stand-in python3: there is no other python3 on PATH to run this call")
 
 @dataclass(frozen=True)
 class StandInCall:
-    """One call the stand-in answered: the subcommand and its arguments, and what came before.
+    """One call the stand-in answered: the subcommand and its arguments, and what came
+    before.
 
-    `seen` is the first word of each call the watched stand-in (`devcontainer`) had recorded when
-    this one was made, in order. `context` is the `DOCKER_CONTEXT` the call ran under, which is
-    what aims a `docker` it starts at the engine of an `ENGINE`, or None when none was exported.
-    `before` is the number of calls the timeline held when this one was made, `stdin` is what the
-    call read on its standard input (None for a subcommand not listed as `reading`), and
-    `environment` is the value of each variable the stand-in was asked to record, None for one that
-    was not set.
+    `seen` is the first word of each call the watched stand-in (`devcontainer`) had
+    recorded when this one was made, in order. `context` is the `DOCKER_CONTEXT` the
+    call ran under, which is what aims a `docker` it starts at the engine of an
+    `ENGINE`, or None when none was exported. `before` is the number of calls the
+    timeline held when this one was made, `stdin` is what the call read on its standard
+    input (None for a subcommand not listed as `reading`), and `environment` is the
+    value of each variable the stand-in was asked to record, None for one that was not
+    set.
     """
 
     argv: tuple[str, ...]
@@ -172,8 +178,8 @@ class StandInPython:
     ) -> None:
         """Answer every later call of `subcommand` with this status, stdout and stderr.
 
-        With `hang` the call blocks until it is signalled and answers nothing, which is how a case
-        shows that the bound a caller puts on the command ends it.
+        With `hang` the call blocks until it is signalled and answers nothing, which is
+        how a case shows that the bound a caller puts on the command ends it.
         """
         path = self._state / "answers.json"
         answers: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))

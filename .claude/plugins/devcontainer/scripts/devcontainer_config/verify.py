@@ -171,7 +171,8 @@ def _json_parse_finding(relative: str, exc: json.JSONDecodeError) -> Finding:
             "consistency check that reads it"
         ),
         remedy=(
-            f"Fix the JSON syntax in {relative} at {exc}, or re-render it via gd-env-setup-local."
+            f"Fix the JSON syntax in {relative} at {exc}, or re-render it via "
+            "gd-env-setup-local."
         ),
     )
 
@@ -216,9 +217,11 @@ def _placeholder_findings(relative: str, text: str) -> list[Finding]:
             check=f"no placeholders: {relative}",
             found=f"{relative} still contains {token}",
             prevents=(
-                "a value the operator never supplied reaches the running container as literal text"
+                "a value the operator never supplied reaches the running container as "
+                "literal text"
             ),
-            remedy=f"Replace {token} in {relative}, then re-run make init to confirm none remain.",
+            remedy=f"Replace {token} in {relative}, then re-run make init to confirm "
+            "none remain.",
         )
         for token in tokens
     ]
@@ -256,7 +259,8 @@ def _bash_env_finding(shell_env_text: str, root: Path) -> list[Finding]:
     return [
         Finding(
             check="consistency: BASH_ENV matches repo.container_workspace",
-            found=f"shell.env sets BASH_ENV to {found_value!r}, expected {expected_value!r}",
+            found=f"shell.env sets BASH_ENV to {found_value!r}, expected "
+            f"{expected_value!r}",
             prevents="every non-interactive shell in the container sources nothing",
             remedy=(
                 f"Set BASH_ENV to {expected_value!r} in shell.env, or "
@@ -298,11 +302,12 @@ def _identity_findings(
     if "containerEnv" not in container_env_document:
         return [
             Finding(
-                check=f"completeness: {repo.DEVCONTAINER_ENV_JSON} has a containerEnv object",
+                check=f"completeness: {repo.DEVCONTAINER_ENV_JSON} has a containerEnv "
+                "object",
                 found=f"{repo.DEVCONTAINER_ENV_JSON} has no 'containerEnv' object",
                 prevents=(
-                    "every identity variable in shell.env from ever being compared, and "
-                    "the container's environment from being populated at all"
+                    "every identity variable in shell.env from ever being compared, "
+                    "and the container's environment from being populated at all"
                 ),
                 remedy=(
                     f"Re-render {repo.DEVCONTAINER_ENV_JSON} via gd-env-setup-local, "
@@ -314,18 +319,19 @@ def _identity_findings(
     if not isinstance(container_env, dict):
         return [
             Finding(
-                check=f"completeness: {repo.DEVCONTAINER_ENV_JSON}'s containerEnv is a JSON object",
+                check=f"completeness: {repo.DEVCONTAINER_ENV_JSON}'s containerEnv is a "
+                "JSON object",
                 found=(
                     f"{repo.DEVCONTAINER_ENV_JSON}'s containerEnv parses as "
                     f"{type(container_env).__name__}, not an object"
                 ),
                 prevents=(
-                    "every identity variable in shell.env from ever being compared, and "
-                    "the container's environment from being populated at all"
+                    "every identity variable in shell.env from ever being compared, "
+                    "and the container's environment from being populated at all"
                 ),
                 remedy=(
-                    f"Replace {repo.DEVCONTAINER_ENV_JSON}'s containerEnv with a JSON object, "
-                    "or re-render it via gd-env-setup-local."
+                    f"Replace {repo.DEVCONTAINER_ENV_JSON}'s containerEnv with a JSON "
+                    "object, or re-render it via gd-env-setup-local."
                 ),
             )
         ]
@@ -342,12 +348,13 @@ def _identity_findings(
                         f"{container_value!r}"
                     ),
                     prevents=(
-                        "the container's actual environment disagrees with the file every "
-                        "shell sources, and this check from ever comparing the two values"
+                        "the container's actual environment disagrees with the file "
+                        "every shell sources, and this check from ever comparing the "
+                        "two values"
                     ),
                     remedy=(
-                        f"Add an export {variable}=... line to shell.env reconciled with "
-                        f"{repo.DEVCONTAINER_ENV_JSON}, or re-render via "
+                        f"Add an export {variable}=... line to shell.env reconciled "
+                        f"with {repo.DEVCONTAINER_ENV_JSON}, or re-render via "
                         "gd-env-setup-local."
                     ),
                 )
@@ -367,11 +374,13 @@ def _identity_findings(
                     f"containerEnv sets it to {container_value!r}"
                 ),
                 prevents=(
-                    "the container's actual environment disagrees with the file every shell sources"
+                    "the container's actual environment disagrees with the file every "
+                    "shell sources"
                 ),
                 remedy=(
-                    f"Reconcile {variable} between shell.env and {repo.DEVCONTAINER_ENV_JSON}, "
-                    "or re-render via gd-env-setup-local."
+                    f"Reconcile {variable} between shell.env and "
+                    f"{repo.DEVCONTAINER_ENV_JSON}, or re-render via "
+                    "gd-env-setup-local."
                 ),
             )
         )
@@ -422,7 +431,9 @@ def verify_all(root: Path) -> list[Finding]:
 
     if repo.SHELL_ENV in texts and repo.DEVCONTAINER_ENV_JSON in documents:
         findings.extend(
-            _identity_findings(texts[repo.SHELL_ENV], documents[repo.DEVCONTAINER_ENV_JSON])
+            _identity_findings(
+                texts[repo.SHELL_ENV], documents[repo.DEVCONTAINER_ENV_JSON]
+            )
         )
 
     return findings

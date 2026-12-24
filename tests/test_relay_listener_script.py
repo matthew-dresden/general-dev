@@ -46,7 +46,9 @@ def _listener_tree() -> ast.Module:
 
 def test_listener_is_readable_so_this_module_cannot_pass_vacuously() -> None:
     text = _listener_text()
-    assert text.startswith("#!/usr/bin/env python3"), "not the standalone script this module pins"
+    assert text.startswith("#!/usr/bin/env python3"), (
+        "not the standalone script this module pins"
+    )
     assert "hybrid" in text.lower()
 
 
@@ -67,7 +69,8 @@ def test_listener_imports_stdlib_modules_only() -> None:
             if name not in sys.stdlib_module_names:
                 third_party.append(name)
     assert not third_party, (
-        f"gd-relay-listener.py imports non-stdlib module(s) {sorted(set(third_party))}; "
+        "gd-relay-listener.py imports non-stdlib module(s) "
+        f"{sorted(set(third_party))}; "
         "the VM runs Ubuntu 24.04's system python3 with no package installer"
     )
 
@@ -78,7 +81,8 @@ def test_listener_imports_nothing_relative_or_from_this_repository() -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             assert not node.level, (
-                "gd-relay-listener.py carries a relative import; it ships to the VM alone"
+                "gd-relay-listener.py carries a relative import; it ships to the VM "
+                "alone"
             )
             assert node.module != "devcontainer_config", (
                 "gd-relay-listener.py must not import the laptop-side package"
@@ -98,10 +102,15 @@ def test_listener_imports_nothing_relative_or_from_this_repository() -> None:
 def test_listener_authenticates_the_control_channel_by_header() -> None:
     text = _listener_text()
     assert "ServiceBusAuthorization" in text, (
-        "the control channel's token must ride the ServiceBusAuthorization request header"
+        "the control channel's token must ride the ServiceBusAuthorization request "
+        "header"
     )
-    assert "sb-hc-action=listen" in text, "the listener action is the control channel's dial"
-    assert "sb-hc-token" not in text, "the token rides the request header, never the query string"
+    assert "sb-hc-action=listen" in text, (
+        "the listener action is the control channel's dial"
+    )
+    assert "sb-hc-token" not in text, (
+        "the token rides the request header, never the query string"
+    )
     # The forbidden parameter is pinned where it could actually be sent:
     # the URL builder and the handshake head. (The module docstring names
     # it in prose, explaining why it must never appear, so the pin cannot
@@ -117,7 +126,7 @@ def test_listener_authenticates_the_control_channel_by_header() -> None:
 def test_listener_dials_the_rendezvous_bare() -> None:
     """The accept address is dialed AS-IS: no auth header, no extra headers."""
     text = _listener_text()
-    match = re.search(r"RelayWebSocket\(accept_address, None", text)
+    match = re.search(r"RelayWebSocket\(\s*accept_address,\s*None", text)
     assert match is not None, (
         "the rendezvous dial must pass token=None: the accept endpoint "
         "authenticates the couple, not the dial"
@@ -126,7 +135,9 @@ def test_listener_dials_the_rendezvous_bare() -> None:
 
 def test_listener_bridges_to_the_target_with_the_pipe_discipline() -> None:
     text = _listener_text()
-    assert "create_connection" in text, "the rendezvous must be bridged to a real TCP target"
+    assert "create_connection" in text, (
+        "the rendezvous must be bridged to a real TCP target"
+    )
     assert 'DEFAULT_TARGET = "127.0.0.1:2376"' in text, (
         "the default target is the mTLS daemon's loopback listener"
     )
@@ -179,7 +190,9 @@ def test_listener_refuses_frames_declaring_more_than_the_ceiling() -> None:
     """A corrupt or hostile 64-bit length must fail one read, never the buffer."""
     text = _listener_text()
     assert "MAX_FRAME_BYTES = 16 * 1024 * 1024" in text
-    recv = re.search(r"def recv_frame\(.*?\n(.*?)\n\n    def send_frame", text, re.DOTALL)
+    recv = re.search(
+        r"def recv_frame\(.*?\n(.*?)\n\n    def send_frame", text, re.DOTALL
+    )
     assert recv is not None, "no recv_frame found"
     body = recv.group(1)
     assert "if length > MAX_FRAME_BYTES:" in body, (
@@ -252,7 +265,9 @@ def test_listener_reconnects_with_bounded_backoff_and_a_fresh_token() -> None:
     assert main is not None, "no main function found"
     body = main.group(1)
     assert "while True:" in body, "the listener reconnects forever; it is a daemon"
-    assert "RECONNECT_BACKOFF_MAX_SECONDS" in body, "the reconnect backoff must be capped"
+    assert "RECONNECT_BACKOFF_MAX_SECONDS" in body, (
+        "the reconnect backoff must be capped"
+    )
     assert "serve_control_channel" in body
     # The token is fetched inside serve_control_channel, so every
     # reconnect mints a fresh one.
@@ -267,10 +282,15 @@ def test_listener_carries_the_cli_and_env_surface_the_unit_drives() -> None:
     text = _listener_text()
     for flag in ("--namespace", "--hybrid-connection", "--target"):
         assert f'"{flag}"' in text, f"the unit's environment maps onto the {flag} flag"
-    for env_var in ("GD_RELAY_NAMESPACE", "GD_RELAY_HYBRID_CONNECTION", "GD_RELAY_TARGET"):
+    for env_var in (
+        "GD_RELAY_NAMESPACE",
+        "GD_RELAY_HYBRID_CONNECTION",
+        "GD_RELAY_TARGET",
+    ):
         assert env_var in text, f"the unit's EnvironmentFile sets {env_var}"
     assert "parser.error" in text, (
-        "missing namespace or hybrid connection must fail fast at startup, naming the env"
+        "missing namespace or hybrid connection must fail fast at startup, naming the "
+        "env"
     )
 
 
@@ -278,7 +298,9 @@ def test_listener_logs_state_changes_to_stdout() -> None:
     """systemd captures stdout, so every state change is one flushed line."""
     text = _listener_text()
     assert "def log(message: str) -> None:" in text
-    assert "flush=True" in text, "an unflushed log line would sit in a stdio buffer forever"
+    assert "flush=True" in text, (
+        "an unflushed log line would sit in a stdio buffer forever"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -297,12 +319,14 @@ def test_listener_idle_self_stop_env_surface() -> None:
     assert "return DEFAULT_IDLE_TIMEOUT_SECONDS" in body, "unset means the default"
     assert "return value" in body, "0 parses through and disables the self-stop"
     assert "SystemExit" in body, (
-        "a malformed value must fail the startup naming the variable, never a guessed fallback"
+        "a malformed value must fail the startup naming the variable, never a guessed "
+        "fallback"
     )
 
 
 def test_listener_self_stop_runs_systemctl_and_exits_zero() -> None:
-    """The self-stop stops its own unit, then exits 0 so Restart=on-failure lets it stay down.
+    """The self-stop stops its own unit, then exits 0 so Restart=on-failure lets it stay
+    down.
 
     Exit 0 is load-bearing: a non-zero exit would turn the billing guard
     into a restart loop, because the unit restarts on failure.
@@ -321,7 +345,8 @@ def test_listener_self_stop_runs_systemctl_and_exits_zero() -> None:
 
 
 def test_listener_tracks_open_rendezvous_bridges() -> None:
-    """Idle means no OPEN rendezvous socket: a bridging socket, even quiet, counts as active."""
+    """Idle means no OPEN rendezvous socket: a bridging socket, even quiet, counts as
+    active."""
     text = _listener_text()
     tracker = re.search(r"class BridgeTracker:.*?\n(.*?)\n\ndef ", text, re.DOTALL)
     assert tracker is not None, "no BridgeTracker class found"
@@ -333,14 +358,18 @@ def test_listener_tracks_open_rendezvous_bridges() -> None:
     )
     # The bridge thread registers before the dial and unregisters in its
     # finally, so the deadline can never fire underneath a live bridge.
-    serve = re.search(r"def run_bridge\(.*?\n(.*?)\n\n\s+threading.Thread", text, re.DOTALL)
+    serve = re.search(
+        r"def run_bridge\(.*?\n(.*?)\n\n\s+threading.Thread", text, re.DOTALL
+    )
     assert serve is not None, "no run_bridge closure found"
     bridge_body = serve.group(1)
     assert "tracker.opened()" in bridge_body
     assert "tracker.closed()" in bridge_body
-    assert bridge_body.index("tracker.opened()") < bridge_body.index(
-        "RelayWebSocket(accept_address"
-    ), "the rendezvous counts as open from before the dial"
+    dial = re.search(r"RelayWebSocket\(\s*accept_address", bridge_body)
+    assert dial is not None, "no rendezvous dial found in run_bridge"
+    assert bridge_body.index("tracker.opened()") < dial.start(), (
+        "the rendezvous counts as open from before the dial"
+    )
 
 
 def test_listener_idle_check_rides_the_control_read_loop_without_busy_waiting() -> None:
@@ -351,7 +380,8 @@ def test_listener_idle_check_rides_the_control_read_loop_without_busy_waiting() 
     assert serve is not None
     body = serve.group(1)
     assert (
-        "websocket.set_read_timeout(min(idle_timeout_seconds, IDLE_CHECK_MAX_SECONDS))" in body
+        "websocket.set_read_timeout(min(idle_timeout_seconds, IDLE_CHECK_MAX_SECONDS))"
+        in body
     ), "the read is bounded by one slice, so the deadline is noticed within it"
     assert "except TimeoutError:" in body
     assert "tracker.idle_seconds(now)" in body
@@ -362,7 +392,8 @@ def test_listener_idle_check_rides_the_control_read_loop_without_busy_waiting() 
 
 
 def test_listener_main_wires_the_tracker_and_the_idle_deadline() -> None:
-    """One tracker serves every control channel, so the idle measurement spans reconnects."""
+    """One tracker serves every control channel, so the idle measurement spans
+    reconnects."""
     text = _listener_text()
     main = re.search(r"def main\(.*?\n(.*?)\n\nif __name__", text, re.DOTALL)
     assert main is not None, "no main function found"
@@ -394,7 +425,11 @@ def test_systemd_unit_pins() -> None:
 
 def test_env_example_documents_the_three_variables() -> None:
     text = _ENV_EXAMPLE.read_text(encoding="utf-8")
-    for env_var in ("GD_RELAY_NAMESPACE", "GD_RELAY_HYBRID_CONNECTION", "GD_RELAY_TARGET"):
+    for env_var in (
+        "GD_RELAY_NAMESPACE",
+        "GD_RELAY_HYBRID_CONNECTION",
+        "GD_RELAY_TARGET",
+    ):
         assert env_var in text, f"the env example must document {env_var}"
     assert "managed-identity" in text.lower(), (
         "the example must say where the credential actually comes from, so nobody "

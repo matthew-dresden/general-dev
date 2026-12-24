@@ -1,10 +1,12 @@
-"""`docs/profiles.md` and the decision record behind profiles, held to the code they describe.
+"""`docs/profiles.md` and the decision record behind profiles, held to the code they
+describe.
 
-The page is the one place the profile schema is written down, so what it says is checked against
-what exists: the example is the fixture profile and so it validates, every key of the schema and
-every value a field accepts is named, each rendered file shown is what the renderer writes for that
-example, every make target named exists, and no other document restates the schema. The record
-carries the sections a record needs and the decision it exists to keep.
+The page is the one place the profile schema is written down, so what it says is checked
+against what exists: the example is the fixture profile and so it validates, every key
+of the schema and every value a field accepts is named, each rendered file shown is what
+the renderer writes for that example, every make target named exists, and no other
+document restates the schema. The record carries the sections a record needs and the
+decision it exists to keep.
 
 It reads files and renders in memory.
 """
@@ -60,7 +62,9 @@ def _fence_after(heading: str, page: str | None = None) -> str:
     lines = (_text(_PAGE) if page is None else page).splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(heading))
     opening = next(i for i in range(start, len(lines)) if lines[i].startswith("```"))
-    closing = next(i for i in range(opening + 1, len(lines)) if lines[i].startswith("```"))
+    closing = next(
+        i for i in range(opening + 1, len(lines)) if lines[i].startswith("```")
+    )
     return "\n".join(lines[opening + 1 : closing]) + "\n"
 
 
@@ -86,8 +90,8 @@ def _schema_keys(document: dict[str, Any]) -> set[str]:
 
 
 def _documents() -> list[dict[str, Any]]:
-    """The fixture, a Bedrock profile, a profile on a remote instance and one that holds the two
-    optional keys: every key between them."""
+    """The fixture, a Bedrock profile, a profile on a remote instance and one that holds
+    the two optional keys: every key between them."""
     bedrock = {
         "provider": "bedrock",
         "bedrock": {"aws_profile": "example-dev", "region": "us-east-1"},
@@ -105,8 +109,8 @@ def _documents() -> list[dict[str, Any]]:
 
 
 def _subsection(heading: str) -> str:
-    """The text of the page under `heading`, up to the next heading, with each block collapsed
-    onto one line."""
+    """The text of the page under `heading`, up to the next heading, with each block
+    collapsed onto one line."""
     text = _text(_PAGE)
     start = text.index(f"{heading}\n")
     following = re.search(r"^#{2,3} ", text[start + len(heading) :], re.MULTILINE)
@@ -115,7 +119,8 @@ def _subsection(heading: str) -> str:
 
 
 def _in_prose(names: tuple[str, ...]) -> str:
-    """`names` the way the page lists them: each in backticks, the last after an `and`."""
+    """`names` the way the page lists them: each in backticks, the last after an
+    `and`."""
     quoted = [f"`{name}`" for name in names]
     return f"{', '.join(quoted[:-1])} and {quoted[-1]}"
 
@@ -139,7 +144,10 @@ def test_the_example_is_the_fixture_profile_and_validates() -> None:
     example = json.loads(realize(_fence_after("## Example profile")))
 
     assert example == fixture_document()
-    assert module.parse_profile(example, name="example").claude.provider == "anthropic-oauth"
+    assert (
+        module.parse_profile(example, name="example").claude.provider
+        == "anthropic-oauth"
+    )
 
 
 def test_every_json_example_on_the_page_that_is_a_profile_validates() -> None:
@@ -147,7 +155,9 @@ def test_every_json_example_on_the_page_that_is_a_profile_validates() -> None:
     blocks = re.findall(r"```json\n(.*?)```", _text(_PAGE), re.DOTALL)
     profiles = [json.loads(realize(block)) for block in blocks if '"schema"' in block]
 
-    assert len(profiles) >= 2, "the page shows the fixture and a Bedrock profile at least"
+    assert len(profiles) >= 2, (
+        "the page shows the fixture and a Bedrock profile at least"
+    )
     for document in profiles:
         assert module.parse_profile(document, name="example")
 
@@ -169,7 +179,14 @@ def test_every_key_of_the_schema_is_named() -> None:
     missing = sorted(key for key in keys if f"`{key}`" not in page)
 
     assert missing == []
-    assert {"instance", "bedrock", "aws_profile", "sso_start_url", "bundles", "tool_ref"} <= keys
+    assert {
+        "instance",
+        "bedrock",
+        "aws_profile",
+        "sso_start_url",
+        "bundles",
+        "tool_ref",
+    } <= keys
 
 
 def test_every_value_a_field_accepts_from_a_fixed_list_is_named() -> None:
@@ -199,7 +216,10 @@ def test_the_page_says_the_two_new_keys_are_optional_and_the_schema_stays_one() 
     assert "`tool_ref`: Optional." in text
     assert "so the schema version stays `1`" in text
     assert "refuses a profile that holds either, as an unknown key" in text
-    assert "no key has a default except that a profile without `bundles` gets the default" in text
+    assert (
+        "no key has a default except that a profile without `bundles` gets the default"
+        in text
+    )
 
 
 def test_the_page_names_each_bundle_with_the_commands_it_holds() -> None:
@@ -207,9 +227,13 @@ def test_the_page_names_each_bundle_with_the_commands_it_holds() -> None:
     vocabulary = profile_module("bundles")
 
     for name, commands in vocabulary.BUNDLE_COMMANDS.items():
-        (item,) = [block for block in blocks(section) if block.startswith(f"- `{name}`:")]
+        (item,) = [
+            block for block in blocks(section) if block.startswith(f"- `{name}`:")
+        ]
         said = item.split(":", 1)[1]
-        assert [command for command in commands if f"`{command}`" not in said] == [], name
+        assert [command for command in commands if f"`{command}`" not in said] == [], (
+            name
+        )
 
 
 def test_the_page_lists_the_core_in_the_order_the_code_does() -> None:
@@ -224,16 +248,22 @@ def test_the_page_says_what_an_absent_list_and_an_empty_list_mean() -> None:
     vocabulary = profile_module("bundles")
     default = _in_prose(vocabulary.DEFAULT_BUNDLES)
     later = _in_prose(
-        tuple(name for name in vocabulary.BUNDLES if name not in vocabulary.DEFAULT_BUNDLES)
+        tuple(
+            name
+            for name in vocabulary.BUNDLES
+            if name not in vocabulary.DEFAULT_BUNDLES
+        )
     )
 
     assert f"A profile that leaves `bundles` out gets {default}" in section
     assert '`"bundles": []` is the core only' in section
-    assert f"{later} are installed only when the profile lists them" in collapse(section)
+    assert f"{later} are installed only when the profile lists them" in collapse(
+        section
+    )
     assert "never read as the default" in section
 
 
-def test_the_page_states_the_floor_and_the_shape_the_code_checks_a_tool_ref_against() -> None:
+def test_the_page_states_the_floor_and_the_shape_a_tool_ref_must_match() -> None:
     section = _subsection("### `tool_ref`")
     model = profile_module("model")
     limit = profile_module("fields").TOOL_REF_MAX_LENGTH
@@ -247,10 +277,14 @@ def test_the_page_states_the_floor_and_the_shape_the_code_checks_a_tool_ref_agai
 def test_the_runtime_keys_example_is_valid_in_the_fixture_profile() -> None:
     fenced = re.findall(r"```json\n(.*?)```", _text(_PAGE), re.DOTALL)
     (example,) = [
-        json.loads(block) for block in fenced if '"bundles"' in block and '"schema"' not in block
+        json.loads(block)
+        for block in fenced
+        if '"bundles"' in block and '"schema"' not in block
     ]
 
-    profile = profile_module().parse_profile({**fixture_document(), **example}, name="example")
+    profile = profile_module().parse_profile(
+        {**fixture_document(), **example}, name="example"
+    )
 
     assert profile.bundles == tuple(sorted(example["bundles"]))
     assert profile.tool_ref == example["tool_ref"]
@@ -263,12 +297,15 @@ def test_the_cross_field_rules_say_the_two_new_keys_stand_alone() -> None:
 
 
 def test_every_reserved_name_the_page_does_not_list_is_listed_where_it_links() -> None:
-    """The page names the two a profile adds and links the rest, so the rest are on that page."""
+    """The page names the two a profile adds and links the rest, so the rest are on that
+    page."""
     manifest = _text(Path("docs") / "environment-files.md")
     secret_entry = profile_module("secret_entry")
 
     missing = sorted(
-        name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" not in manifest
+        name
+        for name in secret_entry.RESERVED_SECRET_NAMES
+        if f"`{name}`" not in manifest
     )
 
     assert missing == []
@@ -285,8 +322,8 @@ def test_the_grammars_the_code_enforces_are_stated() -> None:
     assert "`repo`" in page
 
 
-# A hard tab in a markdown file is a lint finding, so the page shows the tab git config files are
-# indented with as four spaces, and says so.
+# A hard tab in a markdown file is a lint finding, so the page shows the tab git config
+# files are indented with as four spaces, and says so.
 _TAB_SHOWN_AS = " " * 4
 
 
@@ -344,7 +381,9 @@ def test_the_page_names_the_functions_a_later_unit_calls() -> None:
 
 
 def test_every_make_target_the_page_names_exists() -> None:
-    defined = set(re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", _makefile_text(), re.MULTILINE))
+    defined = set(
+        re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", _makefile_text(), re.MULTILINE)
+    )
     named = set(re.findall(r"`make ([a-z][a-z0-9-]*)", _text(_PAGE)))
 
     assert "profile-check" in named
@@ -415,7 +454,7 @@ def test_the_readme_links_the_page_and_lists_it_in_the_layout() -> None:
     assert "0003-profiles.md" in layout
 
 
-def test_the_kit_page_lists_the_profile_module_and_links_the_page_instead_of_the_schema() -> None:
+def test_kit_page_lists_the_profile_module_and_links_its_page_not_the_schema() -> None:
     kit = _text(_KIT_PAGE)
     (entry,) = [item for item in blocks(kit) if item.startswith("- `profile`:")]
 
@@ -430,7 +469,9 @@ def test_no_document_other_than_the_page_restates_the_schema() -> None:
         str(relative)
         for relative in (
             Path("README.md"),
-            *sorted(path.relative_to(_root()) for path in (_root() / "docs").glob("*.md")),
+            *sorted(
+                path.relative_to(_root()) for path in (_root() / "docs").glob("*.md")
+            ),
         )
         if all(token in _text(relative) for token in schema_only)
     ]
@@ -497,7 +538,7 @@ def test_the_fixture_the_page_shows_is_the_one_on_disk() -> None:
     assert json.loads(realize(SOURCE.read_text(encoding="utf-8"))) == shown
 
 
-def test_the_tracked_files_hold_placeholders_where_the_secret_scan_refuses_a_number() -> None:
+def test_tracked_files_use_placeholders_where_the_secret_scan_refuses_numbers() -> None:
     tracked = [
         SOURCE,
         *sorted(GOLDEN.iterdir()),
@@ -534,14 +575,18 @@ def test_the_page_states_the_bound_on_a_user_name_and_not_a_short_code() -> None
     assert "short code" not in text
 
 
-def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds() -> None:
+def test_the_page_links_the_reserved_names_and_names_only_the_two_a_profile_adds() -> (
+    None
+):
     text = _squashed(_PAGE)
 
     secret_entry = profile_module("secret_entry")
 
     assert "(environment-files.md#credential-names-and-keychain-items)" in text
     assert "`GH_TOKEN` and `GITHUB_TOKEN`" in text
-    named = sorted(name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text)
+    named = sorted(
+        name for name in secret_entry.RESERVED_SECRET_NAMES if f"`{name}`" in text
+    )
     assert named == []
 
 
@@ -561,7 +606,9 @@ def test_the_credential_rules_the_page_links_to_hold_the_reserved_names() -> Non
     assert "#### Credential names and keychain items" in _text(
         Path("docs") / "environment-files.md"
     )
-    assert "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
+    assert (
+        "Reserved names are refused however well-formed: `PATH`, `LD_PRELOAD`" in page
+    )
 
 
 def test_the_page_says_what_the_problems_of_the_error_hold() -> None:
@@ -571,7 +618,9 @@ def test_the_page_says_what_the_problems_of_the_error_hold() -> None:
     assert "with the same lines in its `problems`" not in text
 
 
-def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one() -> None:
+def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one() -> (
+    None
+):
     section = _squashed(_PAGE).split("## Checking a profile")[1]
 
     assert "cannot be read, or the path is not supplied, exits 2" in section
@@ -580,9 +629,11 @@ def test_the_page_says_an_unreadable_file_exits_two_and_an_invalid_one_exits_one
     assert "in the environment" in section
 
 
-def test_the_exit_codes_belong_to_the_module_command_and_the_rule_for_make_is_linked() -> None:
+def test_exit_codes_belong_to_the_module_command_and_the_make_rule_is_linked() -> None:
     section = _squashed(_PAGE).split("## Checking a profile")[1]
-    command = "`python3 -m gd_kit.profile validate` prints `approved: <name>` and exits 0"
+    command = (
+        "`python3 -m gd_kit.profile validate` prints `approved: <name>` and exits 0"
+    )
 
     assert command in section
     assert section.index(command) < section.index("exits 1") < section.index("exits 2")
@@ -597,7 +648,9 @@ def test_the_decision_record_does_not_call_a_provider_the_default() -> None:
     assert "`anthropic-oauth` is the provider that needs no secret" in text
 
 
-def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_it() -> None:
+def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_it() -> (
+    None
+):
     text = _squashed(_ADR)
 
     assert "twelve-digit" not in text
@@ -608,5 +661,7 @@ def test_the_decision_record_links_the_placeholder_reason_instead_of_restating_i
 def test_the_page_states_the_label_rule_the_code_applies() -> None:
     text = _squashed(_PAGE)
 
-    assert "A label is a non-empty string of printable characters with no quote." in text
+    assert (
+        "A label is a non-empty string of printable characters with no quote." in text
+    )
     assert "carriage return" not in text

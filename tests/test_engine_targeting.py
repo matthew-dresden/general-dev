@@ -119,7 +119,8 @@ def _container_function_body(name: str) -> str:
 
 def test_lib_sh_defines_the_engine_context_resolver() -> None:
     assert "rd_engine_context() {" in _lib_text(), (
-        "lib.sh must hold the single ENGINE -> docker context resolution every other consumer calls"
+        "lib.sh must hold the single ENGINE -> docker context resolution every other "
+        "consumer calls"
     )
 
 
@@ -146,10 +147,16 @@ def test_engine_context_derives_an_instance_context_through_the_module() -> None
 
 def test_engine_context_fails_fast_listing_what_exists() -> None:
     body = _lib_function_body("rd_engine_context")
-    assert "rd_fail" in body, "an unknown ENGINE must fail through rd_fail, not a bare exit"
+    assert "rd_fail" in body, (
+        "an unknown ENGINE must fail through rd_fail, not a bare exit"
+    )
     assert "remote-instances/" in body, "the failure must say where instances live"
-    assert "make instance-init" in body, "the failure must name the command that creates one"
-    assert "Unset ENGINE" in body, "the failure must offer the way back to today's behavior"
+    assert "make instance-init" in body, (
+        "the failure must name the command that creates one"
+    )
+    assert "Unset ENGINE" in body, (
+        "the failure must offer the way back to today's behavior"
+    )
 
 
 def test_engine_context_is_resolved_once_per_process() -> None:
@@ -165,7 +172,8 @@ def test_rd_docker_prefixes_the_resolved_context_under_engine() -> None:
     guard_at = body.index('[ -n "${ENGINE:-}" ]')
     prefix_at = body.index('--context "$(rd_engine_context)"')
     assert guard_at < prefix_at, (
-        "rd_docker must prefix --context <resolved>, and only after checking ENGINE is set"
+        "rd_docker must prefix --context <resolved>, and only after checking ENGINE is "
+        "set"
     )
 
 
@@ -180,7 +188,9 @@ def test_rd_docker_is_a_plain_docker_call_when_engine_is_unset() -> None:
 
 def test_the_resolver_consumes_engine_when_it_names_an_instance() -> None:
     lib = _lib_text()
-    quiet = lib[lib.index("rd_resolve_instance_quiet() {") : lib.index("rd_engine_context() {")]
+    quiet = lib[
+        lib.index("rd_resolve_instance_quiet() {") : lib.index("rd_engine_context() {")
+    ]
     assert '[ -n "${ENGINE:-}" ] && [ "$ENGINE" != "local" ]' in quiet, (
         "the resolver must be pointed at ENGINE's instance only when ENGINE "
         "names one; ENGINE=local and unset must leave the four-step order alone"
@@ -199,7 +209,8 @@ def test_diagnosis_names_the_instance_qualified_forward_remedy() -> None:
         "which is not necessarily this one"
     )
     assert '"make connect-start"' in body, (
-        "with ENGINE unset the remedy must stay the plain 'make connect-start' it always was"
+        "with ENGINE unset the remedy must stay the plain 'make connect-start' it "
+        "always was"
     )
 
 
@@ -215,10 +226,13 @@ def test_container_backend_classifies_from_engine_when_set() -> None:
     )
 
 
-def test_container_backend_still_compares_the_active_context_when_engine_unset() -> None:
+def test_container_backend_still_compares_the_active_context_when_engine_unset() -> (
+    None
+):
     body = _container_function_body("rdc_backend")
     assert "docker context show" in body, (
-        "with ENGINE unset, classification must keep following the active context exactly as before"
+        "with ENGINE unset, classification must keep following the active context "
+        "exactly as before"
     )
 
 
@@ -245,7 +259,9 @@ def test_container_pins_the_process_to_the_engine_before_anything_resolves() -> 
 
 
 def test_the_makefile_exports_engine_when_set() -> None:
-    assert re.search(r"^ifdef ENGINE\nexport ENGINE\nendif$", _makefile_text(), re.MULTILINE), (
+    assert re.search(
+        r"^ifdef ENGINE\nexport ENGINE\nendif$", _makefile_text(), re.MULTILINE
+    ), (
         "a plain make variable does not cross into a recipe's environment; "
         "ENGINE must be exported when set so the container-level scripts see it"
     )
@@ -260,7 +276,9 @@ def test_help_advertises_the_engine_option() -> None:
         text=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
-    assert result.returncode == 0, f"make help must succeed; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"make help must succeed; stderr={result.stderr[:400]!r}"
+    )
     assert "ENGINE=local|<name>" in result.stdout, (
         "the OPTIONS section must advertise ENGINE=local|<name>"
     )
@@ -293,7 +311,9 @@ def _fake_resolver_block(tmp_path: Path) -> str:
     """
     certs_dir = tmp_path / "certs"
     certs_dir.mkdir()
-    (certs_dir / "instance-id").write_text(_synthetic_instance_id(17) + "\n", encoding="utf-8")
+    (certs_dir / "instance-id").write_text(
+        _synthetic_instance_id(17) + "\n", encoding="utf-8"
+    )
     return (
         "INSTANCE=fake-inst\n"
         f"TERRAGRUNT_DIR={tmp_path / 'tg'}\n"
@@ -416,7 +436,9 @@ def _run_connect_start_against_fake_engine(
     """
     marker = tmp_path / "forwards-invocations.txt"
     marker.touch()
-    bin_dir = _fake_resolver_bin(tmp_path, block, forwards_marker=marker, gcp_zone=gcp_zone)
+    bin_dir = _fake_resolver_bin(
+        tmp_path, block, forwards_marker=marker, gcp_zone=gcp_zone
+    )
     env = dict(os.environ)
     for inherited in (
         "MAKEFLAGS",
@@ -440,8 +462,11 @@ def _run_connect_start_against_fake_engine(
     return result, marker
 
 
-def _run_lib_snippet(path_prepend: str, snippet: str) -> subprocess.CompletedProcess[str]:
-    """`snippet` as a bash script that has sourced lib.sh, with `path_prepend` first on PATH.
+def _run_lib_snippet(
+    path_prepend: str, snippet: str
+) -> subprocess.CompletedProcess[str]:
+    """`snippet` as a bash script that has sourced lib.sh, with `path_prepend` first on
+    PATH.
 
     The script starts from a clean variable slate (ENGINE, INSTANCE,
     DOCKER_CONTEXT and the resolver guards are unset) so the outer pytest
@@ -465,7 +490,9 @@ def _run_lib_snippet(path_prepend: str, snippet: str) -> subprocess.CompletedPro
     )
 
 
-def test_the_resolver_export_loop_translates_docker_context_into_the_remote_name() -> None:
+def test_the_resolver_export_loop_translates_docker_context_into_the_remote_name() -> (
+    None
+):
     """The translation is inside the consumption loop and unconditional.
 
     Exporting the resolver's DOCKER_CONTEXT -- under any ENGINE -- would
@@ -477,7 +504,11 @@ def test_the_resolver_export_loop_translates_docker_context_into_the_remote_name
     classification compares against -- never a pin.
     """
     lib = _lib_text()
-    quiet = lib[lib.index("rd_resolve_instance_quiet() {") : lib.index("rd_resolve_instance() {")]
+    quiet = lib[
+        lib.index("rd_resolve_instance_quiet() {") : lib.index(
+            "rd_resolve_instance() {"
+        )
+    ]
     loop_at = quiet.index("while IFS= read -r line")
     loop = quiet[loop_at : quiet.index("EOF_BLOCK", loop_at)]
     translate_at = loop.index('[ "${line%%=*}" = "DOCKER_CONTEXT" ]')
@@ -510,7 +541,9 @@ def test_the_engine_pin_survives_the_resolver(tmp_path: Path) -> None:
         "printf 'pin=%s remote=%s instance=%s id=%s\\n' \"$DOCKER_CONTEXT\""
         ' "$REMOTE_DOCKER_CONTEXT" "$INSTANCE" "$REMOTE_INSTANCE_ID"\n',
     )
-    assert result.returncode == 0, f"resolution must succeed; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"resolution must succeed; stderr={result.stderr[:400]!r}"
+    )
     assert f"pin={_PINNED_CONTEXT}" in result.stdout, (
         f"the resolver clobbered the ENGINE pin: stdout={result.stdout!r}"
     )
@@ -523,7 +556,9 @@ def test_the_engine_pin_survives_the_resolver(tmp_path: Path) -> None:
     assert "id=i-" in result.stdout, "the id-store read must still run"
 
 
-def test_the_resolver_translates_docker_context_when_engine_is_unset(tmp_path: Path) -> None:
+def test_the_resolver_translates_docker_context_when_engine_is_unset(
+    tmp_path: Path,
+) -> None:
     """Behavioral regression guard for the translation: unset ENGINE changes nothing.
 
     The prelude only pins under ENGINE, so an unpinned process must never
@@ -535,16 +570,21 @@ def test_the_resolver_translates_docker_context_when_engine_is_unset(tmp_path: P
     result = _run_lib_snippet(
         bin_dir,
         "ENGINE=\nrd_resolve_instance_quiet\n"
-        'printf \'ctx=%s remote=%s\\n\' "${DOCKER_CONTEXT:-<unset>}" "$REMOTE_DOCKER_CONTEXT"\n',
+        "printf 'ctx=%s remote=%s\\n' \"${DOCKER_CONTEXT:-<unset>}\" "
+        '"$REMOTE_DOCKER_CONTEXT"\n',
     )
-    assert result.returncode == 0, f"resolution must succeed; stderr={result.stderr[:400]!r}"
+    assert result.returncode == 0, (
+        f"resolution must succeed; stderr={result.stderr[:400]!r}"
+    )
     assert f"ctx=<unset> remote={_RESOLVER_CONTEXT}" in result.stdout, (
         "with ENGINE unset the block's context must land in REMOTE_DOCKER_CONTEXT "
         f"only, never in DOCKER_CONTEXT; got {result.stdout!r}"
     )
 
 
-def test_the_agreement_guard_ignores_the_resolvers_default_instance(tmp_path: Path) -> None:
+def test_the_agreement_guard_ignores_the_resolvers_default_instance(
+    tmp_path: Path,
+) -> None:
     """Behavioral: ENGINE=local survives a resolver that defaults INSTANCE.
 
     The four-step order fills INSTANCE from the sole configured directory
@@ -569,7 +609,9 @@ def test_the_agreement_guard_ignores_the_resolvers_default_instance(tmp_path: Pa
     )
 
 
-def test_the_agreement_guard_still_refuses_a_caller_named_mismatch(tmp_path: Path) -> None:
+def test_the_agreement_guard_still_refuses_a_caller_named_mismatch(
+    tmp_path: Path,
+) -> None:
     """Behavioral: the caller's own mismatched pair is still refused after resolution.
 
     Capturing RD_INSTANCE_CALLER narrows the guard to the caller's choice;
@@ -580,7 +622,9 @@ def test_the_agreement_guard_still_refuses_a_caller_named_mismatch(tmp_path: Pat
         bin_dir,
         "INSTANCE=other-engine\nENGINE=fake-engine\nrd_resolve_instance_quiet\n",
     )
-    assert result.returncode != 0, "a caller-named INSTANCE/ENGINE mismatch must still refuse"
+    assert result.returncode != 0, (
+        "a caller-named INSTANCE/ENGINE mismatch must still refuse"
+    )
     assert "name different engines" in result.stderr, (
         f"the refusal must be the agreement guard's; stderr={result.stderr[:400]!r}"
     )
@@ -592,8 +636,12 @@ def test_container_reasserts_the_engine_pin_after_the_resolver() -> None:
     dispatch = text[text.index('RDC_COMMAND="${1:-}"') :]
     first_pin_at = dispatch.index('DOCKER_CONTEXT="$(rd_engine_context)"')
     resolve_at = dispatch.index("rd_resolve_instance_quiet")
-    reassert_pin_at = dispatch.index('DOCKER_CONTEXT="$(rd_engine_context)"', resolve_at)
-    reassert_guard_at = dispatch.rindex('if [ -n "${ENGINE:-}" ]', resolve_at, reassert_pin_at)
+    reassert_pin_at = dispatch.index(
+        'DOCKER_CONTEXT="$(rd_engine_context)"', resolve_at
+    )
+    reassert_guard_at = dispatch.rindex(
+        'if [ -n "${ENGINE:-}" ]', resolve_at, reassert_pin_at
+    )
     assert first_pin_at < resolve_at < reassert_guard_at < reassert_pin_at, (
         "the prelude must pin before resolving, and the re-assertion -- guarded "
         "by ENGINE -- must come after the resolver, so no export in between can "
@@ -615,7 +663,9 @@ def test_the_agreement_guard_is_checked_at_both_resolution_entries() -> None:
         )
 
 
-def test_instance_and_engine_naming_different_engines_is_refused(tmp_path: Path) -> None:
+def test_instance_and_engine_naming_different_engines_is_refused(
+    tmp_path: Path,
+) -> None:
     """Behavioral: the refusal names both values and says to set one."""
     bin_dir = _fake_resolver_bin(tmp_path, _fake_resolver_block(tmp_path))
     result = _run_lib_snippet(
@@ -629,7 +679,9 @@ def test_instance_and_engine_naming_different_engines_is_refused(tmp_path: Path)
         "ENGINE='engine-a'",
         "Set one of the two, not both",
     ):
-        assert fragment in result.stderr, f"the refusal must name it: missing {fragment!r}"
+        assert fragment in result.stderr, (
+            f"the refusal must name it: missing {fragment!r}"
+        )
 
 
 def test_instance_and_engine_naming_the_same_engine_is_accepted(tmp_path: Path) -> None:
@@ -645,7 +697,9 @@ def test_instance_and_engine_naming_the_same_engine_is_accepted(tmp_path: Path) 
     assert result.returncode == 0, (
         f"the same engine named twice must resolve; stderr={result.stderr[:400]!r}"
     )
-    assert "id=i-" in result.stdout, f"the block must be consumed; got {result.stdout!r}"
+    assert "id=i-" in result.stdout, (
+        f"the block must be consumed; got {result.stdout!r}"
+    )
 
 
 def test_reopen_embeds_the_engine_resolved_context_in_its_authority() -> None:
@@ -665,20 +719,28 @@ def test_reopen_embeds_the_engine_resolved_context_in_its_authority() -> None:
         "ENGINE, falling back to the active context only when ENGINE is unset"
     )
     assert 'authority_context="$(rd_engine_context)"' in body
-    assert '[ -n "$authority_context" ] || authority_context="$(docker context show)"' in body, (
+    assert (
+        '[ -n "$authority_context" ] || authority_context="$(docker context show)"'
+        in body
+    ), (
         "an empty rd_engine_context (ENGINE unset) must fall back to the "
         "active context; an empty context in the authority would attach nowhere"
     )
 
 
 def _make_target_recipe(target: str) -> str:
-    """The recipe lines of `target`, read the same way test_makefile_contract reads them."""
-    match = re.search(rf"^{target}:(?!=).*\n((?:\t.*\n?)*)", _makefile_text(), re.MULTILINE)
+    """The recipe lines of `target`, read the same way test_makefile_contract reads
+    them."""
+    match = re.search(
+        rf"^{target}:(?!=).*\n((?:\t.*\n?)*)", _makefile_text(), re.MULTILINE
+    )
     assert match is not None, f"no {target} target found in Makefile"
     return match.group(1)
 
 
-def _run_make(target: str, extra_env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _run_make(
+    target: str, extra_env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
     """`make <target>` with the given additions over a cleaned environment.
 
     MAKEFLAGS/MAKELEVEL are dropped so the child is a top-level make, and
@@ -766,7 +828,8 @@ def test_connect_start_refuses_an_unknown_instance_before_opening_anything() -> 
     result = _run_make("connect-start", {"INSTANCE": "no-such-instance"})
     assert result.returncode != 0, "an unresolvable INSTANCE must fail the target"
     assert "no-such-instance" in result.stderr, (
-        f"the failure must name the instance it could not resolve; stderr={result.stderr[:400]!r}"
+        "the failure must name the instance it could not resolve; "
+        f"stderr={result.stderr[:400]!r}"
     )
 
 
@@ -807,7 +870,9 @@ def test_remote_passes_the_instance_through_to_connect_start() -> None:
         },
     )
     assert from_env.returncode != 0, "the environment spelling must fail the target too"
-    assert "no-such-instance" in from_env.stderr, "the environment spelling must reach connect"
+    assert "no-such-instance" in from_env.stderr, (
+        "the environment spelling must reach connect"
+    )
 
 
 def test_connect_refuses_instance_and_engine_naming_different_engines() -> None:
@@ -849,7 +914,9 @@ def test_connect_start_routes_an_ssh_engine_without_the_transport_variable(
         f"an ssh engine needs no transport variable; stderr={result.stderr[:400]!r}"
     )
     invocations = marker.read_text(encoding="utf-8").strip().splitlines()
-    assert len(invocations) == 1, f"exactly one forwards run expected; got {invocations!r}"
+    assert len(invocations) == 1, (
+        f"exactly one forwards run expected; got {invocations!r}"
+    )
     argv = invocations[0]
     assert "-m devcontainer_config.forwards open" in argv
     assert "--name fake-ssh-engine" in argv
@@ -857,11 +924,14 @@ def test_connect_start_routes_an_ssh_engine_without_the_transport_variable(
     assert "--port 2222" in argv
     assert "--user fake-ssh-user" in argv
     assert "--docker-addr tcp://localhost:2375" in argv
-    assert "--instance-id" not in argv, "the ssh route must never carry the ssm form's id"
+    assert "--instance-id" not in argv, (
+        "the ssh route must never carry the ssm form's id"
+    )
 
 
 def _fake_azure_engine_block(tmp_path: Path) -> str:
-    """The address block an azure engine's resolution prints, in the resolver's azure form.
+    """The address block an azure engine's resolution prints, in the resolver's azure
+    form.
 
     The shape is `_print_address_block`'s azure branch: the KIND line the
     azure kind declares, and the Terragrunt/docker-context/certificate rows
@@ -895,60 +965,88 @@ def test_connect_start_routes_an_azure_engine_to_the_relay_form(tmp_path: Path) 
         f"an azure engine needs no transport variable; stderr={result.stderr[:400]!r}"
     )
     invocations = marker.read_text(encoding="utf-8").strip().splitlines()
-    assert len(invocations) == 1, f"exactly one forwards run expected; got {invocations!r}"
+    assert len(invocations) == 1, (
+        f"exactly one forwards run expected; got {invocations!r}"
+    )
     argv = invocations[0]
     assert "-m devcontainer_config.forwards open" in argv
     assert "--name fake-azure-engine" in argv
     assert f"--context {_RESOLVER_CONTEXT}" in argv
-    for forbidden in ("--host", "--instance-id", "--profile", "--region", "--docker-addr"):
+    for forbidden in (
+        "--host",
+        "--instance-id",
+        "--profile",
+        "--region",
+        "--docker-addr",
+    ):
         assert forbidden not in argv, f"the relay form must never carry {forbidden}"
 
 
-def test_connect_start_refuses_the_ssm_guard_against_an_azure_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_ssm_guard_against_an_azure_engine(
+    tmp_path: Path,
+) -> None:
     """Explicit ssm behind an azure engine refuses by name; no forward opens."""
     result, marker = _run_connect_start_against_fake_engine(
         tmp_path,
         _fake_azure_engine_block(tmp_path),
         {"INSTANCE": "fake-azure-engine", "DEVCONTAINER_TRANSPORT": "ssm"},
     )
-    assert result.returncode != 0, "an ssm guard behind an azure engine must fail the run"
+    assert result.returncode != 0, (
+        "an ssm guard behind an azure engine must fail the run"
+    )
     assert "is an azure engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=ssm" in result.stderr
     assert "unset DEVCONTAINER_TRANSPORT" in result.stderr
     assert "set it to relay" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_ssh_guard_against_an_azure_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_ssh_guard_against_an_azure_engine(
+    tmp_path: Path,
+) -> None:
     """The mirror guard: explicit ssh behind an azure engine refuses by name."""
     result, marker = _run_connect_start_against_fake_engine(
         tmp_path,
         _fake_azure_engine_block(tmp_path),
         {"INSTANCE": "fake-azure-engine", "DEVCONTAINER_TRANSPORT": "ssh"},
     )
-    assert result.returncode != 0, "an ssh guard behind an azure engine must fail the run"
+    assert result.returncode != 0, (
+        "an ssh guard behind an azure engine must fail the run"
+    )
     assert "is an azure engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=ssh" in result.stderr
     assert "set it to relay" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_relay_guard_against_an_ssh_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_relay_guard_against_an_ssh_engine(
+    tmp_path: Path,
+) -> None:
     """The mirror guard: explicit relay behind an ssh engine refuses by name."""
     result, marker = _run_connect_start_against_fake_engine(
         tmp_path,
         _fake_ssh_engine_block(tmp_path),
         {"INSTANCE": "fake-ssh-engine", "DEVCONTAINER_TRANSPORT": "relay"},
     )
-    assert result.returncode != 0, "a relay guard behind an ssh engine must fail the run"
+    assert result.returncode != 0, (
+        "a relay guard behind an ssh engine must fail the run"
+    )
     assert "is an ssh engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=relay" in result.stderr
     assert "unset DEVCONTAINER_TRANSPORT" in result.stderr
     assert "set it to ssh" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_relay_guard_against_an_ec2_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_relay_guard_against_an_ec2_engine(
+    tmp_path: Path,
+) -> None:
     """The mirror guard: explicit relay behind an EC2 engine refuses by name.
 
     The stand-in block is the EC2 shape (no KIND line, so resolution's
@@ -960,14 +1058,20 @@ def test_connect_start_refuses_the_relay_guard_against_an_ec2_engine(tmp_path: P
         _fake_resolver_block(tmp_path),
         {"INSTANCE": "fake-inst", "DEVCONTAINER_TRANSPORT": "relay"},
     )
-    assert result.returncode != 0, "a relay guard behind an EC2 engine must fail the run"
+    assert result.returncode != 0, (
+        "a relay guard behind an EC2 engine must fail the run"
+    )
     assert "is an EC2 engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=relay" in result.stderr
     assert "Unset DEVCONTAINER_TRANSPORT or set it to ssm" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_relay_guard_without_an_engine_named(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_relay_guard_without_an_engine_named(
+    tmp_path: Path,
+) -> None:
     """The relay value, like ssh, needs the engine named; the refusal says so."""
     result, _marker = _run_connect_start_against_fake_engine(
         tmp_path,
@@ -992,19 +1096,28 @@ def test_container_up_opens_the_azure_relay_forward_for_an_azure_engine() -> Non
         "the up dispatch must route the azure kind to its own branch"
     )
     azure_at = up_body.index('rd_engine_kind)" = "azure"')
-    branch = up_body[azure_at : up_body.index('elif [ "$backend" = "remote" ]; then', azure_at)]
+    branch = up_body[
+        azure_at : up_body.index('elif [ "$backend" = "remote" ]; then', azure_at)
+    ]
     assert "-m devcontainer_config.forwards open" in branch
     assert '--name "$INSTANCE"' in branch
     assert '--context "$REMOTE_DOCKER_CONTEXT"' in branch
     for forbidden in ("--instance-id", "--host", "--profile", "--region"):
-        assert forbidden not in branch, f"the azure up route must never carry {forbidden}"
+        assert forbidden not in branch, (
+            f"the azure up route must never carry {forbidden}"
+        )
     assert "--host" not in branch
     # The ssh and ssm branches keep their exact invocations.
     assert '--name "$INSTANCE" --host "$ENGINE_HOST"' in up_body
-    assert '--instance-id "$REMOTE_INSTANCE_ID" --context "$REMOTE_DOCKER_CONTEXT"' in up_body
+    assert (
+        '--instance-id "$REMOTE_INSTANCE_ID" --context "$REMOTE_DOCKER_CONTEXT"'
+        in up_body
+    )
 
 
-def test_connect_start_refuses_the_ssm_guard_against_an_ssh_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_ssm_guard_against_an_ssh_engine(
+    tmp_path: Path,
+) -> None:
     """The variable remains a guard: explicit ssm behind an ssh engine refuses by name.
 
     The refusal names the engine, the contradicting value and both ways out
@@ -1020,10 +1133,14 @@ def test_connect_start_refuses_the_ssm_guard_against_an_ssh_engine(tmp_path: Pat
     assert "DEVCONTAINER_TRANSPORT=ssm" in result.stderr
     assert "unset DEVCONTAINER_TRANSPORT" in result.stderr
     assert "set it to ssh" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_ssh_guard_against_an_ec2_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_ssh_guard_against_an_ec2_engine(
+    tmp_path: Path,
+) -> None:
     """The mirror guard: explicit ssh behind an EC2 engine refuses by name.
 
     The stand-in block is the EC2 shape (no KIND line, so resolution's
@@ -1039,7 +1156,9 @@ def test_connect_start_refuses_the_ssh_guard_against_an_ec2_engine(tmp_path: Pat
     assert "is an EC2 engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=ssh" in result.stderr
     assert "Unset DEVCONTAINER_TRANSPORT or set it to ssm" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
 def test_connect_start_still_needs_an_engine_for_the_ssh_guard(tmp_path: Path) -> None:
@@ -1057,7 +1176,9 @@ def test_connect_start_still_needs_an_engine_for_the_ssh_guard(tmp_path: Path) -
     )
     assert "DEVCONTAINER_TRANSPORT=ssh needs the engine named" in result.stderr
     assert "make connect-start INSTANCE=<name>" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
 def _fake_gcp_engine_block(tmp_path: Path) -> str:
@@ -1097,13 +1218,21 @@ def test_connect_start_routes_a_gcp_engine_to_the_iap_form(tmp_path: Path) -> No
         f"a gcp engine needs no transport variable; stderr={result.stderr[:400]!r}"
     )
     invocations = marker.read_text(encoding="utf-8").strip().splitlines()
-    assert len(invocations) == 1, f"exactly one forwards run expected; got {invocations!r}"
+    assert len(invocations) == 1, (
+        f"exactly one forwards run expected; got {invocations!r}"
+    )
     argv = invocations[0]
     assert "-m devcontainer_config.forwards open" in argv
     assert "--name fake-gcp-engine" in argv
     assert "--zone us-east1-b" in argv
     assert f"--context {_RESOLVER_CONTEXT}" in argv
-    for forbidden in ("--host", "--instance-id", "--profile", "--region", "--docker-addr"):
+    for forbidden in (
+        "--host",
+        "--instance-id",
+        "--profile",
+        "--region",
+        "--docker-addr",
+    ):
         assert forbidden not in argv, f"the iap form must never carry {forbidden}"
 
 
@@ -1124,12 +1253,16 @@ def test_connect_start_refuses_every_other_guard_against_a_gcp_engine(
         _fake_gcp_engine_block(tmp_path),
         {"INSTANCE": "fake-gcp-engine", "DEVCONTAINER_TRANSPORT": guard},
     )
-    assert result.returncode != 0, f"an {guard} guard behind a gcp engine must fail the run"
+    assert result.returncode != 0, (
+        f"an {guard} guard behind a gcp engine must fail the run"
+    )
     assert "is a gcp engine" in result.stderr
     assert f"DEVCONTAINER_TRANSPORT={guard}" in result.stderr
     assert "unset DEVCONTAINER_TRANSPORT" in result.stderr
     assert unset_remedy in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1152,15 +1285,24 @@ def test_connect_start_refuses_the_iap_guard_against_non_gcp_engines(
         block_builder(tmp_path),
         {"INSTANCE": instance, "DEVCONTAINER_TRANSPORT": "iap"},
     )
-    assert result.returncode != 0, "an iap guard behind a non-gcp engine must fail the run"
-    expected_kind = {"fake-ssh-engine": "ssh engine", "fake-azure-engine": "azure engine"}[instance]
+    assert result.returncode != 0, (
+        "an iap guard behind a non-gcp engine must fail the run"
+    )
+    expected_kind = {
+        "fake-ssh-engine": "ssh engine",
+        "fake-azure-engine": "azure engine",
+    }[instance]
     assert f"is an {expected_kind}" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=iap" in result.stderr
     assert f"set it to {own_transport}" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_iap_guard_against_an_ec2_engine(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_iap_guard_against_an_ec2_engine(
+    tmp_path: Path,
+) -> None:
     result, marker = _run_connect_start_against_fake_engine(
         tmp_path,
         _fake_resolver_block(tmp_path),
@@ -1170,10 +1312,14 @@ def test_connect_start_refuses_the_iap_guard_against_an_ec2_engine(tmp_path: Pat
     assert "is an EC2 engine" in result.stderr
     assert "DEVCONTAINER_TRANSPORT=iap" in result.stderr
     assert "Unset DEVCONTAINER_TRANSPORT or set it to ssm" in result.stderr
-    assert not marker.read_text(encoding="utf-8").strip(), "no forward may open behind the refusal"
+    assert not marker.read_text(encoding="utf-8").strip(), (
+        "no forward may open behind the refusal"
+    )
 
 
-def test_connect_start_refuses_the_iap_guard_without_an_engine_named(tmp_path: Path) -> None:
+def test_connect_start_refuses_the_iap_guard_without_an_engine_named(
+    tmp_path: Path,
+) -> None:
     """The iap value, like ssh and relay, needs the engine named."""
     result, _marker = _run_connect_start_against_fake_engine(
         tmp_path,
@@ -1200,7 +1346,9 @@ def test_container_up_opens_the_gcp_iap_forward_for_a_gcp_engine() -> None:
         "the up dispatch must route the gcp kind to its own branch"
     )
     gcp_at = up_body.index('rd_engine_kind)" = "gcp"')
-    branch = up_body[gcp_at : up_body.index('elif [ "$backend" = "remote" ]; then', gcp_at)]
+    branch = up_body[
+        gcp_at : up_body.index('elif [ "$backend" = "remote" ]; then', gcp_at)
+    ]
     assert "-m devcontainer_config.forwards open" in branch
     assert '--name "$INSTANCE"' in branch
     assert "--zone" in branch and '"$gcp_zone"' in branch

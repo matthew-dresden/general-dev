@@ -1,24 +1,29 @@
-"""The steps of the Dockerfile that a bundle gates, and the build argument that gates them.
+"""The steps of the Dockerfile that a bundle gates, and the build argument that gates
+them.
 
-Two tools are installed by a step of the Dockerfile and by no feature: the Session Manager plugin of
-the `aws` bundle and the Google Cloud CLI of the `gcp` bundle (`DOCKERFILE_STEPS` of
-`gd_kit.profile.bundles` names them). A container whose profile leaves a bundle out must not have
-its tool, so each step runs only when the build argument `GD_BUNDLES`, the comma separated bundles
-the override passes as `build.args.GD_BUNDLES`, names its bundle:
+Two tools are installed by a step of the Dockerfile and by no feature: the Session
+Manager plugin of the `aws` bundle and the Google Cloud CLI of the `gcp` bundle
+(`DOCKERFILE_STEPS` of `gd_kit.profile.bundles` names them). A container whose profile
+leaves a bundle out must not have its tool, so each step runs only when the build
+argument `GD_BUNDLES`, the comma separated bundles the override passes as
+`build.args.GD_BUNDLES`, names its bundle:
 
-- the Dockerfile declares `ARG GD_BUNDLES=""`, once, after `FROM` and before the first step it
-  gates, and the empty default means a build with no override installs neither tool;
-- a step that uses the argument begins, right after `set -euo pipefail`, with its gate, the one
-  line `case ",${GD_BUNDLES}," in *,<bundle>,*) ;; *) echo "skipped: the <bundle> bundle is not
-  selected"; exit 0 ;; esac`, so the step names exactly one bundle and uses the argument nowhere
-  else;
-- every bundle a step names is one of `BUNDLES`, and a bundle that claims a step has one: a
-  Dockerfile without it is refused, so a bundle can never install nothing without saying so.
+- the Dockerfile declares `ARG GD_BUNDLES=""`, once, after `FROM` and before the first
+  step it gates, and the empty default means a build with no override installs neither
+  tool;
+- a step that uses the argument begins, right after `set -euo pipefail`, with its gate,
+  the one line `case ",${GD_BUNDLES}," in *,<bundle>,*) ;; *) echo "skipped: the
+  <bundle> bundle is not selected"; exit 0 ;; esac`, so the step names exactly one
+  bundle and uses the argument nowhere else;
+- every bundle a step names is one of `BUNDLES`, and a bundle that claims a step has
+  one: a Dockerfile without it is refused, so a bundle can never install nothing without
+  saying so.
 
-`devcontainer_config.dockerfile_steps` reads the Dockerfile for the first two and checks the third.
-The cases here call it on files made for the case, and run the gate of the real Dockerfile in bash
-for each bundle against many values of the argument, since a gate that matched a part of a name
-(`aws` in `awsx`) would install a tool nobody asked for.
+`devcontainer_config.dockerfile_steps` reads the Dockerfile for the first two and checks
+the third. The cases here call it on files made for the case, and run the gate of the
+real Dockerfile in bash for each bundle against many values of the argument, since a
+gate that matched a part of a name (`aws` in `awsx`) would install a tool nobody asked
+for.
 """
 
 from __future__ import annotations
@@ -45,8 +50,8 @@ ARG_LINE = 'ARG GD_BUNDLES=""'
 
 
 def _steps() -> ModuleType:
-    """`devcontainer_config.dockerfile_steps`, imported now; the case fails naming what is not
-    there yet."""
+    """`devcontainer_config.dockerfile_steps`, imported now; the case fails naming what
+    is not there yet."""
     try:
         module = importlib.import_module(_MODULE)
     except ModuleNotFoundError as error:
@@ -101,8 +106,8 @@ def a_step(
     after: str = "",
     marker: str = "STEP",
 ) -> str:
-    """A `RUN` heredoc that installs something, behind `gate` (the gate of `name` by default), with
-    `before` run ahead of the gate and `after` run after it."""
+    """A `RUN` heredoc that installs something, behind `gate` (the gate of `name` by
+    default), with `before` run ahead of the gate and `after` run after it."""
     lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
     if before:
         lines.append(before)
@@ -114,7 +119,8 @@ def a_step(
 
 
 def a_dockerfile(*parts: str, arg: str | None = ARG_LINE) -> str:
-    """A Dockerfile that starts from an image, declares `arg` when given, and then holds `parts`."""
+    """A Dockerfile that starts from an image, declares `arg` when given, and then holds
+    `parts`."""
     lines = ["# syntax=docker/dockerfile:1", "FROM base:1"]
     if arg is not None:
         lines.append(arg)
@@ -148,15 +154,21 @@ def test_every_bundle_a_step_of_the_dockerfile_names_is_a_bundle() -> None:
     assert set(_gated(DOCKERFILE)) <= set(BUNDLES)
 
 
-def test_each_step_of_the_dockerfile_names_exactly_one_bundle_and_uses_the_argument_once() -> None:
+def test_each_dockerfile_step_names_exactly_one_bundle_and_uses_the_arg_once() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
-    scripts = re.findall(r"^RUN <<'(\w+)'\n(.*?)\n\1$", text, flags=re.DOTALL | re.MULTILINE)
+    scripts = re.findall(
+        r"^RUN <<'(\w+)'\n(.*?)\n\1$", text, flags=re.DOTALL | re.MULTILINE
+    )
     using = [body for _, body in scripts if "GD_BUNDLES" in body]
 
     assert len(using) == len(_gated(DOCKERFILE)) == len(DOCKERFILE_STEPS)
     for body in using:
-        assert body.count("GD_BUNDLES") == 1, "the argument is used by the gate and nowhere else"
-        assert len(re.findall(r"\*,[a-z0-9-]+,\*\)", body)) == 1, "one bundle in the gate"
+        assert body.count("GD_BUNDLES") == 1, (
+            "the argument is used by the gate and nowhere else"
+        )
+        assert len(re.findall(r"\*,[a-z0-9-]+,\*\)", body)) == 1, (
+            "one bundle in the gate"
+        )
 
 
 def test_the_dockerfile_declares_the_argument_once_with_an_empty_default() -> None:
@@ -167,14 +179,18 @@ def test_the_dockerfile_declares_the_argument_once_with_an_empty_default() -> No
 
 
 def _gate_script(bundle: str) -> str:
-    """The lines of the Dockerfile's step for `bundle` up to and with its gate, and then a line
-    that says the step went on, which is all that is run of it."""
+    """The lines of the Dockerfile's step for `bundle` up to and with its gate, and then
+    a line that says the step went on, which is all that is run of it."""
     text = DOCKERFILE.read_text(encoding="utf-8")
-    for _, body in re.findall(r"^RUN <<'(\w+)'\n(.*?)\n\1$", text, flags=re.DOTALL | re.MULTILINE):
+    for _, body in re.findall(
+        r"^RUN <<'(\w+)'\n(.*?)\n\1$", text, flags=re.DOTALL | re.MULTILINE
+    ):
         if f"*,{bundle},*)" not in body:
             continue
         lines = body.splitlines()
-        gate_end = next(index for index, line in enumerate(lines) if line.endswith("esac"))
+        gate_end = next(
+            index for index, line in enumerate(lines) if line.endswith("esac")
+        )
         return "\n".join([*lines[: gate_end + 1], 'echo "PROCEEDED"']) + "\n"
     pytest.fail(f"no step of {DOCKERFILE} is gated by {bundle}", pytrace=False)
 
@@ -228,7 +244,8 @@ def test_a_step_runs_when_its_bundle_is_in_the_list_and_never_otherwise(
 
 
 def _step_gated_by(text: str, bundle: str) -> str | None:
-    """The text of the `RUN` instruction of `text` that holds the gate of `bundle`, or None."""
+    """The text of the `RUN` instruction of `text` that holds the gate of `bundle`, or
+    None."""
     for step in _steps()._instructions(text):
         if step.keyword == "RUN" and a_gate(bundle) in step.text.splitlines():
             return str(step.text)
@@ -236,8 +253,9 @@ def _step_gated_by(text: str, bundle: str) -> str | None:
 
 
 def _steps_that_install_the_wrong_tool(text: str) -> list[str]:
-    """Each bundle of `DOCKERFILE_STEPS` whose gated step in `text` is missing, does not install
-    the command of that bundle, or installs the command of another, with the reason."""
+    """Each bundle of `DOCKERFILE_STEPS` whose gated step in `text` is missing, does not
+    install the command of that bundle, or installs the command of another, with the
+    reason."""
     faults: list[str] = []
     for bundle, command in DOCKERFILE_STEPS.items():
         body = _step_gated_by(text, bundle)
@@ -254,15 +272,15 @@ def _steps_that_install_the_wrong_tool(text: str) -> list[str]:
     return faults
 
 
-def test_the_step_gated_by_each_bundle_installs_the_command_of_that_bundle_and_no_other() -> None:
+def test_step_gated_by_each_bundle_installs_that_bundles_command_and_no_other() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
 
     assert _steps_that_install_the_wrong_tool(text) == []
 
 
-def test_gates_that_name_the_other_bundle_are_found_out_by_the_tool_each_step_installs() -> None:
-    """The gates are well formed either way, so only the tool a step installs says it is the step
-    of the bundle that gates it."""
+def test_gates_naming_another_bundle_are_found_by_the_tool_each_step_installs() -> None:
+    """The gates are well formed either way, so only the tool a step installs says it is
+    the step of the bundle that gates it."""
     text = DOCKERFILE.read_text(encoding="utf-8")
     swapped = (
         text.replace(a_gate("aws"), "@@AWS@@")
@@ -282,14 +300,14 @@ def test_gates_that_name_the_other_bundle_are_found_out_by_the_tool_each_step_in
     )
 
 
-# The one `RUN` of the Dockerfile that no bundle gates: it makes the folders the VS Code server is
-# seeded into and gives them to the user the container runs as.
+# The one `RUN` of the Dockerfile that no bundle gates: it makes the folders the VS Code
+# server is seeded into and gives them to the user the container runs as.
 _UNGATED_RUN = re.compile(r"mkdir -p [\w/. -]+ \\\n\s+&& chown -R [\w:]+ [\w/.-]+")
 
 
 def _runs_that_nothing_gates(text: str) -> list[str]:
-    """The `RUN` instructions of `text` that use no gate and are not the one ungated `RUN` there
-    is, so each installs something whatever bundles are selected."""
+    """The `RUN` instructions of `text` that use no gate and are not the one ungated
+    `RUN` there is, so each installs something whatever bundles are selected."""
     return [
         str(step.text)
         for step in _steps()._instructions(text)
@@ -299,20 +317,24 @@ def _runs_that_nothing_gates(text: str) -> list[str]:
     ]
 
 
-def test_every_run_of_the_dockerfile_is_the_one_that_prepares_the_folders_or_a_gated_step() -> None:
+def test_every_dockerfile_run_prepares_the_folders_or_is_a_gated_step() -> None:
     text = DOCKERFILE.read_text(encoding="utf-8")
     runs = [step for step in _steps()._instructions(text) if step.keyword == "RUN"]
 
     assert _runs_that_nothing_gates(text) == []
-    assert len(runs) == len(DOCKERFILE_STEPS) + 1, "the gated steps and the one that prepares"
+    assert len(runs) == len(DOCKERFILE_STEPS) + 1, (
+        "the gated steps and the one that prepares"
+    )
 
 
 @pytest.mark.parametrize(
     "ungated",
     [
         "RUN apt-get install -y curl",
-        "RUN <<'EXTRA'\n#!/usr/bin/env bash\nset -euo pipefail\napt-get install -y curl\nEXTRA",
-        "RUN mkdir -p /opt \\\n  && chown -R vscode:vscode /opt && apt-get install curl",
+        "RUN <<'EXTRA'\n#!/usr/bin/env bash\nset -euo pipefail\napt-get install -y "
+        "curl\nEXTRA",
+        "RUN mkdir -p /opt \\\n  && chown -R vscode:vscode /opt && apt-get install "
+        "curl",
     ],
     ids=["a command", "a script", "the preparing line with a command after it"],
 )
@@ -327,7 +349,9 @@ def test_a_run_that_installs_whatever_the_bundles_is_found_out(ungated: str) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_the_bundles_are_those_the_steps_name_in_the_order_of_the_file(tmp_path: Path) -> None:
+def test_the_bundles_are_those_the_steps_name_in_the_order_of_the_file(
+    tmp_path: Path,
+) -> None:
     text = a_dockerfile(
         "RUN echo before",
         a_step("gcp", marker="ONE"),
@@ -356,14 +380,14 @@ def test_a_heredoc_with_no_quotes_or_a_dash_is_a_step_too(tmp_path: Path) -> Non
 def test_a_comment_that_holds_a_heredoc_marker_does_not_swallow_the_step_below_it(
     tmp_path: Path,
 ) -> None:
-    """A comment is not an instruction, so the `<<EOF` in it opens nothing: were it read as one,
-    the step below would be its body and the bundle would have no step."""
+    """A comment is not an instruction, so the `<<EOF` in it opens nothing: were it read
+    as one, the step below would be its body and the bundle would have no step."""
     text = a_dockerfile("# a step is written RUN <<EOF and ends at EOF", a_step("aws"))
 
     assert _gated(written(tmp_path, text)) == ["aws"]
 
 
-def test_the_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_be_indented(
+def test_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_be_indented(
     tmp_path: Path,
 ) -> None:
     plain = "RUN <<EOF\necho one\n  EOF\necho still inside\nEOF"
@@ -373,7 +397,9 @@ def test_the_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_
     ended = _steps()._instructions(a_dockerfile(dashed, "RUN echo after", arg=None))
 
     assert [step.keyword for step in kept] == ["FROM", "RUN", "RUN"]
-    assert "still inside" in kept[1].text, "an indented line does not end a plain heredoc"
+    assert "still inside" in kept[1].text, (
+        "an indented line does not end a plain heredoc"
+    )
     assert [step.keyword for step in ended] == ["FROM", "RUN", "RUN"]
     assert ended[2].text == "echo after", "an indented terminator ends a dashed heredoc"
 
@@ -381,9 +407,9 @@ def test_the_terminator_of_a_plain_heredoc_is_a_whole_line_and_a_dashed_one_may_
 def test_a_dockerfile_that_ends_inside_a_heredoc_reads_to_its_end_and_is_not_a_crash(
     tmp_path: Path,
 ) -> None:
-    """A heredoc with no terminator takes every line after it as its body. That is the builder's
-    to refuse, so reading it is no error and no traceback, and the step is still the one the gate
-    names."""
+    """A heredoc with no terminator takes every line after it as its body. That is the
+    builder's to refuse, so reading it is no error and no traceback, and the step is
+    still the one the gate names."""
     unended = a_step("aws").removesuffix("STEP\n")
     assert "STEP" not in unended.splitlines()[1:], "the step has no terminator"
     text = a_dockerfile(unended)
@@ -391,7 +417,9 @@ def test_a_dockerfile_that_ends_inside_a_heredoc_reads_to_its_end_and_is_not_a_c
     steps = _steps()._instructions(text)
 
     assert [step.keyword for step in steps] == ["FROM", "ARG", "RUN"]
-    assert steps[-1].text.rstrip().endswith("echo installed"), "the body runs to the file's end"
+    assert steps[-1].text.rstrip().endswith("echo installed"), (
+        "the body runs to the file's end"
+    )
     assert _gated(written(tmp_path, text)) == ["aws"]
 
 
@@ -408,8 +436,9 @@ def test_a_comment_that_names_the_argument_is_not_a_step_and_not_a_declaration(
 
 
 def test_a_line_inside_a_heredoc_is_not_an_instruction(tmp_path: Path) -> None:
-    """The body of a script may hold lines that read like instructions: they are not read as
-    any, so a `FROM` in a script does not start a stage that has not seen the argument."""
+    """The body of a script may hold lines that read like instructions: they are not
+    read as any, so a `FROM` in a script does not start a stage that has not seen the
+    argument."""
     lines = "cat <<'INNER'\nFROM nothing:1\nARG OTHER=1\nINNER"
     text = a_dockerfile(a_step("aws", after=lines, marker="OUTER"))
 
@@ -453,7 +482,9 @@ def test_a_step_continued_over_lines_is_one_instruction(tmp_path: Path) -> None:
 def test_a_step_that_is_not_gated_as_the_dockerfile_gates_is_refused_naming_the_file(
     tmp_path: Path, gate: str | None, before: str, after: str
 ) -> None:
-    path = written(tmp_path, a_dockerfile(a_step("aws", gate=gate, before=before, after=after)))
+    path = written(
+        tmp_path, a_dockerfile(a_step("aws", gate=gate, before=before, after=after))
+    )
 
     message = _refused_gating(path)
 
@@ -473,7 +504,9 @@ def test_a_step_that_names_two_bundles_is_refused_naming_both(tmp_path: Path) ->
     assert "one bundle" in message
 
 
-def test_a_step_that_names_what_is_not_a_bundle_is_refused_naming_it(tmp_path: Path) -> None:
+def test_a_step_that_names_what_is_not_a_bundle_is_refused_naming_it(
+    tmp_path: Path,
+) -> None:
     path = written(tmp_path, a_dockerfile(a_step("nope")))
 
     message = _refused_gating(path)
@@ -490,7 +523,9 @@ def test_a_step_is_refused_with_its_line_so_it_can_be_found(tmp_path: Path) -> N
 
     message = _refused_gating(path)
 
-    line = next(i for i, text_line in enumerate(text.splitlines(), 1) if "<<'STEP'" in text_line)
+    line = next(
+        i for i, text_line in enumerate(text.splitlines(), 1) if "<<'STEP'" in text_line
+    )
     assert f"{path} line {line}" in message
 
 
@@ -517,7 +552,9 @@ def test_the_argument_must_be_declared_once_with_an_empty_default(
     assert ARG_LINE in message
 
 
-def test_the_argument_declared_after_the_step_it_gates_is_refused(tmp_path: Path) -> None:
+def test_the_argument_declared_after_the_step_it_gates_is_refused(
+    tmp_path: Path,
+) -> None:
     text = a_dockerfile(a_step("aws"), ARG_LINE, arg=None)
     path = written(tmp_path, text)
 
@@ -533,8 +570,12 @@ def test_the_argument_declared_before_from_is_refused_since_a_step_does_not_see_
     assert ARG_LINE in _refused_gating(path)
 
 
-def test_the_argument_declared_after_the_last_from_before_the_step_is_seen(tmp_path: Path) -> None:
-    text = "\n".join(["FROM one:1", "RUN echo one", "FROM two:1", ARG_LINE, a_step("aws")])
+def test_the_argument_declared_after_the_last_from_before_the_step_is_seen(
+    tmp_path: Path,
+) -> None:
+    text = "\n".join(
+        ["FROM one:1", "RUN echo one", "FROM two:1", ARG_LINE, a_step("aws")]
+    )
 
     assert _gated(written(tmp_path, text)) == ["aws"]
 
@@ -548,7 +589,9 @@ def test_the_argument_declared_before_the_from_of_the_steps_stage_is_refused(
     assert ARG_LINE in _refused_gating(path)
 
 
-def test_a_dockerfile_that_does_not_exist_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_dockerfile_that_does_not_exist_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "Dockerfile"
 
     message = _refused_gating(path)
@@ -557,14 +600,18 @@ def test_a_dockerfile_that_does_not_exist_is_refused_naming_the_path(tmp_path: P
     assert "does not exist" in message
 
 
-def test_a_dockerfile_that_cannot_be_read_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_dockerfile_that_cannot_be_read_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "Dockerfile"
     path.mkdir()
 
     assert str(path) in _refused_gating(path)
 
 
-def test_a_dockerfile_that_is_not_utf8_text_is_refused_naming_the_path(tmp_path: Path) -> None:
+def test_a_dockerfile_that_is_not_utf8_text_is_refused_naming_the_path(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "Dockerfile"
     path.write_bytes(b"\xff\xfe\x00")
 
@@ -579,7 +626,7 @@ def test_a_dockerfile_that_is_not_utf8_text_is_refused_naming_the_path(tmp_path:
 # ---------------------------------------------------------------------------
 
 
-def test_the_bundles_that_claim_a_step_are_those_of_the_selection_that_the_table_names() -> None:
+def test_bundles_claiming_a_step_are_those_of_the_selection_the_table_names() -> None:
     selected = ["terraform", "gcp", "aws", "node"]
 
     assert [str(name) for name in _steps().claimed(selected)] == ["gcp", "aws"]
@@ -619,14 +666,18 @@ def test_a_bundle_that_claims_no_step_needs_none(tmp_path: Path) -> None:
     _steps().require_steps(path, [])
 
 
-def test_a_gate_that_is_malformed_is_refused_whatever_the_selection(tmp_path: Path) -> None:
+def test_a_gate_that_is_malformed_is_refused_whatever_the_selection(
+    tmp_path: Path,
+) -> None:
     path = written(tmp_path, a_dockerfile(a_step("aws", gate=UNGATED)))
 
     assert str(path) in _refused_steps(path, [])
     assert str(path) in _refused_steps(path, ["terraform"])
 
 
-def test_a_dockerfile_that_does_not_exist_is_refused_whatever_the_selection(tmp_path: Path) -> None:
+def test_a_dockerfile_that_does_not_exist_is_refused_whatever_the_selection(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "missing" / "Dockerfile"
 
     assert str(path) in _refused_steps(path, [])

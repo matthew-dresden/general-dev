@@ -102,14 +102,15 @@ def _read(root: Path, relative: str) -> str:
 
 _SHELL_SHEBANG = re.compile(rb"#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(?:ba|da|k)?sh\b")
 # A first line that starts Python: python, pypy, or `uv run`, which runs a script under
-# Python. `.*` before the name lets `env`, `env -S` and its flags, a path and a CRLF ending
-# through; the pattern is matched from the start of the line, so a shebang on a later line
-# does not count.
+# Python. `.*` before the name lets `env`, `env -S` and its flags, a path and a CRLF
+# ending through; the pattern is matched from the start of the line, so a shebang on a
+# later line does not count.
 _PYTHON_SHEBANG = re.compile(rb"#!.*\b(?:python|pypy|uv\s+run\b)")
 
 
 def _first_line(root: Path, relative: str) -> bytes:
-    """The first line of a tracked file, up to 200 bytes; empty for a symlink or a directory."""
+    """The first line of a tracked file, up to 200 bytes; empty for a symlink or a
+    directory."""
     path = root / relative
     if path.is_symlink() or not path.is_file():
         return b""
@@ -118,8 +119,12 @@ def _first_line(root: Path, relative: str) -> bytes:
 
 
 def _is_shell_script(root: Path, relative: str) -> bool:
-    """True for a `.sh` file and for any tracked file whose first line is a shell shebang."""
-    return relative.endswith(".sh") or _SHELL_SHEBANG.match(_first_line(root, relative)) is not None
+    """True for a `.sh` file and for any tracked file whose first line is a shell
+    shebang."""
+    return (
+        relative.endswith(".sh")
+        or _SHELL_SHEBANG.match(_first_line(root, relative)) is not None
+    )
 
 
 def _suffixless_python_scripts(root: Path = _ROOT) -> list[str]:
@@ -193,7 +198,9 @@ _FOREIGN_LINTER_CONFIGS = frozenset(
 
 def test_no_other_linter_has_a_config_file() -> None:
     found = [name for name in _tracked() if Path(name).name in _FOREIGN_LINTER_CONFIGS]
-    assert not found, f"linter config files outside pyproject.toml and .pymarkdown.json: {found}"
+    assert not found, (
+        f"linter config files outside pyproject.toml and .pymarkdown.json: {found}"
+    )
 
 
 def test_pymarkdown_runs_with_its_defaults() -> None:
@@ -227,7 +234,9 @@ def _pyproject() -> dict[str, Any]:
     return tomllib.loads(_read(_ROOT, "pyproject.toml"))
 
 
-def _unapproved(actual: dict[str, Any], approved: dict[str, Any], prefix: str) -> list[str]:
+def _unapproved(
+    actual: dict[str, Any], approved: dict[str, Any], prefix: str
+) -> list[str]:
     """The dotted names of every key in `actual` that `approved` does not name."""
     found: list[str] = []
     for key, value in actual.items():
@@ -244,7 +253,9 @@ def test_pyproject_tool_tables_carry_only_approved_keys() -> None:
 
 
 def test_the_bandit_allowlist_is_the_four_approved_skips() -> None:
-    assert sorted(_pyproject()["tool"]["bandit"]["skips"]) == sorted(BANDIT_APPROVED_SKIPS)
+    assert sorted(_pyproject()["tool"]["bandit"]["skips"]) == sorted(
+        BANDIT_APPROVED_SKIPS
+    )
 
 
 def test_the_rule_strength_settings_are_not_loosened() -> None:
@@ -258,8 +269,9 @@ def test_the_rule_strength_settings_are_not_loosened() -> None:
 def test_no_other_pyproject_configures_ruff() -> None:
     """ruff reads the nearest `pyproject.toml` that has a `[tool.ruff]` table.
 
-    One below the root would replace the root's settings for every file under it, which is a
-    second place a width or an ignore could be set. The root is the one that configures ruff.
+    One below the root would replace the root's settings for every file under it, which
+    is a second place a width or an ignore could be set. The root is the one that
+    configures ruff.
     """
     configuring = [
         name
@@ -290,11 +302,25 @@ def test_the_makefile_keeps_no_exclusion_list() -> None:
     assert "LINT_EXCLUDES" not in _makefile()
 
 
-_FILE_SET_VARIABLES = ("MD_FILES", "SH_FILES", "JSON_FILES", "PROSE_FILES", "TYPE_FILES")
+_FILE_SET_VARIABLES = (
+    "MD_FILES",
+    "SH_FILES",
+    "JSON_FILES",
+    "PROSE_FILES",
+    "TYPE_FILES",
+)
 
-# What would narrow a file set: a find exclusion, a grep filter, a pathspec exclusion, or
-# a tree named for skipping.
-_EXCLUSION_MARKERS = ("-not ", "grep -v", ":(exclude)", "':!", "devbench", "node_modules", "repos/")
+# What would narrow a file set: a find exclusion, a grep filter, a pathspec exclusion,
+# or a tree named for skipping.
+_EXCLUSION_MARKERS = (
+    "-not ",
+    "grep -v",
+    ":(exclude)",
+    "':!",
+    "devbench",
+    "node_modules",
+    "repos/",
+)
 
 
 @pytest.mark.parametrize("variable", _FILE_SET_VARIABLES)
@@ -307,12 +333,14 @@ def test_each_file_set_comes_from_git_and_names_no_exclusion(variable: str) -> N
 
 
 def test_the_spelling_check_reads_the_same_files_as_the_markdown_check() -> None:
-    """SPELL_FILES is the one override a caller may set, to check a set the repo does not own."""
+    """SPELL_FILES is the one override a caller may set, to check a set the repo does
+    not own."""
     assert _assignment("SPELL_FILES") == "$(MD_FILES)"
 
 
 # Flags that switch a rule off, floor its severity, skip a path or hide a finding. The
-# long forms mean the same wherever they appear, the short forms belong to one tool each.
+# long forms mean the same wherever they appear, the short forms belong to one tool
+# each.
 _NARROWING_FLAGS = (
     "--severity",
     "--severity-level",
@@ -379,15 +407,16 @@ def test_each_lint_command_is_exactly_the_pinned_one(variable: str) -> None:
     assert _assignment(variable) == _PINNED_LINT_COMMANDS[variable]
 
 
-# Every way a Makefile can assign a variable. The name is not part of a longer word and not a
-# `$(NAME)` use, so using a lint command is not assigning it.
+# Every way a Makefile can assign a variable. The name is not part of a longer word and
+# not a `$(NAME)` use, so using a lint command is not assigning it.
 _ASSIGNMENT_OPERATORS = ("=", "?=", ":=", "::=", "+=", "!=")
 _ASSIGNMENT_OPERATOR = r"(?P<operator>::=|[:?+!]?=)(?!=)"
 _NOT_PART_OF_A_NAME = r"(?<![\w$.-])"
 
 
 def _assignments(text: str, name: str) -> list[str]:
-    """The operator of each assignment to `name` in `text`, wherever on a line it sits."""
+    """The operator of each assignment to `name` in `text`, wherever on a line it
+    sits."""
     pattern = rf"{_NOT_PART_OF_A_NAME}{re.escape(name)}\s*{_ASSIGNMENT_OPERATOR}"
     return [match.group("operator") for match in re.finditer(pattern, text)]
 
@@ -397,10 +426,13 @@ def _lint_assignment_problems(text: str) -> list[str]:
 
     Each command is assigned once, with `?=`, and nowhere else. The pin reads the first
     assignment, so a second line (`SPELL_LINT += --skip=docs`) would narrow the tool and
-    leave the pin untouched; a `:=` or `::=` line would replace it, and `+=` or `!=` extend
-    or compute it. A variable that names a tool and the pin does not know is refused too.
+    leave the pin untouched; a `:=` or `::=` line would replace it, and `+=` or `!=`
+    extend or compute it. A variable that names a tool and the pin does not know is
+    refused too.
     """
-    named = rf"{_NOT_PART_OF_A_NAME}(?P<name>[A-Z][A-Z0-9_]*_LINT)\s*{_ASSIGNMENT_OPERATOR}"
+    named = (
+        rf"{_NOT_PART_OF_A_NAME}(?P<name>[A-Z][A-Z0-9_]*_LINT)\s*{_ASSIGNMENT_OPERATOR}"
+    )
     defined = {match.group("name") for match in re.finditer(named, text)}
     problems = []
     for name in sorted(defined | set(_PINNED_LINT_COMMANDS)):
@@ -420,8 +452,11 @@ def test_the_makefile_assigns_each_lint_command_once_and_only_once() -> None:
 
 @pytest.mark.parametrize("operator", _ASSIGNMENT_OPERATORS)
 @pytest.mark.parametrize("variable", _LINT_COMMAND_VARIABLES)
-def test_a_second_assignment_of_a_lint_command_is_refused(variable: str, operator: str) -> None:
-    """`SPELL_LINT += --skip=docs` leaves the first line, the one the pin reads, untouched."""
+def test_a_second_assignment_of_a_lint_command_is_refused(
+    variable: str, operator: str
+) -> None:
+    """`SPELL_LINT += --skip=docs` leaves the first line, the one the pin reads,
+    untouched."""
     seeded = f"{_makefile()}\n{variable} {operator} --skip=docs\n"
     assert _lint_assignment_problems(seeded), f"`{variable} {operator}` is not refused"
 
@@ -442,8 +477,12 @@ def test_an_assignment_is_refused_wherever_the_makefile_puts_it(line: str) -> No
 
 
 @pytest.mark.parametrize("operator", _ASSIGNMENT_OPERATORS)
-def test_a_lint_command_variable_the_pin_does_not_name_is_refused(operator: str) -> None:
-    assert _lint_assignment_problems(f"{_makefile()}\nEXTRA_LINT {operator} codespell\n")
+def test_a_lint_command_variable_the_pin_does_not_name_is_refused(
+    operator: str,
+) -> None:
+    assert _lint_assignment_problems(
+        f"{_makefile()}\nEXTRA_LINT {operator} codespell\n"
+    )
 
 
 def test_using_a_lint_command_is_not_assigning_it() -> None:
@@ -474,8 +513,12 @@ _SEEDED_NARROWING = (
     _SEEDED_NARROWING,
     ids=[row[1].split(" dev ")[1] for row in _SEEDED_NARROWING],
 )
-def test_the_flag_denylist_catches_a_long_flag_that_narrows(variable: str, command: str) -> None:
-    assert _narrowing(command, variable), f"`{command}` narrows {variable} and is not caught"
+def test_the_flag_denylist_catches_a_long_flag_that_narrows(
+    variable: str, command: str
+) -> None:
+    assert _narrowing(command, variable), (
+        f"`{command}` narrows {variable} and is not caught"
+    )
 
 
 def test_the_flag_denylist_does_not_catch_the_pinned_commands() -> None:
@@ -484,7 +527,9 @@ def test_the_flag_denylist_does_not_catch_the_pinned_commands() -> None:
 
 
 def _recipe(target: str) -> str:
-    match = re.search(rf"^{re.escape(target)}:.*\n((?:\t.*\n|\n(?=\t))*)", _makefile(), re.M)
+    match = re.search(
+        rf"^{re.escape(target)}:.*\n((?:\t.*\n|\n(?=\t))*)", _makefile(), re.M
+    )
     assert match is not None, f"no `{target}` recipe in the Makefile"
     return match.group(1)
 
@@ -519,7 +564,8 @@ def test_the_shell_check_is_handed_the_shell_files_and_nothing_else() -> None:
 
 
 def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
-    """The tracked files `make -n <target>` would hand `tool`, the words after its name."""
+    """The tracked files `make -n <target>` would hand `tool`, the words after its
+    name."""
     done = subprocess.run(
         ["make", "-n", "-s", target],
         cwd=_ROOT,
@@ -534,7 +580,9 @@ def _dry_run_files(target: str, tool: str, known: list[str]) -> list[str]:
     # progress line that merely names the tool is not mistaken for the command.
     commands = [
         tokens
-        for tokens in (shlex.split(line) for line in done.stdout.splitlines() if tool in line)
+        for tokens in (
+            shlex.split(line) for line in done.stdout.splitlines() if tool in line
+        )
         if any(token.endswith(tool) for token in tokens)
     ]
     assert len(commands) == 1, f"expected one `{tool}` command in:\n{done.stdout}"
@@ -560,7 +608,9 @@ _FILE_SET_TARGETS = (
 
 
 @pytest.mark.parametrize(
-    ("target", "tool", "expected"), _FILE_SET_TARGETS, ids=[row[0] for row in _FILE_SET_TARGETS]
+    ("target", "tool", "expected"),
+    _FILE_SET_TARGETS,
+    ids=[row[0] for row in _FILE_SET_TARGETS],
 )
 def test_each_target_is_handed_every_tracked_file_of_its_kind(
     target: str, tool: str, expected: Any
@@ -572,17 +622,20 @@ def test_each_target_is_handed_every_tracked_file_of_its_kind(
 
 
 def test_every_tracked_shell_script_is_checked_whatever_its_name() -> None:
-    """A script is found by its shebang, so one with no `.sh` suffix is a shell script too.
+    """A script is found by its shebang, so one with no `.sh` suffix is a shell script
+    too.
 
-    The repository need track none of that kind; `_SHELL_SEEDS` seeds one and the shell lint fails
-    on it, which is the proof that the search reaches a script by its first line.
+    The repository need track none of that kind; `_SHELL_SEEDS` seeds one and the shell
+    lint fails on it, which is the proof that the search reaches a script by its first
+    line.
     """
     handed = _dry_run_files("lint-sh", "shellcheck", _tracked())
     assert set(_shell_scripts()) <= set(handed)
 
 
 def test_the_shebang_search_runs_only_when_git_lists_a_file() -> None:
-    """Without `-r`, `xargs` runs awk once over nothing, and awk then reads its stdin."""
+    """Without `-r`, `xargs` runs awk once over nothing, and awk then reads its
+    stdin."""
     assert "xargs -0 -r awk" in _assignment("SH_FILES")
 
 
@@ -625,7 +678,9 @@ _COMMENT_DIRECTIVE = re.compile(
     re.IGNORECASE,
 )
 
-_MARKDOWN_DIRECTIVE = re.compile(r"<!--\s*(?:pymarkdown|markdownlint|codespell)", re.IGNORECASE)
+_MARKDOWN_DIRECTIVE = re.compile(
+    r"<!--\s*(?:pymarkdown|markdownlint|codespell)", re.IGNORECASE
+)
 
 
 def _python_suppressions(source: str) -> list[tuple[int, str]]:
@@ -667,7 +722,9 @@ def test_no_tracked_file_carries_an_inline_suppression() -> None:
             continue
         text = path.read_text(encoding="utf-8")
         hits = (
-            _python_suppressions(text) if name.endswith(".py") else _text_suppressions(name, text)
+            _python_suppressions(text)
+            if name.endswith(".py")
+            else _text_suppressions(name, text)
         )
         offenders.extend(f"{name}:{number}: {line}" for number, line in hits)
     assert not offenders, "inline suppressions found:\n" + "\n".join(offenders)
@@ -712,9 +769,12 @@ def test_the_text_scan_reports_a_directive_in_a_comment(name: str, line: str) ->
 
 
 @pytest.mark.parametrize(
-    "line", ["# shellcheck source=lib.sh", "# shellcheck shell=bash", "# an ordinary comment"]
+    "line",
+    ["# shellcheck source=lib.sh", "# shellcheck shell=bash", "# an ordinary comment"],
 )
-def test_the_text_scan_allows_the_directives_that_only_help_shellcheck_read(line: str) -> None:
+def test_the_text_scan_allows_the_directives_that_only_help_shellcheck_read(
+    line: str,
+) -> None:
     assert _text_suppressions("run.sh", f"{line}\n") == []
 
 
@@ -744,8 +804,11 @@ def clean_checkout(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def _seeded_checkout(clean: Path, destination: Path, seeds: dict[str, str]) -> Path:
-    # A tool's cache is not a tracked file, so a check that ran in `clean` leaves none behind.
-    shutil.copytree(clean, destination, symlinks=True, ignore=shutil.ignore_patterns(".mypy_cache"))
+    # A tool's cache is not a tracked file, so a check that ran in `clean` leaves none
+    # behind.
+    shutil.copytree(
+        clean, destination, symlinks=True, ignore=shutil.ignore_patterns(".mypy_cache")
+    )
     for name, content in seeds.items():
         path = destination / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -769,7 +832,9 @@ def _make(
     )
 
 
-_LONG_LINE = "A seeded paragraph line that runs on well past the eighty column limit. " * 3
+_LONG_LINE = (
+    "A seeded paragraph line that runs on well past the eighty column limit. " * 3
+)
 _SEEDS_FOR_MARKDOWN: dict[str, tuple[str, str, str]] = {
     "a long line": ("docs/seeded-long-line.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
     "a bold line standing in for a heading": (
@@ -787,14 +852,26 @@ _SEEDS_FOR_MARKDOWN: dict[str, tuple[str, str, str]] = {
         "# Seed\n\n<details>\n<summary>Open</summary>\n\nHidden text.\n\n</details>\n",
         "MD033",
     ),
-    "a long line under repos/": ("repos/seed/README.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a long line under repos/": (
+        "repos/seed/README.md",
+        f"# Seed\n\n{_LONG_LINE}\n",
+        "MD013",
+    ),
     "a long line under node_modules/": (
         "node_modules/seed/README.md",
         f"# Seed\n\n{_LONG_LINE}\n",
         "MD013",
     ),
-    "a long line under devbench/": ("devbench/seed.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
-    "a long line under tests/": ("tests/seeded.md", f"# Seed\n\n{_LONG_LINE}\n", "MD013"),
+    "a long line under devbench/": (
+        "devbench/seed.md",
+        f"# Seed\n\n{_LONG_LINE}\n",
+        "MD013",
+    ),
+    "a long line under tests/": (
+        "tests/seeded.md",
+        f"# Seed\n\n{_LONG_LINE}\n",
+        "MD013",
+    ),
     "a long line in a skill": (
         ".agents/skills/gd-help/SKILL.md",
         f"\n{_LONG_LINE}\n",
@@ -809,7 +886,9 @@ def test_a_clean_checkout_passes_the_markdown_lint(clean_checkout: Path) -> None
 
 
 @pytest.mark.parametrize("defect", sorted(_SEEDS_FOR_MARKDOWN))
-def test_the_markdown_lint_fails_on(defect: str, clean_checkout: Path, tmp_path: Path) -> None:
+def test_the_markdown_lint_fails_on(
+    defect: str, clean_checkout: Path, tmp_path: Path
+) -> None:
     path, content, rule = _SEEDS_FOR_MARKDOWN[defect]
     checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", {path: content})
     done = _make(checkout, "lint-md")
@@ -819,13 +898,25 @@ def test_the_markdown_lint_fails_on(defect: str, clean_checkout: Path, tmp_path:
 
 
 _DASH_SEEDS: dict[str, tuple[str, str]] = {
-    "a skill": (".agents/skills/gd-help/SKILL.md", f"\nA clause{_EM_DASH}split here.\n"),
+    "a skill": (
+        ".agents/skills/gd-help/SKILL.md",
+        f"\nA clause{_EM_DASH}split here.\n",
+    ),
     "a document": ("docs/devcontainer.md", f"\nA clause{_EM_DASH}split here.\n"),
-    "a markdown fixture under tests/": ("tests/data/deleted-documents.md", f"a{_EM_DASH}b\n"),
+    "a markdown fixture under tests/": (
+        "tests/data/deleted-documents.md",
+        f"a{_EM_DASH}b\n",
+    ),
     "CLAUDE.md": ("CLAUDE.md", f"\nA clause{_EM_DASH}split here.\n"),
-    "a fenced code block": ("docs/seeded-fence.md", f"# Seed\n\n```sh\necho a{_EM_DASH}b\n```\n"),
+    "a fenced code block": (
+        "docs/seeded-fence.md",
+        f"# Seed\n\n```sh\necho a{_EM_DASH}b\n```\n",
+    ),
     "a Python comment": ("tests/conftest.py", f"\n# a clause{_EM_DASH}split here\n"),
-    "a shell script": (".devcontainer/project-setup.sh", f"\n# a clause{_EM_DASH}split here\n"),
+    "a shell script": (
+        ".devcontainer/project-setup.sh",
+        f"\n# a clause{_EM_DASH}split here\n",
+    ),
     "a workflow": (".github/workflows/ci.yml", f"\n# a clause{_EM_DASH}split here\n"),
 }
 
@@ -886,7 +977,11 @@ _WRONG_TYPE = 'SEEDED: int = "text"\n'
 _TYPE_SEEDS: dict[str, tuple[str, str, str]] = {
     "a test module": ("tests/seeded_types.py", _MISSING_ANNOTATION, "no-untyped-def"),
     "a test data module": ("tests/data/seeded_types.py", _WRONG_TYPE, "assignment"),
-    "a devcontainer script": (".devcontainer/seeded-types.py", _WRONG_TYPE, "assignment"),
+    "a devcontainer script": (
+        ".devcontainer/seeded-types.py",
+        _WRONG_TYPE,
+        "assignment",
+    ),
     "a hook": (".claude/hooks/seeded_hook_types.py", _WRONG_TYPE, "assignment"),
     "a provider script": (
         "provider/azure/modules/compute/seeded-provider-types.py",
@@ -908,21 +1003,26 @@ _TYPE_SEEDS: dict[str, tuple[str, str, str]] = {
 
 @pytest.fixture(scope="module")
 def type_check_environment(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
-    """A project environment kept under pytest's temporary root, shared by the runs below.
+    """A project environment kept under pytest's temporary root, shared by the runs
+    below.
 
     The Makefile names the environment after the checkout directory and keeps it in the
     home directory, which a scratch checkout's name would litter.
     """
-    return {"UV_PROJECT_ENVIRONMENT": str(tmp_path_factory.mktemp("lint-types-env") / "venv")}
+    return {
+        "UV_PROJECT_ENVIRONMENT": str(
+            tmp_path_factory.mktemp("lint-types-env") / "venv"
+        )
+    }
 
 
 def test_no_tracked_python_script_escapes_the_type_check_for_want_of_a_suffix() -> None:
     assert _suffixless_python_scripts() == []
 
 
-# Every spelling of a first line that starts a Python interpreter, each a file with no `.py`
-# suffix and so outside `TYPE_FILES`: a path, `env`, a CRLF line ending, `env -S` with flags,
-# `uv run --script` (which runs the file under Python) and pypy.
+# Every spelling of a first line that starts a Python interpreter, each a file with no
+# `.py` suffix and so outside `TYPE_FILES`: a path, `env`, a CRLF line ending, `env -S`
+# with flags, `uv run --script` (which runs the file under Python) and pypy.
 _PYTHON_SHEBANGS = {
     "path": b"#!/usr/bin/python\nprint(1)\n",
     "env": b"#!/usr/bin/env python3\nprint(1)\n",
@@ -941,7 +1041,8 @@ _NOT_PYTHON_SCRIPTS = {
 
 
 def _tracked_checkout(parent: Path, files: dict[str, bytes]) -> Path:
-    """A scratch repository that tracks `files`, made through the module `_git` helper."""
+    """A scratch repository that tracks `files`, made through the module `_git`
+    helper."""
     root = parent / "repo"
     root.mkdir()
     for name, content in files.items():
@@ -951,13 +1052,19 @@ def _tracked_checkout(parent: Path, files: dict[str, bytes]) -> Path:
     return root
 
 
-@pytest.mark.parametrize("content", _PYTHON_SHEBANGS.values(), ids=list(_PYTHON_SHEBANGS))
-def test_the_suffixless_script_check_finds_a_python_shebang(tmp_path: Path, content: bytes) -> None:
+@pytest.mark.parametrize(
+    "content", _PYTHON_SHEBANGS.values(), ids=list(_PYTHON_SHEBANGS)
+)
+def test_the_suffixless_script_check_finds_a_python_shebang(
+    tmp_path: Path, content: bytes
+) -> None:
     root = _tracked_checkout(tmp_path, {"tool": content, "module.py": content})
     assert _suffixless_python_scripts(root) == ["tool"]
 
 
-@pytest.mark.parametrize("content", _NOT_PYTHON_SCRIPTS.values(), ids=list(_NOT_PYTHON_SCRIPTS))
+@pytest.mark.parametrize(
+    "content", _NOT_PYTHON_SCRIPTS.values(), ids=list(_NOT_PYTHON_SCRIPTS)
+)
 def test_the_suffixless_script_check_leaves_other_files_alone(
     tmp_path: Path, content: bytes
 ) -> None:
@@ -978,12 +1085,16 @@ def test_the_type_check_fails_on_an_error_in_every_kind_of_python_file(
     seeds = {path: content for path, content, _ in _TYPE_SEEDS.values()}
     checkout = _seeded_checkout(clean_checkout, tmp_path / "seeded", seeds)
     done = _make(checkout, "lint-types", type_check_environment)
-    assert done.returncode != 0, "`make lint-types` passed with a type error in every kind of file"
+    assert done.returncode != 0, (
+        "`make lint-types` passed with a type error in every kind of file"
+    )
     reported = (done.stdout + done.stderr).splitlines()
     for defect, (path, _, code) in sorted(_TYPE_SEEDS.items()):
-        assert any(line.startswith(f"{path}:") and f"[{code}]" in line for line in reported), (
-            f"`make lint-types` did not report the [{code}] error seeded in {defect} ({path}):\n"
-            + "\n".join(reported)
+        assert any(
+            line.startswith(f"{path}:") and f"[{code}]" in line for line in reported
+        ), (
+            f"`make lint-types` did not report the [{code}] error seeded in {defect} "
+            f"({path}):\n" + "\n".join(reported)
         )
 
 
@@ -991,9 +1102,10 @@ def test_the_type_check_fails_on_an_error_in_every_kind_of_python_file(
 # ruff's resolved settings, as the locked ruff reports them
 # ---------------------------------------------------------------------------
 
-# The settings that decide how long a line may be and which files ruff reads. Each has to be
-# what ruff uses when it is given no configuration, so the width is not written into this test:
-# ruff's own default is the expected value, and a number here could not drift from it.
+# The settings that decide how long a line may be and which files ruff reads. Each has
+# to be what ruff uses when it is given no configuration, so the width is not written
+# into this test: ruff's own default is the expected value, and a number here could not
+# drift from it.
 _RUFF_DEFAULT_SETTINGS = (
     "linter.line_length",
     "linter.pycodestyle.max_line_length",
@@ -1012,12 +1124,13 @@ _RUFF_DEFAULT_SETTINGS = (
 
 
 def _parse_ruff_settings(report: str) -> dict[str, str]:
-    """The `name = value` entries of `ruff check --show-settings`, a list or map in one piece."""
+    """The `name = value` entries of `ruff check --show-settings`, a list or map in one
+    piece."""
     settings: dict[str, str] = {}
     lines = iter(report.splitlines())
     for line in lines:
         name, separator, value = line.partition(" = ")
-        if not separator or " " in name:
+        if not separator:
             continue
         if value in ("[", "{"):
             body = [value]
@@ -1030,11 +1143,19 @@ def _parse_ruff_settings(report: str) -> dict[str, str]:
     return settings
 
 
-def _ruff_settings(checkout: Path, environment: dict[str, str], *flags: str) -> dict[str, str]:
+def _ruff_settings(
+    checkout: Path, environment: dict[str, str], *flags: str
+) -> dict[str, str]:
     """What the locked ruff resolves for one tracked Python file of `checkout`."""
     first_file = _tracked(checkout, "*.py")[0]
     done = subprocess.run(
-        [*shlex.split(_assignment("PYTHON_LINT")), "check", *flags, "--show-settings", first_file],
+        [
+            *shlex.split(_assignment("PYTHON_LINT")),
+            "check",
+            *flags,
+            "--show-settings",
+            first_file,
+        ],
         cwd=checkout,
         capture_output=True,
         text=True,
@@ -1046,7 +1167,9 @@ def _ruff_settings(checkout: Path, environment: dict[str, str], *flags: str) -> 
     return _parse_ruff_settings(done.stdout)
 
 
-def test_the_settings_parser_keeps_a_list_whole_and_skips_what_is_not_a_setting() -> None:
+def test_the_settings_parser_keeps_a_list_whole_and_skips_what_is_not_a_setting() -> (
+    None
+):
     report = (
         'Resolved settings for: "a.py"\n\nlinter.line_length = 88\n'
         'linter.exclude = [\n\t"a",\n\t"b",\n]\nlinter.per_file_ignores = {}\n'
@@ -1072,19 +1195,26 @@ def project_ruff_settings(
 def default_ruff_settings(
     clean_checkout: Path, type_check_environment: dict[str, str]
 ) -> dict[str, str]:
-    """The same file, with every configuration file ignored: what ruff does by default."""
+    """The same file, with every configuration file ignored: what ruff does by
+    default."""
     return _ruff_settings(clean_checkout, type_check_environment, "--isolated")
 
 
 @pytest.mark.parametrize("setting", _RUFF_DEFAULT_SETTINGS)
 def test_ruff_resolves_its_own_default_for(
-    setting: str, project_ruff_settings: dict[str, str], default_ruff_settings: dict[str, str]
+    setting: str,
+    project_ruff_settings: dict[str, str],
+    default_ruff_settings: dict[str, str],
 ) -> None:
-    assert setting in default_ruff_settings, f"`ruff --show-settings` no longer prints {setting}"
+    assert setting in default_ruff_settings, (
+        f"`ruff --show-settings` no longer prints {setting}"
+    )
     assert project_ruff_settings[setting] == default_ruff_settings[setting]
 
 
-def test_ruff_still_enforces_the_line_length(project_ruff_settings: dict[str, str]) -> None:
+def test_ruff_still_enforces_the_line_length(
+    project_ruff_settings: dict[str, str],
+) -> None:
     assert "line-too-long (E501)" in project_ruff_settings["linter.rules.enabled"]
 
 
@@ -1099,7 +1229,8 @@ def test_exactly_one_doc_says_every_linter_runs_with_its_rules_intact() -> None:
     saying = [
         name
         for name in _tracked(_ROOT, "*.md")
-        if not (_ROOT / name).is_symlink() and _STATEMENT in collapse(_read(_ROOT, name)).lower()
+        if not (_ROOT / name).is_symlink()
+        and _STATEMENT in collapse(_read(_ROOT, name)).lower()
     ]
     assert saying == ["docs/devcontainer.md"]
 

@@ -84,7 +84,9 @@ def _ok(stdout: str) -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _FakeRunner:
@@ -104,10 +106,16 @@ class _FakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_FakeRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -115,7 +123,11 @@ class _RaisingRunner:
     """A Runner double standing in for a host with no binary on PATH."""
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         raise FileNotFoundError(2, "No such file or directory", argv[0])
 
@@ -316,7 +328,9 @@ def test_scaffold_instance_type_default_carries_t4g_note(tmp_path: Path) -> None
     runner = _FakeRunner()
     runner.queue(_ok(_ami_id()))
 
-    result = ops.scaffold(root, _instance_name(), region=REGION, ami=None, runner=runner)
+    result = ops.scaffold(
+        root, _instance_name(), region=REGION, ami=None, runner=runner
+    )
 
     text = result.path.read_text(encoding="utf-8")
     assert f'instance_type = "{ops.DEFAULT_INSTANCE_TYPE}"' in text
@@ -330,7 +344,9 @@ def test_scaffold_allocates_cidrs_and_volume_defaults(tmp_path: Path) -> None:
     runner = _FakeRunner()
     runner.queue(_ok(_ami_id()))
 
-    result = ops.scaffold(root, _instance_name(), region=REGION, ami=None, runner=runner)
+    result = ops.scaffold(
+        root, _instance_name(), region=REGION, ami=None, runner=runner
+    )
 
     text = result.path.read_text(encoding="utf-8")
     assert result.vpc_cidr == "10.100.0.0/16"
@@ -349,7 +365,9 @@ def test_scaffold_protection_flags_are_false_with_when_to_enable_comment(
     runner = _FakeRunner()
     runner.queue(_ok(_ami_id()))
 
-    result = ops.scaffold(root, _instance_name(), region=REGION, ami=None, runner=runner)
+    result = ops.scaffold(
+        root, _instance_name(), region=REGION, ami=None, runner=runner
+    )
 
     text = result.path.read_text(encoding="utf-8")
     assert "disable_api_termination = false" in text
@@ -370,9 +388,13 @@ def test_scaffold_guidance_names_commonly_edited_fields_and_deploy_command(
 
     assert any(str(result.path) in message for message in result.messages)
     assert any(
-        "instance_type" in message and "availability_zone" in message for message in result.messages
+        "instance_type" in message and "availability_zone" in message
+        for message in result.messages
     )
-    assert any(f"make instance-deploy INSTANCE={name}" in message for message in result.messages)
+    assert any(
+        f"make instance-deploy INSTANCE={name}" in message
+        for message in result.messages
+    )
 
 
 def test_scaffold_cidr_skips_used_blocks(tmp_path: Path) -> None:
@@ -383,7 +405,9 @@ def test_scaffold_cidr_skips_used_blocks(tmp_path: Path) -> None:
     runner = _FakeRunner()
     runner.queue(_ok(_ami_id()))
 
-    result = ops.scaffold(root, _instance_name(), region=REGION, ami=None, runner=runner)
+    result = ops.scaffold(
+        root, _instance_name(), region=REGION, ami=None, runner=runner
+    )
 
     assert result.vpc_cidr == "10.102.0.0/16"
     text = result.path.read_text(encoding="utf-8")
@@ -393,11 +417,15 @@ def test_scaffold_cidr_skips_used_blocks(tmp_path: Path) -> None:
 def test_scaffold_cidr_exhaustion_raises(tmp_path: Path) -> None:
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
-    for octet in range(ops.FIRST_FREE_CIDR_OCTET_MIN, ops.FIRST_FREE_CIDR_OCTET_MAX + 1):
+    for octet in range(
+        ops.FIRST_FREE_CIDR_OCTET_MIN, ops.FIRST_FREE_CIDR_OCTET_MAX + 1
+    ):
         _sibling_with_cidr(root, _instance_name(f"used{octet}"), f"10.{octet}.0.0/16")
 
     with pytest.raises(ops.ScaffoldError) as exc_info:
-        ops.scaffold(root, _instance_name(), region=REGION, ami=_ami_id(), runner=_FakeRunner())
+        ops.scaffold(
+            root, _instance_name(), region=REGION, ami=_ami_id(), runner=_FakeRunner()
+        )
 
     message = str(exc_info.value)
     assert "10.100.0.0/16" in message
@@ -453,7 +481,9 @@ def test_scaffold_name_length_headroom(tmp_path: Path) -> None:
     longest_ok = "a" * 51  # "general-dev-" + 51 chars == 63, exactly at the limit
     too_long = "a" * 52  # 64 > 63
 
-    accepted = ops.scaffold(root, longest_ok, region=REGION, ami=_ami_id(), runner=_FakeRunner())
+    accepted = ops.scaffold(
+        root, longest_ok, region=REGION, ami=_ami_id(), runner=_FakeRunner()
+    )
     assert accepted.path.is_file()
 
     with pytest.raises(ops.ScaffoldError) as exc_info:
@@ -470,7 +500,9 @@ def test_scaffold_invalid_name_rejected(tmp_path: Path) -> None:
 
     for bad_name in ("../escape", "a/b", ""):
         with pytest.raises(ops.ScaffoldError):
-            ops.scaffold(tmp_path, bad_name, region=REGION, ami=_ami_id(), runner=runner)
+            ops.scaffold(
+                tmp_path, bad_name, region=REGION, ami=_ami_id(), runner=runner
+            )
     assert runner.calls == []
 
 
@@ -479,7 +511,9 @@ def _gitignore_lines(root: Path) -> list[str]:
     return (root / ".gitignore").read_text(encoding="utf-8").splitlines()
 
 
-def test_scaffold_appends_exactly_one_gitignore_entry_below_the_anchor(tmp_path: Path) -> None:
+def test_scaffold_appends_exactly_one_gitignore_entry_below_the_anchor(
+    tmp_path: Path,
+) -> None:
     """One scaffold writes its own single ignore entry, directly under the anchor.
 
     The anchor is the committed `.terraform.lock.hcl` blanket rule that marks
@@ -517,7 +551,9 @@ def test_scaffold_second_instance_appends_its_own_entry(tmp_path: Path) -> None:
         assert lines.count(entry) == 1
 
 
-def test_scaffold_gitignore_entry_is_idempotent_when_already_present(tmp_path: Path) -> None:
+def test_scaffold_gitignore_entry_is_idempotent_when_already_present(
+    tmp_path: Path,
+) -> None:
     """Re-scaffolding a name whose entry survives its directory never duplicates.
 
     A prior scaffold whose directory was later removed leaves its `.gitignore`
@@ -583,7 +619,9 @@ def test_scaffold_directory_is_ignored_by_git(
         text=True,
         check=True,
     )
-    assert not any("remote-instances" in line for line in status.stdout.splitlines()), status.stdout
+    assert not any("remote-instances" in line for line in status.stdout.splitlines()), (
+        status.stdout
+    )
 
     lines = _gitignore_lines(root)
     lines.remove(f"{directory}/")
@@ -598,12 +636,16 @@ def test_scaffold_directory_is_ignored_by_git(
     assert promoted.returncode == 1, (
         "the promoted deployment's terragrunt.hcl must be trackable, not ignored"
     )
-    lock_after_promotion = gitignore_check.check_ignore(f"{directory}/.terraform.lock.hcl")
+    lock_after_promotion = gitignore_check.check_ignore(
+        f"{directory}/.terraform.lock.hcl"
+    )
     assert lock_after_promotion.ignored, (
         "the lock file must stay ignored under the blanket rule after promotion"
     )
     assert lock_after_promotion.evidence == ops.GITIGNORE_SCAFFOLD_ANCHOR
-    assert not any("remote-instances" in line for line in status.stdout.splitlines()), status.stdout
+    assert not any("remote-instances" in line for line in status.stdout.splitlines()), (
+        status.stdout
+    )
 
 
 def test_scaffold_fails_fast_when_gitignore_anchor_missing(tmp_path: Path) -> None:
@@ -694,7 +736,10 @@ def test_scaffold_azure_writes_the_azure_contract(tmp_path: Path) -> None:
     assert not (root / "remote-instances" / "_envcommon" / "remote-azure.hcl").exists()
     assert not (root / "provider" / "azure").exists()
     assert any(f"created {result.path}" in message for message in result.messages)
-    assert any(f"make instance-deploy INSTANCE={name}" in message for message in result.messages)
+    assert any(
+        f"make instance-deploy INSTANCE={name}" in message
+        for message in result.messages
+    )
 
 
 def test_scaffold_azure_vm_size_default_is_the_constant(tmp_path: Path) -> None:
@@ -714,7 +759,9 @@ def test_scaffold_azure_vm_size_default_is_the_constant(tmp_path: Path) -> None:
     )
 
     assert ops.DEFAULT_AZURE_VM_SIZE == "Standard_D2pls_v5"
-    assert f'vm_size  = "{ops.DEFAULT_AZURE_VM_SIZE}"' in result.path.read_text(encoding="utf-8")
+    assert f'vm_size  = "{ops.DEFAULT_AZURE_VM_SIZE}"' in result.path.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_scaffold_azure_vm_size_override_lands_in_the_template(tmp_path: Path) -> None:
@@ -767,7 +814,9 @@ def test_scaffold_azure_requires_a_location(tmp_path: Path) -> None:
     assert "--location" in message and "LOCATION=<location>" in message
     assert runner.calls == []
     assert not (root / "remote-instances" / name).exists()
-    assert (root / ".gitignore").read_text(encoding="utf-8") == _git_root_gitignore_text()
+    assert (root / ".gitignore").read_text(
+        encoding="utf-8"
+    ) == _git_root_gitignore_text()
 
 
 def test_scaffold_azure_refuses_a_region_naming_the_location_equivalent(
@@ -840,7 +889,9 @@ def test_scaffold_azure_refuses_an_unknown_cloud(tmp_path: Path) -> None:
     assert not (root / "remote-instances" / name).exists()
 
 
-def test_scaffold_azure_skips_claimed_cidrs_like_the_ec2_scaffold(tmp_path: Path) -> None:
+def test_scaffold_azure_skips_claimed_cidrs_like_the_ec2_scaffold(
+    tmp_path: Path,
+) -> None:
     """The same CIDR-allocation helper answers both clouds: a sibling claiming
     10.100 pushes the azure deployment to the next free block."""
     ops = _import_instance_ops()
@@ -882,7 +933,9 @@ def test_scaffold_azure_appends_the_same_gitignore_entry(tmp_path: Path) -> None
     assert lines.index(entry) == lines.index(ops.GITIGNORE_SCAFFOLD_ANCHOR) + 1
 
 
-def test_scaffold_azure_ec2_region_default_applies_only_when_unset(tmp_path: Path) -> None:
+def test_scaffold_azure_ec2_region_default_applies_only_when_unset(
+    tmp_path: Path,
+) -> None:
     """A region-less EC2 scaffold applies DEFAULT_REGION itself; the CLI no
     longer fills one in ahead of the azure refusal."""
     ops = _import_instance_ops()
@@ -934,7 +987,9 @@ def test_recorded_id_tolerates_missing_directory(tmp_path: Path) -> None:
     assert ops.recorded_id(tmp_path, _instance_name()) is None
 
     certs_dir = Path(os.environ["DOCKER_CONFIG"]) / "certs"
-    assert not certs_dir.exists(), "reading a missing id must not create the store directory"
+    assert not certs_dir.exists(), (
+        "reading a missing id must not create the store directory"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -990,7 +1045,9 @@ def test_state_probes_every_surface_with_pinned_argv(tmp_path: Path) -> None:
     )
 
 
-def test_state_reports_empty_parameter_prefix_and_absent_context(tmp_path: Path) -> None:
+def test_state_reports_empty_parameter_prefix_and_absent_context(
+    tmp_path: Path,
+) -> None:
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
     name = _instance_name()
@@ -1006,7 +1063,9 @@ def test_state_reports_empty_parameter_prefix_and_absent_context(tmp_path: Path)
     assert snapshot.context_exists is False
     assert snapshot.forward_port is None
     assert snapshot.lookup_error is None
-    assert all(call[0] != "aws" or "describe-instances" not in call for call in runner.calls)
+    assert all(
+        call[0] != "aws" or "describe-instances" not in call for call in runner.calls
+    )
 
 
 def test_state_probe_failure_sets_sanitized_lookup_error_without_raising(
@@ -1339,7 +1398,9 @@ def test_cleanup_tolerates_absent_docker_context(tmp_path: Path) -> None:
     assert any(context in message and "absent" in message for message in messages)
 
 
-def test_cleanup_unreachable_daemon_on_inspect_is_a_failure_not_absence(tmp_path: Path) -> None:
+def test_cleanup_unreachable_daemon_on_inspect_is_a_failure_not_absence(
+    tmp_path: Path,
+) -> None:
     """A nonzero inspect whose stderr is not docker's not-found answer is a
     failure -- a stopped daemon must not pass for an absent context, or
     cleanup would report success while the context survives.
@@ -1356,7 +1417,9 @@ def test_cleanup_unreachable_daemon_on_inspect_is_a_failure_not_absence(tmp_path
     runner = _FakeRunner()
     runner.queue(_params_result([parameter_name]))
     runner.queue(_ok(""))  # delete-parameter succeeds
-    runner.queue(_err("Cannot connect to the Docker daemon at unix:///var/run/docker.sock"))
+    runner.queue(
+        _err("Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
+    )
 
     with pytest.raises(ops.CleanupError) as exc_info:
         ops.cleanup(root, name, region=REGION, runner=runner)
@@ -1395,7 +1458,9 @@ def test_cleanup_removes_certs_directory_including_id_file(tmp_path: Path) -> No
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
     assert not cert_directory.exists()
-    assert any(str(cert_directory) in message and "removed" in message for message in messages)
+    assert any(
+        str(cert_directory) in message and "removed" in message for message in messages
+    )
 
 
 def test_cleanup_aggregates_every_failure_into_one_error(tmp_path: Path) -> None:
@@ -1479,7 +1544,8 @@ def _write_engine_manifest(
 
 
 def _engine_host() -> str:
-    """A host-shaped value unique per call, under the reserved example.invalid domain."""
+    """A host-shaped value unique per call, under the reserved example.invalid
+    domain."""
     return f"engine-{uuid.uuid4().hex[:8]}.example.invalid"
 
 
@@ -1678,7 +1744,11 @@ class _TimelineRunner(_FakeRunner):
         self._timeline = timeline
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self._timeline.append(tuple(argv))
         return super().__call__(argv, stdin, env=env)
@@ -1710,7 +1780,9 @@ def test_engine_remove_refuses_while_a_project_container_exists(tmp_path: Path) 
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     runner = _FakeRunner()
     runner.queue(_ok("the-project-devcontainer\n"))  # the container probe
     stopper = _RecordingStopper()
@@ -1735,7 +1807,9 @@ def test_engine_remove_refuses_when_the_container_probe_cannot_answer(
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     runner = _FakeRunner()
     runner.queue(_err("Cannot connect to the Docker daemon"))  # the container probe
     stopper = _RecordingStopper()
@@ -1756,11 +1830,15 @@ def test_engine_remove_stops_the_forward_then_removes_everything_in_order(
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     context = instances.docker_context(root, name)
     cert_directory = instances.certs_dir(name)
     cert_directory.mkdir(parents=True)
-    (cert_directory / ops.INSTANCE_ID_FILENAME).write_text("i-stale\n", encoding="utf-8")
+    (cert_directory / ops.INSTANCE_ID_FILENAME).write_text(
+        "i-stale\n", encoding="utf-8"
+    )
     (cert_directory / "forward.json").write_text("{}\n", encoding="utf-8")
     (cert_directory / "forward.log").write_text("log\n", encoding="utf-8")
     timeline: list[object] = []
@@ -1785,8 +1863,12 @@ def test_engine_remove_stops_the_forward_then_removes_everything_in_order(
         _context_inspect_argv(context),
         ("docker", "context", "rm", "-f", context),
     ]
-    assert not cert_directory.exists(), "the forward record and id die with the directory"
-    assert not (root / "remote-instances" / name).exists(), "the registration is removed"
+    assert not cert_directory.exists(), (
+        "the forward record and id die with the directory"
+    )
+    assert not (root / "remote-instances" / name).exists(), (
+        "the registration is removed"
+    )
     joined = "\n".join(messages)
     assert "removed docker context" in joined
     assert "removed certificate directory" in joined
@@ -1798,7 +1880,9 @@ def test_engine_remove_tolerates_an_absent_docker_context(tmp_path: Path) -> Non
     instances = _import_instances()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     context = instances.docker_context(root, name)
     runner = _FakeRunner()
     runner.queue(_ok(""))  # the container probe
@@ -1821,7 +1905,9 @@ def test_engine_remove_reports_an_absent_registration_and_certs_as_nothing_to_re
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     instances = _import_instances()
     context = instances.docker_context(root, name)
     runner = _FakeRunner()
@@ -1844,7 +1930,9 @@ def test_engine_remove_aggregates_failures_and_still_attempts_every_removal(
     forwards = importlib.import_module("devcontainer_config.forwards")
     root = _git_root(tmp_path)
     name = _instance_name("engine")
-    _seed_engine(root, name, host=_engine_host(), user=_engine_user(), port=_engine_port())
+    _seed_engine(
+        root, name, host=_engine_host(), user=_engine_user(), port=_engine_port()
+    )
     context = instances.docker_context(root, name)
     cert_directory = instances.certs_dir(name)
     cert_directory.mkdir(parents=True)
@@ -1993,7 +2081,11 @@ def test_state_for_an_azure_engine_probes_the_vm_and_the_vault(
     vault_name = f"gd-vault-{uuid.uuid4().hex[:8]}"
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name=vault_name
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name=vault_name,
     )
     runner = _FakeRunner()
     runner.queue(_vm_show_result("VM running"))
@@ -2005,7 +2097,9 @@ def test_state_for_an_azure_engine_probes_the_vm_and_the_vault(
 
     assert snapshot.azure_state == "VM running"
     assert snapshot.ec2_state is None
-    assert snapshot.recorded_id == vm_name, "the record's VM name is the azure row's display id"
+    assert snapshot.recorded_id == vm_name, (
+        "the record's VM name is the azure row's display id"
+    )
     assert snapshot.params_present is True
     assert snapshot.certs_present is False
     assert snapshot.context_exists is False
@@ -2031,12 +2125,18 @@ def test_state_azure_a_missing_secret_answers_params_false(
     vault_name = f"gd-vault-{uuid.uuid4().hex[:8]}"
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name=vault_name
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name=vault_name,
     )
     runner = _FakeRunner()
     runner.queue(_vm_show_result("VM running"))
     secrets = iter(certs.AZURE_PUBLISHABLE.values())
-    runner.queue(_ok(f"https://{vault_name}.vault.azure.net/secrets/x\n"))  # first present
+    runner.queue(
+        _ok(f"https://{vault_name}.vault.azure.net/secrets/x\n")
+    )  # first present
     next(secrets)
     runner.queue(_err("(SecretNotFound) not found", returncode=1))  # second missing
     runner.queue(_err("no such context: anything"))  # the context inspect
@@ -2057,7 +2157,11 @@ def test_state_azure_a_vault_probe_failure_is_a_lookup_error(
     vault_name = f"gd-vault-{uuid.uuid4().hex[:8]}"
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name=vault_name
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name=vault_name,
     )
     runner = _FakeRunner()
     runner.queue(_vm_show_result("VM running"))
@@ -2101,7 +2205,9 @@ def test_state_azure_a_record_missing_its_targets_degrades(
     root = _git_root(tmp_path)
     name = _instance_name("azinst")
     _write_azure_scaffold(root, name)
-    _write_engine_address(root, name, resource_group="gd-rg", vm_name="", vault_name="gd-vault")
+    _write_engine_address(
+        root, name, resource_group="gd-rg", vm_name="", vault_name="gd-vault"
+    )
     runner = _FakeRunner()
     runner.queue(_err("no such context: anything"))
 
@@ -2134,7 +2240,11 @@ def test_stop_azure_deallocates_and_polls_to_deallocated(tmp_path: Path) -> None
     resource_group, vm_name = _azure_vm_names()
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     sleeps: list[float] = []
     runner = _FakeRunner()
@@ -2146,9 +2256,19 @@ def test_stop_azure_deallocates_and_polls_to_deallocated(tmp_path: Path) -> None
 
     assert vm_name in message
     assert "deallocated" in message
-    assert runner.calls[0] == ("az", "vm", "deallocate", "-g", resource_group, "-n", vm_name)
+    assert runner.calls[0] == (
+        "az",
+        "vm",
+        "deallocate",
+        "-g",
+        resource_group,
+        "-n",
+        vm_name,
+    )
     assert runner.calls[1] == _power_view_argv(resource_group, vm_name)
-    assert sleeps == [ops.POWER_POLL_SECONDS], "one not-yet answer paced one poll interval"
+    assert sleeps == [ops.POWER_POLL_SECONDS], (
+        "one not-yet answer paced one poll interval"
+    )
 
 
 def test_stop_azure_is_idempotent_when_already_deallocated(tmp_path: Path) -> None:
@@ -2158,7 +2278,11 @@ def test_stop_azure_is_idempotent_when_already_deallocated(tmp_path: Path) -> No
     resource_group, vm_name = _azure_vm_names()
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     sleeps: list[float] = []
     runner = _FakeRunner()
@@ -2178,7 +2302,11 @@ def test_stop_azure_timeout_names_the_last_observed_state(tmp_path: Path) -> Non
     resource_group, vm_name = _azure_vm_names()
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     runner = _FakeRunner()
     runner.queue(_ok("{}"))
@@ -2217,7 +2345,11 @@ def test_start_azure_waits_for_running_then_the_agent(tmp_path: Path) -> None:
     resource_group, vm_name = _azure_vm_names()
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     sleeps: list[float] = []
     runner = _FakeRunner()
@@ -2246,7 +2378,11 @@ def test_start_azure_surfaces_a_failed_readiness_read_as_a_power_error(
     resource_group, vm_name = _azure_vm_names()
     _write_azure_scaffold(root, name)
     _write_engine_address(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     runner = _FakeRunner()
     runner.queue(_ok("{}"))  # the start call
@@ -2274,7 +2410,9 @@ def test_cleanup_azure_skips_the_ssm_surface_and_removes_context_and_certs(
         root, name, resource_group="gd-rg", vm_name="gd-vm", vault_name="gd-vault"
     )
     runner = _FakeRunner()
-    runner.queue(_err('context "nope": context not found'))  # the context inspect: absent
+    runner.queue(
+        _err('context "nope": context not found')
+    )  # the context inspect: absent
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -2324,11 +2462,15 @@ def test_cleanup_azure_touches_only_the_redirected_certs_root(tmp_path: Path) ->
     )
     assert instances.engine_address_path(name).parent == redirected_dir
     runner = _FakeRunner()
-    runner.queue(_err('context "nope": context not found'))  # the context inspect: absent
+    runner.queue(
+        _err('context "nope": context not found')
+    )  # the context inspect: absent
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
-    assert not redirected_dir.exists(), "cleanup removed the redirected certs dir it created"
+    assert not redirected_dir.exists(), (
+        "cleanup removed the redirected certs dir it created"
+    )
     assert not (Path.home() / ".docker" / "certs" / name).exists(), (
         "nothing was ever written to the operator's real ~/.docker/certs"
     )
@@ -2400,12 +2542,16 @@ def test_scaffold_gcp_writes_the_gcp_contract(tmp_path: Path) -> None:
     assert f"data_volume_size_gb = {ops.DEFAULT_VOLUME_SIZE_GB}" in text
     assert 'vpc_cidr   = "10.100.0.0/16"' in text
     assert f'environment = "{name}"' in text, (
-        "gcp labels are lowercase-only; the template must not write an azure-style capitalized key"
+        "gcp labels are lowercase-only; the template must not write an azure-style "
+        "capitalized key"
     )
     # Forward-looking: the scaffold writes the declaration without checking
     # the layer or provider it names.
     assert not (root / "remote-instances" / "_envcommon" / "remote-gcp.hcl").exists()
-    assert any(f"make instance-deploy INSTANCE={name}" in message for message in result.messages)
+    assert any(
+        f"make instance-deploy INSTANCE={name}" in message
+        for message in result.messages
+    )
 
 
 def test_scaffold_gcp_sanitizes_an_underscored_name(tmp_path: Path) -> None:
@@ -2432,7 +2578,8 @@ def test_scaffold_gcp_sanitizes_an_underscored_name(tmp_path: Path) -> None:
     text = result.path.read_text(encoding="utf-8")
     assert f'instance_name = "{instances.sanitize_gcp_name(name)}"' in text
     assert f'environment = "{name}"' in text, (
-        "gcp labels are lowercase-only; the template must not write an azure-style capitalized key"
+        "gcp labels are lowercase-only; the template must not write an azure-style "
+        "capitalized key"
     )
 
 
@@ -2474,7 +2621,9 @@ def test_scaffold_gcp_vm_size_default_is_the_constant(tmp_path: Path) -> None:
     )
 
     assert ops.DEFAULT_GCP_VM_SIZE == "e2-standard-2"
-    assert f'vm_size = "{ops.DEFAULT_GCP_VM_SIZE}"' in result.path.read_text(encoding="utf-8")
+    assert f'vm_size = "{ops.DEFAULT_GCP_VM_SIZE}"' in result.path.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_scaffold_gcp_vm_size_override_lands_in_the_template(tmp_path: Path) -> None:
@@ -2652,7 +2801,9 @@ def test_state_for_a_gcp_engine_probes_the_vm_and_every_secret(tmp_path: Path) -
 
     assert snapshot.gcp_state == "RUNNING"
     assert snapshot.ec2_state is None and snapshot.azure_state is None
-    assert snapshot.recorded_id == name, "the record's VM name is the gcp row's display id"
+    assert snapshot.recorded_id == name, (
+        "the record's VM name is the gcp row's display id"
+    )
     assert snapshot.params_present is True
     assert snapshot.certs_present is False
     assert snapshot.context_exists is False
@@ -2703,7 +2854,9 @@ def test_state_gcp_a_secret_probe_failure_is_a_lookup_error(tmp_path: Path) -> N
     assert "PERMISSION_DENIED" in snapshot.lookup_error
 
 
-def test_state_gcp_a_missing_record_degrades_with_the_deploy_remedy(tmp_path: Path) -> None:
+def test_state_gcp_a_missing_record_degrades_with_the_deploy_remedy(
+    tmp_path: Path,
+) -> None:
     ops = _import_instance_ops()
     root = _git_root(tmp_path)
     name = _instance_name("gcpinst")
@@ -2747,7 +2900,9 @@ def test_stop_gcp_stops_and_polls_to_terminated(tmp_path: Path) -> None:
     assert runner.calls[1][:5] == ("gcloud", "compute", "instances", "stop", name)
     assert "--zone" in runner.calls[1] and "--project" in runner.calls[1]
     assert runner.calls[2][1:4] == ("compute", "instances", "describe")
-    assert sleeps == [ops.POWER_POLL_SECONDS], "one not-yet answer paced one poll interval"
+    assert sleeps == [ops.POWER_POLL_SECONDS], (
+        "one not-yet answer paced one poll interval"
+    )
 
 
 def test_stop_gcp_is_idempotent_when_already_terminated(tmp_path: Path) -> None:
@@ -2833,7 +2988,8 @@ def test_start_gcp_waits_for_the_provisioned_marker(tmp_path: Path) -> None:
     assert runner.calls[1][:5] == ("gcloud", "compute", "instances", "start", name)
     assert sleeps == [5.0], "the not-yet marker answer paced one poll interval"
     assert runner.calls[2][5] == "--query-path=general-dev/provisioned", (
-        "the start wait gates on the provisioning marker, never on describe status alone"
+        "the start wait gates on the provisioning marker, never on describe status "
+        "alone"
     )
 
 
@@ -2913,7 +3069,9 @@ def test_cleanup_gcp_enumerates_under_the_prefix_and_deletes_what_exists(
     runner.queue(_ok(f"{name}-tls-server-key\n{old_leaf}\n"))  # the enumeration
     runner.queue(_ok(""))  # delete the first listed secret
     runner.queue(_err("ERROR: ... not found: 404."))  # the old leaf is already absent
-    runner.queue(_err('context "nope": context not found'))  # the context inspect: absent
+    runner.queue(
+        _err('context "nope": context not found')
+    )  # the context inspect: absent
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -2926,9 +3084,14 @@ def test_cleanup_gcp_enumerates_under_the_prefix_and_deletes_what_exists(
         "--project",
         project,
     )
-    assert runner.calls[2] == ("gcloud", "secrets", "delete", old_leaf, "--project", project), (
-        "a secret an older leaf set wrote is cleaned by the enumeration too"
-    )
+    assert runner.calls[2] == (
+        "gcloud",
+        "secrets",
+        "delete",
+        old_leaf,
+        "--project",
+        project,
+    ), "a secret an older leaf set wrote is cleaned by the enumeration too"
     assert any("deleted secret" in message for message in messages)
     assert any("absent; nothing to delete" in message for message in messages)
     assert all(call[0] != "aws" for call in runner.calls), (
@@ -2944,7 +3107,9 @@ def test_cleanup_gcp_nothing_listed_reports_the_clean_surface(tmp_path: Path) ->
     _write_gcp_engine_address(root, name)
     runner = _FakeRunner()
     runner.queue(_ok(""))  # the enumeration answers nothing
-    runner.queue(_err('context "nope": context not found'))  # the context inspect: absent
+    runner.queue(
+        _err('context "nope": context not found')
+    )  # the context inspect: absent
 
     messages = ops.cleanup(root, name, region=REGION, runner=runner)
 
@@ -2986,9 +3151,9 @@ def test_cleanup_gcp_a_failed_deletion_preserves_the_record_and_names_the_remedy
         "a failed secret deletion must leave the certificate directory (and "
         "the record inside) in place"
     )
-    assert not any(call[:3] == ("docker", "context", "inspect") for call in runner.calls), (
-        "the docker context must not be removed while secrets are left behind"
-    )
+    assert not any(
+        call[:3] == ("docker", "context", "inspect") for call in runner.calls
+    ), "the docker context must not be removed while secrets are left behind"
 
 
 def test_cleanup_gcp_a_missing_record_deletes_nothing_and_names_the_manual_deletes(
@@ -3015,7 +3180,8 @@ def test_cleanup_gcp_a_missing_record_deletes_nothing_and_names_the_manual_delet
     for secret_id in certs.gcp_instance_secret_ids(name):
         assert f"gcloud secrets delete {secret_id} --project {project}" in message
     assert "gcloud secrets list --filter" in message, (
-        "the discovery form is named beside the deletes, for anything an older prefix wrote"
+        "the discovery form is named beside the deletes, for anything an older prefix "
+        "wrote"
     )
     assert runner.calls == [], "nothing is deleted and no context is touched"
 

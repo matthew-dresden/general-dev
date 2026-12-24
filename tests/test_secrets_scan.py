@@ -1,26 +1,26 @@
 """Tests for gd_kit.secrets_scan: the Scanner suite for the kit's generic detectors.
 
-The kit ships eleven pattern detectors (AWS access key ids and secret assignments, private key
-blocks, GitHub tokens, Slack tokens, Anthropic and OpenRouter API keys, bearer tokens, SSO portal
-URLs, twelve-digit account ids and EC2 instance ids). A caller selects among them by name, adds
-detectors of its own, and scans lines, the git index, or a commit range with the resulting set.
-There is no ignore list and no inline suppression, and a credential-bearing finding is always
-rendered redacted.
+The kit ships eleven pattern detectors (AWS access key ids and secret assignments,
+private key blocks, GitHub tokens, Slack tokens, Anthropic and OpenRouter API keys,
+bearer tokens, SSO portal URLs, twelve-digit account ids and EC2 instance ids). A caller
+selects among them by name, adds detectors of its own, and scans lines, the git index,
+or a commit range with the resulting set. There is no ignore list and no inline
+suppression, and a credential-bearing finding is always rendered redacted.
 
-The `gd_kit` import is deferred into function bodies (via `_import_scan`) instead of done once at
-module scope, and the case table at `tests/data/secret_scanner_cases.json` is loaded with plain
-`json.loads` that never imports `gd_kit`. Both choices exist for the same reason documented in
-`tests/test_repo.py`: the TDD RED gate stashes this unit's production-source files and re-runs a
-single named test node, and a module-level `from gd_kit.secrets_scan import ...` would fail
-collection for the whole file (pytest exit 2, no test outcome recorded) instead of failing the one
-test for the real reason.
+The `gd_kit` import is deferred into function bodies (via `_import_scan`) instead of
+done once at module scope, and the case table at `tests/data/secret_scanner_cases.json`
+is loaded with plain `json.loads` that never imports `gd_kit`. Both choices exist for
+the same reason documented in `tests/test_repo.py`: the TDD RED gate stashes this unit's
+production-source files and re-runs a single named test node, and a module-level `from
+gd_kit.secrets_scan import ...` would fail collection for the whole file (pytest exit 2,
+no test outcome recorded) instead of failing the one test for the real reason.
 
 Positive samples are never stored pre-assembled in the case table. Each case holds a
 `positive_prefix` (a literal string, or `null` meaning "pull every candidate from
-`gd_kit.secrets_scan.SAMPLE_PREFIXES`") and a `positive_suffix`; only the tests that reuse
-`_POSITIVE_CASES` concatenate them, at run time, in memory. Storing the concatenated result as a
-single JSON literal would itself be a credential-shaped string this very scanner would flag the next
-time it ran over this repository.
+`gd_kit.secrets_scan.SAMPLE_PREFIXES`") and a `positive_suffix`; only the tests that
+reuse `_POSITIVE_CASES` concatenate them, at run time, in memory. Storing the
+concatenated result as a single JSON literal would itself be a credential-shaped string
+this very scanner would flag the next time it ran over this repository.
 """
 
 from __future__ import annotations
@@ -50,7 +50,10 @@ def _import_scan() -> ModuleType:
 
 
 def _module_path() -> Path:
-    return Path(__file__).resolve().parents[1] / "packages/gd-kit/src/gd_kit/secrets_scan.py"
+    return (
+        Path(__file__).resolve().parents[1]
+        / "packages/gd-kit/src/gd_kit/secrets_scan.py"
+    )
 
 
 def _load_cases() -> tuple[dict[str, object], ...]:
@@ -62,7 +65,8 @@ _CASES: tuple[dict[str, object], ...] = _load_cases()
 
 
 def _sample_prefixes_for(detector_id: str) -> tuple[str, ...]:
-    """The registry-declared prefixes for `detector_id`, read when the case table is expanded."""
+    """The registry-declared prefixes for `detector_id`, read when the case table is
+    expanded."""
     prefixes: tuple[str, ...] = _import_scan().SAMPLE_PREFIXES[detector_id]
     return prefixes
 
@@ -97,13 +101,15 @@ def _sample_sso_portal_url() -> str:
 
 
 def _sample_account_id() -> str:
-    """A twelve-digit account-id-shaped sample, composed at run time (never stored assembled)."""
+    """A twelve-digit account-id-shaped sample, composed at run time (never stored
+    assembled)."""
     return str(uuid.uuid4().int)[:12]
 
 
 @dataclass(frozen=True)
 class _ContainsDetector:
-    """A caller-supplied detector: matches a line that holds `needle`, reports the needle."""
+    """A caller-supplied detector: matches a line that holds `needle`, reports the
+    needle."""
 
     identifier: str
     description: str
@@ -133,7 +139,9 @@ def _contains(
 
 
 @pytest.mark.parametrize("case,prefix", _POSITIVE_CASES, ids=_POSITIVE_CASE_IDS)
-def test_positive_sample_yields_one_finding(case: dict[str, object], prefix: str) -> None:
+def test_positive_sample_yields_one_finding(
+    case: dict[str, object], prefix: str
+) -> None:
     scan = _import_scan()
     sample = _composed_sample(case, prefix)
 
@@ -150,7 +158,10 @@ def test_positive_sample_yields_one_finding(case: dict[str, object], prefix: str
 def test_negative_lookalike_yields_no_findings(case: dict[str, object]) -> None:
     scan = _import_scan()
 
-    assert scan.scan_lines([(1, str(case["negative_sample"]))], scan.select_detectors()) == ()
+    assert (
+        scan.scan_lines([(1, str(case["negative_sample"]))], scan.select_detectors())
+        == ()
+    )
 
 
 @pytest.mark.parametrize("case", _CASES, ids=_NEGATIVE_CASE_IDS)
@@ -186,7 +197,8 @@ def test_render_finding_never_contains_the_full_composed_sample(
         assert sample not in rendered
         assert finding.matched_text not in rendered
         assert rendered.endswith(
-            f"... ({len(finding.matched_text) - finding.safe_prefix_len} chars withheld)"
+            f"... ({len(finding.matched_text) - finding.safe_prefix_len} chars "
+            "withheld)"
         )
 
 
@@ -240,7 +252,8 @@ def test_selecting_nothing_is_refused_rather_than_scanning_clean() -> None:
 
 
 def _scan_with(entry_point: str, detectors: object, tmp_path: Path) -> object:
-    """Run one scan entry point over content that holds a credential, with `detectors` as given."""
+    """Run one scan entry point over content that holds a credential, with `detectors`
+    as given."""
     scan = _import_scan()
     sample = _credential_sample()
     if entry_point == "scan_lines":
@@ -261,12 +274,16 @@ _SCAN_ENTRY_POINTS = ("scan_lines", "scan_staged", "scan_range")
 @pytest.mark.parametrize("entry_point", _SCAN_ENTRY_POINTS)
 @pytest.mark.parametrize(
     "empty",
-    [pytest.param((), id="empty-tuple"), pytest.param(iter(()), id="exhausted-iterator")],
+    [
+        pytest.param((), id="empty-tuple"),
+        pytest.param(iter(()), id="exhausted-iterator"),
+    ],
 )
 def test_a_scan_with_no_detector_is_refused_rather_than_reporting_a_clean_result(
     tmp_path: Path, entry_point: str, empty: object
 ) -> None:
-    """A staged credential must never come back as `findings=()` because nothing looked for it."""
+    """A staged credential must never come back as `findings=()` because nothing looked
+    for it."""
     scan = _import_scan()
 
     with pytest.raises(scan.SecretScanError, match="no detector") as exc_info:
@@ -278,8 +295,9 @@ def test_a_scan_with_no_detector_is_refused_rather_than_reporting_a_clean_result
 
 
 def _scan_nothing(entry_point: str, detectors: object, tmp_path: Path) -> Any:
-    """Run a repository scan entry point where there is nothing to scan: an empty index, and a
-    range that holds no commit. Only the entry point's own guard can notice the empty detectors."""
+    """Run a repository scan entry point where there is nothing to scan: an empty index,
+    and a range that holds no commit. Only the entry point's own guard can notice the
+    empty detectors."""
     scan = _import_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -292,12 +310,16 @@ def _scan_nothing(entry_point: str, detectors: object, tmp_path: Path) -> Any:
 @pytest.mark.parametrize("entry_point", ["scan_staged", "scan_range"])
 @pytest.mark.parametrize(
     "empty",
-    [pytest.param((), id="empty-tuple"), pytest.param(iter(()), id="exhausted-iterator")],
+    [
+        pytest.param((), id="empty-tuple"),
+        pytest.param(iter(()), id="exhausted-iterator"),
+    ],
 )
 def test_the_repository_scans_refuse_no_detector_even_with_nothing_to_scan(
     tmp_path: Path, entry_point: str, empty: object
 ) -> None:
-    """The guard sits at the entry point, so it is not the line scanner that refuses here."""
+    """The guard sits at the entry point, so it is not the line scanner that refuses
+    here."""
     scan = _import_scan()
 
     with pytest.raises(scan.SecretScanError, match="no detector") as exc_info:
@@ -354,7 +376,9 @@ def test_extra_detectors_run_alone_when_no_generic_detector_is_named() -> None:
     assert scan.select_detectors([], extra=[extra]) == (extra,)
 
 
-def test_an_extra_detector_finds_what_it_matches_with_its_own_rendering_policy() -> None:
+def test_an_extra_detector_finds_what_it_matches_with_its_own_rendering_policy() -> (
+    None
+):
     scan = _import_scan()
     needle = f"needle-{uuid.uuid4().hex}"
     detectors = scan.select_detectors(["account-id"], extra=[_contains(needle)])
@@ -367,7 +391,10 @@ def test_an_extra_detector_finds_what_it_matches_with_its_own_rendering_policy()
     assert finding.description == "a line holding contains-needle"
     assert finding.matched_text == needle
     assert finding.printable is False
-    assert scan.render_finding(finding) == f"{needle[:2]}... ({len(needle) - 2} chars withheld)"
+    assert (
+        scan.render_finding(finding)
+        == f"{needle[:2]}... ({len(needle) - 2} chars withheld)"
+    )
 
 
 def test_a_printable_extra_detector_is_rendered_in_full() -> None:
@@ -384,29 +411,40 @@ def test_an_extra_detector_may_not_reuse_a_selected_generic_identifier() -> None
     scan = _import_scan()
     clash = _contains("x", identifier="account-id")
 
-    with pytest.raises(scan.SecretScanError, match="duplicated detector identifier 'account-id'"):
+    with pytest.raises(
+        scan.SecretScanError, match="duplicated detector identifier 'account-id'"
+    ):
         scan.select_detectors(extra=[clash])
 
 
-def test_an_extra_detector_may_reuse_the_identifier_of_a_generic_one_not_selected() -> None:
+def test_an_extra_detector_may_reuse_the_identifier_of_a_generic_one_not_selected() -> (
+    None
+):
     scan = _import_scan()
     reuse = _contains("x", identifier="account-id")
 
     selected = scan.select_detectors(["sso-portal-url"], extra=[reuse])
 
-    assert [detector.identifier for detector in selected] == ["sso-portal-url", "account-id"]
+    assert [detector.identifier for detector in selected] == [
+        "sso-portal-url",
+        "account-id",
+    ]
 
 
 def test_two_extra_detectors_may_not_share_an_identifier() -> None:
     scan = _import_scan()
 
-    with pytest.raises(scan.SecretScanError, match="duplicated detector identifier 'twin'"):
+    with pytest.raises(
+        scan.SecretScanError, match="duplicated detector identifier 'twin'"
+    ):
         scan.select_detectors(
             extra=[_contains("a", identifier="twin"), _contains("b", identifier="twin")]
         )
 
 
-def test_build_registry_rejects_duplicated_identifier_naming_both_descriptions() -> None:
+def test_build_registry_rejects_duplicated_identifier_naming_both_descriptions() -> (
+    None
+):
     scan = _import_scan()
     first = scan.PatternDetector(
         identifier="dup-id",
@@ -466,7 +504,9 @@ def test_scan_lines_reports_findings_in_line_order_then_detector_order() -> None
     ]
 
 
-def test_scan_lines_touches_no_file_subprocess_or_network(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scan_lines_touches_no_file_subprocess_or_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     scan = _import_scan()
     detectors = scan.select_detectors()
 
@@ -487,7 +527,9 @@ def test_own_source_yields_no_findings_from_the_scanner_it_tests() -> None:
     scan = _import_scan()
     source = Path(__file__).resolve().read_text(encoding="utf-8")
 
-    findings = scan.scan_lines(enumerate(source.splitlines(), start=1), scan.select_detectors())
+    findings = scan.scan_lines(
+        enumerate(source.splitlines(), start=1), scan.select_detectors()
+    )
 
     assert findings == ()
 
@@ -503,10 +545,12 @@ def _imported_top_level_modules(tree: ast.Module) -> set[str]:
 
 
 def _defined_or_referenced_identifiers(tree: ast.Module) -> set[str]:
-    """Every name a bypass mechanism would need: a parameter, an attribute, or a constant.
+    """Every name a bypass mechanism would need: a parameter, an attribute, or a
+    constant.
 
-    Walking the AST instead of grepping raw text means this only inspects actual code identifiers,
-    never docstring prose that legitimately describes the absence of these mechanisms in English.
+    Walking the AST instead of grepping raw text means this only inspects actual code
+    identifiers, never docstring prose that legitimately describes the absence of these
+    mechanisms in English.
     """
     identifiers: set[str] = set()
     for node in ast.walk(tree):
@@ -527,7 +571,13 @@ def test_module_source_has_no_allowlist_or_bypass_mechanism() -> None:
 
     assert "os" not in _imported_top_level_modules(tree)
 
-    forbidden_substrings = ("allowlist", "allow_list", "ignorelist", "ignore_list", "suppress")
+    forbidden_substrings = (
+        "allowlist",
+        "allow_list",
+        "ignorelist",
+        "ignore_list",
+        "suppress",
+    )
     offending = {
         identifier
         for identifier in _defined_or_referenced_identifiers(tree)
@@ -549,9 +599,10 @@ def _is_the_program_guard(node: ast.stmt) -> bool:
 def _exit_sites_outside_the_program_guard(tree: ast.Module) -> list[int]:
     """Line numbers of every way to end the process, other than in the program guard.
 
-    A call to `exit`, `quit`, `_exit` or any `.exit` attribute, and a `raise SystemExit`. The
-    scanner is a library first: only the command's own guard may end the process, so a function
-    that is called by another program raises `SecretScanError` and never exits.
+    A call to `exit`, `quit`, `_exit` or any `.exit` attribute, and a `raise
+    SystemExit`. The scanner is a library first: only the command's own guard may end
+    the process, so a function that is called by another program raises
+    `SecretScanError` and never exits.
     """
     exit_names = {"exit", "quit", "_exit"}
     lines: list[int] = []
@@ -585,7 +636,8 @@ def test_module_exits_the_process_only_from_its_program_guard() -> None:
 
 
 def test_the_exit_check_sees_an_exit_outside_the_guard() -> None:
-    """The check above can fail: each way of ending the process outside the guard is found."""
+    """The check above can fail: each way of ending the process outside the guard is
+    found."""
     source = (
         "import sys\n"
         "def a():\n    sys.exit(1)\n"
@@ -599,7 +651,8 @@ def test_the_exit_check_sees_an_exit_outside_the_guard() -> None:
 
 
 def test_render_finding_of_a_finding_from_another_policy_still_uses_its_own() -> None:
-    """A finding carries its detector's policy, so no render can apply another detector's."""
+    """A finding carries its detector's policy, so no render can apply another
+    detector's."""
     scan = _import_scan()
     printable = scan.Finding(
         detector_id="x",
@@ -630,7 +683,10 @@ def test_render_finding_of_a_finding_from_another_policy_still_uses_its_own() ->
 def _credential_sample() -> str:
     """A line the AWS access key id detector matches, composed at run time."""
     scan = _import_scan()
-    return f"{scan.SAMPLE_PREFIXES['aws-access-key-id'][0]}{uuid.uuid4().hex.upper()[:16]}\n"
+    return (
+        f"{scan.SAMPLE_PREFIXES['aws-access-key-id'][0]}"
+        f"{uuid.uuid4().hex.upper()[:16]}\n"
+    )
 
 
 def test_the_staged_index_is_scanned_and_each_finding_names_its_path_and_line(
@@ -646,7 +702,8 @@ def test_the_staged_index_is_scanned_and_each_finding_names_its_path_and_line(
 
     assert result.staged_path_count == 2
     assert [
-        (item.path, item.finding.line_number, item.finding.detector_id) for item in result.findings
+        (item.path, item.finding.line_number, item.finding.detector_id)
+        for item in result.findings
     ] == [("src/config.py", 2, "aws-access-key-id")]
 
 
@@ -659,7 +716,9 @@ def test_the_index_is_scanned_not_the_working_tree(tmp_path: Path) -> None:
 
     result = scan.scan_staged(root, scan.select_detectors())
 
-    assert [item.finding.detector_id for item in result.findings] == ["aws-access-key-id"]
+    assert [item.finding.detector_id for item in result.findings] == [
+        "aws-access-key-id"
+    ]
 
 
 def test_an_empty_index_scans_zero_paths(tmp_path: Path) -> None:
@@ -673,7 +732,9 @@ def test_an_empty_index_scans_zero_paths(tmp_path: Path) -> None:
     assert result.findings == ()
 
 
-def test_a_selected_subset_scans_the_staged_index_with_that_subset_only(tmp_path: Path) -> None:
+def test_a_selected_subset_scans_the_staged_index_with_that_subset_only(
+    tmp_path: Path,
+) -> None:
     scan = _import_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -681,7 +742,9 @@ def test_a_selected_subset_scans_the_staged_index_with_that_subset_only(tmp_path
 
     only_urls = scan.scan_staged(root, scan.select_detectors(["sso-portal-url"]))
 
-    assert [item.finding.detector_id for item in only_urls.findings] == ["sso-portal-url"]
+    assert [item.finding.detector_id for item in only_urls.findings] == [
+        "sso-portal-url"
+    ]
 
 
 def test_an_extra_detector_scans_the_staged_index_too(tmp_path: Path) -> None:
@@ -691,9 +754,13 @@ def test_an_extra_detector_scans_the_staged_index_too(tmp_path: Path) -> None:
     needle = f"needle-{uuid.uuid4().hex}"
     stage_text(root, "a.txt", f"first\n{needle}\n")
 
-    result = scan.scan_staged(root, scan.select_detectors([], extra=[_contains(needle)]))
+    result = scan.scan_staged(
+        root, scan.select_detectors([], extra=[_contains(needle)])
+    )
 
-    assert [(item.path, item.finding.line_number) for item in result.findings] == [("a.txt", 2)]
+    assert [(item.path, item.finding.line_number) for item in result.findings] == [
+        ("a.txt", 2)
+    ]
 
 
 def test_the_staged_report_names_the_counts_the_context_and_every_finding(
@@ -706,7 +773,9 @@ def test_the_staged_report_names_the_counts_the_context_and_every_finding(
     stage_text(root, "src/config.py", line)
     result = scan.scan_staged(root, scan.select_detectors())
 
-    rendered = scan.render_staged_report(result, context_lines=["  a caller line", "  another"])
+    rendered = scan.render_staged_report(
+        result, context_lines=["  a caller line", "  another"]
+    )
 
     lines = rendered.splitlines()
     assert lines[:4] == [
@@ -719,12 +788,16 @@ def test_the_staged_report_names_the_counts_the_context_and_every_finding(
     assert line.strip() not in rendered
 
 
-def test_the_staged_report_without_context_lines_has_only_the_counts(tmp_path: Path) -> None:
+def test_the_staged_report_without_context_lines_has_only_the_counts(
+    tmp_path: Path,
+) -> None:
     scan = _import_scan()
     root = generated_root(tmp_path)
     init_repo(root)
 
-    rendered = scan.render_staged_report(scan.scan_staged(root, scan.select_detectors()))
+    rendered = scan.render_staged_report(
+        scan.scan_staged(root, scan.select_detectors())
+    )
 
     assert rendered.splitlines() == [
         "[LINT] secrets in staged content",
@@ -732,7 +805,9 @@ def test_the_staged_report_without_context_lines_has_only_the_counts(tmp_path: P
     ]
 
 
-def test_staged_paths_refuses_a_root_that_is_not_a_git_work_tree(tmp_path: Path) -> None:
+def test_staged_paths_refuses_a_root_that_is_not_a_git_work_tree(
+    tmp_path: Path,
+) -> None:
     scan = _import_scan()
     root = generated_root(tmp_path)
 
@@ -790,14 +865,18 @@ def test_a_range_scan_with_an_extra_detector_reports_the_commit_that_added_the_m
     assert result.range_base == base
 
 
-def test_a_range_scan_with_a_selected_subset_ignores_the_other_detectors(tmp_path: Path) -> None:
+def test_a_range_scan_with_a_selected_subset_ignores_the_other_detectors(
+    tmp_path: Path,
+) -> None:
     scan = _import_scan()
     root = generated_root(tmp_path)
     init_repo(root)
     base = commit_text(root, "a.txt", "base\n", "base")
     tip = commit_text(root, "b.txt", _credential_sample(), "add a credential")
 
-    result = scan.scan_range(root, f"{base}..{tip}", scan.select_detectors(["account-id"]))
+    result = scan.scan_range(
+        root, f"{base}..{tip}", scan.select_detectors(["account-id"])
+    )
 
     assert result.findings == ()
 
@@ -825,7 +904,9 @@ def test_the_range_report_names_the_range_the_count_the_context_and_the_remedies
     assert f"git rebase -i {base}" in rendered
 
 
-def test_a_clean_range_report_closes_without_the_history_sentence(tmp_path: Path) -> None:
+def test_a_clean_range_report_closes_without_the_history_sentence(
+    tmp_path: Path,
+) -> None:
     scan = _import_scan()
     root = generated_root(tmp_path)
     init_repo(root)

@@ -61,7 +61,12 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from conftest import _make_variable, _makefile_text, _removed_identifiers, _resolve_make_refs
+from conftest import (
+    _make_variable,
+    _makefile_text,
+    _removed_identifiers,
+    _resolve_make_refs,
+)
 from devcontainer_config import helpline, instances
 from devcontainer_config.hostprobe import read_positive_seconds
 from devcontainer_config.repo import find_root
@@ -81,9 +86,9 @@ OFF_MACHINE_TOKENS: tuple[str, ...] = ("docker", "aws", "ssh", "curl", "http")
 # cannot list a different tool set from one another.
 TEST_PREREQUISITE_TOOLS: tuple[str, ...] = ("uv", "zsh", "jq", "timeout")
 
-# The names a prerequisite tool is found under, when it has more than one: coreutils installs the
-# command that ends a process at a time limit as `timeout`, and as `gtimeout` where the name
-# `timeout` is taken, which is what Homebrew does on macOS.
+# The names a prerequisite tool is found under, when it has more than one: coreutils
+# installs the command that ends a process at a time limit as `timeout`, and as
+# `gtimeout` where the name `timeout` is taken, which is what Homebrew does on macOS.
 _NAMES_OF_A_TOOL: dict[str, tuple[str, ...]] = {"timeout": ("timeout", "gtimeout")}
 
 # The `test:` recipe's opening banner line (`@printf ... running pytest
@@ -98,7 +103,8 @@ _UNGUARDED_RECIPE_UTILITIES: tuple[str, ...] = ("printf",)
 
 
 def test_the_hermetic_claim_names_its_one_exception() -> None:
-    """The policy tests start the real linters, which download themselves on a cold cache.
+    """The policy tests start the real linters, which download themselves on a cold
+    cache.
 
     So `make test` is not network-free on its first run, and each place that says it is
     (the comment above the target, the help row, this module and the quality skill) says
@@ -110,16 +116,21 @@ def test_the_hermetic_claim_names_its_one_exception() -> None:
     for needle in ("first run", "download", "tests/test_lint_rules_intact.py"):
         assert needle in flat, f"the comment above `test:` does not say {needle!r}"
     row = re.search(r'row "make test"\s+"host"\s+"([^"]*)"', makefile)
-    assert row is not None and "first run" in row.group(1), "the help row says no network"
+    assert row is not None and "first run" in row.group(1), (
+        "the help row says no network"
+    )
     assert "first run" in (__doc__ or ""), "this module describes AC-10.14 without it"
-    skill = find_root(Path(__file__).resolve().parent) / ".agents/skills/gd-quality/SKILL.md"
+    skill = (
+        find_root(Path(__file__).resolve().parent)
+        / ".agents/skills/gd-quality/SKILL.md"
+    )
     entry = collapse(skill.read_text(encoding="utf-8"))
     assert "first run" in entry[entry.index("- `test`") :][:800]
 
 
-# Where else the claim lives: the two documents that describe how this repository reaches
-# gd-kit, the comment in pyproject.toml that explains `package = false`, and the comment in
-# the integration workflow that says what separates it from the unit suite.
+# Where else the claim lives: the two documents that describe how this repository
+# reaches gd-kit, the comment in pyproject.toml that explains `package = false`, and the
+# comment in the integration workflow that says what separates it from the unit suite.
 _FILES_THAT_DESCRIBE_THE_SUITE = (
     "docs/gd-kit.md",
     "docs/adr/0001-shared-gd-kit.md",
@@ -131,7 +142,9 @@ _FILES_THAT_DESCRIBE_THE_SUITE = (
 @pytest.mark.parametrize("name", _FILES_THAT_DESCRIBE_THE_SUITE)
 def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> None:
     root = find_root(Path(__file__).resolve().parent)
-    text = collapse(re.sub(r"^\s*#", "", (root / name).read_text(encoding="utf-8"), flags=re.M))
+    text = collapse(
+        re.sub(r"^\s*#", "", (root / name).read_text(encoding="utf-8"), flags=re.M)
+    )
     for claim in ("stays hermetic", "stay hermetic", "network-free"):
         assert claim not in text, f"{name} still says the suite {claim}"
     assert "first run" in text, f"{name} does not name the first-run download"
@@ -139,17 +152,17 @@ def test_no_other_file_calls_make_test_hermetic_or_network_free(name: str) -> No
 
 # What the guard below covers. It reads every tracked text file, tests/ included, for a
 # sentence that says the repository's whole suite, or `make test`, is hermetic or
-# network-free. Neither is quite true: the policy tests download the linters on their first
-# run (AC-10.14), so such a claim holds only with the exception it names.
+# network-free. Neither is quite true: the policy tests download the linters on their
+# first run (AC-10.14), so such a claim holds only with the exception it names.
 #
 # Said of the whole suite it is refused wherever it is written. That is the adjective on
-# "suite" or "test suite" after "the" or "a" or as a hyphenated compound; the whole, entire,
-# full, unit or test suite said to be, run or stay either; and `make test`, or the `test:`
-# target, said to be or to stay either. What it leaves alone: a claim about one module, a
-# test, a fixture or a git environment, and "not network-free". The bare "suite" of a test
-# module's docstring is that module's own, so inside tests/ the bare forms count for
-# nothing and only the whole-suite forms are read; anywhere else the bare forms are claims
-# about the whole suite as well.
+# "suite" or "test suite" after "the" or "a" or as a hyphenated compound; the whole,
+# entire, full, unit or test suite said to be, run or stay either; and `make test`, or
+# the `test:` target, said to be or to stay either. What it leaves alone: a claim about
+# one module, a test, a fixture or a git environment, and "not network-free". The bare
+# "suite" of a test module's docstring is that module's own, so inside tests/ the bare
+# forms count for nothing and only the whole-suite forms are read; anywhere else the
+# bare forms are claims about the whole suite as well.
 #
 # The sentences below are built from `_WORD` and `_FREE`, so this module quotes no claim
 # for the scan to find in itself.
@@ -169,26 +182,32 @@ _WHOLE_SUITE_FORMS = [
     rf"\b{_WHOLE}\s+suite\s+{_IS}\s+{_SAID}",
     rf"\b(?:make\s+test|test:\s+target)\s+{_IS}\s+{_SAID}",
 ]
-# The bare forms: a module sentence inside tests/, a claim about the whole suite elsewhere.
+# The bare forms: a module sentence inside tests/, a claim about the whole suite
+# elsewhere.
 _BARE_SUITE_FORMS = [
     rf"\b{_WORD}\s+suite\b",
     rf"\bsuite\s+{_IS}\s+{_SAID}",
     rf"\bmust\s+stay\s+{_WORD}\b",
 ]
 _CLAIM_IN_TESTS = re.compile("|".join(_WHOLE_SUITE_FORMS), re.IGNORECASE)
-_CLAIM_OUTSIDE_TESTS = re.compile("|".join(_WHOLE_SUITE_FORMS + _BARE_SUITE_FORMS), re.IGNORECASE)
+_CLAIM_OUTSIDE_TESTS = re.compile(
+    "|".join(_WHOLE_SUITE_FORMS + _BARE_SUITE_FORMS), re.IGNORECASE
+)
 
 
 def _prose(text: str) -> str:
-    """`text` as plain words: wrapped lines and comment markers joined, code ticks dropped."""
+    """`text` as plain words: wrapped lines and comment markers joined, code ticks
+    dropped."""
     joined = re.sub(r"\s*\n\s*(?:#\s*)?", " ", text)
     return re.sub(r"[`()]", "", joined)
 
 
 def _suite_claims(text: str, *, in_tests: bool = False) -> list[str]:
-    """Each place `text` calls the whole suite, or `make test`, hermetic or network-free.
+    """Each place `text` calls the whole suite, or `make test`, hermetic or
+    network-free.
 
-    `in_tests` says `text` is a test module, where only the whole-suite forms are claims.
+    `in_tests` says `text` is a test module, where only the whole-suite forms are
+    claims.
     """
     pattern = _CLAIM_IN_TESTS if in_tests else _CLAIM_OUTSIDE_TESTS
     return [match.group(0) for match in pattern.finditer(_prose(text))]
@@ -225,27 +244,36 @@ _NOT_ABOUT_THE_SUITE = {
     "one-test": f"so a {_WORD} test substitutes a fake there",
     "tested": f"here needs patching to be tested {_WORD}ally",
     "the-module": f"The module is {_WORD} in the same sense the sibling suites are",
-    "module-suite": f"The unit suite drives this module {_WORD}ally through its explicit root",
+    "module-suite": f"The unit suite drives this module {_WORD}ally through its "
+    "explicit root",
     "titled": f"{_WORD.capitalize()} unit suite for `devcontainer_config.helpline`.",
 }
 
 
 @pytest.mark.parametrize("in_tests", [False, True], ids=["outside-tests", "in-tests"])
-@pytest.mark.parametrize("text", _WHOLE_SUITE_SENTENCES.values(), ids=list(_WHOLE_SUITE_SENTENCES))
+@pytest.mark.parametrize(
+    "text", _WHOLE_SUITE_SENTENCES.values(), ids=list(_WHOLE_SUITE_SENTENCES)
+)
 def test_the_suite_claim_scan_finds_a_claim_about_the_whole_suite(
     text: str, in_tests: bool
 ) -> None:
     assert _suite_claims(text, in_tests=in_tests), f"not found: {text!r}"
 
 
-@pytest.mark.parametrize("text", _MODULE_SENTENCES.values(), ids=list(_MODULE_SENTENCES))
-def test_the_suite_claim_scan_reads_the_suite_of_a_test_module_as_its_own(text: str) -> None:
+@pytest.mark.parametrize(
+    "text", _MODULE_SENTENCES.values(), ids=list(_MODULE_SENTENCES)
+)
+def test_the_suite_claim_scan_reads_the_suite_of_a_test_module_as_its_own(
+    text: str,
+) -> None:
     assert _suite_claims(text, in_tests=False), f"not found outside tests/: {text!r}"
     assert _suite_claims(text, in_tests=True) == [], f"found inside tests/: {text!r}"
 
 
 @pytest.mark.parametrize("in_tests", [False, True], ids=["outside-tests", "in-tests"])
-@pytest.mark.parametrize("text", _NOT_ABOUT_THE_SUITE.values(), ids=list(_NOT_ABOUT_THE_SUITE))
+@pytest.mark.parametrize(
+    "text", _NOT_ABOUT_THE_SUITE.values(), ids=list(_NOT_ABOUT_THE_SUITE)
+)
 def test_the_suite_claim_scan_leaves_alone_what_is_not_about_the_suite(
     text: str, in_tests: bool
 ) -> None:
@@ -254,7 +282,8 @@ def test_the_suite_claim_scan_leaves_alone_what_is_not_about_the_suite(
 
 @functools.cache
 def _tracked_texts() -> tuple[tuple[str, str], ...]:
-    """Each tracked text file as `(name, content)`; a symlink, a directory and a binary are not."""
+    """Each tracked text file as `(name, content)`; a symlink, a directory and a binary
+    are not."""
     root = find_root(Path(__file__).resolve().parent)
     timeout = read_positive_seconds(_GUARD_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
     texts = []
@@ -275,15 +304,22 @@ def test_no_tracked_file_calls_the_suite_hermetic_or_network_free() -> None:
         for name, text in _tracked_texts()
         for claim in _suite_claims(text, in_tests=name.startswith("tests/"))
     ]
-    assert not offenders, "the suite is called hermetic or network-free:\n" + "\n".join(offenders)
+    assert not offenders, "the suite is called hermetic or network-free:\n" + "\n".join(
+        offenders
+    )
 
 
-# `make test` runs `uv run --group dev pytest`, which creates the environment and installs the
-# dev group on first use. What it does not install is this repository, hence the words.
-_INSTALLS_NOTHING = re.compile(r"\bmake test\W+installs nothing\b(?! from this repository)", re.I)
+# `make test` runs `uv run --group dev pytest`, which creates the environment and
+# installs the dev group on first use. What it does not install is this repository,
+# hence the words.
+_INSTALLS_NOTHING = re.compile(
+    r"\bmake test\W+installs nothing\b(?! from this repository)", re.I
+)
 
 
-_PHRASE = "installs " + "nothing"  # kept apart, so this module quotes no claim of its own
+_PHRASE = (
+    "installs " + "nothing"
+)  # kept apart, so this module quotes no claim of its own
 _QUALIFIER = "from this repository"
 
 
@@ -297,13 +333,24 @@ _QUALIFIER = "from this repository"
         ("`make test` and `make validate` install nothing from it", False),
         ("The postcreate step installs nothing; everything is a feature", False),
     ],
-    ids=["bare", "wrapped", "qualified", "qualified-wrapped", "plural-verb", "other-subject"],
+    ids=[
+        "bare",
+        "wrapped",
+        "qualified",
+        "qualified-wrapped",
+        "plural-verb",
+        "other-subject",
+    ],
 )
-def test_the_installs_nothing_scan_reads_the_words_that_follow(text: str, found: bool) -> None:
+def test_the_installs_nothing_scan_reads_the_words_that_follow(
+    text: str, found: bool
+) -> None:
     assert bool(_INSTALLS_NOTHING.search(_prose(text))) is found
 
 
-def test_no_tracked_file_says_make_test_installs_nothing_without_saying_from_what() -> None:
+def test_no_tracked_file_says_make_test_installs_nothing_without_saying_from_what() -> (
+    None
+):
     offenders = [
         f"{name}: {match.group(0)}"
         for name, text in _tracked_texts()
@@ -320,7 +367,9 @@ def _phony_targets(makefile_text: str) -> set[str]:
     whole block, up to the next line that starts a new statement, is
     collapsed into one string first so `.split()` sees every target once.
     """
-    match = re.search(r"^\.PHONY:(.*?)(?=^\S|\Z)", makefile_text, re.MULTILINE | re.DOTALL)
+    match = re.search(
+        r"^\.PHONY:(.*?)(?=^\S|\Z)", makefile_text, re.MULTILINE | re.DOTALL
+    )
     assert match is not None, "no .PHONY declaration found in Makefile"
     return set(match.group(1).replace("\\\n", " ").split())
 
@@ -423,7 +472,9 @@ def _remote_docker_engine_block(shell_env_example_text: str) -> str:
         shell_env_example_text,
         re.MULTILINE | re.DOTALL,
     )
-    assert match is not None, "no 'Remote docker engine' block found in shell.env.example"
+    assert match is not None, (
+        "no 'Remote docker engine' block found in shell.env.example"
+    )
     return match.group(1)
 
 
@@ -437,9 +488,9 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
     carry `$(NAME)` Make-variable references; pass it through
     `_resolve_make_refs` before asserting on its rendered content.
 
-    A row too long for one line goes on in the lines that follow it with an empty first column,
-    which the reader sees as the same row, so they are joined to it with the three spaces the row
-    puts between its parts.
+    A row too long for one line goes on in the lines that follow it with an empty first
+    column, which the reader sees as the same row, so they are joined to it with the
+    three spaces the row puts between its parts.
     """
     help_body = _help_recipe_body(makefile_text)
     pattern = re.compile(
@@ -447,7 +498,9 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
         re.MULTILINE,
     )
     match = pattern.search(help_body)
-    assert match is not None, f"no PREREQUISITES row found for {label!r} in the help recipe"
+    assert match is not None, (
+        f"no PREREQUISITES row found for {label!r} in the help recipe"
+    )
     continuation = re.compile(r"\t@printf '  %-23s %s\\n' \"\"\s+\"([^\"]*)\"\n")
     row = match.group(1)
     position = match.end() + 1
@@ -458,7 +511,8 @@ def _prerequisites_row(makefile_text: str, label: str) -> str:
 
 
 def _row_tool_names(row: str) -> list[str]:
-    """The leading comma-separated tool list a PREREQUISITES row's second column opens with.
+    """The leading comma-separated tool list a PREREQUISITES row's second column opens
+    with.
 
     E.g. `"uv, zsh   uv: brew install uv   zsh: ..."` -> `["uv", "zsh"]`. This
     is the one place a PREREQUISITES row's tool list is parsed, so a test that
@@ -466,23 +520,28 @@ def _row_tool_names(row: str) -> list[str]:
     separate literal) cannot silently drift from what the row actually names.
     """
     match = re.match(r"^([A-Za-z0-9_]+(?:,\s*[A-Za-z0-9_]+)*)\s{2,}", row)
-    assert match is not None, f"PREREQUISITES row {row!r} has no leading comma-separated tool list"
+    assert match is not None, (
+        f"PREREQUISITES row {row!r} has no leading comma-separated tool list"
+    )
     return [name.strip() for name in match.group(1).split(",")]
 
 
 def _install_hint(makefile_text: str, tool: str, recipe: str | None = None) -> str:
     """The real `Install it: ...` text the guard of `recipe` prints for `tool`.
 
-    `recipe` is the body of the `test:` recipe unless a caller names another, the `coverage:`
-    recipe, which carries its own copy of the guard. Read out of the recipe body's `case`
-    dispatch (not repeated as a literal here), then resolved through `_resolve_make_refs` against
-    the same `TEST_INSTALL_HINT_<tool>` variable the PREREQUISITES row reads, so a test asserting
-    on this string can never fall out of sync with what the guard actually prints.
+    `recipe` is the body of the `test:` recipe unless a caller names another, the
+    `coverage:` recipe, which carries its own copy of the guard. Read out of the recipe
+    body's `case` dispatch (not repeated as a literal here), then resolved through
+    `_resolve_make_refs` against the same `TEST_INSTALL_HINT_<tool>` variable the
+    PREREQUISITES row reads, so a test asserting on this string can never fall out of
+    sync with what the guard actually prints.
     """
     body = _test_recipe_body(makefile_text) if recipe is None else recipe
     pattern = re.compile(re.escape(tool) + r"\)\s+hint=\"(.+?)\"\s*;;")
     match = pattern.search(body)
-    assert match is not None, f"no install hint found for {tool!r} in the recipe's guard"
+    assert match is not None, (
+        f"no install hint found for {tool!r} in the recipe's guard"
+    )
     return _resolve_make_refs(makefile_text, match.group(1))
 
 
@@ -495,7 +554,9 @@ def _guard_loop_tools(makefile_text: str, recipe: str) -> list[str]:
     iterates.
     """
     match = re.search(r"for tool in (\S+); do", recipe)
-    assert match is not None, "no `for tool in ...; do` guard loop found in the test recipe"
+    assert match is not None, (
+        "no `for tool in ...; do` guard loop found in the test recipe"
+    )
     return _resolve_make_refs(makefile_text, match.group(1)).split()
 
 
@@ -521,28 +582,32 @@ def _minimal_path_missing_tool(tool: str, tmp_path: Path) -> str:
     doctored_path = str(bin_dir)
     for name in _names_of(tool):
         assert shutil.which(name, path=doctored_path) is None, (
-            f"{name!r} is unexpectedly resolvable inside a minimal PATH built without {tool!r}"
+            f"{name!r} is unexpectedly resolvable inside a minimal PATH built without "
+            f"{tool!r}"
         )
     return doctored_path
 
 
 def _names_of(tool: str) -> tuple[str, ...]:
-    """Every name `tool` is found under, which is the tool's own name unless it has others."""
+    """Every name `tool` is found under, which is the tool's own name unless it has
+    others."""
     return _NAMES_OF_A_TOOL.get(tool, (tool,))
 
 
 def _link_one_name_of(bin_dir: Path, tool: str) -> str:
     """A link in `bin_dir` to `tool`, under the first of its names this machine has.
 
-    Returns the name the link has. The machine running the suite must have the tool under one of
-    its names, as `make test` itself requires.
+    Returns the name the link has. The machine running the suite must have the tool
+    under one of its names, as `make test` itself requires.
     """
     for candidate in _names_of(tool):
         found = shutil.which(candidate)
         if found is not None:
             (bin_dir / candidate).symlink_to(found)
             return candidate
-    raise AssertionError(f"{tool} must be installed on the machine running this test suite")
+    raise AssertionError(
+        f"{tool} must be installed on the machine running this test suite"
+    )
 
 
 # The variable and the default of the timeout every real `make` run in this file is
@@ -558,19 +623,20 @@ def _run_make(
     bounded by a configurable timeout read from `timeout_env_var`
     (CLAUDE.md: no hardcoded timeouts).
 
-    Shared by every test in this file that proves a recipe's fail-fast
-    behavior by actually running it end to end, rather than only
-    inspecting its source text: `test_test_recipe_guard_fails_fast_when_a_tool_is_absent`
-    and `test_connect_recipe_rejects_an_unrecognized_transport` each
-    carried their own copy of this `find_root` + `shutil.which("make")` +
-    timeout-resolution + `subprocess.run` scaffold before this extraction
-    (test_review DRY finding, E6-F2-S1-T4 round 2), following the same
-    "single source of truth" discipline `_makefile_text` and
+    Shared by every test in this file that proves a recipe's fail-fast behavior by
+    actually running it end to end, rather than only inspecting its source text:
+    `test_test_recipe_guard_fails_fast_when_a_tool_is_absent` and
+    `test_connect_recipe_rejects_an_unrecognized_transport` each carried their own copy
+    of this `find_root` + `shutil.which("make")` + timeout-resolution + `subprocess.run`
+    scaffold before this extraction (test_review DRY finding, E6-F2-S1-T4 round 2),
+    following the same "single source of truth" discipline `_makefile_text` and
     `_resolve_make_refs` already apply to Makefile-variable resolution.
     """
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
-    assert make_path is not None, "make must be installed on the machine running this test suite"
+    assert make_path is not None, (
+        "make must be installed on the machine running this test suite"
+    )
     timeout_seconds = read_positive_seconds(timeout_env_var, _DEFAULT_TIMEOUT_SECONDS)
     return subprocess.run(
         [make_path, target],
@@ -621,7 +687,9 @@ def test_lint_secrets_recipe_forwards_range_variable_to_the_cli() -> None:
 def test_help_documents_the_range_form_of_lint_secrets() -> None:
     """AC-DOC-001: `make help` describes the range form of `make lint-secrets`."""
     help_recipe = _help_recipe_body(_makefile_text())
-    lint_secrets_rows = [line for line in help_recipe.splitlines() if '"make lint-secrets"' in line]
+    lint_secrets_rows = [
+        line for line in help_recipe.splitlines() if '"make lint-secrets"' in line
+    ]
     assert len(lint_secrets_rows) == 1
     assert "RANGE" in lint_secrets_rows[0]
 
@@ -640,7 +708,8 @@ def test_help_secrets_section_uses_the_certificates_heading() -> None:
 
 
 def test_help_quality_section_carries_test_and_lint_secrets_rows() -> None:
-    """E4-F4-S1-T1 AC-FUNC-001: QUALITY carries `make test` and `make lint-secrets` rows."""
+    """E4-F4-S1-T1 AC-FUNC-001: QUALITY carries `make test` and `make lint-secrets`
+    rows."""
     help_recipe = _help_recipe_body(_makefile_text())
     assert '"make test"' in help_recipe
     assert '"make lint-secrets"' in help_recipe
@@ -691,10 +760,16 @@ def test_coverage_recipe_guards_the_prerequisite_tools_before_pytest() -> None:
     recipe = _coverage_recipe_body(_makefile_text())
     guard_index = recipe.find('command -v "$$tool"')
     pytest_index = recipe.index("$(PYTEST)")
-    assert guard_index != -1, 'no `command -v "$$tool"` guard loop found in the coverage recipe'
-    assert guard_index < pytest_index, "the guard loop must precede the $(PYTEST) invocation"
+    assert guard_index != -1, (
+        'no `command -v "$$tool"` guard loop found in the coverage recipe'
+    )
+    assert guard_index < pytest_index, (
+        "the guard loop must precede the $(PYTEST) invocation"
+    )
     loop = re.search(r"for tool in (\S+); do", recipe)
-    assert loop is not None, "no `for tool in ...; do` guard loop found in the coverage recipe"
+    assert loop is not None, (
+        "no `for tool in ...; do` guard loop found in the coverage recipe"
+    )
     assert _resolve_make_refs(_makefile_text(), loop.group(1)) == " ".join(
         TEST_PREREQUISITE_TOOLS
     ), "the coverage guard must iterate the same TEST_PREREQUISITE_TOOLS `test` guards"
@@ -702,23 +777,28 @@ def test_coverage_recipe_guards_the_prerequisite_tools_before_pytest() -> None:
 
 def test_coverage_help_row_advertised_once_in_quality() -> None:
     help_recipe = _help_recipe_body(_makefile_text())
-    coverage_rows = [line for line in help_recipe.splitlines() if '"make coverage"' in line]
+    coverage_rows = [
+        line for line in help_recipe.splitlines() if '"make coverage"' in line
+    ]
     assert len(coverage_rows) == 1, "make help must advertise coverage exactly once"
     assert '"host"' in coverage_rows[0]
 
 
 # ---------------------------------------------------------------------------
-# The suite runs in parallel: pytest-xdist comes from the dev group, and `test` and `coverage`
-# hand pytest the same `-n`, from one variable that has a default and a help row. `PYTEST` stays
-# the bare command, so a run by hand is serial.
+# The suite runs in parallel: pytest-xdist comes from the dev group, and `test` and
+# `coverage` hand pytest the same `-n`, from one variable that has a default and a help
+# row. `PYTEST` stays the bare command, so a run by hand is serial.
 # ---------------------------------------------------------------------------
 
 
 def test_the_suite_runs_in_parallel_through_one_variable_that_has_a_default() -> None:
-    """Without the plugin pytest rejects `-n`; without the variable the count is fixed or absent."""
+    """Without the plugin pytest rejects `-n`; without the variable the count is fixed
+    or absent."""
     makefile = _makefile_text()
     pyproject = tomllib.loads(
-        (find_root(Path(__file__).resolve().parent) / "pyproject.toml").read_text(encoding="utf-8")
+        (find_root(Path(__file__).resolve().parent) / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
     )
     dev = pyproject["dependency-groups"]["dev"]
     assert isinstance(dev, list)
@@ -730,14 +810,19 @@ def test_the_suite_runs_in_parallel_through_one_variable_that_has_a_default() ->
     for target in ("test", "coverage"):
         recipe = _pytest_recipe_body(makefile, target)
         assert "$(PYTEST) -n $(PYTEST_WORKERS) " in recipe, (
-            f"the {target} recipe does not hand pytest `-n $(PYTEST_WORKERS)`: {recipe!r}"
+            f"the {target} recipe does not hand pytest `-n $(PYTEST_WORKERS)`: "
+            f"{recipe!r}"
         )
-    assert re.search(r"^PYTEST \?= uv run --group dev pytest\s*$", makefile, re.MULTILINE), (
-        "PYTEST stays the bare command, so a run by hand is serial"
+    assert re.search(
+        r"^PYTEST \?= uv run --group dev pytest\s*$", makefile, re.MULTILINE
+    ), "PYTEST stays the bare command, so a run by hand is serial"
+    row = re.search(
+        r'row "PYTEST_WORKERS=<n>"\s+""\s+"([^"]*)"', _help_recipe_body(makefile)
     )
-    row = re.search(r'row "PYTEST_WORKERS=<n>"\s+""\s+"([^"]*)"', _help_recipe_body(makefile))
     assert row is not None, "make help has no OPTIONS row for PYTEST_WORKERS"
-    assert f"Default {default.group(1)}" in row.group(1), "the row does not say the default"
+    assert f"Default {default.group(1)}" in row.group(1), (
+        "the row does not say the default"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -756,8 +841,12 @@ def test_lint_composition_carries_the_prose_gate_between_spell_and_secrets() -> 
     assert match is not None, "no lint target found in Makefile"
     prerequisites = match.group(1).split()
     assert "lint-prose" in prerequisites, "the lint composition must run the prose gate"
-    assert "lint-secrets" in prerequisites, "the lint composition must keep the secrets scan"
-    assert "lint-spell" in prerequisites, "the lint composition must keep the spelling pass"
+    assert "lint-secrets" in prerequisites, (
+        "the lint composition must keep the secrets scan"
+    )
+    assert "lint-spell" in prerequisites, (
+        "the lint composition must keep the spelling pass"
+    )
     assert (
         prerequisites.index("lint-spell")
         < prerequisites.index("lint-prose")
@@ -770,7 +859,8 @@ def test_lint_prose_target_is_phony() -> None:
 
 
 def test_lint_prose_recipe_runs_the_checker_over_prose_files() -> None:
-    """The target executes .devcontainer/lint-prose.py over $(PROSE_FILES), nothing else."""
+    """The target executes .devcontainer/lint-prose.py over $(PROSE_FILES), nothing
+    else."""
     recipe = _target_recipe_body(_makefile_text(), "lint-prose")
     assert "python3 .devcontainer/lint-prose.py $(PROSE_FILES)" in recipe
 
@@ -792,13 +882,15 @@ def test_prose_checker_exists_beside_its_json_sibling() -> None:
 
 @pytest.mark.parametrize("tool", TEST_PREREQUISITE_TOOLS)
 def test_prerequisites_test_row_names_the_tool(tool: str) -> None:
-    """E3-F2-S2-T5 AC-DOC-001 / AC-TEST-001: the `test` PREREQUISITES row names `uv` and `zsh`."""
+    """E3-F2-S2-T5 AC-DOC-001 / AC-TEST-001: the `test` PREREQUISITES row names `uv` and
+    `zsh`."""
     row = _prerequisites_row(_makefile_text(), "test")
     assert tool in _row_tool_names(row)
 
 
 def test_prerequisites_test_row_gives_macos_and_linux_zsh_install_commands() -> None:
-    """E3-F2-S2-T5 AC-DOC-001: the `test` row gives a Homebrew and an apt-get command for zsh."""
+    """E3-F2-S2-T5 AC-DOC-001: the `test` row gives a Homebrew and an apt-get command
+    for zsh."""
     makefile_text = _makefile_text()
     row = _resolve_make_refs(makefile_text, _prerequisites_row(makefile_text, "test"))
     assert "brew install zsh" in row
@@ -806,25 +898,34 @@ def test_prerequisites_test_row_gives_macos_and_linux_zsh_install_commands() -> 
 
 
 def test_test_recipe_guards_every_prerequisite_tool_before_pytest() -> None:
-    """E3-F2-S2-T5 AC-FUNC-001/AC-TEST-002: one guard loop covers every tool, before `$(PYTEST)`."""
+    """E3-F2-S2-T5 AC-FUNC-001/AC-TEST-002: one guard loop covers every tool, before
+    `$(PYTEST)`."""
     text = _makefile_text()
     tools = _row_tool_names(_prerequisites_row(text, "test"))
     assert tools, "the test PREREQUISITES row named no tools to guard"
     recipe = _test_recipe_body(text)
     pytest_index = recipe.index("$(PYTEST)")
     guard_index = recipe.find('command -v "$$tool"')
-    assert guard_index != -1, 'no single `command -v "$$tool"` guard loop found in the test recipe'
-    assert guard_index < pytest_index, "the guard loop must precede the $(PYTEST) invocation"
+    assert guard_index != -1, (
+        'no single `command -v "$$tool"` guard loop found in the test recipe'
+    )
+    assert guard_index < pytest_index, (
+        "the guard loop must precede the $(PYTEST) invocation"
+    )
     loop_tools = _guard_loop_tools(text, recipe)
     assert loop_tools == tools, (
-        f"the guard loop must iterate exactly the tools named in the PREREQUISITES row, "
+        "the guard loop must iterate exactly the tools named in the PREREQUISITES "
+        "row, "
         f"in the same order: loop={loop_tools!r} row={tools!r}"
     )
 
 
 @pytest.mark.parametrize("tool", TEST_PREREQUISITE_TOOLS)
-def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path: Path) -> None:
-    """E3-F2-S2-T5 AC-FUNC-001/002 / AC-TEST-004: the guard names the missing tool and its fix."""
+def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(
+    tool: str, tmp_path: Path
+) -> None:
+    """E3-F2-S2-T5 AC-FUNC-001/002 / AC-TEST-004: the guard names the missing tool and
+    its fix."""
     makefile_text = _makefile_text()
     hint = _install_hint(makefile_text, tool)
     env = dict(os.environ)
@@ -839,17 +940,24 @@ def test_test_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path:
     # timeouts), following the pattern in tests/test_hostprobe.py.
     result = _run_make("test", env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
     combined = result.stdout + result.stderr
-    assert result.returncode != 0, f"make test must fail fast when {tool!r} is absent from PATH"
+    assert result.returncode != 0, (
+        f"make test must fail fast when {tool!r} is absent from PATH"
+    )
     assert tool in combined, f"the failure output must name the missing tool {tool!r}"
-    assert hint in combined, f"the failure output must carry the install command for {tool!r}"
+    assert hint in combined, (
+        f"the failure output must carry the install command for {tool!r}"
+    )
     assert "passed" not in combined and "failed" not in combined, (
         "pytest must never run (partially or fully) when a prerequisite tool is missing"
     )
 
 
 @pytest.mark.parametrize("tool", TEST_PREREQUISITE_TOOLS)
-def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_path: Path) -> None:
-    """The coverage run has its own copy of the guard, so each of its arms is run, jq included."""
+def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(
+    tool: str, tmp_path: Path
+) -> None:
+    """The coverage run has its own copy of the guard, so each of its arms is run, jq
+    included."""
     makefile_text = _makefile_text()
     hint = _install_hint(makefile_text, tool, _coverage_recipe_body(makefile_text))
     env = dict(os.environ)
@@ -858,10 +966,14 @@ def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_p
     result = _run_make("coverage", env=env, timeout_env_var=_GUARD_TIMEOUT_ENV_VAR)
 
     combined = result.stdout + result.stderr
-    assert result.returncode != 0, f"make coverage must fail fast when {tool!r} is absent"
+    assert result.returncode != 0, (
+        f"make coverage must fail fast when {tool!r} is absent"
+    )
     assert tool in combined, f"the failure output must name the missing tool {tool!r}"
     assert hint, f"the coverage guard prints no install command for {tool!r}"
-    assert hint in combined, f"the failure output must carry the install command for {tool!r}"
+    assert hint in combined, (
+        f"the failure output must carry the install command for {tool!r}"
+    )
     assert "passed" not in combined and "failed" not in combined, (
         "pytest must never run when a prerequisite tool is missing"
     )
@@ -872,16 +984,19 @@ def test_coverage_recipe_guard_fails_fast_when_a_tool_is_absent(tool: str, tmp_p
 def test_either_name_of_the_timeout_command_satisfies_the_guard(
     recipe: str, name: str, tmp_path: Path
 ) -> None:
-    """The tests need a command that ends a process at a time limit, which coreutils installs as
-    `timeout` or as `gtimeout`, so a machine that has the one is not refused for lacking the
-    other. `PYTEST` is `true`, so a guard that passes ends the run without starting the suite."""
+    """The tests need a command that ends a process at a time limit, which coreutils
+    installs as `timeout` or as `gtimeout`, so a machine that has the one is not refused
+    for lacking the other. `PYTEST` is `true`, so a guard that passes ends the run
+    without starting the suite."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool in (*TEST_PREREQUISITE_TOOLS, *_UNGUARDED_RECIPE_UTILITIES, "true"):
         if tool != "timeout":
             _link_one_name_of(bin_dir, tool)
     stand_in = shutil.which("true")
-    assert stand_in is not None, "true must be installed on the machine running this suite"
+    assert stand_in is not None, (
+        "true must be installed on the machine running this suite"
+    )
     (bin_dir / name).symlink_to(stand_in)
     for other in set(_names_of("timeout")) - {name}:
         assert shutil.which(other, path=str(bin_dir)) is None
@@ -894,14 +1009,15 @@ def test_either_name_of_the_timeout_command_satisfies_the_guard(
     assert "is not installed" not in combined
 
 
-def test_the_help_row_and_the_guard_give_one_install_command_for_the_timeout_command() -> None:
+def test_the_help_row_and_the_guard_give_one_timeout_install_command() -> None:
     makefile_text = _makefile_text()
     hint = _install_hint(makefile_text, "timeout")
     row = _resolve_make_refs(makefile_text, _prerequisites_row(makefile_text, "test"))
 
     assert "coreutils" in hint
     assert f"timeout (or gtimeout): {hint}" in row, (
-        "the help row says the same command the guard prints, and that either name counts"
+        "the help row says the same command the guard prints, and that either name "
+        "counts"
     )
 
 
@@ -934,7 +1050,9 @@ def test_cert_status_recipe_invokes_the_certs_status_module() -> None:
 
 def test_cert_status_help_row_matches_the_two_roles_the_command_reports() -> None:
     help_recipe = _help_recipe_body(_makefile_text())
-    cert_status_rows = [line for line in help_recipe.splitlines() if '"make cert-status"' in line]
+    cert_status_rows = [
+        line for line in help_recipe.splitlines() if '"make cert-status"' in line
+    ]
     assert len(cert_status_rows) == 1
     assert '"host"' in cert_status_rows[0]
     assert "Client and CA expiry per instance." in cert_status_rows[0]
@@ -970,7 +1088,8 @@ def test_connect_recipe_opens_through_forwards_and_names_the_transport_guard() -
     recipe = _connect_recipe_body(text)
     assert "DEVCONTAINER_TRANSPORT" in recipe
     assert "$(TUNNEL_SH)" not in recipe, (
-        "the ssh branch was removed at cutover (E7-F1-S1-T1); $(TUNNEL_SH) no longer exists"
+        "the ssh branch was removed at cutover (E7-F1-S1-T1); $(TUNNEL_SH) no longer "
+        "exists"
     )
     for identifier in _removed_identifiers():
         assert identifier not in text, (
@@ -1007,7 +1126,8 @@ def _remote_docker_context_prefix_diagnostic() -> str:
     """
     return (
         "the recipe must not strip a prefix off REMOTE_DOCKER_CONTEXT to "
-        f"derive the context name; {_remote_docker_context_prefix_owner()} already owns that logic"
+        f"derive the context name; {_remote_docker_context_prefix_owner()} already "
+        "owns that logic"
     )
 
 
@@ -1022,7 +1142,9 @@ def test_connect_recipe_passes_the_resolved_context_variable() -> None:
         "the unnamed-target default must reuse the parse-time $(REMOTE_CONTEXT) "
         "variable, resolved into ctx and dispatched as-is"
     )
-    assert "REMOTE_DOCKER_CONTEXT#" not in recipe, _remote_docker_context_prefix_diagnostic()
+    assert "REMOTE_DOCKER_CONTEXT#" not in recipe, (
+        _remote_docker_context_prefix_diagnostic()
+    )
 
 
 def test_context_prefix_assertion_message_names_the_current_prefix_owner() -> None:
@@ -1057,7 +1179,8 @@ def test_context_prefix_assertion_message_names_the_current_prefix_owner() -> No
 
 
 def test_connect_recipe_dispatches_by_engine_kind_when_the_selector_is_unset() -> None:
-    """An unset DEVCONTAINER_TRANSPORT dispatches on the engine's kind, and both routes exist.
+    """An unset DEVCONTAINER_TRANSPORT dispatches on the engine's kind, and both routes
+    exist.
 
     The selector began as the dispatch itself: unset meant ssm, so
     `make connect-start INSTANCE=<ssh-engine>` refused and every ssh-engine
@@ -1104,7 +1227,9 @@ def test_connect_recipe_keeps_the_aws_guards_inside_the_ssm_branch_only() -> Non
     route_case_at = recipe.index('case "$$route"')
     ssh_open_at = recipe.index('--name "$$target"')
     ssm_at = recipe.index("ssm)", route_case_at)
-    assert kind_at < route_case_at, "the kind must be read before the route case dispatches on it"
+    assert kind_at < route_case_at, (
+        "the kind must be read before the route case dispatches on it"
+    )
     assert route_case_at < ssh_open_at, (
         "the ssh route's forwards open must live inside the route case"
     )
@@ -1122,7 +1247,8 @@ def test_connect_recipe_keeps_the_aws_guards_inside_the_ssm_branch_only() -> Non
             "(which needs no AWS values at all) would be charged it"
         )
         assert guard in ssm_branch, (
-            f"the guard {guard!r} is gone from the ssm branch; the ssm forward still requires it"
+            f"the guard {guard!r} is gone from the ssm branch; the ssm forward still "
+            "requires it"
         )
     assert "--instance-id" not in before_ssm, (
         "the ssm route's forwards open must carry the resolved id, and no "
@@ -1152,13 +1278,16 @@ def test_connect_start_recipe_rejects_an_unrecognized_transport() -> None:
         env=env,
         timeout_env_var=_CONNECT_REJECT_TEST_TIMEOUT_SECONDS_ENV_VAR,
     )
-    assert result.returncode != 0, "make connect-start must fail fast on an unrecognized transport"
+    assert result.returncode != 0, (
+        "make connect-start must fail fast on an unrecognized transport"
+    )
     assert "ERROR" in result.stderr
     assert "DEVCONTAINER_TRANSPORT" in result.stderr
     assert "bogus-transport" in result.stderr
     for accepted in ("ssh", "ssm", "relay", "iap"):
         assert accepted in result.stderr, (
-            f"the accepted-values refusal must name {accepted}, which the dispatch routes"
+            f"the accepted-values refusal must name {accepted}, which the dispatch "
+            "routes"
         )
 
 
@@ -1180,9 +1309,16 @@ def test_connect_recipe_dispatches_the_azure_engine_to_the_relay_route() -> None
     relay_at = recipe.index("relay)", route_case_at)
     relay_branch = recipe[relay_at : recipe.index(";;", relay_at)]
     assert "--name" in relay_branch and "--context" in relay_branch
-    for forbidden in ("--instance-id", "--host", "--profile", "--region", "--docker-addr"):
+    for forbidden in (
+        "--instance-id",
+        "--host",
+        "--profile",
+        "--region",
+        "--docker-addr",
+    ):
         assert forbidden not in relay_branch, (
-            f"the relay route must never carry {forbidden}: the address record is the config"
+            f"the relay route must never carry {forbidden}: the address record is the "
+            "config"
         )
     for guard in ("REMOTE_AWS_REGION is required", "REMOTE_AWS_PROFILE is required"):
         assert guard not in relay_branch, "the relay branch opens no AWS session"
@@ -1213,19 +1349,30 @@ def test_connect_recipe_dispatches_the_gcp_engine_to_the_iap_route() -> None:
     route_case_at = recipe.index('case "$$route"')
     iap_at = recipe.index("iap)", route_case_at)
     iap_branch = recipe[iap_at : recipe.index(";;", iap_at)]
-    assert "--name" in iap_branch and "--context" in iap_branch and "--zone" in iap_branch
+    assert (
+        "--name" in iap_branch and "--context" in iap_branch and "--zone" in iap_branch
+    )
     assert "devcontainer_config.cli gcp-zone" in iap_branch, (
         "the zone must come from the record's one cli accessor, never a second read"
     )
-    for forbidden in ("--instance-id", "--host", "--profile", "--region", "--docker-addr"):
+    for forbidden in (
+        "--instance-id",
+        "--host",
+        "--profile",
+        "--region",
+        "--docker-addr",
+    ):
         assert forbidden not in iap_branch, (
-            f"the iap route must never carry {forbidden}: the address record is the config"
+            f"the iap route must never carry {forbidden}: the address record is the "
+            "config"
         )
     for guard in ("REMOTE_AWS_REGION is required", "REMOTE_AWS_PROFILE is required"):
         assert guard not in iap_branch, "the iap branch opens no AWS session"
     # The gcp contradiction refusals, symmetric with the ssh and azure ones.
     for other in ("ssm", "ssh", "relay"):
-        assert f"DEVCONTAINER_TRANSPORT={other}" in recipe and "is a gcp engine" in recipe
+        assert (
+            f"DEVCONTAINER_TRANSPORT={other}" in recipe and "is a gcp engine" in recipe
+        )
         assert "set it to iap" in recipe
     # The mirror guards: iap behind an ssh, azure or EC2 engine is refused.
     assert "DEVCONTAINER_TRANSPORT=iap selects the gcp IAP tunnel transport" in recipe
@@ -1347,7 +1494,9 @@ def _target_recipe_body(makefile_text: str, target: str) -> str:
     ...) establish; those keep their unit-specific docstrings, this one
     serves the parametrized suites below that read nine targets.
     """
-    match = re.search(rf"^{re.escape(target)}:[^\n]*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE)
+    match = re.search(
+        rf"^{re.escape(target)}:[^\n]*\n((?:\t.*\n?)*)", makefile_text, re.MULTILINE
+    )
     assert match is not None, f"no {target} target found in Makefile"
     return match.group(1)
 
@@ -1355,7 +1504,9 @@ def _target_recipe_body(makefile_text: str, target: str) -> str:
 def _make_define_body(makefile_text: str, name: str) -> str:
     """The body between `define <name>` and its `endef`, newlines included."""
     match = re.search(
-        rf"^define {re.escape(name)}\n(.*?)^endef\s*$", makefile_text, re.MULTILINE | re.DOTALL
+        rf"^define {re.escape(name)}\n(.*?)^endef\s*$",
+        makefile_text,
+        re.MULTILINE | re.DOTALL,
     )
     assert match is not None, f"no define {name} block found in Makefile"
     return match.group(1)
@@ -1380,7 +1531,9 @@ def _expand_guard_calls(makefile_text: str, recipe: str) -> str:
 
 def _expanded_instance_recipe(makefile_text: str, target: str) -> str:
     """`_target_recipe_body` with guard calls expanded -- what the shell runs."""
-    return _expand_guard_calls(makefile_text, _target_recipe_body(makefile_text, target))
+    return _expand_guard_calls(
+        makefile_text, _target_recipe_body(makefile_text, target)
+    )
 
 
 @pytest.mark.parametrize("target", INSTANCE_TARGETS)
@@ -1390,9 +1543,9 @@ def test_instance_target_is_phony(target: str) -> None:
 
 @pytest.mark.parametrize("target", INSTANCE_TARGETS)
 def test_instance_target_is_defined(target: str) -> None:
-    assert re.search(rf"^{re.escape(target)}:", _makefile_text(), re.MULTILINE) is not None, (
-        f"{target} is .PHONY'd but defines no recipe"
-    )
+    assert (
+        re.search(rf"^{re.escape(target)}:", _makefile_text(), re.MULTILINE) is not None
+    ), f"{target} is .PHONY'd but defines no recipe"
 
 
 @pytest.mark.parametrize("target", INSTANCE_TARGETS)
@@ -1407,7 +1560,8 @@ def test_instance_target_has_a_help_row(target: str) -> None:
     [t for t, subcommand in _INSTANCE_TARGET_SUBCOMMANDS if subcommand is not None],
 )
 def test_instance_recipe_delegates_to_the_cli_subcommand(target: str) -> None:
-    """Each recipe shells the cli subcommand of the same concern, never re-implements it."""
+    """Each recipe shells the cli subcommand of the same concern, never re-implements
+    it."""
     makefile_text = _makefile_text()
     recipe = _target_recipe_body(makefile_text, target)
     subcommand = dict(_INSTANCE_TARGET_SUBCOMMANDS)[target]
@@ -1418,11 +1572,17 @@ def test_instance_recipe_delegates_to_the_cli_subcommand(target: str) -> None:
     assert "PYTHONPATH=$(PYTHON_SRC_PATH)" in recipe
 
 
-@pytest.mark.parametrize("target", [t for t in INSTANCE_TARGETS if t != "list-instances"])
-def test_instance_recipe_guards_a_missing_instance_with_usage_and_exit_two(target: str) -> None:
+@pytest.mark.parametrize(
+    "target", [t for t in INSTANCE_TARGETS if t != "list-instances"]
+)
+def test_instance_recipe_guards_a_missing_instance_with_usage_and_exit_two(
+    target: str,
+) -> None:
     """Usage-on-missing: an INSTANCE-empty run prints usage lines and exits 2."""
     recipe = _expanded_instance_recipe(_makefile_text(), target)
-    assert '[ -z "$(INSTANCE)" ]' in recipe, f"{target} never checks INSTANCE for emptiness"
+    assert '[ -z "$(INSTANCE)" ]' in recipe, (
+        f"{target} never checks INSTANCE for emptiness"
+    )
     assert "exit 2" in recipe, f"{target} must exit 2 on a missing INSTANCE"
     assert "make list-instances" in recipe, "the usage lines must point at the listing"
 
@@ -1435,11 +1595,14 @@ def test_instance_recipe_loops_over_discovery_when_all_is_set(target: str) -> No
         f"{target}'s ALL=1 branch must list instances via $(DISCOVER_INSTANCE_NAMES) "
         "(instances.discover), not a second shell reimplementation of the rule"
     )
-    assert "while IFS= read -r name" in recipe, f"{target} must loop one name per iteration"
+    assert "while IFS= read -r name" in recipe, (
+        f"{target} must loop one name per iteration"
+    )
 
 
 def test_removed_targets_are_gone_everywhere() -> None:
-    """`instances` and `record-instance` have no target, phony entry or help row left."""
+    """`instances` and `record-instance` have no target, phony entry or help row
+    left."""
     makefile_text = _makefile_text()
     phony = _phony_targets(makefile_text)
     for target in ("instances", "record-instance"):
@@ -1482,25 +1645,37 @@ def test_destroy_requires_confirm_only_in_the_all_branch() -> None:
 
 
 def test_deploy_refuses_replacement_without_confirm_replace() -> None:
-    """The plan is read before apply: replacement or destroys refuse without CONFIRM=replace."""
+    """The plan is read before apply: replacement or destroys refuse without
+    CONFIRM=replace."""
     recipe = _target_recipe_body(_makefile_text(), "instance-deploy")
-    assert "must be replaced" in recipe, "the guard must match Terraform's replacement wording"
-    assert "to destroy" in recipe, "the guard must match the plan summary's destroy count"
-    assert 'CONFIRM)" != "replace"' in recipe, "the refusal must be lifted by CONFIRM=replace"
+    assert "must be replaced" in recipe, (
+        "the guard must match Terraform's replacement wording"
+    )
+    assert "to destroy" in recipe, (
+        "the guard must match the plan summary's destroy count"
+    )
+    assert 'CONFIRM)" != "replace"' in recipe, (
+        "the refusal must be lifted by CONFIRM=replace"
+    )
     plan_index = recipe.index("plan_log=")
     apply_index = recipe.index("terragrunt apply")
-    assert plan_index < apply_index, "the plan must be captured and guarded before any apply"
+    assert plan_index < apply_index, (
+        "the plan must be captured and guarded before any apply"
+    )
 
 
 def test_deploy_converges_the_trust_chain_from_the_status_json_fields() -> None:
-    """certs_present/params_present decide what converge runs; present params skip publish."""
+    """certs_present/params_present decide what converge runs; present params skip
+    publish."""
     recipe = _target_recipe_body(_makefile_text(), "instance-deploy")
     assert "--json" in recipe, "converge must read instance-status --json"
     for field in ("params_present", "certs_present"):
         assert field in recipe, f"converge must branch on the status JSON's {field}"
     publish_index = recipe.index("cert-publish")
     branch_index = recipe.index('if [ "$$params_present" != "true" ]')
-    assert branch_index < publish_index, "publish/install must sit inside the params-absent branch"
+    assert branch_index < publish_index, (
+        "publish/install must sit inside the params-absent branch"
+    )
 
 
 def test_destroy_runs_the_cli_cleanup_after_terragrunt_destroy() -> None:
@@ -1509,12 +1684,16 @@ def test_destroy_runs_the_cli_cleanup_after_terragrunt_destroy() -> None:
     destroy_index = recipe.index("terragrunt destroy -auto-approve")
     cleanup_index = recipe.index("instance-cleanup")
     assert destroy_index < cleanup_index, (
-        "instance-cleanup must run after terragrunt destroy, not before or instead of it"
+        "instance-cleanup must run after terragrunt destroy, not before or instead of "
+        "it"
     )
 
 
-def test_help_instances_section_carries_the_whole_surface_with_the_naming_rule() -> None:
-    """The INSTANCES section is one section: instance rows, the cert chain, connect, remote.
+def test_help_instances_section_carries_the_whole_surface_with_the_naming_rule() -> (
+    None
+):
+    """The INSTANCES section is one section: instance rows, the cert chain, connect,
+    remote.
 
     The moved rows must appear exactly once each -- moved, not copied -- and
     the section header must state the naming rule, that instance names are
@@ -1535,7 +1714,9 @@ def test_help_instances_section_carries_the_whole_surface_with_the_naming_rule()
         "make remote",
     )
     for row in moved_rows:
-        assert help_recipe.count(f'"{row}"') == 1, f"{row} must appear exactly once in help"
+        assert help_recipe.count(f'"{row}"') == 1, (
+            f"{row} must appear exactly once in help"
+        )
 
 
 def test_help_instances_section_sits_between_engine_and_build() -> None:
@@ -1567,7 +1748,9 @@ def test_header_notes_render_through_one_helper_at_the_instruction_column() -> N
     )
     assert 'note "Engines"' in recipe
     assert 'note "INSTANCES"' in recipe
-    width = re.search(re.escape("\\033[1m%-") + r"(\d+)" + re.escape("s\\033[0m%s"), recipe)
+    width = re.search(
+        re.escape("\\033[1m%-") + r"(\d+)" + re.escape("s\\033[0m%s"), recipe
+    )
     assert width is not None, "note() carries no name pad to pin"
     assert int(width.group(1)) == helpline.INSTRUCTION_COLUMN
 
@@ -1697,7 +1880,8 @@ def test_the_makefile_never_defaults_the_region() -> None:
 def test_the_region_guard_define_carries_the_fail_fast_requirement() -> None:
     body = _make_define_body(_makefile_text(), "REMOTE_AWS_REGION_GUARD")
     assert _REGION_GUARD_LINE in body, (
-        "REMOTE_AWS_REGION_GUARD must require the variable with :? and name why there is no default"
+        "REMOTE_AWS_REGION_GUARD must require the variable with :? and name why there "
+        "is no default"
     )
 
 
@@ -1731,7 +1915,9 @@ def test_instance_init_help_row_presents_region_as_the_ami_az_lookup_only() -> N
     help_recipe = _help_recipe_body(_makefile_text())
     rows = [line for line in help_recipe.splitlines() if '"make instance-init"' in line]
     assert len(rows) == 1
-    assert "REGION=" in rows[0], "the row must still advertise the AMI/AZ lookup variable"
+    assert "REGION=" in rows[0], (
+        "the row must still advertise the AMI/AZ lookup variable"
+    )
     assert "AMI/AZ" in rows[0], "the row must scope REGION= to the AMI/AZ lookup"
     assert "REMOTE_AWS_REGION" in rows[0], (
         "the row must name the variable that actually selects the deployment region"
@@ -1769,10 +1955,13 @@ def test_instance_init_help_row_names_the_gcp_form() -> None:
     rows = [line for line in help_recipe.splitlines() if '"make instance-init"' in line]
     assert len(rows) == 1
     assert "CLOUD=gcp" in rows[0], "the row must name the gcp cloud selector"
-    assert "PROJECT=" in rows[0], "the row must name the gcp project, a required gcp variable"
+    assert "PROJECT=" in rows[0], (
+        "the row must name the gcp project, a required gcp variable"
+    )
     assert "ZONE=" in rows[0], "the row must name the gcp zone, a required gcp variable"
     assert "REGION=" in rows[0] and "AMI/AZ" in rows[0], (
-        "the region choice advertised must stay the EC2 AMI/AZ lookup, never a gcp input"
+        "the region choice advertised must stay the EC2 AMI/AZ lookup, never a gcp "
+        "input"
     )
 
 
@@ -1915,9 +2104,9 @@ def test_engine_target_is_phony(target: str) -> None:
 
 @pytest.mark.parametrize("target", ENGINE_TARGETS)
 def test_engine_target_is_defined(target: str) -> None:
-    assert re.search(rf"^{re.escape(target)}:", _makefile_text(), re.MULTILINE) is not None, (
-        f"{target} is .PHONY'd but defines no recipe"
-    )
+    assert (
+        re.search(rf"^{re.escape(target)}:", _makefile_text(), re.MULTILINE) is not None
+    ), f"{target} is .PHONY'd but defines no recipe"
 
 
 @pytest.mark.parametrize("target", ENGINE_TARGETS)
@@ -1933,7 +2122,9 @@ def test_engine_recipe_guards_a_missing_instance_with_usage_and_exit_two(
 ) -> None:
     """The same single-instance usage guard the instance targets apply."""
     recipe = _expanded_instance_recipe(_makefile_text(), target)
-    assert '[ -z "$(INSTANCE)" ]' in recipe, f"{target} never checks INSTANCE for emptiness"
+    assert '[ -z "$(INSTANCE)" ]' in recipe, (
+        f"{target} never checks INSTANCE for emptiness"
+    )
     assert "exit 2" in recipe, f"{target} must exit 2 on a missing INSTANCE"
     assert "make list-instances" in recipe, "the usage lines must point at the listing"
 
@@ -1987,7 +2178,9 @@ def test_engine_remove_without_confirm_refuses_before_anything_resolves() -> Non
     is touched and no resolution diagnosis can preempt the confirm demand."""
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
-    assert make_path is not None, "make must be installed on the machine running this suite"
+    assert make_path is not None, (
+        "make must be installed on the machine running this suite"
+    )
     environment = dict(os.environ)
     for inherited in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS"):
         environment.pop(inherited, None)
@@ -2015,7 +2208,9 @@ def test_engine_and_all_refuses_on_a_resolver_loop_target() -> None:
     before any discovery or resolution runs, naming both selections."""
     root = find_root(Path(__file__).resolve().parent)
     make_path = shutil.which("make")
-    assert make_path is not None, "make must be installed on the machine running this suite"
+    assert make_path is not None, (
+        "make must be installed on the machine running this suite"
+    )
     environment = dict(os.environ)
     environment["ENGINE"] = "local"
     for inherited in ("MAKEFLAGS", "MAKELEVEL", "MFLAGS"):
@@ -2031,7 +2226,9 @@ def test_engine_and_all_refuses_on_a_resolver_loop_target() -> None:
     )
     assert result.returncode != 0
     combined = result.stdout + result.stderr
-    assert "ENGINE=local" in combined, "the refusal must name the ENGINE value it refuses"
+    assert "ENGINE=local" in combined, (
+        "the refusal must name the ENGINE value it refuses"
+    )
     assert "ALL=1" in combined, "the refusal must name the fleet form it refuses"
     assert "Could not resolve" not in combined, (
         "the refusal must fire before the resolver, whose diagnosis would "
@@ -2047,7 +2244,9 @@ def test_engine_and_all_refuses_on_a_resolver_loop_target() -> None:
         ("engine-remove", "make instance-destroy"),
     ),
 )
-def test_engine_recipe_carries_the_kind_refusal(target: str, ec2_remedy: str | None) -> None:
+def test_engine_recipe_carries_the_kind_refusal(
+    target: str, ec2_remedy: str | None
+) -> None:
     """engine-verify is the ssh-only check and engine-remove removes ssh
     engines only; both refuse the other kind through the one lib.sh refusal,
     naming the EC2 analog as the remedy. engine-init has no kind guard: it
@@ -2132,7 +2331,8 @@ def test_fleet_wide_state_target_expands_the_fleet_state_guard(
     )
     assert "fleet_kind" in recipe, f"{target} must dispatch on the fleet's kind"
     assert "devcontainer_config.state_store" in recipe, (
-        f"{target} must reach the azure fleet's storage accounts through the state store"
+        f"{target} must reach the azure fleet's storage accounts through the state "
+        "store"
     )
     assert "devcontainer_config.state_bucket" in recipe, (
         f"{target} must keep the EC2 fleet's bucket surface"
@@ -2201,7 +2401,9 @@ def test_cert_install_dispatches_by_kind_before_its_readiness_poll() -> None:
     assert wait_agent_at < install_at, (
         "the azure readiness poll must precede the install arm, which drives the VM"
     )
-    assert install_at < recipe.index('> "$$HOME/.docker/certs/$(INSTANCE)/installed"'), (
+    assert install_at < recipe.index(
+        '> "$$HOME/.docker/certs/$(INSTANCE)/installed"'
+    ), (
         "the installed marker is WRITTEN after the install arm ran, for "
         "converge; the gcp arm's compare-on-rerun reads it earlier, which "
         "is the drift check doing its job"
@@ -2251,7 +2453,9 @@ def test_the_ec2_kind_remedy_names_the_engine_surface() -> None:
     assert "engine-verify" in remedy
     assert "engine-remove" in remedy
     assert "connect-start" in remedy
-    assert "," not in remedy, "the remedy rides a $(call ...) argument, which splits on commas"
+    assert "," not in remedy, (
+        "the remedy rides a $(call ...) argument, which splits on commas"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2269,7 +2473,9 @@ def test_the_init_helper_dispatches_by_engine_kind() -> None:
     --backend-bootstrap form), and the EC2 branch keeps the exact
     probe-then-init flow, region guard included."""
     body = _make_define_body(_makefile_text(), "TERRAGRUNT_INIT_HELPER")
-    assert "instances.read_kind" in body, "the kind comes from the engine's own discriminator"
+    assert "instances.read_kind" in body, (
+        "the kind comes from the engine's own discriminator"
+    )
     assert "devcontainer_config.state_store ensure" in body
     assert "devcontainer_config.state_bucket init-form" in body
     branch_at = body.index('if [ "$$kind" = "azure" ]; then')
@@ -2285,7 +2491,13 @@ def test_the_init_helper_dispatches_by_engine_kind() -> None:
 
 @pytest.mark.parametrize(
     "target",
-    ("instance-plan", "instance-deploy", "instance-stop", "instance-start", "instance-destroy"),
+    (
+        "instance-plan",
+        "instance-deploy",
+        "instance-stop",
+        "instance-start",
+        "instance-destroy",
+    ),
 )
 def test_widened_target_allows_the_three_remote_kinds_and_refuses_only_ssh(
     target: str,
@@ -2342,7 +2554,8 @@ def test_deploy_writes_the_azure_address_record_from_the_outputs() -> None:
         "location",
     ):
         assert f"'{required}'" in recipe, (
-            f"the record writer must require the {required} output, failing fast naming it"
+            f"the record writer must require the {required} output, failing fast "
+            "naming it"
         )
     assert "terragrunt output -json" in recipe
     apply_at = recipe.index("terragrunt apply -auto-approve tfplan.deploy")
@@ -2358,13 +2571,16 @@ def test_destroy_azure_branch_runs_without_the_region_or_the_init_helper() -> No
     backend bootstraps nothing); it still cds into the instance directory for
     the terragrunt destroy, and the cli cleanup runs without --region."""
     recipe = _target_recipe_body(_makefile_text(), "instance-destroy")
-    azure_at = recipe.index('if [ "$$kind" = "azure" ]; then', recipe.index("[DESTROY]"))
+    azure_at = recipe.index(
+        'if [ "$$kind" = "azure" ]; then', recipe.index("[DESTROY]")
+    )
     gcp_at = recipe.index('elif [ "$$kind" = "gcp" ]; then', azure_at)
     else_at = recipe.index("else", gcp_at)
     azure_branch = recipe[azure_at:gcp_at]
     ec2_branch = recipe[else_at : recipe.index("fi;", else_at)]
     assert "remote-instances/$$name" in azure_branch, (
-        "the azure arm cds into the instance directory itself, tg_init does not run for it"
+        "the azure arm cds into the instance directory itself, tg_init does not run "
+        "for it"
     )
     assert "tg_init" not in azure_branch
     assert "$(REMOTE_AWS_REGION_GUARD)" not in azure_branch
@@ -2384,11 +2600,15 @@ def test_destroy_gcp_branch_keeps_the_init_helper_without_the_region() -> None:
     assert "its five secrets are deleted by cleanup" in recipe
     # The destroy dispatch is the second gcp branch in the recipe; the first
     # is the note block above it.
-    note_end = recipe.index("fi;", recipe.index("its five secrets are deleted by cleanup"))
+    note_end = recipe.index(
+        "fi;", recipe.index("its five secrets are deleted by cleanup")
+    )
     gcp_at = recipe.index('elif [ "$$kind" = "gcp" ]; then', note_end)
     else_at = recipe.index("else", gcp_at)
     gcp_branch = recipe[gcp_at:else_at]
-    assert "tg_init" in gcp_branch, "the ensure runs before a destroy, like the EC2 arm's"
+    assert "tg_init" in gcp_branch, (
+        "the ensure runs before a destroy, like the EC2 arm's"
+    )
     assert "$(REMOTE_AWS_REGION_GUARD)" not in gcp_branch
     assert "--region" not in gcp_branch
     assert "terragrunt destroy -auto-approve" in gcp_branch
@@ -2437,8 +2657,8 @@ def test_a_failed_plan_prints_its_output_and_names_the_force_unlock_remedy() -> 
         "terragrunt force-unlock <lock-id> run from the instance directory"
     )
     assert (
-        "printf '%s\\n' \"$$plan_log\" | grep -qE 'No changes\\.|To perform exactly these actions'"
-        in recipe
+        "printf '%s\\n' \"$$plan_log\" | grep -qE 'No changes\\.|To perform exactly "
+        "these actions'" in recipe
     ), "the success path's outcome-summary guard must survive unchanged"
     output_at = recipe.index("outputs_json=$$(terragrunt output -json) || {")
     output_print_at = recipe.index("printf '%s\\n' \"$$outputs_json\" >&2", output_at)
@@ -2470,9 +2690,13 @@ def test_deploy_gate_reinstalls_onto_a_replaced_azure_vm() -> None:
         'if [ "$$params_present" != "true" ] || [ ! -f "$$marker" ]; '
         "then install_needed=1; fi;" in recipe
     ), "the marker-absent half of the gate keeps the condition it always had"
-    azure_gate_at = recipe.index('[ "$$install_needed" = "0" ] && [ "$$kind" = "azure" ]')
+    azure_gate_at = recipe.index(
+        '[ "$$install_needed" = "0" ] && [ "$$kind" = "azure" ]'
+    )
     record_at = recipe.index("instances.engine_address", azure_gate_at)
-    compare_at = recipe.index('[ "$$(cat "$$marker")" = "$$recorded_vm" ] || install_needed=1')
+    compare_at = recipe.index(
+        '[ "$$(cat "$$marker")" = "$$recorded_vm" ] || install_needed=1'
+    )
     assert azure_gate_at < record_at < compare_at, (
         "the recorded-id comparison must sit inside the azure branch alone, "
         "reading the engine address record before comparing the marker against it"
@@ -2527,7 +2751,9 @@ def test_tg_init_gcp_arm_ensures_the_gcp_state_store() -> None:
         "the record's region addresses the bucket; no region is required"
     )
     assert "$(REMOTE_AWS_REGION_GUARD)" in ec2_arm, "the EC2 arm keeps its region guard"
-    assert "state_bucket init-form" in ec2_arm, "the EC2 arm keeps its probe-decided form"
+    assert "state_bucket init-form" in ec2_arm, (
+        "the EC2 arm keeps its probe-decided form"
+    )
     assert "devcontainer_config.state_store ensure" in helper[azure_at:gcp_at], (
         "the azure arm keeps its own ensure"
     )
@@ -2539,7 +2765,9 @@ def test_deploy_gcp_writes_the_address_record_from_the_outputs() -> None:
     fast naming any missing required output; the azure and EC2 branches keep
     their own flows."""
     recipe = _target_recipe_body(_makefile_text(), "instance-deploy")
-    gcp_at = recipe.index('elif [ "$$kind" = "gcp" ]; then', recipe.index("terragrunt apply"))
+    gcp_at = recipe.index(
+        'elif [ "$$kind" = "gcp" ]; then', recipe.index("terragrunt apply")
+    )
     # The arm boundary is the EC2 branch's instance-link step: slicing to the
     # next "else" would stop inside the record-writer's own python one-liner,
     # whose conditional expressions carry the word too.
@@ -2556,7 +2784,8 @@ def test_deploy_gcp_writes_the_address_record_from_the_outputs() -> None:
         "state_bucket",
     ):
         assert f"'{required}'" in gcp_arm, (
-            f"the gcp record writer must require the {required} output, failing fast naming it"
+            f"the gcp record writer must require the {required} output, failing fast "
+            "naming it"
         )
     assert "missing required terragrunt outputs" in gcp_arm
     # The azure record's required keys stay untouched.
@@ -2564,7 +2793,9 @@ def test_deploy_gcp_writes_the_address_record_from_the_outputs() -> None:
         assert f"'{azure_required}'" in recipe
     apply_at = recipe.index("terragrunt apply -auto-approve tfplan.deploy")
     gcp_record_at = recipe.index("instances.write_engine_address", gcp_at)
-    assert apply_at < gcp_record_at, "the gcp record is written after the apply it derives from"
+    assert apply_at < gcp_record_at, (
+        "the gcp record is written after the apply it derives from"
+    )
 
 
 def test_deploy_gcp_installed_marker_names_the_vm() -> None:
@@ -2580,7 +2811,8 @@ def test_deploy_gcp_installed_marker_names_the_vm() -> None:
     gcp_gate_at = recipe.index('[ "$$install_needed" = "0" ] && [ "$$kind" = "gcp" ]')
     gate = recipe[gcp_gate_at : recipe.index("fi;", gcp_gate_at)]
     assert "instances.engine_address" in gate, (
-        "the gcp gate reads the record for the VM name, zone and project the describe needs"
+        "the gcp gate reads the record for the VM name, zone and project the describe "
+        "needs"
     )
     assert '--format="value(id)"' in gate, (
         "the gate compares the marker against the live VM's numeric id, the "
@@ -2608,11 +2840,14 @@ def test_cert_install_gcp_marker_carries_the_numeric_vm_id() -> None:
     assert describe_at < marker_compare_at, (
         "the marker is compared against the freshly described id on re-run"
     )
-    assert "applied=drifted;" in gcp_arm, "an id mismatch forces the apply path, not just a message"
+    assert "applied=drifted;" in gcp_arm, (
+        "an id mismatch forces the apply path, not just a message"
+    )
     # The marker write carries the id, not the record's instance name; the
     # write lives in the shared marker tail after the kind dispatch.
     assert (
-        'printf \'%s\\n\' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed";' in recipe
+        'printf \'%s\\n\' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed";'
+        in recipe
     ), "the marker records the numeric id the gate compares against"
     assert (
         "print(instances.engine_address(repo.find_root(Path.cwd()), '$(INSTANCE)')"
@@ -2638,7 +2873,9 @@ def test_cert_install_gcp_arm_compares_then_reboots_then_waits() -> None:
     assert "instances start" in gcp_arm
     assert "TERMINATED" in gcp_arm, "reset refuses a TERMINATED VM: start it instead"
     assert "gcp-applied-checksum" in gcp_arm, "the wait rides the cli accessor"
-    assert "CERTS_SH" not in gcp_arm, "the boot-applied flow never runs the certs.sh install"
+    assert "CERTS_SH" not in gcp_arm, (
+        "the boot-applied flow never runs the certs.sh install"
+    )
     assert 'if [ "$$kind" != "gcp" ]; then' in recipe, (
         "the shared CERTS_SH install step is gated off for the gcp kind"
     )
@@ -2657,7 +2894,8 @@ def test_cert_install_gcp_arm_compares_then_reboots_then_waits() -> None:
     # against a live describe), where azure's carries its record's resource
     # id; the record's instance_name write is superseded, not dead code.
     assert (
-        'printf \'%s\\n\' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed";' in recipe
+        'printf \'%s\\n\' "$$gcp_vm_id" > "$$HOME/.docker/certs/$(INSTANCE)/installed";'
+        in recipe
     ), "the gcp marker names the VM's numeric id, the azure marker its resource id"
 
 
@@ -2668,7 +2906,9 @@ def test_cert_install_gcp_arm_compares_then_reboots_then_waits() -> None:
         ("bucket-delete", "devcontainer_config.state_store_gcp delete-all"),
     ),
 )
-def test_fleet_state_targets_dispatch_the_gcp_surface(target: str, gcp_surface: str) -> None:
+def test_fleet_state_targets_dispatch_the_gcp_surface(
+    target: str, gcp_surface: str
+) -> None:
     """The fleet state targets route an all-gcp fleet to state_store_gcp, keep
     the azure and EC2 surfaces byte-identical, and no longer refuse the kind."""
     recipe = _target_recipe_body(_makefile_text(), target)
@@ -2676,8 +2916,12 @@ def test_fleet_state_targets_dispatch_the_gcp_surface(target: str, gcp_surface: 
     assert "devcontainer_config.state_store " in recipe or (
         "devcontainer_config.state_store;" in recipe
     ), "the azure surface keeps its module"
-    assert "devcontainer_config.state_bucket" in recipe, "the EC2 surface keeps its module"
-    assert "not wired yet" not in recipe, "the gcp refusal is gone; the surface is wired"
+    assert "devcontainer_config.state_bucket" in recipe, (
+        "the EC2 surface keeps its module"
+    )
+    assert "not wired yet" not in recipe, (
+        "the gcp refusal is gone; the surface is wired"
+    )
 
 
 def test_bucket_delete_single_instance_gcp_arm_routes_to_state_store_gcp() -> None:

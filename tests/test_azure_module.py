@@ -248,7 +248,8 @@ def test_cloud_init_embeds_the_relay_listener_and_unit_as_base64() -> None:
         r"\s+content: \$\{relay_listener_b64\}"
     )
     assert re.search(listener, text), (
-        "the listener script is not embedded as a b64 write_files entry from ${relay_listener_b64}"
+        "the listener script is not embedded as a b64 write_files entry from "
+        "${relay_listener_b64}"
     )
     unit = (
         r"- path: /opt/gd-relay/gd-relay\.service\n"
@@ -257,7 +258,8 @@ def test_cloud_init_embeds_the_relay_listener_and_unit_as_base64() -> None:
         r"\s+content: \$\{relay_unit_b64\}"
     )
     assert re.search(unit, text), (
-        "the systemd unit is not embedded as a b64 write_files entry from ${relay_unit_b64}"
+        "the systemd unit is not embedded as a b64 write_files entry from "
+        "${relay_unit_b64}"
     )
 
 
@@ -282,10 +284,13 @@ def test_cloud_init_writes_the_relay_environment_file_in_plain_text() -> None:
 
 
 def test_cloud_init_enables_never_starts_docker() -> None:
-    """The rootful daemon is disabled with a FATAL assert; the rootless one enabled only."""
+    """The rootful daemon is disabled with a FATAL assert; the rootless one enabled
+    only."""
     text = _read(_CLOUD_INIT)
     assert "systemctl disable --now docker.service docker.socket" in text
-    assert "FATAL: docker.service/docker.socket (rootful) still active or enabled" in text
+    assert (
+        "FATAL: docker.service/docker.socket (rootful) still active or enabled" in text
+    )
     assert "systemctl --user enable docker.service" in text
     # The setup tool starts the user service it generates; provisioning
     # stops it again. Provisioning itself never starts the user service.
@@ -305,8 +310,8 @@ def test_cloud_init_installs_the_relay_unit_without_enabling_or_starting_it() ->
     """
     text = _read_code(_CLOUD_INIT)
     assert (
-        "install -m 0644 /opt/gd-relay/gd-relay.service /etc/systemd/system/gd-relay.service"
-        in text
+        "install -m 0644 /opt/gd-relay/gd-relay.service "
+        "/etc/systemd/system/gd-relay.service" in text
     ), "the unit must be installed into /etc/systemd/system by provisioning"
     assert "systemctl daemon-reload" in text, (
         "the installed unit must be picked up by a daemon-reload, the only "
@@ -379,7 +384,8 @@ def test_the_compute_module_passes_the_base64_payloads_into_the_template() -> No
         main_text,
     )
     assert re.search(
-        r'relay_unit_b64\s*=\s*filebase64\("\$\{path\.module\}/gd-relay\.service"\)', main_text
+        r'relay_unit_b64\s*=\s*filebase64\("\$\{path\.module\}/gd-relay\.service"\)',
+        main_text,
     )
     assert "relay_listener_b64   = local.relay_listener_b64" in main_text
     assert "relay_unit_b64       = local.relay_unit_b64" in main_text
@@ -423,7 +429,9 @@ def test_compute_variables_carry_the_daemon_validations() -> None:
     """The listener binds loopback only, on a legal port, from a four-part URN."""
     text = _read(_AZURE / "modules" / "compute" / "variables.tf")
     assert 'condition     = var.docker_tls_listen_address == "127.0.0.1"' in text
-    assert "var.docker_tls_listen_port > 0 && var.docker_tls_listen_port <= 65535" in text
+    assert (
+        "var.docker_tls_listen_port > 0 && var.docker_tls_listen_port <= 65535" in text
+    )
     assert 'length(split(":", var.os_image_urn)) == 4' in text
 
 
@@ -458,7 +466,8 @@ def test_azure_root_composes_a_deterministic_legal_account_name() -> None:
 
 
 def test_azure_root_declares_what_state_store_parses() -> None:
-    """The two declarations the parser needs are the committed file's only naming truth."""
+    """The two declarations the parser needs are the committed file's only naming
+    truth."""
     text = _committed_azure_root()
     assert state_store.declared_template(text) == (
         "tgstate${local.instance_name}${local.state_store_suffix}"
@@ -509,7 +518,9 @@ def test_the_s3_root_stays_untouched_by_the_azure_root() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_the_azure_envcommon_sources_the_azure_module_and_pins_the_conventions() -> None:
+def test_the_azure_envcommon_sources_the_azure_module_and_pins_the_conventions() -> (
+    None
+):
     text = _read(_AZURE_ENVCOMMON)
     assert 'source = "${get_repo_root()}//provider/azure"' in text
     for fragment in (
@@ -520,7 +531,9 @@ def test_the_azure_envcommon_sources_the_azure_module_and_pins_the_conventions()
         'docker_repo_base_url      = "https://download.docker.com/linux/ubuntu"',
         'docker_repo_channel       = "stable"',
     ):
-        assert fragment in text, f"the azure envcommon is missing the convention: {fragment!r}"
+        assert fragment in text, (
+            f"the azure envcommon is missing the convention: {fragment!r}"
+        )
     assert "find_in_parent_folders" not in text, (
         "the envcommon is included by path, never found by search"
     )
@@ -534,7 +547,11 @@ def test_the_azure_scaffold_includes_the_azure_root() -> None:
     from devcontainer_config import instance_ops
 
     text = instance_ops._render_azure_terragrunt_hcl(
-        "example", "examplelocation", "Standard_D2pls_v5", "10.100.0.0/16", "10.100.1.0/24"
+        "example",
+        "examplelocation",
+        "Standard_D2pls_v5",
+        "10.100.0.0/16",
+        "10.100.1.0/24",
     )
     assert 'path = find_in_parent_folders("root-azure.hcl")' in text
     assert (
@@ -562,8 +579,12 @@ def test_the_committed_azure_root_and_envcommon_exist_for_the_scaffold() -> None
 def test_the_root_composition_is_exactly_three_module_blocks() -> None:
     """No resource block of any kind in the root; the aws twin's composition shape."""
     text = _read(_AZURE / "remote-azure-vm.tf")
-    blocks = re.findall(r"^(module|resource|data|variable|output|locals)\b", text, re.MULTILINE)
-    assert blocks.count("module") == 3, f"the root declares {blocks.count('module')} modules, not 3"
+    blocks = re.findall(
+        r"^(module|resource|data|variable|output|locals)\b", text, re.MULTILINE
+    )
+    assert blocks.count("module") == 3, (
+        f"the root declares {blocks.count('module')} modules, not 3"
+    )
     assert "resource" not in blocks, "the root owns no resource of its own"
     assert "data" not in blocks, "the root resolves nothing through a data source"
     for name in ("network", "security", "compute"):
@@ -571,7 +592,8 @@ def test_the_root_composition_is_exactly_three_module_blocks() -> None:
 
 
 def test_the_security_unit_carries_the_platform_role_grants() -> None:
-    """The identity gets read-only vault access and the listener role; humans get their own."""
+    """The identity gets read-only vault access and the listener role; humans get their
+    own."""
     text = _read(_SECURITY_MAIN)
     for fragment in (
         '"Key Vault Secrets User"',
@@ -626,11 +648,13 @@ def test_every_submodule_declares_the_version_floors() -> None:
         _AZURE / "modules" / "compute" / "versions.tf",
     ):
         text = _read(versions_file)
-        assert 'required_version = ">= 1.10"' in text, f"{versions_file} lacks the engine floor"
+        assert 'required_version = ">= 1.10"' in text, (
+            f"{versions_file} lacks the engine floor"
+        )
         assert '"~> 4.0"' in text, f"{versions_file} lacks the azurerm floor"
-    assert 'source  = "hashicorp/tls"' in _read(_AZURE / "modules" / "compute" / "versions.tf"), (
-        "the compute module's bootstrap key needs the tls provider declared"
-    )
+    assert 'source  = "hashicorp/tls"' in _read(
+        _AZURE / "modules" / "compute" / "versions.tf"
+    ), "the compute module's bootstrap key needs the tls provider declared"
 
 
 # ---------------------------------------------------------------------------

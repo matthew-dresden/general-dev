@@ -69,39 +69,48 @@ def _remote_recipe_lines() -> list[str]:
 
 
 def _recipe_lines_calling_a_container_define() -> list[str]:
-    """Every recipe line that reaches `container.sh` through one of the two shared defines."""
+    """Every recipe line that reaches `container.sh` through one of the two shared
+    defines."""
     return [
         line
         for line in _makefile_text().splitlines()
         if line.startswith("\t")
-        and re.search(r"\$\(call (CONTAINER_FLEET_DISPATCH|CONTAINER_FOR_PROFILE),", line)
+        and re.search(
+            r"\$\(call (CONTAINER_FLEET_DISPATCH|CONTAINER_FOR_PROFILE),", line
+        )
     ]
 
 
 def test_remote_recipes_exist_so_this_module_cannot_pass_vacuously() -> None:
     lines = _remote_recipe_lines() + _recipe_lines_calling_a_container_define()
     assert len(lines) >= 10, (
-        f"expected many remote recipes, parsed {len(lines)}; the parser may have drifted "
-        "and every assertion below would pass against an empty set"
+        f"expected many remote recipes, parsed {len(lines)}; the parser may have "
+        "drifted and every assertion below would pass against an empty set"
     )
 
 
 def test_every_remote_recipe_passes_instance_through() -> None:
     missing = [
-        line.strip() for line in _remote_recipe_lines() if 'INSTANCE="$(INSTANCE)"' not in line
+        line.strip()
+        for line in _remote_recipe_lines()
+        if 'INSTANCE="$(INSTANCE)"' not in line
     ]
     assert not missing, (
-        "these remote recipes do not pass INSTANCE, so `INSTANCE=<name> make <target>` would "
-        f"silently act on whatever the resolver defaults to: {missing}"
+        "these remote recipes do not pass INSTANCE, so `INSTANCE=<name> make <target>` "
+        f"would silently act on whatever the resolver defaults to: {missing}"
     )
 
 
 def test_instance_is_declared_once_and_defaults_empty() -> None:
-    """Empty, so the resolver applies its own order rather than the Makefile guessing."""
+    """Empty, so the resolver applies its own order rather than the Makefile
+    guessing."""
     declarations = re.findall(r"^INSTANCE \?=.*$", _makefile_text(), re.MULTILINE)
-    assert len(declarations) == 1, f"INSTANCE must be declared exactly once, found {declarations}"
+    assert len(declarations) == 1, (
+        f"INSTANCE must be declared exactly once, found {declarations}"
+    )
     assert declarations[0].strip() == "INSTANCE ?=", (
-        f"INSTANCE must default to empty so the resolver decides; got {declarations[0]!r}"
+        "INSTANCE must default to empty so the resolver decides; got "
+        f"{declarations[0]!r}"
     )
 
 
@@ -124,7 +133,8 @@ def test_make_help_does_not_resolve_an_instance() -> None:
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),
     )
     assert result.returncode == 0, (
-        f"make help must work with no instance configured; stderr={result.stderr[:400]!r}"
+        "make help must work with no instance configured; "
+        f"stderr={result.stderr[:400]!r}"
     )
     for token in ("resolve", "No instances configured"):
         assert token not in result.stderr, (
@@ -135,8 +145,9 @@ def test_make_help_does_not_resolve_an_instance() -> None:
 def test_resolution_is_guarded_against_running_twice() -> None:
     lib = _LIB_SH.read_text(encoding="utf-8")
     assert "RD_INSTANCE_RESOLVED" in lib, (
-        "rd_resolve_instance must guard against repeated resolution; a script that dispatches "
-        "several helpers would otherwise resolve repeatedly and could disagree with itself"
+        "rd_resolve_instance must guard against repeated resolution; a script that "
+        "dispatches several helpers would otherwise resolve repeatedly and could "
+        "disagree with itself"
     )
 
 
@@ -145,13 +156,15 @@ def test_the_resolver_is_the_only_policy_holder() -> None:
     for path in (_CONTAINER_SH, _PUSH_SECRETS_SH, _CERTS_SH):
         text = path.read_text(encoding="utf-8")
         assert not re.search(r'"/devcontainer/\$\{PROJECT_NAME\}"', text), (
-            f"{path.name} still derives a Parameter Store prefix from PROJECT_NAME instead of "
-            "consuming the resolved PARAMETER_PREFIX; that is the split this replaced"
+            f"{path.name} still derives a Parameter Store prefix from PROJECT_NAME "
+            "instead of consuming the resolved PARAMETER_PREFIX; that is the split "
+            "this replaced"
         )
 
 
 def test_push_secrets_resolves_before_any_aws_call() -> None:
-    """Publishing to the wrong prefix writes secrets where another instance reads them."""
+    """Publishing to the wrong prefix writes secrets where another instance reads
+    them."""
     text = _PUSH_SECRETS_SH.read_text(encoding="utf-8")
     resolve_at = text.index("rd_resolve_instance")
     first_aws = min(
@@ -159,36 +172,44 @@ def test_push_secrets_resolves_before_any_aws_call() -> None:
         default=len(text),
     )
     assert resolve_at < first_aws, (
-        "push-secrets.sh must resolve the instance before its first AWS call, or it can "
-        "publish under a prefix belonging to a different instance"
+        "push-secrets.sh must resolve the instance before its first AWS call, or it "
+        "can publish under a prefix belonging to a different instance"
     )
 
 
 def test_certs_sh_resolves_before_any_aws_call() -> None:
-    """Publishing under the wrong prefix hands an instance a certificate it will reject."""
+    """Publishing under the wrong prefix hands an instance a certificate it will
+    reject."""
     text = _CERTS_SH.read_text(encoding="utf-8")
     resolve_at = text.index("rd_resolve_instance")
     first_aws = min(
-        (text.index(token) for token in ("rd_check_aws_auth", "aws ssm") if token in text),
+        (
+            text.index(token)
+            for token in ("rd_check_aws_auth", "aws ssm")
+            if token in text
+        ),
         default=len(text),
     )
     assert resolve_at < first_aws, (
-        "certs.sh must resolve the instance before its first AWS call, or it can publish "
-        "TLS material under a prefix belonging to a different instance"
+        "certs.sh must resolve the instance before its first AWS call, or it can "
+        "publish TLS material under a prefix belonging to a different instance"
     )
 
 
 def test_certs_sh_writes_material_under_the_resolved_certificate_directory() -> None:
-    """The resolver owns spec Section 9's certificate directory; certs.sh must not re-derive it."""
+    """The resolver owns spec Section 9's certificate directory; certs.sh must not
+    re-derive it."""
     text = _CERTS_SH.read_text(encoding="utf-8")
     assert 'dirname "$CERTS_DIR"' in text, (
-        "certs.sh must take the certificate root from the resolved CERTS_DIR, or an operator "
-        "who sets DOCKER_CONFIG writes material under one directory and reads it from another"
+        "certs.sh must take the certificate root from the resolved CERTS_DIR, or an "
+        "operator who sets DOCKER_CONFIG writes material under one directory and reads "
+        "it from another"
     )
 
 
 def test_container_sh_consumes_the_resolved_block() -> None:
-    """The resolved instance's context arrives as REMOTE_DOCKER_CONTEXT, translated by the resolver.
+    """The resolved instance's context arrives as REMOTE_DOCKER_CONTEXT, translated by
+    the resolver.
 
     container.sh must not assign REMOTE_DOCKER_CONTEXT itself: the value
     comes from the resolved block's DOCKER_CONTEXT line, which
@@ -203,7 +224,11 @@ def test_container_sh_consumes_the_resolved_block() -> None:
         "resolver's export loop translates the block's DOCKER_CONTEXT line already"
     )
     lib = _LIB_SH.read_text(encoding="utf-8")
-    quiet = lib[lib.index("rd_resolve_instance_quiet() {") : lib.index("rd_resolve_instance() {")]
+    quiet = lib[
+        lib.index("rd_resolve_instance_quiet() {") : lib.index(
+            "rd_resolve_instance() {"
+        )
+    ]
     assert 'REMOTE_DOCKER_CONTEXT="${line#DOCKER_CONTEXT=}"' in quiet, (
         "the resolver must translate the block's DOCKER_CONTEXT line into "
         "REMOTE_DOCKER_CONTEXT, the name backend classification compares against"
@@ -216,7 +241,9 @@ def test_resolver_failure_is_reported_through_rd_fail_with_remedies() -> None:
     body = lib[lib.index("rd_resolve_instance() {") :]
     body = body[: body.index("\n}\n")]
     assert "rd_fail" in body, "failure must go through rd_fail, not a bare exit"
-    assert "INSTANCE=<name>" in body, "the remedy must show naming an instance explicitly"
+    assert "INSTANCE=<name>" in body, (
+        "the remedy must show naming an instance explicitly"
+    )
     assert "DEFAULT_REMOTE_INSTANCE" in body, "the remedy must show setting a default"
     assert "make list-instances" in body, "the remedy should point at the listing"
 
@@ -247,13 +274,18 @@ def test_the_resolver_exports_the_recorded_id_from_the_per_instance_store() -> N
     misdirect an operation at a dead instance.
     """
     lib = _LIB_SH.read_text(encoding="utf-8")
-    quiet = lib[lib.index("rd_resolve_instance_quiet() {") : lib.index("rd_resolve_instance() {")]
+    quiet = lib[
+        lib.index("rd_resolve_instance_quiet() {") : lib.index(
+            "rd_resolve_instance() {"
+        )
+    ]
     assert 'id_store="${CERTS_DIR}/instance-id"' in quiet, (
         "the resolver must read the id store under the resolved CERTS_DIR -- "
         "instance_ops.link_id is its only writer and this is its only shell reader"
     )
     assert "export REMOTE_INSTANCE_ID" in quiet, (
-        "the recorded id must be exported as REMOTE_INSTANCE_ID for the remote consumers"
+        "the recorded id must be exported as REMOTE_INSTANCE_ID for the remote "
+        "consumers"
     )
     assert "unset REMOTE_INSTANCE_ID" in quiet, (
         "a missing store must clear REMOTE_INSTANCE_ID so a stale shell.env "
@@ -325,7 +357,8 @@ def test_the_backend_is_classified_only_after_the_instance_is_resolved() -> None
 
 
 def test_a_repository_with_no_configured_instance_stays_local() -> None:
-    """Resolution must not be fatal at the point the backend is merely being classified."""
+    """Resolution must not be fatal at the point the backend is merely being
+    classified."""
     lib = _LIB_SH.read_text(encoding="utf-8")
     assert "rd_resolve_instance_quiet()" in lib, (
         "a non-fatal resolver is required: a repository configuring no instances is a "
@@ -368,7 +401,7 @@ def test_the_resolved_parameter_prefix_reaches_the_container() -> None:
     )
     ec2_arm = body[body.index("ec2)") : body.index("azure)")]
     assert '"DEVCONTAINER_SSM_PREFIX=${DEVCONTAINER_SSM_PREFIX:-}"' in ec2_arm, (
-        "the override command must be given the resolved prefix, guarded because the prelude "
-        "leaves it unset for an ssh engine"
+        "the override command must be given the resolved prefix, guarded because the "
+        "prelude leaves it unset for an ssh engine"
     )
     assert "ssh)" not in body, "an ssh engine is given no prefix: the command clears it"

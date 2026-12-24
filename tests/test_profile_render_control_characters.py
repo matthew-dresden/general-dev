@@ -1,10 +1,12 @@
-"""A renderer refuses a control character in text it writes into a line of a configuration file.
+"""A renderer refuses a control character in text it writes into a line of a
+configuration file.
 
-`load_profile` refuses such a value, so a loaded profile never holds one. But `Profile` is a plain
-frozen record that anything can build, and a renderer that trusted it would let a newline in a name
-end the line it was written on and start another: `[includeIf ...]` or a second `[profile ...]`
-block written by whoever built the record. So the line-based renderers check what they interpolate,
-and these cases build the records directly, with no loader in front of them.
+`load_profile` refuses such a value, so a loaded profile never holds one. But `Profile`
+is a plain frozen record that anything can build, and a renderer that trusted it would
+let a newline in a name end the line it was written on and start another:
+`[includeIf ...]` or a second `[profile ...]` block written by whoever built the record.
+So the line-based renderers check what they interpolate, and these cases build the
+records directly, with no loader in front of them.
 """
 
 from __future__ import annotations
@@ -25,10 +27,14 @@ def _profile() -> Any:
 def _with_account(profile: Any, **changes: str) -> Any:
     github = profile.github
     accounts = tuple(
-        dataclasses.replace(account, **changes) if account.username == "work-user" else account
+        dataclasses.replace(account, **changes)
+        if account.username == "work-user"
+        else account
         for account in github.accounts
     )
-    return dataclasses.replace(profile, github=dataclasses.replace(github, accounts=accounts))
+    return dataclasses.replace(
+        profile, github=dataclasses.replace(github, accounts=accounts)
+    )
 
 
 @pytest.mark.parametrize("character", _CONTROL_CHARACTERS, ids=repr)
@@ -37,17 +43,23 @@ def test_an_account_name_or_email_with_a_control_character_is_not_rendered(
     character: str, field: str
 ) -> None:
     module = profile_module("render_git")
-    profile = _with_account(_profile(), **{field: f"x{character}[include]\n\tpath = /etc/passwd"})
+    profile = _with_account(
+        _profile(), **{field: f"x{character}[include]\n\tpath = /etc/passwd"}
+    )
 
     with pytest.raises(profile_module("model").RenderError, match="control character"):
         module.render_identity(profile)
 
 
 @pytest.mark.parametrize("character", _CONTROL_CHARACTERS, ids=repr)
-def test_an_organization_with_a_control_character_is_not_rendered(character: str) -> None:
+def test_an_organization_with_a_control_character_is_not_rendered(
+    character: str,
+) -> None:
     module = profile_module("render_git")
     profile = _profile()
-    route = dataclasses.replace(profile.github.orgs[0], org=f"org{character}[credential]")
+    route = dataclasses.replace(
+        profile.github.orgs[0], org=f"org{character}[credential]"
+    )
     github = dataclasses.replace(profile.github, orgs=(route,))
     profile = dataclasses.replace(profile, github=github)
 
@@ -58,7 +70,9 @@ def test_an_organization_with_a_control_character_is_not_rendered(character: str
 
 
 @pytest.mark.parametrize("character", _CONTROL_CHARACTERS, ids=repr)
-def test_a_default_account_name_with_a_control_character_is_not_rendered(character: str) -> None:
+def test_a_default_account_name_with_a_control_character_is_not_rendered(
+    character: str,
+) -> None:
     module = profile_module("render_git")
     profile = _profile()
     github = dataclasses.replace(profile.github, default=f"someone{character}[user]")
@@ -71,14 +85,24 @@ def test_a_default_account_name_with_a_control_character_is_not_rendered(charact
 @pytest.mark.parametrize("character", _CONTROL_CHARACTERS, ids=repr)
 @pytest.mark.parametrize(
     "field",
-    ["name", "sso_start_url", "sso_region", "account_name", "account_id", "role_name", "region"],
+    [
+        "name",
+        "sso_start_url",
+        "sso_region",
+        "account_name",
+        "account_id",
+        "role_name",
+        "region",
+    ],
 )
 def test_an_aws_profile_field_with_a_control_character_is_not_rendered(
     character: str, field: str
 ) -> None:
     module = profile_module("render_aws")
     profile = _profile()
-    first = dataclasses.replace(profile.aws.profiles[0], **{field: f"x{character}[profile evil]"})
+    first = dataclasses.replace(
+        profile.aws.profiles[0], **{field: f"x{character}[profile evil]"}
+    )
     aws = dataclasses.replace(profile.aws, profiles=(first, *profile.aws.profiles[1:]))
     profile = dataclasses.replace(profile, aws=aws)
 

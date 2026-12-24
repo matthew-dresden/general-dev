@@ -70,7 +70,9 @@ def _ok(stdout: str = "") -> subprocess.CompletedProcess[str]:
 
 
 def _err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 def _instance_name() -> str:
@@ -174,23 +176,34 @@ def test_compose_is_deterministic_and_charset_legal() -> None:
     first = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, ZONE, project)
     second = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, ZONE, project)
     assert first == second == _expected_name(instance, project)
-    assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]", first), "GCS's own name law must hold"
-    assert first == f"gdstate-{instances.sanitize_gcp_name(instance)}-{_digest(instance, project)}"
+    assert re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]", first), (
+        "GCS's own name law must hold"
+    )
+    assert first == (
+        f"gdstate-{instances.sanitize_gcp_name(instance)}-{_digest(instance, project)}"
+    )
 
 
 def test_compose_has_the_fixed_naming_shape() -> None:
     """`gdstate-<sanitized>-<8 hex>`: the shape the naming contract fixes."""
     instance = _instance_name()
-    name = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, ZONE, _project_id())
+    name = state_store_gcp.compose_from_root_hcl(
+        ROOT_HCL, instance, ZONE, _project_id()
+    )
     assert name.startswith("gdstate-")
-    assert len(name) == len("gdstate-") + len(instances.sanitize_gcp_name(instance)) + 1 + 8
+    assert (
+        len(name)
+        == len("gdstate-") + len(instances.sanitize_gcp_name(instance)) + 1 + 8
+    )
 
 
 def test_compose_stays_inside_the_length_law_for_the_longest_legal_name() -> None:
     """A 32-character (the sanitizer's bound) instance name must still compose
     a legal bucket name."""
     long_name = "a" * instances.GCP_NAME_MAX_LENGTH
-    name = state_store_gcp.compose_from_root_hcl(ROOT_HCL, long_name, ZONE, _project_id())
+    name = state_store_gcp.compose_from_root_hcl(
+        ROOT_HCL, long_name, ZONE, _project_id()
+    )
     assert len(name) <= state_store_gcp.BUCKET_NAME_MAX
     assert re.fullmatch(r"[a-z0-9][a-z0-9._-]+", name)
 
@@ -217,8 +230,12 @@ def test_compose_differentiates_across_zones_and_projects() -> None:
     instance = _instance_name()
     project = _project_id()
     base = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, ZONE, project)
-    other_zone = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, "us-west1-c", project)
-    other_project = state_store_gcp.compose_from_root_hcl(ROOT_HCL, instance, ZONE, _project_id())
+    other_zone = state_store_gcp.compose_from_root_hcl(
+        ROOT_HCL, instance, "us-west1-c", project
+    )
+    other_project = state_store_gcp.compose_from_root_hcl(
+        ROOT_HCL, instance, ZONE, _project_id()
+    )
     assert base != other_zone, "the digest must separate differing zones"
     assert base != other_project, "the digest must separate differing projects"
 
@@ -245,13 +262,17 @@ def test_compose_differentiates_names_that_sanitize_alike() -> None:
 
 def test_compose_raises_naming_the_template_when_it_is_missing() -> None:
     with pytest.raises(StateStoreGCPError, match="state_bucket_template"):
-        state_store_gcp.compose_from_root_hcl("locals {\n}\n", _instance_name(), ZONE, "p")
+        state_store_gcp.compose_from_root_hcl(
+            "locals {\n}\n", _instance_name(), ZONE, "p"
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_missing() -> None:
     without_suffix = ROOT_HCL.replace(f'state_store_suffix = "{SUFFIX}"\n', "")
     with pytest.raises(StateStoreGCPError, match="state_store_suffix"):
-        state_store_gcp.compose_from_root_hcl(without_suffix, _instance_name(), ZONE, "p")
+        state_store_gcp.compose_from_root_hcl(
+            without_suffix, _instance_name(), ZONE, "p"
+        )
 
 
 def test_compose_raises_naming_the_suffix_when_it_is_empty() -> None:
@@ -284,7 +305,9 @@ def test_bucket_name_reads_root_hcl_and_the_record(
     project = _project_id()
     _seed_gcp_instance(root, instance, tmp_path, project)
 
-    assert state_store_gcp.bucket_name(root, instance) == _expected_name(instance, project)
+    assert state_store_gcp.bucket_name(root, instance) == _expected_name(
+        instance, project
+    )
 
 
 def test_bucket_name_refuses_an_invalid_instance_before_any_call(
@@ -352,7 +375,9 @@ def test_existing_bucket_answers_the_plain_form(
     describe = runner.calls[0]
     assert describe[:4] == ("gcloud", "storage", "buckets", "describe")
     assert f"gs://{_expected_name(instance, project)}" in describe
-    assert "--project" in describe and describe[describe.index("--project") + 1] == project
+    assert (
+        "--project" in describe and describe[describe.index("--project") + 1] == project
+    )
 
 
 class _QueueRunner:
@@ -368,10 +393,16 @@ class _QueueRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
-        assert self._queue, f"_QueueRunner was invoked with no queued response: {tuple(argv)!r}"
+        assert self._queue, (
+            f"_QueueRunner was invoked with no queued response: {tuple(argv)!r}"
+        )
         return self._queue.pop(0)
 
 
@@ -385,8 +416,8 @@ def test_confirmed_missing_bucket_answers_the_bootstrap_form(
     runner = _QueueRunner()
     runner.queue(
         _err(
-            f"ERROR: (gcloud.storage.buckets.describe) gs://[{_expected_name(instance, 'p')}] "
-            "not found: 404.",
+            "ERROR: (gcloud.storage.buckets.describe) "
+            f"gs://[{_expected_name(instance, 'p')}] not found: 404.",
             returncode=1,
         )
     )
@@ -476,7 +507,9 @@ def test_ensure_is_idempotent_and_replaces_a_stale_sidecar(
     )
 
 
-def test_ensure_refuses_a_failed_create(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_ensure_refuses_a_failed_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _redirect_docker_config(monkeypatch, tmp_path)
     root = _root_with_root_hcl(tmp_path)
     instance = _instance_name()
@@ -602,7 +635,9 @@ def test_delete_bucket_tolerates_an_already_empty_purge() -> None:
     runner.queue(_err("ERROR: One or more URLs matched no objects.", returncode=1))
     runner.queue(_ok())  # the bucket delete
 
-    message = state_store_gcp.delete_bucket(_expected_name("inst-x", project), project, runner)
+    message = state_store_gcp.delete_bucket(
+        _expected_name("inst-x", project), project, runner
+    )
 
     assert "deleted" in message
     assert len(runner.calls) == 3
@@ -613,7 +648,9 @@ def test_delete_bucket_reports_an_absent_bucket_without_touching_anything() -> N
     runner = _QueueRunner()
     runner.queue(_err("not found: 404.", returncode=1))
 
-    message = state_store_gcp.delete_bucket(_expected_name("inst-x", project), project, runner)
+    message = state_store_gcp.delete_bucket(
+        _expected_name("inst-x", project), project, runner
+    )
 
     assert "already absent" in message
     assert len(runner.calls) == 1
@@ -627,7 +664,9 @@ def test_delete_bucket_surfaces_a_failed_delete() -> None:
     runner.queue(_err("ERROR: (gcloud.storage.buckets.delete) denied", returncode=1))
 
     with pytest.raises(StateStoreGCPError, match="deleting bucket") as exc_info:
-        state_store_gcp.delete_bucket(_expected_name("inst-x", project), project, runner)
+        state_store_gcp.delete_bucket(
+            _expected_name("inst-x", project), project, runner
+        )
 
     assert "denied" in str(exc_info.value)
 

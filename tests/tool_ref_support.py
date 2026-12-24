@@ -1,14 +1,17 @@
-"""Shared helpers for the tool_ref suites: a real origin, a recording runner, a run of the command.
+"""Shared helpers for the tool_ref suites: a real origin, a recording runner, a run of
+the command.
 
-`devcontainer_config.tool_ref` resolves a ref against origin, so its suites need an origin that
-answers the way a hosted one does. They make it the way a developer would: a bare repository under
-`tmp_path` that a working clone pushes real commits and tags to, so every answer is git's own and
-no call of git is faked. `Origin` builds it, and `RecordingRunner` wraps the production runner and
-keeps what each call was given, so a case can say what was not run, what was never an argument and
-what a call was handed while it ran.
+`devcontainer_config.tool_ref` resolves a ref against origin, so its suites need an
+origin that answers the way a hosted one does. They make it the way a developer would: a
+bare repository under `tmp_path` that a working clone pushes real commits and tags to,
+so every answer is git's own and no call of git is faked. `Origin` builds it, and
+`RecordingRunner` wraps the production runner and keeps what each call was given, so a
+case can say what was not run, what was never an argument and what a call was handed
+while it ran.
 
-`tool_ref_module` imports the module when a case runs and `pytest.fail`s naming it while it does not
-exist, so a case written before the module fails on its assertion and never on collection.
+`tool_ref_module` imports the module when a case runs and `pytest.fail`s naming it while
+it does not exist, so a case written before the module fails on its assertion and never
+on collection.
 """
 
 from __future__ import annotations
@@ -40,21 +43,22 @@ from profile_select_support import child_environment
 
 MODULE = "devcontainer_config.tool_ref"
 
-# The release a ref may not be older than, read from the table the validator keeps, so a case never
-# spells it a second time.
+# The release a ref may not be older than, read from the table the validator keeps, so a
+# case never spells it a second time.
 FLOOR = TOOL_REF_FLOOR[SCHEMA_VERSION]
 
-# What comes before the version of a release tag of the series the floor is in, and a release tag of
-# that series that is later than the floor, for the cases that need a tag a profile may pin.
+# What comes before the version of a release tag of the series the floor is in, and a
+# release tag of that series that is later than the floor, for the cases that need a tag
+# a profile may pin.
 RELEASE_PREFIX = FLOOR.rstrip("0123456789.")
 RELEASE = f"{RELEASE_PREFIX}2.0.1"
 
 CONFIG = ".devcontainer"
 
-# What the seeded origin holds: a config folder with a nested folder, a script that is executable,
-# a file that keeps its carriage returns and a binary one that is not text, and files outside the
-# folder, which an export must leave out: one at the top and one in a folder whose name only starts
-# like the config folder's.
+# What the seeded origin holds: a config folder with a nested folder, a script that is
+# executable, a file that keeps its carriage returns and a binary one that is not text,
+# and files outside the folder, which an export must leave out: one at the top and one
+# in a folder whose name only starts like the config folder's.
 CONFIG_FILES: Mapping[str, bytes] = {
     f"{CONFIG}/devcontainer.json": b'{"name": "tool"}\n',
     f"{CONFIG}/Dockerfile": b"FROM scratch\r\nRUN true\r\n",
@@ -73,12 +77,14 @@ _DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 def command_timeout() -> float:
-    """The seconds one git or child process of a case may take, read from the environment."""
+    """The seconds one git or child process of a case may take, read from the
+    environment."""
     return read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS)
 
 
 class Resolved(Protocol):
-    """What a resolution holds, as the cases read it; the module's `Resolution` has these."""
+    """What a resolution holds, as the cases read it; the module's `Resolution` has
+    these."""
 
     @property
     def ref(self) -> str: ...
@@ -94,7 +100,8 @@ class Resolved(Protocol):
 
 
 def tool_ref_module() -> ModuleType:
-    """`devcontainer_config.tool_ref`, imported now; the case fails naming it until it exists."""
+    """`devcontainer_config.tool_ref`, imported now; the case fails naming it until it
+    exists."""
     try:
         return importlib.import_module(MODULE)
     except ModuleNotFoundError as error:
@@ -104,7 +111,8 @@ def tool_ref_module() -> ModuleType:
 
 
 def secret_text() -> str:
-    """A value that no output may hold; made for each run, so no literal credential is written."""
+    """A value that no output may hold; made for each run, so no literal credential is
+    written."""
     return f"s3cr3t{uuid.uuid4().hex}"
 
 
@@ -117,7 +125,8 @@ def unused_port() -> int:
 
 
 def git(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
-    """`git -C <root> <args>`, which must succeed; its stdout without the final newline."""
+    """`git -C <root> <args>`, which must succeed; its stdout without the final
+    newline."""
     done = subprocess.run(
         ["git", "-C", str(root), *args],
         input=input_bytes,
@@ -127,20 +136,29 @@ def git(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
     )
     if done.returncode != 0:
         raise AssertionError(
-            f"git {' '.join(args)} failed in {root}: {done.stderr.decode('utf-8', 'replace')}"
+            f"git {' '.join(args)} failed in {root}: "
+            f"{done.stderr.decode('utf-8', 'replace')}"
         )
     return done.stdout.decode("utf-8").rstrip("\n")
 
 
 class Origin:
-    """A bare repository standing for origin, and the working clone that pushes to it."""
+    """A bare repository standing for origin, and the working clone that pushes to
+    it."""
 
     def __init__(self, root: Path, object_format: str = "sha1") -> None:
         self.bare = root / "origin.git"
         self.work = root / "work"
         for folder, flags in ((self.bare, ["--bare"]), (self.work, [])):
             subprocess.run(
-                ["git", "init", "--quiet", f"--object-format={object_format}", *flags, str(folder)],
+                [
+                    "git",
+                    "init",
+                    "--quiet",
+                    f"--object-format={object_format}",
+                    *flags,
+                    str(folder),
+                ],
                 check=True,
                 capture_output=True,
                 timeout=command_timeout(),
@@ -170,7 +188,8 @@ class Origin:
         executable: Collection[str] = (),
         message: str = "change",
     ) -> str:
-        """Write `files` (None removes one), commit everything and return the new commit's id."""
+        """Write `files` (None removes one), commit everything and return the new
+        commit's id."""
         for relative, content in files.items():
             path = self.work / relative
             if content is None:
@@ -183,7 +202,8 @@ class Origin:
         return self._commit_all(message)
 
     def _remove_empty_folders(self, folder: Path) -> None:
-        """Remove `folder` and its parents below the clone while they are empty, as git does."""
+        """Remove `folder` and its parents below the clone while they are empty, as git
+        does."""
         while folder != self.work and not any(folder.iterdir()):
             folder.rmdir()
             folder = folder.parent
@@ -196,7 +216,8 @@ class Origin:
         return self._commit_all("link")
 
     def commit_submodule(self, relative: str) -> str:
-        """Commit a submodule entry (a gitlink) at `relative` that names this clone's head."""
+        """Commit a submodule entry (a gitlink) at `relative` that names this clone's
+        head."""
         git(
             self.work,
             "update-index",
@@ -204,13 +225,14 @@ class Origin:
             "--cacheinfo",
             f"160000,{self.rev('HEAD')},{relative}",
         )
-        # No `add -A`: the folder of the submodule is not in the working tree, so it would take
-        # the entry just made for a deleted submodule and drop it.
+        # No `add -A`: the folder of the submodule is not in the working tree, so it
+        # would take the entry just made for a deleted submodule and drop it.
         git(self.work, "commit", "--quiet", "-m", "submodule")
         return self.rev("HEAD")
 
     def commit_orphan(self, files: Mapping[str, bytes]) -> str:
-        """A commit with no parent, so it holds none of the history before it; HEAD is unchanged."""
+        """A commit with no parent, so it holds none of the history before it; HEAD is
+        unchanged."""
         previous = git(self.work, "rev-parse", "HEAD")
         git(self.work, "checkout", "--quiet", "--orphan", "orphan")
         git(self.work, "rm", "--quiet", "-r", "-f", "--ignore-unmatch", ".")
@@ -219,12 +241,15 @@ class Origin:
         git(self.work, "branch", "--quiet", "-D", "orphan")
         return head
 
-    def commit_with_entry(self, name: bytes, *, parent: str, mode: bytes = b"100644") -> str:
-        """A commit on `parent` whose `.devcontainer` holds one entry called `name`, made by hand.
+    def commit_with_entry(
+        self, name: bytes, *, parent: str, mode: bytes = b"100644"
+    ) -> str:
+        """A commit on `parent` whose `.devcontainer` holds one entry called `name`,
+        made by hand.
 
-        `name` and `mode` are written into the tree as they are, so an entry git itself would never
-        let a checkout make (`..`, bytes that are not UTF-8, a mode other than the two it uses)
-        reaches origin. The commit is not on any branch.
+        `name` and `mode` are written into the tree as they are, so an entry git itself
+        would never let a checkout make (`..`, bytes that are not UTF-8, a mode other
+        than the two it uses) reaches origin. The commit is not on any branch.
         """
         blob = git(self.work, "hash-object", "-w", "--stdin", input_bytes=b"entry\n")
         inner = self._tree(mode, name, blob)
@@ -232,7 +257,8 @@ class Origin:
         return git(self.work, "commit-tree", outer, "-p", parent, "-m", "crafted")
 
     def _tree(self, mode: bytes, name: bytes, identifier: str) -> str:
-        """A tree object of one entry, written as bytes because `mktree` would correct the entry."""
+        """A tree object of one entry, written as bytes because `mktree` would correct
+        the entry."""
         entry = mode + b" " + name + b"\0" + bytes.fromhex(identifier)
         return git(
             self.work,
@@ -251,20 +277,29 @@ class Origin:
         return self.rev("HEAD")
 
     def tag(self, name: str, *, at: str | None = None, annotated: bool = False) -> None:
-        """Tag `at` (HEAD when not given) as `name` on origin, moving the tag when it exists."""
+        """Tag `at` (HEAD when not given) as `name` on origin, moving the tag when it
+        exists."""
         flags = ["-a", "-m", f"release {name}"] if annotated else []
         git(self.work, "tag", "--force", *flags, name, *([at] if at else []))
         git(self.work, "push", "--quiet", "--force", "origin", f"refs/tags/{name}")
 
     def branch(self, name: str, *, at: str | None = None) -> None:
         """Point the branch `name` on origin at `at` (HEAD when not given)."""
-        git(self.work, "push", "--quiet", "--force", "origin", f"{at or 'HEAD'}:refs/heads/{name}")
+        git(
+            self.work,
+            "push",
+            "--quiet",
+            "--force",
+            "origin",
+            f"{at or 'HEAD'}:refs/heads/{name}",
+        )
 
     def delete_branch(self, name: str) -> None:
         git(self.work, "push", "--quiet", "origin", f":refs/heads/{name}")
 
     def publish(self, commit: str, ref: str) -> None:
-        """Make `ref` on origin name `commit`, a commit that no branch of the clone holds."""
+        """Make `ref` on origin name `commit`, a commit that no branch of the clone
+        holds."""
         git(self.work, "push", "--quiet", "--force", "origin", f"{commit}:{ref}")
 
 
@@ -277,7 +312,9 @@ def seeded_origin(
 ) -> Origin:
     """An origin whose first commit holds the config files and carries the floor tag."""
     origin = Origin(generated_root(tmp_path), object_format)
-    origin.commit({**CONFIG_FILES, **OUTSIDE_FILES}, executable=EXECUTABLE, message="seed")
+    origin.commit(
+        {**CONFIG_FILES, **OUTSIDE_FILES}, executable=EXECUTABLE, message="seed"
+    )
     if floor:
         origin.tag(FLOOR, annotated=annotated_floor)
     origin.branch("main")
@@ -290,15 +327,17 @@ def seeded_origin(
 
 
 class HttpOrigin:
-    """The bare repository of an `Origin`, served over http to the accounts it is told of.
+    """The bare repository of an `Origin`, served over http to the accounts it is told
+    of.
 
-    It is git's dumb protocol, which is a static folder of files, so what is asked of it is real
-    git's own request for `info/refs` and for objects. A request with no `Authorization` header, or
-    with a user and a password that `accounts` does not allow, is answered 401 the way a private
-    host answers, and git then asks its credential helpers. `accounts` maps a user name to its
-    password, or to None for a user whom any password, an empty one included, lets in (the way a
-    host takes a token as the user name). `seen` lists, in order, the `(user, password)` of each
-    request that carried credentials, so a case can say what git sent.
+    It is git's dumb protocol, which is a static folder of files, so what is asked of it
+    is real git's own request for `info/refs` and for objects. A request with no
+    `Authorization` header, or with a user and a password that `accounts` does not
+    allow, is answered 401 the way a private host answers, and git then asks its
+    credential helpers. `accounts` maps a user name to its password, or to None for a
+    user whom any password, an empty one included, lets in (the way a host takes a token
+    as the user name). `seen` lists, in order, the `(user, password)` of each request
+    that carried credentials, so a case can say what git sent.
     """
 
     def __init__(self, origin: Origin, accounts: Mapping[str, str | None]) -> None:
@@ -317,7 +356,8 @@ class HttpOrigin:
         return port
 
     def url(self, userinfo: str = "") -> str:
-        """The URL of the repository, with `userinfo` (`user` or `user:password`) when given."""
+        """The URL of the repository, with `userinfo` (`user` or `user:password`) when
+        given."""
         prefix = f"{userinfo}@" if userinfo else ""
         return f"http://{prefix}127.0.0.1:{self.port}/{self._origin.bare.name}"
 
@@ -342,7 +382,8 @@ class HttpOrigin:
 
 
 class _Handler(http.server.SimpleHTTPRequestHandler):
-    """A static folder that answers 401 until the request carries credentials its host allows."""
+    """A static folder that answers 401 until the request carries credentials its host
+    allows."""
 
     def __init__(
         self,
@@ -359,7 +400,9 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         header = self.headers.get("Authorization")
         if header is not None:
-            user, _, password = base64.b64decode(header.split()[1]).decode().partition(":")
+            user, _, password = (
+                base64.b64decode(header.split()[1]).decode().partition(":")
+            )
             self._served.seen.append((user, password))
             if self._served.allows(user, password):
                 super().do_GET()
@@ -381,7 +424,8 @@ _OPTIONS_WITH_A_VALUE = ("-c", "-C")
 
 
 def subcommand(argv: Sequence[str]) -> str:
-    """The git subcommand of `argv`: the first word after `git` that is not one of its options."""
+    """The git subcommand of `argv`: the first word after `git` that is not one of its
+    options."""
     index = 1
     while argv[index].startswith("-"):
         index += 2 if argv[index] in _OPTIONS_WITH_A_VALUE else 1
@@ -420,7 +464,8 @@ Files = dict[str, tuple[bytes, int]]
 
 
 def exported(root: Path) -> Files:
-    """Every regular file below `root`, by path from `root`, with its bytes and permission bits."""
+    """Every regular file below `root`, by path from `root`, with its bytes and
+    permission bits."""
     found: Files = {}
     for folder, _, names in os.walk(root):
         for name in names:
@@ -435,7 +480,8 @@ def exported(root: Path) -> Files:
 
 
 def archived(origin: Origin, commit: str) -> Files:
-    """What `git archive` makes of the config folder at `commit`: the reference for an export."""
+    """What `git archive` makes of the config folder at `commit`: the reference for an
+    export."""
     done = subprocess.run(
         [
             "git",
@@ -494,7 +540,8 @@ def run_cli(
 
 
 def run_module(args: Sequence[str], stdin: str) -> subprocess.CompletedProcess[str]:
-    """`python3 -m devcontainer_config.cli <args>` in a child process, as make runs it."""
+    """`python3 -m devcontainer_config.cli <args>` in a child process, as make runs
+    it."""
     return subprocess.run(
         [sys.executable, "-m", "devcontainer_config.cli", *args],
         input=stdin,

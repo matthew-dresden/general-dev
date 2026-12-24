@@ -2,14 +2,14 @@
 
 `hooks-pre-push` entry points (E2-F1-S2-T1, E2-F2-S1-T1).
 
-`tests/test_lint_secrets_cli.py` already covers the `lint-secrets` command's
-staged-mode behavior in full (E2-F1-S1-T2). This file covers what E2-F1-S2-T1
-added to the CLI (the `--range <a>..<b>` flag, its mutual exclusivity with
-`--staged`, and its help text -- spec Section 4.1.2, AC-DOC-002) and what
-E2-F2-S1-T1 adds on top: the `hooks-pre-push` subcommand that wraps `gd_kit.githooks`.
-The install and the drift check are the kit's own commands, which `make hooks-install` and
-`make hooks-check` run, so `tests/test_githooks_cli.py` and `tests/test_hooks_check_target.py`
-cover them and this module carries neither.
+`tests/test_lint_secrets_cli.py` already covers the `lint-secrets` command's staged-mode
+behavior in full (E2-F1-S1-T2). This file covers what E2-F1-S2-T1 added to the CLI (the
+`--range <a>..<b>` flag, its mutual exclusivity with `--staged`, and its help text --
+spec Section 4.1.2, AC-DOC-002) and what E2-F2-S1-T1 adds on top: the `hooks-pre-push`
+subcommand that wraps `gd_kit.githooks`. The install and the drift check are the kit's
+own commands, which `make hooks-install` and `make hooks-check` run, so
+`tests/test_githooks_cli.py` and `tests/test_hooks_check_target.py` cover them and this
+module carries neither.
 
 The `devcontainer_config` import is deferred into function bodies (via
 `import_cli` / `import_secrets`), for the same reason documented in
@@ -67,7 +67,8 @@ if TYPE_CHECKING:
 def _run_cli_with_stdin(
     monkeypatch: pytest.MonkeyPatch, root: Path, args: list[str], stdin_text: str
 ) -> int:
-    """Like `gitfixtures.run_cli`, but also feeds `stdin_text` to `cli.main` via stdin."""
+    """Like `gitfixtures.run_cli`, but also feeds `stdin_text` to `cli.main` via
+    stdin."""
     cli = import_cli()
     monkeypatch.chdir(root)
     monkeypatch.setattr("sys.stdin", io.StringIO(stdin_text))
@@ -82,7 +83,8 @@ def _run_cli_with_stdin(
 def test_range_flag_reports_finding_attributed_to_commit_and_exits_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-FUNC-001 / AC-FUNC-006: `--range` scans the named range and exits 1 on a finding."""
+    """AC-FUNC-001 / AC-FUNC-006: `--range` scans the named range and exits 1 on a
+    finding."""
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
@@ -91,7 +93,9 @@ def test_range_flag_reports_finding_attributed_to_commit_and_exits_one(
     commit_text(root, "src/config.py", line, "add credential")
     credential_commit = rev_parse(root, "HEAD")
 
-    exit_code = run_cli(monkeypatch, root, ["lint-secrets", "--range", f"{base_commit}..HEAD"])
+    exit_code = run_cli(
+        monkeypatch, root, ["lint-secrets", "--range", f"{base_commit}..HEAD"]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 1
@@ -104,13 +108,16 @@ def test_range_flag_reports_finding_attributed_to_commit_and_exits_one(
 def test_range_with_no_commits_exits_zero_and_reports_zero_commits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-TEST-006 / AC-FUNC-006: an empty range exits 0 and says zero commits were scanned."""
+    """AC-TEST-006 / AC-FUNC-006: an empty range exits 0 and says zero commits were
+    scanned."""
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     head = rev_parse(root, "HEAD")
 
-    exit_code = run_cli(monkeypatch, root, ["lint-secrets", "--range", f"{head}..{head}"])
+    exit_code = run_cli(
+        monkeypatch, root, ["lint-secrets", "--range", f"{head}..{head}"]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
@@ -124,7 +131,9 @@ def test_range_and_staged_flags_are_mutually_exclusive(
     root = generated_root(tmp_path)
     init_repo(root)
 
-    exit_code = run_cli(monkeypatch, root, ["lint-secrets", "--staged", "--range", "main..HEAD"])
+    exit_code = run_cli(
+        monkeypatch, root, ["lint-secrets", "--staged", "--range", "main..HEAD"]
+    )
 
     err = capsys.readouterr().err
     assert exit_code != 0
@@ -194,14 +203,17 @@ def test_hooks_pre_push_exits_zero_when_pushed_range_is_clean(
 def test_hooks_pre_push_scans_a_new_branch_the_remote_has_never_seen(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """AC-FUNC-005: an all-zero remote id scans every commit reachable from the local tip."""
+    """AC-FUNC-005: an all-zero remote id scans every commit reachable from the local
+    tip."""
     root = generated_root(tmp_path)
     init_repo(root)
     line = credential_line()
     commit_text(root, "src/config.py", line, "root commit with credential")
     tip_commit = rev_parse(root, "HEAD")
     zero_sha = "0" * 40
-    stdin_text = f"refs/heads/new-branch {tip_commit} refs/heads/new-branch {zero_sha}\n"
+    stdin_text = (
+        f"refs/heads/new-branch {tip_commit} refs/heads/new-branch {zero_sha}\n"
+    )
 
     exit_code = _run_cli_with_stdin(monkeypatch, root, ["hooks-pre-push"], stdin_text)
 
@@ -256,7 +268,8 @@ def test_resolve_instance_rejects_an_unknown_flag(
 def test_resolve_instance_fails_fast_outside_a_git_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`resolve-instance` reuses `repo.find_root` (AC-FUNC-006's shared RepoError path)."""
+    """`resolve-instance` reuses `repo.find_root` (AC-FUNC-006's shared RepoError
+    path)."""
     outside = generated_root(tmp_path)
 
     exit_code = run_cli(monkeypatch, outside, ["resolve-instance"])
@@ -268,10 +281,11 @@ def test_resolve_instance_fails_fast_outside_a_git_repository(
 
 
 # ---------------------------------------------------------------------------
-# hostcreds: shell-block and the keychain probe -- the postCreate startup-block render and the
-# one builder of the keychain item a secret is read from. The push, the check and `creds-init` of a
-# profile are `tests/test_profile_push_cli.py` and `tests/test_creds_init_profile.py`; the
-# resolvers and renderers are `tests/test_hostcreds.py`.
+# hostcreds: shell-block and the keychain probe -- the postCreate startup-block render
+# and the one builder of the keychain item a secret is read from. The push, the check
+# and `creds-init` of a profile are `tests/test_profile_push_cli.py` and
+# `tests/test_creds_init_profile.py`; the resolvers and renderers are
+# `tests/test_hostcreds.py`.
 # ---------------------------------------------------------------------------
 
 
@@ -334,7 +348,8 @@ def test_shell_block_prints_the_startup_block_with_its_marker_first(
 
 
 def test_shell_block_module_invocation_prints_the_block_via_subprocess() -> None:
-    """The exact invocation postCreate uses: `-m devcontainer_config.cli shell-block`."""
+    """The exact invocation postCreate uses: `-m devcontainer_config.cli
+    shell-block`."""
     repo_root = Path(__file__).resolve().parents[1]
     scripts_dir = repo_root / ".claude" / "plugins" / "devcontainer" / "scripts"
     kit_dir = repo_root / "packages" / "gd-kit" / "src"
@@ -377,8 +392,12 @@ def _instance_ok(stdout: str) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(args=[], returncode=0, stdout=stdout, stderr="")
 
 
-def _instance_err(stderr: str, *, returncode: int = 1) -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(args=[], returncode=returncode, stdout="", stderr=stderr)
+def _instance_err(
+    stderr: str, *, returncode: int = 1
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(
+        args=[], returncode=returncode, stdout="", stderr=stderr
+    )
 
 
 class _InstanceFakeRunner:
@@ -398,7 +417,11 @@ class _InstanceFakeRunner:
         self._queue.extend(results)
 
     def __call__(
-        self, argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
+        self,
+        argv: Sequence[str],
+        stdin: str | None,
+        *,
+        env: Mapping[str, str] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append(tuple(argv))
         assert self._queue, (
@@ -507,7 +530,9 @@ def test_instance_link_rejects_a_malformed_id(
     monkeypatch.chdir(tmp_path)
 
     with pytest.raises(SystemExit) as exc_info:
-        cli.main(["instance-link", _instance_name(), "--instance-id", "not-an-instance-id"])
+        cli.main(
+            ["instance-link", _instance_name(), "--instance-id", "not-an-instance-id"]
+        )
 
     assert exc_info.value.code == 2
     err = capsys.readouterr().err
@@ -526,7 +551,9 @@ def test_instance_link_records_the_id_in_the_per_instance_store(
     name = _instance_name()
     instance_id = _instance_id()
 
-    exit_code = run_cli(monkeypatch, root, ["instance-link", name, "--instance-id", instance_id])
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-link", name, "--instance-id", instance_id]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
@@ -584,9 +611,9 @@ def test_instance_init_azure_cli_writes_the_azure_template_with_no_aws_call(
     root = _git_root_with_origin(tmp_path)
     repo_module = importlib.import_module("devcontainer_config.repo")
     (root / ".gitignore").write_text(
-        (repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore").read_text(
-            encoding="utf-8"
-        ),
+        (
+            repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore"
+        ).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     instance_ops = _import_instance_ops()
@@ -674,9 +701,9 @@ def test_instance_init_azure_cli_passes_an_explicit_vm_size(
     root = _git_root_with_origin(tmp_path)
     repo_module = importlib.import_module("devcontainer_config.repo")
     (root / ".gitignore").write_text(
-        (repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore").read_text(
-            encoding="utf-8"
-        ),
+        (
+            repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore"
+        ).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     instance_ops = _import_instance_ops()
@@ -700,7 +727,9 @@ def test_instance_init_azure_cli_passes_an_explicit_vm_size(
     )
 
     assert exit_code == 0
-    text = (root / "remote-instances" / name / "terragrunt.hcl").read_text(encoding="utf-8")
+    text = (root / "remote-instances" / name / "terragrunt.hcl").read_text(
+        encoding="utf-8"
+    )
     assert 'vm_size  = "Standard_D4pls_v5"' in text
 
 
@@ -711,7 +740,9 @@ def test_instance_init_cli_cloud_choices_are_ec2_azure_and_gcp(
     root = _git_root_with_origin(tmp_path)
     name = _instance_name()
 
-    exit_code = run_cli(monkeypatch, root, ["instance-init", name, "--cloud", "alicloud"])
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-init", name, "--cloud", "alicloud"]
+    )
 
     captured = capsys.readouterr()
     assert exit_code == 2
@@ -749,7 +780,9 @@ def test_instance_stop_delegates_with_the_recorded_id_and_region(
     runner.queue(_instance_ok("stopped\n"))  # first poll observes the target state
     monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
 
-    exit_code = run_cli(monkeypatch, root, ["instance-stop", name, "--region", _INSTANCE_REGION])
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-stop", name, "--region", _INSTANCE_REGION]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
@@ -820,7 +853,9 @@ def test_instance_cleanup_delegates_and_prints_each_surface(
     runner.queue(_instance_ok("{}\n"))  # docker context rm
     monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
 
-    exit_code = run_cli(monkeypatch, root, ["instance-cleanup", name, "--region", _INSTANCE_REGION])
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-cleanup", name, "--region", _INSTANCE_REGION]
+    )
 
     out = capsys.readouterr().out
     assert exit_code == 0
@@ -845,7 +880,8 @@ def test_instance_cleanup_failure_exits_nonzero_with_the_cli_error_path(
     capsys: pytest.CaptureFixture[str],
     _instance_docker_config: Path,
 ) -> None:
-    """CleanupError reaches main's dispatch: ERROR text on stderr, exit 1, no traceback."""
+    """CleanupError reaches main's dispatch: ERROR text on stderr, exit 1, no
+    traceback."""
     root = _git_root_with_origin(tmp_path)
     instance_ops = _import_instance_ops()
     name = _instance_name()
@@ -854,7 +890,9 @@ def test_instance_cleanup_failure_exits_nonzero_with_the_cli_error_path(
     runner.queue(_instance_err("simulated docker outage"))  # docker context inspect
     monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
 
-    exit_code = run_cli(monkeypatch, root, ["instance-cleanup", name, "--region", _INSTANCE_REGION])
+    exit_code = run_cli(
+        monkeypatch, root, ["instance-cleanup", name, "--region", _INSTANCE_REGION]
+    )
 
     err = capsys.readouterr().err
     assert exit_code == 1
@@ -919,9 +957,16 @@ def test_azure_wait_agent_polls_through_the_shared_helper(
     hostprobe = importlib.import_module("devcontainer_config.hostprobe")
     root = _git_root_with_origin(tmp_path)
     name = _instance_name("azinst")
-    resource_group, vm_name = f"gd-rg-{uuid.uuid4().hex[:8]}", f"gd-vm-{uuid.uuid4().hex[:8]}"
+    resource_group, vm_name = (
+        f"gd-rg-{uuid.uuid4().hex[:8]}",
+        f"gd-vm-{uuid.uuid4().hex[:8]}",
+    )
     _seed_azure_instance(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     seen_commands: list[tuple[str, ...]] = []
 
@@ -976,13 +1021,22 @@ def test_instance_status_renders_the_azure_power_in_the_state_column(
     instance_ops = _import_instance_ops()
     root = _git_root_with_origin(tmp_path)
     name = _instance_name("azinst")
-    resource_group, vm_name = f"gd-rg-{uuid.uuid4().hex[:8]}", f"gd-vm-{uuid.uuid4().hex[:8]}"
+    resource_group, vm_name = (
+        f"gd-rg-{uuid.uuid4().hex[:8]}",
+        f"gd-vm-{uuid.uuid4().hex[:8]}",
+    )
     _seed_azure_instance(
-        root, name, resource_group=resource_group, vm_name=vm_name, vault_name="gd-vault"
+        root,
+        name,
+        resource_group=resource_group,
+        vm_name=vm_name,
+        vault_name="gd-vault",
     )
     certs = importlib.import_module("devcontainer_config.certs")
     runner = _InstanceFakeRunner()
-    runner.queue(_instance_ok(json.dumps({"power": "VM running", "provisioning": "Succeeded"})))
+    runner.queue(
+        _instance_ok(json.dumps({"power": "VM running", "provisioning": "Succeeded"}))
+    )
     for _ in certs.AZURE_PUBLISHABLE.values():
         runner.queue(_instance_ok("https://gd-vault.vault.azure.net/secrets/x\n"))
     runner.queue(_instance_err('context "nope": context not found'))
@@ -1023,9 +1077,9 @@ def _gitignore_seeded(root: Path) -> None:
     """
     repo_module = importlib.import_module("devcontainer_config.repo")
     (root / ".gitignore").write_text(
-        (repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore").read_text(
-            encoding="utf-8"
-        ),
+        (
+            repo_module.find_root(Path(__file__).resolve().parent) / ".gitignore"
+        ).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
 
@@ -1082,7 +1136,9 @@ def test_instance_init_gcp_cli_requires_project_and_zone(
     monkeypatch.setattr(instance_ops, "subprocess_runner", runner)
 
     exit_code = run_cli(
-        monkeypatch, root, ["instance-init", name, "--cloud", "gcp", "--zone", _GCP_ZONE]
+        monkeypatch,
+        root,
+        ["instance-init", name, "--cloud", "gcp", "--zone", _GCP_ZONE],
     )
     captured = capsys.readouterr()
     assert exit_code == 1
@@ -1091,7 +1147,9 @@ def test_instance_init_gcp_cli_requires_project_and_zone(
     assert not (root / "remote-instances" / name).exists()
 
     exit_code = run_cli(
-        monkeypatch, root, ["instance-init", name, "--cloud", "gcp", "--project", _GCP_PROJECT_ID]
+        monkeypatch,
+        root,
+        ["instance-init", name, "--cloud", "gcp", "--project", _GCP_PROJECT_ID],
     )
     captured = capsys.readouterr()
     assert exit_code == 1
@@ -1149,7 +1207,9 @@ def test_secrets_vault_and_gcp_zone_print_one_line_from_the_record(
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
 
     exit_code = run_cli(monkeypatch, root, ["gcp-zone", "sandbox"])
     captured = capsys.readouterr()
@@ -1187,7 +1247,9 @@ def test_gcp_project_id_and_secrets_prefix_print_one_line_from_the_record(
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
 
     for accessor in ("gcp-project-id", "gcp-secrets-prefix"):
         exit_code = run_cli(monkeypatch, root, [accessor, "sandbox"])
@@ -1226,7 +1288,9 @@ def test_gcp_secrets_prefix_refuses_an_unsanitized_prefix(
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
     instances_module.write_engine_address(
         root,
         "sandbox",
@@ -1257,7 +1321,9 @@ def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
     from devcontainer_config import transport_gcp as transport_gcp_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
     instances_module.write_engine_address(
         root,
         "sandbox",
@@ -1273,10 +1339,14 @@ def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
     checksum = "a" * 64
     calls: list[tuple[str, ...]] = []
 
-    def fake_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def fake_runner(
+        argv: list[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         calls.append(tuple(argv))
         if "versions" in argv and "access" in argv:
-            return subprocess.CompletedProcess(args=[], returncode=0, stdout=checksum, stderr="")
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stdout=checksum, stderr=""
+            )
         if "get-guest-attributes" in argv:
             return subprocess.CompletedProcess(
                 args=[], returncode=0, stdout=f"{checksum}\n", stderr=""
@@ -1284,7 +1354,9 @@ def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
         raise AssertionError(f"unexpected command: {argv}")
 
     monkeypatch.setattr(instance_ops_module, "subprocess_runner", fake_runner)
-    monkeypatch.setattr(transport_gcp_module, "material_apply_timeout_seconds", lambda: 5.0)
+    monkeypatch.setattr(
+        transport_gcp_module, "material_apply_timeout_seconds", lambda: 5.0
+    )
 
     exit_code = run_cli(monkeypatch, root, ["gcp-applied-checksum", "sandbox"])
 
@@ -1293,7 +1365,9 @@ def test_gcp_applied_checksum_waits_for_the_vm_to_confirm_the_apply(
     assert captured.out == (
         "sandbox: the VM's applied TLS material matches the published checksum.\n"
     )
-    assert any("versions" in call for call in calls), "the secret read ran through gcloud"
+    assert any("versions" in call for call in calls), (
+        "the secret read ran through gcloud"
+    )
     assert any("get-guest-attributes" in call for call in calls), (
         "the attribute read ran through gcloud"
     )
@@ -1306,7 +1380,9 @@ def test_gcp_applied_checksum_surfaces_a_wait_failure_with_its_remedy(
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
     instances_module.write_engine_address(
         root,
         "sandbox",
@@ -1320,7 +1396,9 @@ def test_gcp_applied_checksum_surfaces_a_wait_failure_with_its_remedy(
         },
     )
 
-    def failing_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def failing_runner(
+        argv: list[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(
             args=[], returncode=1, stdout="", stderr="Your credentials have expired"
         )
@@ -1345,7 +1423,9 @@ def test_instance_list_renders_a_gcp_engine_s_status_in_the_state_column(
     from devcontainer_config import instances as instances_module
 
     root = _git_root_with_origin(tmp_path)
-    monkeypatch.setenv(instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config"))
+    monkeypatch.setenv(
+        instances_module.DOCKER_CONFIG_ENV_VAR, str(tmp_path / "docker-config")
+    )
     name = "gcpvm"
     (root / "remote-instances" / name).mkdir(parents=True)
     (root / "remote-instances" / name / "terragrunt.hcl").write_text(
@@ -1366,10 +1446,14 @@ def test_instance_list_renders_a_gcp_engine_s_status_in_the_state_column(
     )
     commands: list[tuple[str, ...]] = []
 
-    def fake_runner(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
+    def fake_runner(
+        argv: list[str], stdin: str | None
+    ) -> subprocess.CompletedProcess[str]:
         commands.append(tuple(argv))
         if "compute" in argv and "describe" in argv:
-            return subprocess.CompletedProcess(args=[], returncode=0, stdout="RUNNING\n", stderr="")
+            return subprocess.CompletedProcess(
+                args=[], returncode=0, stdout="RUNNING\n", stderr=""
+            )
         if "secrets" in argv and "describe" in argv:
             return subprocess.CompletedProcess(
                 args=[], returncode=1, stdout="", stderr="not found: 404."
@@ -1387,7 +1471,15 @@ def test_instance_list_renders_a_gcp_engine_s_status_in_the_state_column(
     captured = capsys.readouterr()
     assert exit_code == 0
     header = captured.out.splitlines()[0].split()
-    assert header == ["INSTANCE", "STATE", "ID", "PARAMS", "CERTS", "FORWARD", "CONTEXT"]
+    assert header == [
+        "INSTANCE",
+        "STATE",
+        "ID",
+        "PARAMS",
+        "CERTS",
+        "FORWARD",
+        "CONTEXT",
+    ]
     row = captured.out.splitlines()[1].split()
     assert row[0] == name
     assert row[1] == "RUNNING", "the STATE column renders the gcp VM status"

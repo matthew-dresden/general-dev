@@ -1,15 +1,17 @@
-"""Every tool, extension and setting of the container has an owner, and nothing drifts from it.
+"""Every tool, extension and setting of the container has an owner, and nothing drifts
+from it.
 
-The container is the core and the bundles a profile lists, each a file of its own. What it holds
-can drift from why it holds it: a tool is added to a bundle and no probe checks it, a setting
-outlives the extension it configured, an exclusion keeps excluding something no feature adds
-any more, a bundle takes over a setting the core already gives another value. The rules that stop
-that are in `tests/ownership_support.py`, and `docs/devcontainer.md` keeps one table that says,
-for each tool, extension and group of settings, who owns it and why.
+The container is the core and the bundles a profile lists, each a file of its own. What
+it holds can drift from why it holds it: a tool is added to a bundle and no probe checks
+it, a setting outlives the extension it configured, an exclusion keeps excluding
+something no feature adds any more, a bundle takes over a setting the core already gives
+another value. The rules that stop that are in `tests/ownership_support.py`, and
+`docs/devcontainer.md` keeps one table that says, for each tool, extension and group of
+settings, who owns it and why.
 
-The first half holds the repository's own files to the rules. The second half runs each rule on
-sources made for the case, so that each can be seen to fail: a rule that no case can fail holds
-nothing.
+The first half holds the repository's own files to the rules. The second half runs each
+rule on sources made for the case, so that each can be seen to fail: a rule that no case
+can fail holds nothing.
 """
 
 from __future__ import annotations
@@ -73,7 +75,8 @@ def test_the_tools_of_a_bundle_are_the_commands_the_probe_of_the_container_runs(
 
     assert problems == []
     assert sorted(tools) == sorted(BUNDLE_COMMANDS[name]), (
-        f"the {name} bundle installs {tools} and its probe looks for {BUNDLE_COMMANDS[name]}"
+        f"the {name} bundle installs {tools} and its probe looks for "
+        f"{BUNDLE_COMMANDS[name]}"
     )
 
 
@@ -90,17 +93,22 @@ def test_no_exclusion_excludes_nothing() -> None:
 
 
 def test_the_data_files_describe_only_what_a_source_holds() -> None:
-    """A feature or a namespace that no source uses is a line that rots: it is there to be wrong."""
+    """A feature or a namespace that no source uses is a line that rots: it is there to
+    be wrong."""
     sources = real_sources()
     contents = feature_contents()
     known = namespaces()
-    used_features = {untagged(feature) for source in sources for feature in source.features}
+    used_features = {
+        untagged(feature) for source in sources for feature in source.features
+    }
     used_namespaces = {
         namespace_of(key, known) for source in sources for key in source.settings
     } - {None}
 
     described = {*contents.tools, *contents.tools_from_options}
-    assert sorted(described - used_features) == [], "described features no source installs"
+    assert sorted(described - used_features) == [], (
+        "described features no source installs"
+    )
     assert sorted(set(contents.extensions) - used_features) == []
     assert sorted({*known.builtin, *known.extensions} - used_namespaces) == [], (
         "namespaces with no setting"
@@ -117,7 +125,7 @@ def test_every_bundle_and_the_core_has_a_source() -> None:
     assert [source.name for source in real_sources()] == [CORE, *BUNDLES]
 
 
-def test_the_page_has_a_row_for_every_tool_extension_and_group_of_settings_it_holds() -> None:
+def test_page_has_a_row_for_every_tool_extension_and_settings_group_it_holds() -> None:
     rows, problems = markdown_rows(_PAGE.read_text(encoding="utf-8"), _HEADING)
     expected = expected_rows(real_sources(), feature_contents(), namespaces())
 
@@ -134,7 +142,9 @@ def _audit_section() -> str:
     return text[start:] if end == -1 else text[start:end]
 
 
-def test_the_audit_has_a_row_for_every_setting_and_the_files_hold_what_it_keeps() -> None:
+def test_the_audit_has_a_row_for_every_setting_and_the_files_hold_what_it_keeps() -> (
+    None
+):
     rows, problems = audit_rows(_PAGE.read_text(encoding="utf-8"), _AUDIT_HEADING)
 
     assert problems == []
@@ -151,16 +161,19 @@ def test_the_audit_says_what_each_class_and_each_evidence_it_gives_means() -> No
     for kind, evidences in AUDIT_EVIDENCE.items():
         assert f"- `{kind}`" in section, f"the audit does not say what {kind} means"
         for evidence in evidences:
-            assert f"- `{evidence}`" in section, f"the audit does not say what {evidence} means"
+            assert f"- `{evidence}`" in section, (
+                f"the audit does not say what {evidence} means"
+            )
 
 
 _TELEMETRY_HEADING = "### Telemetry"
 
 
-def test_the_page_says_once_where_vscode_telemetry_is_set_and_the_audit_links_to_it() -> None:
-    """Telemetry is an application scope setting of the user, which the machine settings of the
-    container cannot set. The one subsection says so and where to set it, and the lead of the audit,
-    which also says that the machine settings drop that scope, links to it."""
+def test_page_says_once_where_vscode_telemetry_is_set_and_audit_links_to_it() -> None:
+    """Telemetry is an application scope setting of the user, which the machine settings
+    of the container cannot set. The one subsection says so and where to set it, and the
+    lead of the audit, which also says that the machine settings drop that scope, links
+    to it."""
     said = [
         path.name
         for path in sorted((_ROOT / "docs").rglob("*.md"))
@@ -173,13 +186,17 @@ def test_the_page_says_once_where_vscode_telemetry_is_set_and_the_audit_links_to
     subsection = home[1].split("\n#", 1)[0]
     for needed in ("application scope", "user settings", "organization policy"):
         assert needed in subsection, f"the telemetry subsection does not say {needed!r}"
-    assert said == [_PAGE.name], f"where telemetry is set is said once, and it is said in {said}"
-    assert section.index("(#telemetry)") < section.index("| Key | Class | Evidence |"), (
-        "the lead of the audit links to the one place that says where telemetry is set"
+    assert said == [_PAGE.name], (
+        f"where telemetry is set is said once, and it is said in {said}"
     )
+    assert section.index("(#telemetry)") < section.index(
+        "| Key | Class | Evidence |"
+    ), "the lead of the audit links to the one place that says where telemetry is set"
 
 
-def test_the_audit_says_how_it_was_made_and_which_scope_the_machine_settings_drop() -> None:
+def test_the_audit_says_how_it_was_made_and_which_scope_the_machine_settings_drop() -> (
+    None
+):
     section = _audit_section()
 
     for needed in ("VS Code 1.", "machine settings", "application scope"):
@@ -221,7 +238,7 @@ def a_source(
     )
 
 
-def test_the_tools_of_a_source_are_those_of_its_features_then_its_pipx_then_its_steps() -> None:
+def test_tools_of_a_source_are_its_features_then_its_pipx_then_its_steps() -> None:
     source = a_source(
         "a",
         features={
@@ -240,7 +257,9 @@ def test_the_tools_of_a_source_are_those_of_its_features_then_its_pipx_then_its_
 
 
 @pytest.mark.parametrize("options", [{}, {"package": ""}, {"package": 1}, "text"])
-def test_a_feature_whose_tools_come_from_an_option_it_lacks_is_a_problem(options: object) -> None:
+def test_a_feature_whose_tools_come_from_an_option_it_lacks_is_a_problem(
+    options: object,
+) -> None:
     source = a_source("a", features={f"{_FEATURE}/pkg:1": options})
 
     tools, problems = tools_of(source, _CONTENTS)
@@ -255,7 +274,9 @@ def test_a_feature_nothing_describes_is_a_problem_naming_it() -> None:
     _, problems = tools_of(source, _CONTENTS)
 
     assert len(problems) == 1
-    assert f"{_FEATURE}/unknown" in problems[0] and "feature-contents.json" in problems[0]
+    assert (
+        f"{_FEATURE}/unknown" in problems[0] and "feature-contents.json" in problems[0]
+    )
 
 
 def test_a_tool_two_sources_install_is_a_problem_naming_both() -> None:
@@ -297,9 +318,11 @@ def test_a_key_belongs_to_the_longest_namespace_it_starts_with(
     assert namespace_of(key, _NAMESPACES) == namespace
 
 
-def test_the_longer_namespace_of_an_extension_wins_over_a_shorter_one_of_vscode() -> None:
-    """Whichever of the two the longer one belongs to, so the order the namespaces are held in
-    does not decide who owns a key."""
+def test_the_longer_namespace_of_an_extension_wins_over_a_shorter_one_of_vscode() -> (
+    None
+):
+    """Whichever of the two the longer one belongs to, so the order the namespaces are
+    held in does not decide who owns a key."""
     known = Namespaces(
         builtin={"github.copilot.": "Copilot"},
         extensions={"github.copilot.chat.": "pub.chat"},
@@ -312,8 +335,12 @@ def test_the_longer_namespace_of_an_extension_wins_over_a_shorter_one_of_vscode(
     assert namespace_of("github.copilot.chat.model", known) == "github.copilot.chat."
     assert namespace_of("github.copilot.enable", known) == "github.copilot."
     assert namespace_of("github.copilot.chat.model", flipped) == "github.copilot.chat."
-    owned = setting_problems([a_source("a", settings={"github.copilot.chat.model": 1})], known)
-    assert len(owned) == 1 and "pub.chat" in owned[0], "the setting is the extension's to own"
+    owned = setting_problems(
+        [a_source("a", settings={"github.copilot.chat.model": 1})], known
+    )
+    assert len(owned) == 1 and "pub.chat" in owned[0], (
+        "the setting is the extension's to own"
+    )
 
 
 def test_a_setting_of_vscode_needs_nothing_listed() -> None:
@@ -346,7 +373,9 @@ def test_a_setting_of_an_extension_the_core_lists_has_an_owner_in_a_bundle() -> 
     assert setting_problems(sources, _NAMESPACES) == []
 
 
-def test_a_setting_of_an_extension_that_only_another_bundle_lists_has_no_owner() -> None:
+def test_a_setting_of_an_extension_that_only_another_bundle_lists_has_no_owner() -> (
+    None
+):
     sources = [
         a_source(CORE),
         a_source("one", extensions=["pub.lint"]),
@@ -358,7 +387,9 @@ def test_a_setting_of_an_extension_that_only_another_bundle_lists_has_no_owner()
     assert len(problems) == 1 and "two:" in problems[0] and "pub.lint" in problems[0]
 
 
-def test_a_setting_of_an_extension_with_no_source_listing_it_names_the_extension() -> None:
+def test_a_setting_of_an_extension_with_no_source_listing_it_names_the_extension() -> (
+    None
+):
     sources = [a_source(CORE, settings={"[python]": {"x": 1}})]
 
     problems = setting_problems(sources, _NAMESPACES)
@@ -389,7 +420,10 @@ def test_the_groups_of_settings_are_the_namespaces_once_each_in_order() -> None:
 
 
 def test_an_extension_two_sources_list_is_a_conflict_whatever_the_case() -> None:
-    sources = [a_source(CORE, extensions=["Pub.Ext"]), a_source("b", extensions=["pub.ext"])]
+    sources = [
+        a_source(CORE, extensions=["Pub.Ext"]),
+        a_source("b", extensions=["pub.ext"]),
+    ]
 
     problems = conflict_problems(sources)
 
@@ -397,28 +431,41 @@ def test_an_extension_two_sources_list_is_a_conflict_whatever_the_case() -> None
 
 
 def test_a_bundle_that_excludes_what_another_source_lists_is_a_conflict() -> None:
-    sources = [a_source(CORE, extensions=["pub.ext"]), a_source("b", extensions=["-pub.ext"])]
+    sources = [
+        a_source(CORE, extensions=["pub.ext"]),
+        a_source("b", extensions=["-pub.ext"]),
+    ]
 
     problems = conflict_problems(sources)
 
     assert (
-        len(problems) == 1 and "b excludes pub.ext" in problems[0] and "core lists" in problems[0]
+        len(problems) == 1
+        and "b excludes pub.ext" in problems[0]
+        and "core lists" in problems[0]
     )
 
 
-def test_the_core_that_excludes_what_a_bundle_lists_is_the_claim_and_not_a_conflict() -> None:
-    sources = [a_source(CORE, extensions=["-pub.ext"]), a_source("b", extensions=["pub.ext"])]
+def test_core_that_excludes_what_a_bundle_lists_is_the_claim_not_a_conflict() -> None:
+    sources = [
+        a_source(CORE, extensions=["-pub.ext"]),
+        a_source("b", extensions=["pub.ext"]),
+    ]
 
     assert conflict_problems(sources) == []
 
 
 def test_two_sources_that_both_exclude_an_extension_do_not_conflict() -> None:
-    sources = [a_source(CORE, extensions=["-pub.ext"]), a_source("b", extensions=["-pub.ext"])]
+    sources = [
+        a_source(CORE, extensions=["-pub.ext"]),
+        a_source("b", extensions=["-pub.ext"]),
+    ]
 
     assert conflict_problems(sources) == []
 
 
-def test_a_setting_two_sources_give_different_values_is_a_conflict_naming_both() -> None:
+def test_a_setting_two_sources_give_different_values_is_a_conflict_naming_both() -> (
+    None
+):
     sources = [
         a_source(CORE, settings={"editor.x": {"a": 1, "b": [1]}}),
         a_source("b", settings={"editor.x": {"a": 1, "b": [2]}}),
@@ -426,14 +473,21 @@ def test_a_setting_two_sources_give_different_values_is_a_conflict_naming_both()
 
     problems = conflict_problems(sources)
 
-    assert len(problems) == 1 and "editor.x" in problems[0] and "core and b" in problems[0]
+    assert (
+        len(problems) == 1 and "editor.x" in problems[0] and "core and b" in problems[0]
+    )
 
 
-@pytest.mark.parametrize(("left", "right"), [(True, 1), (1, 1.0), ("1", 1), (None, False)])
+@pytest.mark.parametrize(
+    ("left", "right"), [(True, 1), (1, 1.0), ("1", 1), (None, False)]
+)
 def test_values_that_python_calls_equal_and_json_does_not_are_a_conflict(
     left: object, right: object
 ) -> None:
-    sources = [a_source(CORE, settings={"k": left}), a_source("b", settings={"k": right})]
+    sources = [
+        a_source(CORE, settings={"k": left}),
+        a_source("b", settings={"k": right}),
+    ]
 
     assert len(conflict_problems(sources)) == 1
 
@@ -448,18 +502,25 @@ def test_a_setting_two_sources_give_the_same_value_is_not_a_conflict() -> None:
 
 
 def test_an_exclusion_of_an_extension_a_feature_of_its_source_adds_is_live() -> None:
-    sources = [a_source(CORE, features={f"{_FEATURE}/one:1": {}}, extensions=["-PUB.added"])]
+    sources = [
+        a_source(CORE, features={f"{_FEATURE}/one:1": {}}, extensions=["-PUB.added"])
+    ]
 
     assert dead_exclusion_problems(sources, _CONTENTS) == []
 
 
 def test_an_exclusion_of_an_extension_another_source_lists_is_live() -> None:
-    sources = [a_source(CORE, extensions=["-pub.ext"]), a_source("b", extensions=["pub.ext"])]
+    sources = [
+        a_source(CORE, extensions=["-pub.ext"]),
+        a_source("b", extensions=["pub.ext"]),
+    ]
 
     assert dead_exclusion_problems(sources, _CONTENTS) == []
 
 
-def test_an_exclusion_that_excludes_nothing_is_a_problem_naming_it_and_its_source() -> None:
+def test_an_exclusion_that_excludes_nothing_is_a_problem_naming_it_and_its_source() -> (
+    None
+):
     sources = [
         a_source(CORE, features={f"{_FEATURE}/one:1": {}}, extensions=["-pub.other"]),
         a_source("b", features={f"{_FEATURE}/two:1": {}}, extensions=["-pub.added"]),
@@ -486,7 +547,9 @@ def test_an_exclusion_does_not_exclude_what_its_own_source_lists() -> None:
 
 
 def a_page(*lines: str, heading: str = _HEADING) -> str:
-    return "\n".join(["# Page", "", heading, "", *lines, "", "## After", "", "| x | y |"])
+    return "\n".join(
+        ["# Page", "", heading, "", *lines, "", "## After", "", "| x | y |"]
+    )
 
 
 _HEADER = ("| Kind | Item | Owner | Reason |", "| --- | --- | --- | --- |")
@@ -509,7 +572,9 @@ def test_the_rows_of_the_table_are_read_without_their_backticks() -> None:
 
 
 def test_a_table_ends_at_the_first_line_that_is_not_a_row() -> None:
-    page = a_page(*_HEADER, "| tool | a | core | r |", "text", "| tool | b | core | r |")
+    page = a_page(
+        *_HEADER, "| tool | a | core | r |", "text", "| tool | b | core | r |"
+    )
 
     rows, _ = markdown_rows(page, _HEADING)
 
@@ -534,7 +599,9 @@ def test_a_table_ends_at_the_first_line_that_is_not_a_row() -> None:
     ],
     ids=["no heading", "no table", "no rows", "another header", "a short row"],
 )
-def test_a_page_with_no_table_or_a_wrong_one_is_a_problem(page: str, fragment: str) -> None:
+def test_a_page_with_no_table_or_a_wrong_one_is_a_problem(
+    page: str, fragment: str
+) -> None:
     _, problems = markdown_rows(page, _HEADING)
 
     assert any(fragment in problem for problem in problems), problems
@@ -649,14 +716,21 @@ def test_the_rows_of_the_audit_are_read_without_their_backticks() -> None:
         ("# Page\n\n## Other\n", "no heading"),
         (a_page("no table", heading=_AUDIT_HEADING), "no table"),
         (
-            a_page("| Key | Class |", "| --- | --- |", "| a | KEEP |", heading=_AUDIT_HEADING),
+            a_page(
+                "| Key | Class |",
+                "| --- | --- |",
+                "| a | KEEP |",
+                heading=_AUDIT_HEADING,
+            ),
             "header",
         ),
         (a_page(*_AUDIT_HEADER, "| a | KEEP |", heading=_AUDIT_HEADING), "2 cells"),
     ],
     ids=["no heading", "no table", "another header", "a short row"],
 )
-def test_an_audit_with_no_table_or_a_wrong_one_is_a_problem(page: str, fragment: str) -> None:
+def test_an_audit_with_no_table_or_a_wrong_one_is_a_problem(
+    page: str, fragment: str
+) -> None:
     _, problems = audit_rows(page, _AUDIT_HEADING)
 
     assert any(fragment in problem for problem in problems), problems
@@ -695,13 +769,18 @@ def test_an_unsure_key_named_only_in_the_table_or_before_it_is_not_explained() -
 
 
 def test_a_key_the_audit_keeps_needs_no_note() -> None:
-    page = a_page(*_AUDIT_HEADER, "| `editor.a` | KEEP | window |", heading=_AUDIT_HEADING)
+    page = a_page(
+        *_AUDIT_HEADER, "| `editor.a` | KEEP | window |", heading=_AUDIT_HEADING
+    )
 
     assert unsure_problems(page, _AUDIT_HEADING) == []
 
 
 def test_a_note_in_another_section_does_not_explain_an_unsure_key() -> None:
-    page = a_page(*_AUDIT_HEADER, _UNSURE_ROW, heading=_AUDIT_HEADING) + "\n\n`telemetry.x`\n"
+    page = (
+        a_page(*_AUDIT_HEADER, _UNSURE_ROW, heading=_AUDIT_HEADING)
+        + "\n\n`telemetry.x`\n"
+    )
 
     assert len(unsure_problems(page, _AUDIT_HEADING)) == 1
 
@@ -733,16 +812,24 @@ def test_the_settings_of_every_source_are_the_settings_the_files_hold() -> None:
 def test_a_key_held_by_a_file_with_no_row_is_a_problem_naming_it() -> None:
     problems = audit_problems(_AUDITED, {*_HELD, "editor.new"})
 
-    assert len(problems) == 1 and "editor.new" in problems[0] and "no row" in problems[0]
+    assert (
+        len(problems) == 1 and "editor.new" in problems[0] and "no row" in problems[0]
+    )
 
 
-@pytest.mark.parametrize("kind", [kind for kind in AUDIT_EVIDENCE if kind not in AUDIT_REMOVED])
+@pytest.mark.parametrize(
+    "kind", [kind for kind in AUDIT_EVIDENCE if kind not in AUDIT_REMOVED]
+)
 def test_a_key_the_audit_keeps_and_no_file_holds_is_a_problem(kind: str) -> None:
     evidence = AUDIT_EVIDENCE[kind][0]
 
     problems = audit_problems([("editor.a", kind, evidence)], set())
 
-    assert len(problems) == 1 and "editor.a" in problems[0] and "no file holds" in problems[0]
+    assert (
+        len(problems) == 1
+        and "editor.a" in problems[0]
+        and "no file holds" in problems[0]
+    )
 
 
 @pytest.mark.parametrize("kind", AUDIT_REMOVED)
@@ -751,13 +838,19 @@ def test_a_key_the_audit_removes_and_a_file_holds_is_a_problem(kind: str) -> Non
 
     problems = audit_problems([("editor.a", kind, evidence)], {"editor.a"})
 
-    assert len(problems) == 1 and "editor.a" in problems[0] and "still holds" in problems[0]
+    assert (
+        len(problems) == 1
+        and "editor.a" in problems[0]
+        and "still holds" in problems[0]
+    )
 
 
 def test_a_key_with_two_rows_is_a_problem() -> None:
     problems = audit_problems([*_AUDITED, _AUDITED[0]], _HELD)
 
-    assert len(problems) == 1 and "editor.a" in problems[0] and "two rows" in problems[0]
+    assert (
+        len(problems) == 1 and "editor.a" in problems[0] and "two rows" in problems[0]
+    )
 
 
 def test_a_class_the_audit_does_not_know_is_a_problem() -> None:
@@ -792,8 +885,10 @@ def test_an_evidence_that_does_not_belong_to_the_class_is_a_problem(
     assert len(problems) == 1 and "evidence" in problems[0] and kind in problems[0]
 
 
-def test_each_class_of_the_audit_gives_evidence_and_no_evidence_serves_two_classes() -> None:
-    every = [evidence for evidences in AUDIT_EVIDENCE.values() for evidence in evidences]
+def test_each_audit_class_gives_evidence_and_no_evidence_serves_two_classes() -> None:
+    every = [
+        evidence for evidences in AUDIT_EVIDENCE.values() for evidence in evidences
+    ]
 
     assert all(AUDIT_EVIDENCE.values())
     assert len(every) == len(set(every))

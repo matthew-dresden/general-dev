@@ -1,21 +1,24 @@
-"""No interface the profile build superseded is named in a tracked file, and none comes back.
+"""No interface the profile build superseded is named in a tracked file, and none comes
+back.
 
-A container belongs to a profile, which holds the git identity, the AWS profiles, the secrets and
-the Claude provider that the `CONTAINER=` selector, the profile map, the hostcreds manifest, the
-identity variables and the settings file used to carry. Removing an
-interface does not keep it removed: a later change can bring a name back, in a script, a document,
-a skill or a test, and nothing then fails until someone runs the old command.
+A container belongs to a profile, which holds the git identity, the AWS profiles, the
+secrets and the Claude provider that the `CONTAINER=` selector, the profile map, the
+hostcreds manifest, the identity variables and the settings file used to carry. Removing
+an interface does not keep it removed: a later change can bring a name back, in a
+script, a document, a skill or a test, and nothing then fails until someone runs the old
+command.
 
-This module scans every file `git ls-files` lists, and every path it lists, for each term in
-`tests/data/superseded-references.txt`, except itself and that data file. There is no carve-out:
-a test that must assert a removal reads the term through `tests/superseded_terms.py` and spells
-none of it, as `tests/test_ssh_removal.py` does with its own list.
+This module scans every file `git ls-files` lists, and every path it lists, for each
+term in `tests/data/superseded-references.txt`, except itself and that data file. There
+is no carve-out: a test that must assert a removal reads the term through
+`tests/superseded_terms.py` and spells none of it, as `tests/test_ssh_removal.py` does
+with its own list.
 
-The terms are data, so adding one is an edit to the file and no edit here. An entry whose word
-survives in something else (the schema of a profile, a local variable of the clone credential)
-is a regex tied to the one superseded form, and it carries a line it must
-find and a line it must leave alone, which the cases below check for every entry, so a regex
-cannot widen to a survivor or narrow past what it names without failing here.
+The terms are data, so adding one is an edit to the file and no edit here. An entry
+whose word survives in something else (the schema of a profile, a local variable of the
+clone credential) is a regex tied to the one superseded form, and it carries a line it
+must find and a line it must leave alone, which the cases below check for every entry,
+so a regex cannot widen to a survivor or narrow past what it names without failing here.
 """
 
 from __future__ import annotations
@@ -48,8 +51,8 @@ _DATA = "tests/data/superseded-references.txt"
 _TIMEOUT_ENV_VAR = "SUPERSEDED_REFERENCES_TEST_TIMEOUT_SECONDS"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
-# A scan that read next to nothing would pass on nothing, so the number of files it must have
-# read is a floor well under what the repository holds.
+# A scan that read next to nothing would pass on nothing, so the number of files it must
+# have read is a floor well under what the repository holds.
 _FLOOR_OF_FILES_READ = 100
 
 
@@ -71,8 +74,8 @@ def _tracked_paths() -> tuple[str, ...]:
 def _scanned_texts() -> tuple[tuple[str, str], ...]:
     """The `(path, text)` of every tracked text file but this module and its data file.
 
-    A file that is not UTF-8 text (an image, a font) holds no name to find, and a symlink or a
-    submodule is not a file of this repository, so each is passed over.
+    A file that is not UTF-8 text (an image, a font) holds no name to find, and a
+    symlink or a submodule is not a file of this repository, so each is passed over.
     """
     texts: list[tuple[str, str]] = []
     for name in _tracked_paths():
@@ -98,14 +101,17 @@ def _hits_by_term() -> dict[str, tuple[str, ...]]:
     return {term: tuple(lines) for term, lines in found.items()}
 
 
-@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
+@pytest.mark.parametrize(
+    "term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}"
+)
 def test_no_superseded_interface_remains_in_a_tracked_file(term: Term) -> None:
     hits = _hits_by_term()[term.name]
 
     assert not hits, (
-        f"{len(hits)} line(s) name {term.name}, an interface the profile build superseded. "
-        "Remove each reference, or reword it as what replaced it. A test that must assert the "
-        "removal reads the term from tests/data/superseded-references.txt through "
+        f"{len(hits)} line(s) name {term.name}, an interface the profile build "
+        "superseded. Remove each reference, or reword it as what replaced it. A test "
+        "that must assert the removal reads the term from "
+        "tests/data/superseded-references.txt through "
         "tests/superseded_terms.py and does not spell it:\n" + "\n".join(hits)
     )
 
@@ -118,14 +124,18 @@ def test_no_tracked_path_names_a_superseded_interface() -> None:
         if term.holds(name)
     ]
 
-    assert not offenders, "a file is named for a superseded interface:\n" + "\n".join(offenders)
+    assert not offenders, "a file is named for a superseded interface:\n" + "\n".join(
+        offenders
+    )
 
 
 def test_the_scan_reads_the_repository_and_not_nothing() -> None:
     names = {name for name, _ in _scanned_texts()}
 
     assert len(names) >= _FLOOR_OF_FILES_READ, f"only {len(names)} files were read"
-    assert {_SELF, _DATA} <= set(_tracked_paths()), "the scan excludes a file that is not there"
+    assert {_SELF, _DATA} <= set(_tracked_paths()), (
+        "the scan excludes a file that is not there"
+    )
     assert not {_SELF, _DATA} & names, "the scan reads the two files it must leave out"
     assert ".devcontainer/remote-docker/container.sh" in names
     assert "Makefile" in names
@@ -136,16 +146,26 @@ def test_the_scan_reads_the_repository_and_not_nothing() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
-def test_an_entry_finds_the_line_it_names_and_leaves_its_replacement_alone(term: Term) -> None:
+@pytest.mark.parametrize(
+    "term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}"
+)
+def test_an_entry_finds_the_line_it_names_and_leaves_its_replacement_alone(
+    term: Term,
+) -> None:
     assert term.lines_in(term.superseded + "\n") == [(1, term.superseded.strip())], (
         f"{term.name} does not find the line it was written for"
     )
-    assert term.lines_in(term.current + "\n") == [], f"{term.name} finds what replaced it"
+    assert term.lines_in(term.current + "\n") == [], (
+        f"{term.name} finds what replaced it"
+    )
 
 
-@pytest.mark.parametrize("term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}")
-def test_a_superseded_line_is_found_by_its_own_entry_and_by_no_other(term: Term) -> None:
+@pytest.mark.parametrize(
+    "term", load_terms(), ids=lambda term: f"{term.kind}:{term.name}"
+)
+def test_a_superseded_line_is_found_by_its_own_entry_and_by_no_other(
+    term: Term,
+) -> None:
     found_by = [hit.term for hit in hits_in(term.superseded + "\n")]
     replacement_found_by = [hit.term for hit in hits_in(term.current + "\n")]
 
@@ -160,25 +180,28 @@ def test_every_entry_has_its_own_name_and_every_kind_is_listed() -> None:
     assert {term.kind for term in load_terms()} == {IDENTIFIER, COMMAND, PATTERN}
 
 
-# What an entry's regex lists, read from the regex text and not by running it. A token is an escape
-# (`\t`, `\$`, one character) or a character class `[...]`, and a range inside a class is `a-z`.
+# What an entry's regex lists, read from the regex text and not by running it. A token
+# is an escape (`\t`, `\$`, one character) or a character class `[...]`, and a range
+# inside a class is `a-z`.
 _TOKEN = re.compile(r"\\.|\[(\^?)((?:\\.|[^\]\\])*)\]")
 _ESCAPE = re.compile(r"\\.")
 _RANGE = re.compile(r"(?:\\.|[^\\])-(?:\\.|[^\\])")
 
 
 def _alternatives_in(regex: str) -> bool:
-    """True when `regex` has a bar outside every class and escape: a regex of alternatives."""
+    """True when `regex` has a bar outside every class and escape: a regex of
+    alternatives."""
     return "|" in _TOKEN.sub("", regex)
 
 
 def _forms_listed_by_classes(regex: str) -> list[str]:
-    """Each class of `regex` that lists more than one literal character, as it is written.
+    """Each class of `regex` that lists more than one literal character, as it is
+    written.
 
-    A class of ranges, escapes and spaces (`[A-Za-z0-9_]`, a space and a tab) names a kind of
-    character and not a form, and neither does a negated one. A class that lists punctuation, such
-    as the brace and the colon that may follow a variable name, or a pair of quotes, lists one form
-    for each.
+    A class of ranges, escapes and spaces (`[A-Za-z0-9_]`, a space and a tab) names a
+    kind of character and not a form, and neither does a negated one. A class that lists
+    punctuation, such as the brace and the colon that may follow a variable name, or a
+    pair of quotes, lists one form for each.
     """
     crowded: list[str] = []
     for token in _TOKEN.finditer(regex):
@@ -193,12 +216,14 @@ def _forms_listed_by_classes(regex: str) -> list[str]:
 
 @pytest.mark.parametrize("term", terms_of(PATTERN), ids=lambda term: term.name)
 def test_a_pattern_holds_one_form(term: Term) -> None:
-    """A regex of alternatives is proven by one line, so each form is an entry of its own."""
+    """A regex of alternatives is proven by one line, so each form is an entry of its
+    own."""
     regex = term.pattern.pattern
 
     assert not _alternatives_in(regex), (
-        f"{term.name} is a regex of alternatives, and one proof line cannot show that dropping "
-        "one of them fails. Give each alternative an entry of its own, with its own proof line."
+        f"{term.name} is a regex of alternatives, and one proof line cannot show that "
+        "dropping one of them fails. Give each alternative an entry of its own, with "
+        "its own proof line."
     )
     crowded = _forms_listed_by_classes(regex)
     assert not crowded, (
@@ -213,12 +238,18 @@ def test_a_pattern_holds_one_form(term: Term) -> None:
         pytest.param(r"a|b", True, [], id="a bare alternation"),
         pytest.param(r"(?:s|ed|ing)?", True, [], id="a group of alternatives"),
         pytest.param(r"a\|b", False, [], id="an escaped bar is a character"),
-        pytest.param(r"x[a|b]", False, ["[a|b]"], id="a bar in a class is a form of its own"),
+        pytest.param(
+            r"x[a|b]", False, ["[a|b]"], id="a bar in a class is a form of its own"
+        ),
         pytest.param(r"\$\{X[:}-]", False, ["[:}-]"], id="three punctuation forms"),
         pytest.param(r"""["']x""", False, ["""["']"""], id="two quotes"),
         pytest.param(r"(?<![A-Za-z0-9_])x", False, [], id="ranges and one underscore"),
-        pytest.param(r"[ \t]x[- ]y[a-z-]z", False, [], id="spaces, escapes and one hyphen"),
-        pytest.param(r"x[^.]{0,80}?y", False, [], id="a negated class is a kind of character"),
+        pytest.param(
+            r"[ \t]x[- ]y[a-z-]z", False, [], id="spaces, escapes and one hyphen"
+        ),
+        pytest.param(
+            r"x[^.]{0,80}?y", False, [], id="a negated class is a kind of character"
+        ),
     ],
 )
 def test_the_one_form_check_reads_a_regex_as_the_header_describes(
@@ -229,11 +260,14 @@ def test_the_one_form_check_reads_a_regex_as_the_header_describes(
 
 
 def test_the_make_variable_form_of_the_selector_is_found() -> None:
-    """Make expands `$(NAME)` as the shell expands `${NAME}`, and a Makefile reads either way."""
+    """Make expands `$(NAME)` as the shell expands `${NAME}`, and a Makefile reads
+    either way."""
     variable = assigned_variable("container-selector")
     planted = f'if [ -n "$({variable})" ]; then echo x; fi\n'
 
-    assert hits_in(planted) != [], "no entry finds the selector written as a make variable"
+    assert hits_in(planted) != [], (
+        "no entry finds the selector written as a make variable"
+    )
 
 
 def test_a_whole_name_is_not_found_inside_a_longer_one() -> None:
@@ -254,7 +288,9 @@ def test_a_command_name_is_one_word_with_its_hyphens() -> None:
     assert hits_in(f"run more-{command.name}\n", [command]) == []
 
 
-def test_a_term_is_found_by_its_name_and_a_name_that_is_not_listed_is_a_key_error() -> None:
+def test_a_term_is_found_by_its_name_and_a_name_that_is_not_listed_is_a_key_error() -> (
+    None
+):
     first = load_terms()[0]
 
     assert term_named(first.name) is first

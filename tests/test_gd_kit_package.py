@@ -1,11 +1,12 @@
 """`packages/gd-kit` is a small package another repository can install on its own.
 
-The kit holds the release and repository tooling this repository shares with others, so it must
-stand alone: it declares no dependency, imports only the standard library and itself, and carries
-what `pip install "gd-kit @ git+https://github.com/<owner>/<repo>@<tag>#subdirectory=packages/gd-kit"`
-needs to build it (a build backend, the `src` layout and a README). This repository does not install
-it; it reaches the source through `PYTHONPATH`, so these cases are what keep the package installable
-without a build step in the suite.
+The kit holds the release and repository tooling this repository shares with others, so
+it must stand alone: it declares no dependency, imports only the standard library and
+itself, and carries what `pip install "gd-kit @
+git+https://github.com/<owner>/<repo>@<tag>#subdirectory=packages/gd-kit"` needs to
+build it (a build backend, the `src` layout and a README). This repository does not
+install it; it reaches the source through `PYTHONPATH`, so these cases are what keep the
+package installable without a build step in the suite.
 """
 
 from __future__ import annotations
@@ -105,7 +106,8 @@ def test_the_kit_carries_the_module(module: str) -> None:
     assert (_source() / f"{module}.py").is_file()
 
 
-# The `profile` package: the schema, the validator, the pure renderers and the command line.
+# The `profile` package: the schema, the validator, the pure renderers and the command
+# line.
 _PROFILE_MODULES = (
     "__init__",
     "__main__",
@@ -145,9 +147,9 @@ def test_the_kit_imports_only_the_standard_library_and_itself() -> None:
     assert offenders == {}
 
 
-# The one mention of `devcontainer_config` the kit may hold: the marker line the earlier release
-# wrote into every hook, which the installer must still recognize to upgrade that hook. It is text
-# a hook file holds, not a dependency.
+# The one mention of `devcontainer_config` the kit may hold: the marker line the earlier
+# release wrote into every hook, which the installer must still recognize to upgrade
+# that hook. It is text a hook file holds, not a dependency.
 _EARLIER_RELEASE_MARKER = "# Written by devcontainer_config.githooks; do not hand-edit."
 
 
@@ -158,7 +160,9 @@ def test_the_kit_does_not_reach_back_into_this_repository() -> None:
         assert "general-dev" not in text, module.name
 
 
-def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks() -> None:
+def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks() -> (
+    None
+):
     holders = {
         module.name
         for module in _modules()
@@ -171,7 +175,13 @@ def test_the_only_mention_of_the_earlier_package_is_the_marker_line_in_githooks(
 def test_the_description_names_each_kind_of_tooling_the_kit_holds() -> None:
     description = str(_project()["project"]["description"])
 
-    for kind in ("semver", "tagging", "secret scanning", "git hooks", "GitHub settings"):
+    for kind in (
+        "semver",
+        "tagging",
+        "secret scanning",
+        "git hooks",
+        "GitHub settings",
+    ):
         assert kind in description, kind
     assert "container profiles" in description
 
@@ -185,7 +195,8 @@ def test_the_readme_says_how_to_pin_the_kit_from_another_repository() -> None:
 
 
 def _calls_to(module: Path, dotted: str) -> list[int]:
-    """The line of every call whose callee is spelled `dotted`, such as `subprocess.run`."""
+    """The line of every call whose callee is spelled `dotted`, such as
+    `subprocess.run`."""
     tree = ast.parse(module.read_text(encoding="utf-8"))
     return [
         node.lineno
@@ -195,18 +206,25 @@ def _calls_to(module: Path, dotted: str) -> list[int]:
 
 
 def test_every_subprocess_call_in_the_kit_is_in_one_of_its_two_wrappers() -> None:
-    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third path."""
-    callers = {module.name for module in _modules() if _calls_to(module, "subprocess.run")}
+    """`gitcmd` wraps git, `runner` wraps everything the injected runner runs; no third
+    path."""
+    callers = {
+        module.name for module in _modules() if _calls_to(module, "subprocess.run")
+    }
 
     assert callers == {"gitcmd.py", "runner.py"}
 
 
 def test_the_repository_environment_variable_name_is_defined_once() -> None:
-    """`GITHUB_REPOSITORY` is assigned once, in the kit, and imported by every other module."""
+    """`GITHUB_REPOSITORY` is assigned once, in the kit, and imported by every other
+    module."""
     root = find_root(Path(__file__).resolve().parent)
     definitions: list[str] = []
     for path in sorted(
-        [*(root / "packages").rglob("*.py"), *(root / ".claude").rglob("scripts/**/*.py")]
+        [
+            *(root / "packages").rglob("*.py"),
+            *(root / ".claude").rglob("scripts/**/*.py"),
+        ]
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         definitions.extend(
@@ -218,10 +236,14 @@ def test_the_repository_environment_variable_name_is_defined_once() -> None:
         )
 
     assert len(definitions) == 1, definitions
-    assert definitions[0].startswith("packages/gd-kit/src/gd_kit/runner.py:"), definitions
+    assert definitions[0].startswith("packages/gd-kit/src/gd_kit/runner.py:"), (
+        definitions
+    )
 
 
-def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets() -> None:
+def test_the_variable_is_importable_from_the_runner_and_names_what_github_sets() -> (
+    None
+):
     from gd_kit import runner
 
     assert runner.REPOSITORY_ENV_VAR == "GITHUB_REPOSITORY"
@@ -237,17 +259,24 @@ def _private_functions(tree: ast.Module) -> list[ast.FunctionDef]:
     ]
 
 
-def _is_used(module: str, function: ast.FunctionDef, trees: Mapping[str, ast.Module]) -> bool:
-    """Whether its own module, or an explicit import of it, refers to `function` outside itself.
+def _is_used(
+    module: str, function: ast.FunctionDef, trees: Mapping[str, ast.Module]
+) -> bool:
+    """Whether its own module, or an explicit import of it, refers to `function` outside
+    itself.
 
-    A reference inside the function's own body is not a use, so a helper that only calls itself is
-    dead. A name another module happens to define for itself is not a use either, nor is the
-    attribute of an imported module: a use is a name in the module that defines the function, or
-    `from <that module> import <the name>`.
+    A reference inside the function's own body is not a use, so a helper that only calls
+    itself is dead. A name another module happens to define for itself is not a use
+    either, nor is the attribute of an imported module: a use is a name in the module
+    that defines the function, or `from <that module> import <the name>`.
     """
     inside = {id(node) for node in ast.walk(function)}
     for node in ast.walk(trees[module]):
-        if isinstance(node, ast.Name) and node.id == function.name and id(node) not in inside:
+        if (
+            isinstance(node, ast.Name)
+            and node.id == function.name
+            and id(node) not in inside
+        ):
             return True
     return any(
         isinstance(node, ast.ImportFrom)
@@ -261,7 +290,8 @@ def _is_used(module: str, function: ast.FunctionDef, trees: Mapping[str, ast.Mod
 def _unused_private_functions(sources: Mapping[str, str]) -> list[str]:
     """The `module:name` of every module-level private function that nothing uses.
 
-    `sources` maps the dotted name of a module to its text. What counts as a use is in `_is_used`.
+    `sources` maps the dotted name of a module to its text. What counts as a use is in
+    `_is_used`.
     """
     trees = {module: ast.parse(text) for module, text in sources.items()}
     return sorted(
@@ -282,11 +312,13 @@ def _kit_sources() -> dict[str, str]:
 
 
 def test_no_private_function_of_the_kit_is_defined_and_never_used() -> None:
-    """Dead code is code nothing calls: a module-level helper that no name in the kit refers to."""
+    """Dead code is code nothing calls: a module-level helper that no name in the kit
+    refers to."""
     assert _unused_private_functions(_kit_sources()) == []
 
 
-# The check is only worth having if it can fail, so these cases are the dead code it must find.
+# The check is only worth having if it can fail, so these cases are the dead code it
+# must find.
 
 _MODEL = "gd_kit.profile.model"
 _VALIDATE = "gd_kit.profile.validate"
@@ -294,7 +326,7 @@ _LISTED = "def _listed(names):\n    return ', '.join(names)\n"
 _REPORT = "\n\ndef report(names):\n    return _listed(names)\n"
 
 
-def test_a_dead_helper_is_found_though_another_module_uses_a_name_that_is_the_same() -> None:
+def test_a_dead_helper_is_found_though_another_module_uses_the_same_name() -> None:
     sources = {_MODEL: _LISTED, _VALIDATE: _LISTED + _REPORT}
 
     assert _unused_private_functions(sources) == [f"{_MODEL}:_listed"]
@@ -319,11 +351,14 @@ def test_a_helper_another_module_imports_by_name_is_not_dead() -> None:
 def test_a_helper_reached_only_as_the_attribute_of_another_module_is_dead() -> None:
     other = "def report(model, names):\n    return model._listed(names)\n"
 
-    assert _unused_private_functions({_MODEL: _LISTED, _VALIDATE: other}) == [f"{_MODEL}:_listed"]
+    assert _unused_private_functions({_MODEL: _LISTED, _VALIDATE: other}) == [
+        f"{_MODEL}:_listed"
+    ]
 
 
-def test_a_helper_another_module_defines_and_imports_from_a_third_module_is_not_a_use() -> None:
-    """Only an import from the module that defines the function counts, not one of its name."""
+def test_a_helper_another_module_defines_and_a_third_imports_is_not_a_use() -> None:
+    """Only an import from the module that defines the function counts, not one of its
+    name."""
     other = "gd_kit.profile.other"
     sources = {
         _MODEL: _LISTED,

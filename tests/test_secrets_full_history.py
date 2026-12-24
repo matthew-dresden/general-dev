@@ -1,10 +1,12 @@
-"""`gd_kit.secrets_scan`: a scan of the whole history says so, instead of calling it a pushed range.
+"""`gd_kit.secrets_scan`: a scan of the whole history says so, instead of calling it a
+pushed range.
 
-A push of a branch that no remote-tracking ref helps with is scanned from the empty tree, so the
-range is `<empty tree>..<tip>`. Its report used to open with "pushed range <empty tree>..<tip>"
-and to suggest a rebase onto the empty tree, which no one can do. A scan whose base is the empty
-tree is a full-history scan: it has its own header, and its hint is the rebase that really rewrites
-all of history, `git rebase -i --root`. A scan of a range with a real base reads as it always did.
+A push of a branch that no remote-tracking ref helps with is scanned from the empty
+tree, so the range is `<empty tree>..<tip>`. Its report used to open with "pushed range
+<empty tree>..<tip>" and to suggest a rebase onto the empty tree, which no one can do. A
+scan whose base is the empty tree is a full-history scan: it has its own header, and its
+hint is the rebase that really rewrites all of history, `git rebase -i --root`. A scan
+of a range with a real base reads as it always did.
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from gitfixtures import (
 
 
 def _empty_tree(root: Path) -> str:
-    """The empty tree's object id under `root`, derived by git and not by the code under test."""
+    """The empty tree's object id under `root`, derived by git and not by the code under
+    test."""
     done = subprocess.run(
         ["git", "-C", str(root), "hash-object", "-t", "tree", "--stdin"],
         input=b"",
@@ -58,7 +61,9 @@ def test_a_scan_from_a_real_commit_is_not_a_full_history_scan(tmp_path: Path) ->
     root = _history_with_a_credential(tmp_path)
     base = rev_parse(root, "HEAD~1")
 
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     assert scan.full_history is False
 
@@ -67,7 +72,9 @@ def test_the_full_history_report_has_its_own_header_and_hint(tmp_path: Path) -> 
     secrets_scan = import_secrets_scan()
     root = _history_with_a_credential(tmp_path)
     empty_tree = _empty_tree(root)
-    scan = secrets_scan.scan_range(root, f"{empty_tree}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{empty_tree}..HEAD", secrets_scan.select_detectors()
+    )
 
     lines = secrets_scan.render_range_report(scan).splitlines()
 
@@ -91,7 +98,10 @@ def test_the_full_history_report_of_a_clean_history_still_counts_the_commits(
 
     lines = secrets_scan.render_range_report(scan).splitlines()
 
-    assert lines == ["[LINT] secrets in the full history up to HEAD", "  commits scanned: 1"]
+    assert lines == [
+        "[LINT] secrets in the full history up to HEAD",
+        "  commits scanned: 1",
+    ]
 
 
 def test_a_range_with_a_real_base_keeps_the_header_and_the_rebase_hint_it_always_had(
@@ -100,7 +110,9 @@ def test_a_range_with_a_real_base_keeps_the_header_and_the_rebase_hint_it_always
     secrets_scan = import_secrets_scan()
     root = _history_with_a_credential(tmp_path)
     base = rev_parse(root, "HEAD~1")
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     lines = secrets_scan.render_range_report(scan).splitlines()
 

@@ -128,7 +128,9 @@ _REMOVED_CONTROL_CASES: tuple[tuple[str, str], ...] = (
 
 
 @pytest.mark.parametrize(("needle", "expected_check"), _REMOVED_CONTROL_CASES)
-def test_dockerfile_findings_flags_a_removed_control(needle: str, expected_check: str) -> None:
+def test_dockerfile_findings_flags_a_removed_control(
+    needle: str, expected_check: str
+) -> None:
     plugin_install = _import_plugin_install()
     mutated = _dockerfile_text().replace(needle, "")
     findings = plugin_install.dockerfile_findings(mutated)
@@ -139,7 +141,9 @@ def test_dockerfile_findings_flags_a_removed_control(needle: str, expected_check
 
 def test_dockerfile_findings_flags_missing_install_block() -> None:
     plugin_install = _import_plugin_install()
-    mutated = _dockerfile_text().replace("INSTALL_SESSION_MANAGER_PLUGIN", "UNRELATED_MARKER")
+    mutated = _dockerfile_text().replace(
+        "INSTALL_SESSION_MANAGER_PLUGIN", "UNRELATED_MARKER"
+    )
     findings = plugin_install.dockerfile_findings(mutated)
     assert len(findings) == 1
     assert findings[0].check == (
@@ -160,9 +164,9 @@ def test_dockerfile_findings_flags_verification_after_installation() -> None:
         f"{marker}\n"
     )
     findings = plugin_install.dockerfile_findings(reordered)
-    assert any(finding.check == "verification precedes installation" for finding in findings), [
-        finding.check for finding in findings
-    ]
+    assert any(
+        finding.check == "verification precedes installation" for finding in findings
+    ), [finding.check for finding in findings]
 
 
 def test_dockerfile_findings_flags_silent_continuation_past_a_failure() -> None:
@@ -174,7 +178,8 @@ def test_dockerfile_findings_flags_silent_continuation_past_a_failure() -> None:
     mutated = _dockerfile_text().replace(verify_call, f"{verify_call} || true")
     findings = plugin_install.dockerfile_findings(mutated)
     assert any(
-        finding.check == "no silent continuation past a failed command" for finding in findings
+        finding.check == "no silent continuation past a failed command"
+        for finding in findings
     ), [finding.check for finding in findings]
 
 
@@ -183,7 +188,8 @@ def test_dockerfile_findings_flags_a_fetch_missing_fail_flag() -> None:
     mutated = _dockerfile_text().replace("--fail --show-error", "--show-error", 1)
     findings = plugin_install.dockerfile_findings(mutated)
     assert any(
-        finding.check == "fetches fail fast on a non-2xx response" for finding in findings
+        finding.check == "fetches fail fast on a non-2xx response"
+        for finding in findings
     ), [finding.check for finding in findings]
 
 
@@ -199,9 +205,9 @@ def test_install_block_handles_an_unterminated_heredoc() -> None:
     marker = plugin_install.DOCKERFILE_INSTALL_BLOCK_MARKER
     truncated = f"RUN <<'{marker}'\nset -euo pipefail\n"
     findings = plugin_install.dockerfile_findings(truncated)
-    assert any(finding.check == "signature verification invoked" for finding in findings), [
-        finding.check for finding in findings
-    ]
+    assert any(
+        finding.check == "signature verification invoked" for finding in findings
+    ), [finding.check for finding in findings]
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +223,9 @@ def test_postcreate_script_does_not_install_the_plugin() -> None:
 
 def test_postcreate_findings_flags_a_lifecycle_install() -> None:
     plugin_install = _import_plugin_install()
-    findings = plugin_install.postcreate_findings("dpkg -i /tmp/session-manager-plugin.deb\n")
+    findings = plugin_install.postcreate_findings(
+        "dpkg -i /tmp/session-manager-plugin.deb\n"
+    )
     assert len(findings) == 1
     assert findings[0].check == "plugin not installed by a lifecycle script"
 
@@ -228,13 +236,16 @@ def test_postcreate_findings_flags_a_lifecycle_install() -> None:
 
 
 def test_no_container_feature_is_a_session_manager_feature() -> None:
-    """Neither the core in `devcontainer.json` nor any bundle file installs the plugin."""
+    """Neither the core in `devcontainer.json` nor any bundle file installs the
+    plugin."""
     features = [
         *static_features(),
         *(feature for name in BUNDLES for feature in bundle_features(name)),
     ]
     offending = [
-        key for key in features if "ssm" in key.lower() or "session-manager" in key.lower()
+        key
+        for key in features
+        if "ssm" in key.lower() or "session-manager" in key.lower()
     ]
     assert offending == []
 
@@ -249,14 +260,18 @@ def test_signing_key_fingerprint_matches_aws_published_value() -> None:
 
     Reproduced from
     https://docs.aws.amazon.com/systems-manager/latest/userguide/install-plugin-linux-verify-signature.html
-    (fetched and independently confirmed against the real detached signature
-    during this unit's implementation) so a future accidental edit to the
-    pinned constant is caught here rather than only inside a Dockerfile
-    build.
+    (fetched and independently confirmed against the real detached signature during this
+    unit's implementation) so a future accidental edit to the pinned constant is caught
+    here rather than only inside a Dockerfile build.
     """
     plugin_install = _import_plugin_install()
-    assert plugin_install.SIGNING_KEY_FINGERPRINT == "7959637124CE093AD501D47A2C4D4AFF6F6757EE"
-    assert plugin_install.SIGNING_KEY_FINGERPRINT.endswith(plugin_install.SIGNING_KEY_ID)
+    assert (
+        plugin_install.SIGNING_KEY_FINGERPRINT
+        == "7959637124CE093AD501D47A2C4D4AFF6F6757EE"
+    )
+    assert plugin_install.SIGNING_KEY_FINGERPRINT.endswith(
+        plugin_install.SIGNING_KEY_ID
+    )
 
 
 def test_architecture_package_directories_cover_amd64_and_arm64() -> None:

@@ -47,7 +47,9 @@ from data.bypass_permitted_cases import PERMITTED_CASES, PermittedCase, load_cas
 
 
 def _hook_module_path() -> Path:
-    return Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "deny_bypass.py"
+    return (
+        Path(__file__).resolve().parent.parent / ".claude" / "hooks" / "deny_bypass.py"
+    )
 
 
 def _denial_cases_path() -> Path:
@@ -114,7 +116,9 @@ def test_permitted_case_is_allowed_with_no_decision(case: PermittedCase) -> None
 
     try:
         decision = deny_bypass.evaluate(case.command, _never_ignored)
-    except Exception as exc:  # the task-specific error path: name it, don't let it escape opaque
+    except (
+        Exception
+    ) as exc:  # the task-specific error path: name it, don't let it escape opaque
         pytest.fail(
             f"evaluate raised {exc.__class__.__name__} for permitted command "
             f"{case.command!r} ({case.reason}): {exc}"
@@ -160,7 +164,8 @@ def test_every_permitted_case_has_a_nonempty_reason() -> None:
 
 
 def test_permitted_case_ids_are_unique() -> None:
-    """Hygiene: a duplicate `id` would silently collapse two `-k`-selectable test nodes into one."""
+    """Hygiene: a duplicate `id` would silently collapse two `-k`-selectable test nodes
+    into one."""
     ids = [case.id for case in PERMITTED_CASES]
     assert len(ids) == len(set(ids)), f"duplicate case ids: {sorted(ids)}"
 
@@ -189,7 +194,8 @@ def test_permitted_commands_do_not_overlap_denial_table() -> None:
 
 
 def test_malformed_entry_missing_required_key_raises_naming_file_and_index() -> None:
-    """AC-TEST-008: a table entry missing a required key raises at load, not silently skipped."""
+    """AC-TEST-008: a table entry missing a required key raises at load, not silently
+    skipped."""
     malformed_cases: tuple[dict[str, object], ...] = (
         {"id": "well-formed", "command": "n/a", "reason": "n/a"},
         {"id": "missing-reason", "command": "n/a"},

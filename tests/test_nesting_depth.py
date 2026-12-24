@@ -1,22 +1,25 @@
-"""A document nested past anything a valid one reaches is refused with one problem, never a crash.
+"""A document nested past anything a valid one reaches is refused with one problem,
+never a crash.
 
-A parser may read a document nested far deeper than the interpreter lets a function recurse:
-`json.loads` on CPython 3.14 reads a hundred thousand levels, where earlier versions give up. A walk
-that recurses over what it returned then raises `RecursionError` on a document it was handed whole,
-and which interpreters it does so on depends on the parser, not on the kit.
+A parser may read a document nested far deeper than the interpreter lets a function
+recurse: `json.loads` on CPython 3.14 reads a hundred thousand levels, where earlier
+versions give up. A walk that recurses over what it returned then raises
+`RecursionError` on a document it was handed whole, and which interpreters it does so on
+depends on the parser, not on the kit.
 
-These cases build the nesting iteratively, so the test itself never recurses, and hand the parsed
-object straight to each entry point of the kit that walks parsed data. Each must answer with the
-kit's own error carrying one line that says the document is nested too deeply, at a depth past the
-interpreter's recursion limit and at a depth far below it, since the limit on the nesting is the
-kit's and the same on every Python.
+These cases build the nesting iteratively, so the test itself never recurses, and hand
+the parsed object straight to each entry point of the kit that walks parsed data. Each
+must answer with the kit's own error carrying one line that says the document is nested
+too deeply, at a depth past the interpreter's recursion limit and at a depth far below
+it, since the limit on the nesting is the kit's and the same on every Python.
 
-The entry points are the ones with a function that calls itself over a dict or a list, or a copy,
-a dump or a repr that does: the profile validator, the Claude settings renderer, and the GitHub
-settings loader and its comparison of live answers. `gd_kit.secrets_scan` scans lines of text and
-walks no parsed data, and the redaction helpers, the field checks and `desired_state` read strings
-and records, so none of them is here; the last case fails when a function of the kit starts to
-call itself and is not known.
+The entry points are the ones with a function that calls itself over a dict or a list,
+or a copy, a dump or a repr that does: the profile validator, the Claude settings
+renderer, and the GitHub settings loader and its comparison of live answers.
+`gd_kit.secrets_scan` scans lines of text and walks no parsed data, and the redaction
+helpers, the field checks and `desired_state` read strings and records, so none of them
+is here; the last case fails when a function of the kit starts to call itself and is not
+known.
 """
 
 from __future__ import annotations
@@ -35,10 +38,13 @@ from github_fakes import declared, settings_of
 from profile_support import FIXTURE, changed, fixture_document, profile_module
 from release_fakes import completed
 
-_KIT_SOURCE = Path(__file__).resolve().parent.parent / "packages" / "gd-kit" / "src" / "gd_kit"
+_KIT_SOURCE = (
+    Path(__file__).resolve().parent.parent / "packages" / "gd-kit" / "src" / "gd_kit"
+)
 _OWNER_NAME = "owner/name"
 _PAST_THE_LIMIT = sys.getrecursionlimit() * 2
-# Far below what the interpreter would stop at, and far above what a valid document reaches.
+# Far below what the interpreter would stop at, and far above what a valid document
+# reaches.
 _FAR_BELOW_THE_LIMIT = sys.getrecursionlimit() // 5
 
 
@@ -67,19 +73,23 @@ def _text(shape: str, depth: int) -> str:
 
 
 def _refusal(call: Callable[[], object], expected: type[Exception]) -> str:
-    """The message of the `expected` error `call` raises; any other outcome fails the case.
+    """The message of the `expected` error `call` raises; any other outcome fails the
+    case.
 
-    A `RecursionError` is the failure these cases look for, so it is caught here and named in an
-    assertion, and does not end the case as an error of its own.
+    A `RecursionError` is the failure these cases look for, so it is caught here and
+    named in an assertion, and does not end the case as an error of its own.
     """
     try:
         call()
     except expected as error:
         return str(error)
     except Exception as other:
-        # `from None`: the traceback of a `RecursionError` is a thousand frames, and printing it
-        # in the report of every case that raises one is what would make this file slow.
-        raise AssertionError(f"expected {expected.__name__}, got {type(other).__name__}") from None
+        # `from None`: the traceback of a `RecursionError` is a thousand frames, and
+        # printing it in the report of every case that raises one is what would make
+        # this file slow.
+        raise AssertionError(
+            f"expected {expected.__name__}, got {type(other).__name__}"
+        ) from None
     raise AssertionError(f"expected {expected.__name__}, and the call returned")
 
 
@@ -109,7 +119,8 @@ def test_a_profile_document_that_is_nested_too_deeply_is_one_problem(
     module = profile_module()
 
     message = _refusal(
-        lambda: module.parse_profile(_SHAPES[shape](depth), name="demo"), module.ProfileError
+        lambda: module.parse_profile(_SHAPES[shape](depth), name="demo"),
+        module.ProfileError,
     )
 
     _says_nested_too_deeply(message)
@@ -134,9 +145,13 @@ def test_a_valid_profile_with_nesting_put_into_it_is_one_problem(
     position: str, shape: str, depth: int
 ) -> None:
     module = profile_module()
-    document = changed(fixture_document(), (_POSITIONS[position], _SHAPES[shape](depth)))
+    document = changed(
+        fixture_document(), (_POSITIONS[position], _SHAPES[shape](depth))
+    )
 
-    message = _refusal(lambda: module.parse_profile(document, name="demo"), module.ProfileError)
+    message = _refusal(
+        lambda: module.parse_profile(document, name="demo"), module.ProfileError
+    )
 
     _says_nested_too_deeply(message)
 
@@ -170,7 +185,9 @@ def test_a_claude_settings_template_that_is_nested_too_deeply_is_one_problem(
     profile = module.load_profile(FIXTURE)
     template = {"env": {}, "permissions": _SHAPES[shape](depth)}
 
-    message = _refusal(lambda: module.render_claude_settings(profile, template), module.RenderError)
+    message = _refusal(
+        lambda: module.render_claude_settings(profile, template), module.RenderError
+    )
 
     _says_nested_too_deeply(message)
 
@@ -181,14 +198,18 @@ def test_a_claude_settings_template_that_is_nested_too_deeply_is_one_problem(
 
 
 def _declaration_with(token: str, replacement: str) -> str:
-    """The text of a complete declaration with the one value `token` swapped for `replacement`."""
+    """The text of a complete declaration with the one value `token` swapped for
+    `replacement`."""
     text = json.dumps(declared())
     assert text.count(token) == 1, token
     return text.replace(token, replacement)
 
 
 _DECLARED_POSITIONS = {
-    "a repository setting": ('"delete_branch_on_merge": true', '"delete_branch_on_merge": '),
+    "a repository setting": (
+        '"delete_branch_on_merge": true',
+        '"delete_branch_on_merge": ',
+    ),
     "a rule parameter": ('"required_reviewers": []', '"required_reviewers": '),
     "the conditions": ('"include": ["~DEFAULT_BRANCH"]', '"include": '),
 }
@@ -204,7 +225,9 @@ def test_a_declaration_that_is_nested_too_deeply_is_one_error(
 
     token, prefix = _DECLARED_POSITIONS[position]
     path = generated_root(tmp_path) / "github-settings.json"
-    path.write_text(_declaration_with(token, prefix + _text(shape, depth)), encoding="utf-8")
+    path.write_text(
+        _declaration_with(token, prefix + _text(shape, depth)), encoding="utf-8"
+    )
 
     message = _refusal(lambda: load_settings(path), GitHubSettingsError)
 
@@ -214,7 +237,9 @@ def test_a_declaration_that_is_nested_too_deeply_is_one_error(
 def _runner(answers: dict[str, str]) -> Runner:
     """A `gh api` stand-in that answers each path with the text given for it."""
 
-    def run(argv: Sequence[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    def run(
+        argv: Sequence[str], stdin: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         return completed(argv, out=answers[argv[-1]])
 
     return run
@@ -255,7 +280,9 @@ def test_a_live_ruleset_answer_that_is_nested_too_deeply_is_one_error(
     answers = {
         _BASE: "{}",
         _LISTING: _ONE_RULESET,
-        f"{_BASE}/rulesets/7": '{"name": "protect-default", "rules": ' + _text(shape, depth) + "}",
+        f"{_BASE}/rulesets/7": '{"name": "protect-default", "rules": '
+        + _text(shape, depth)
+        + "}",
     }
 
     message = _refusal(
@@ -270,9 +297,9 @@ def test_a_live_ruleset_answer_that_is_nested_too_deeply_is_one_error(
 # no other function of the kit recurses over data without being known
 # ---------------------------------------------------------------------------
 
-# Each function of the kit that calls itself, with what it walks. Every one is reached only after
-# `gd_kit.nesting` has bounded the document, so a function added to this list is added with its
-# check in front of it.
+# Each function of the kit that calls itself, with what it walks. Every one is reached
+# only after `gd_kit.nesting` has bounded the document, so a function added to this list
+# is added with its check in front of it.
 _RECURSIVE = {
     "github_settings.py:_compare": "the declared settings against the live ones",
     "profile/validate.py:_credential_problems": "every string of a profile document",

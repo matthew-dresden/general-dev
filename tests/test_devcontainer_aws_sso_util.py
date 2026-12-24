@@ -8,10 +8,10 @@ same place without that hand-over, and the other tools in that list build, so
 `aws-sso-util` joins them. Everything installable stays a devcontainer feature, as
 `tests/test_postcreate_hooks.py` requires.
 
-The tool belongs to the `aws` bundle, so the bundle lists it under `pipx` and the override
-puts it in the Python feature's `toolsToInstall` when the bundle is selected
-(`tests/test_override_config.py` holds the merge), and the core's Python feature lists no
-tool of its own.
+The tool belongs to the `aws` bundle, so the bundle lists it under `pipx` and the
+override puts it in the Python feature's `toolsToInstall` when the bundle is selected
+(`tests/test_override_config.py` holds the merge), and the core's Python feature lists
+no tool of its own.
 """
 
 from __future__ import annotations
@@ -23,7 +23,10 @@ _TOOL = "aws-sso-util"
 
 
 def test_the_pipx_package_feature_is_gone() -> None:
-    held = [*static_features(), *(feature for name in BUNDLES for feature in bundle_features(name))]
+    held = [
+        *static_features(),
+        *(feature for name in BUNDLES for feature in bundle_features(name)),
+    ]
 
     assert not [name for name in held if "/pipx-package:" in name]
 

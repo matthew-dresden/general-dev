@@ -1,11 +1,13 @@
-"""The command runner every release and settings function takes, and the failures it reports.
+"""The command runner every release and settings function takes, and the failures it
+reports.
 
-A function that runs `git` or `gh` takes a `Runner` instead of calling `subprocess` itself, so a
-test drives it with a fake and the command line asserts what would have run. `subprocess_runner` is
-the production one. `run` and `run_checked` are the two ways a caller reads a result: `run` hands
-back the finished process for a caller that branches on the exit status, and `run_checked` returns
-stdout and turns a non-zero exit into a `CommandError` that names the command and its stderr.
-Nothing here waits or retries.
+A function that runs `git` or `gh` takes a `Runner` instead of calling `subprocess`
+itself, so a test drives it with a fake and the command line asserts what would have
+run. `subprocess_runner` is the production one. `run` and `run_checked` are the two ways
+a caller reads a result: `run` hands back the finished process for a caller that
+branches on the exit status, and `run_checked` returns stdout and turns a non-zero exit
+into a `CommandError` that names the command and its stderr. Nothing here waits or
+retries.
 """
 
 from __future__ import annotations
@@ -13,8 +15,8 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Callable, Sequence
 
-# The environment variable GitHub Actions sets to `owner/name`. Every module that lets gh act on a
-# repository named in the environment reads it by this one name.
+# The environment variable GitHub Actions sets to `owner/name`. Every module that lets
+# gh act on a repository named in the environment reads it by this one name.
 REPOSITORY_ENV_VAR = "GITHUB_REPOSITORY"
 
 # `(argv, stdin)` to the finished process; stdin is None when the command reads nothing.
@@ -30,9 +32,9 @@ def subprocess_runner(
 ) -> subprocess.CompletedProcess[str]:
     """The production Runner: a real subprocess, fed `stdin` on its standard input.
 
-    Decoding is pinned to UTF-8 with strict errors, so output decodes identically on every host
-    whatever the ambient locale. A non-zero exit is returned, not raised: the caller decides what
-    it means.
+    Decoding is pinned to UTF-8 with strict errors, so output decodes identically on
+    every host whatever the ambient locale. A non-zero exit is returned, not raised: the
+    caller decides what it means.
     """
     return subprocess.run(
         list(argv),
@@ -47,7 +49,8 @@ def subprocess_runner(
 def run(
     runner: Runner, argv: Sequence[str], stdin: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """One command, with a missing binary reported as the cause instead of a traceback."""
+    """One command, with a missing binary reported as the cause instead of a
+    traceback."""
     try:
         return runner(argv, stdin)
     except FileNotFoundError as exc:
@@ -55,7 +58,8 @@ def run(
 
 
 def run_checked(runner: Runner, argv: Sequence[str], stdin: str | None = None) -> str:
-    """The stdout of `argv`, which must exit 0; a failure carries the command and its stderr."""
+    """The stdout of `argv`, which must exit 0; a failure carries the command and its
+    stderr."""
     done = run(runner, argv, stdin)
     if done.returncode != 0:
         raise CommandError(

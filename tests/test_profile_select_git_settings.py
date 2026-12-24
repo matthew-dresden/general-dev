@@ -1,12 +1,14 @@
-"""What the profile selection reads from git does not depend on how git is set up for the person.
+"""What the profile selection reads from git does not depend on how git is set up for
+the person.
 
-A selection asks git for the last commit of a profile's folder and for the commits that are not
-pushed, and parses the answer. Porcelain commands read the user's configuration:
-`log.showSignature` prints the verdict on a signed commit before the commit, `color.ui` set to
-`always` colors what `--oneline` prints, and `log.decorate` adds the names that point at a commit.
-None of them may change what is parsed or what a refusal lists, so each case sets one in the
-profiles repository's own configuration, where a person who signs their commits plausibly has it,
-and runs `profile-resolve` in a child process, which is the contract.
+A selection asks git for the last commit of a profile's folder and for the commits that
+are not pushed, and parses the answer. Porcelain commands read the user's configuration:
+`log.showSignature` prints the verdict on a signed commit before the commit, `color.ui`
+set to `always` colors what `--oneline` prints, and `log.decorate` adds the names that
+point at a commit. None of them may change what is parsed or what a refusal lists, so
+each case sets one in the profiles repository's own configuration, where a person who
+signs their commits plausibly has it, and runs `profile-resolve` in a child process,
+which is the contract.
 """
 
 from __future__ import annotations
@@ -39,9 +41,11 @@ _SUBJECT = "rename the account"
 
 
 def _renamed() -> str:
-    """The demo profile with another account name: a valid edit, so a commit can carry it."""
+    """The demo profile with another account name: a valid edit, so a commit can carry
+    it."""
     document = changed(
-        fixture_document(), (("github", "accounts", "personal-user", "name"), "Someone Else")
+        fixture_document(),
+        (("github", "accounts", "personal-user", "name"), "Someone Else"),
     )
     return json.dumps(document, indent=2) + "\n"
 
@@ -61,8 +65,12 @@ def test_the_ref_is_the_commit_when_git_prints_the_signature_of_a_signed_one(
     signed = commit_signed(root, _PROFILE_FILE, _renamed(), _SUBJECT, key)
     pushed(root)
     show_signatures(root)
-    shown = git(root, "log", "-1", "--format=%H", "--", f"profiles/{PROFILE}/").splitlines()
-    assert len(shown) > 1, "the setting is not in effect, so this case would pass for any code"
+    shown = git(
+        root, "log", "-1", "--format=%H", "--", f"profiles/{PROFILE}/"
+    ).splitlines()
+    assert len(shown) > 1, (
+        "the setting is not in effect, so this case would pass for any code"
+    )
 
     done = resolve(GD_PROFILES_DIR=str(root), PROFILE=PROFILE, **selection)
 
@@ -101,7 +109,9 @@ def test_the_unpushed_commits_are_listed_plain_whatever_git_is_set_to_print(
     root = pushed(profiles_repo(tmp_path, valid_documents(PROFILE)))
     commit_text(root, _PROFILE_FILE, _renamed(), _SUBJECT)
     git(root, "config", setting, value)
-    shown = git(root, "log", "--oneline", "@{upstream}..HEAD", "--", f"profiles/{PROFILE}/")
+    shown = git(
+        root, "log", "--oneline", "@{upstream}..HEAD", "--", f"profiles/{PROFILE}/"
+    )
     assert not re.fullmatch(rf"[0-9a-f]{{7,64}} {_SUBJECT}\n", shown), (
         "the setting is not in effect, so this case would pass for any code"
     )

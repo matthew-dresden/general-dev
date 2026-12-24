@@ -1,13 +1,12 @@
 """Tests for gd_kit.secrets_scan: the range-scanning half (spec Section 4.6).
 
-Section 4.6 is explicit about why the tip alone is not enough: a credential
-introduced early in a pushed range and removed later still reaches the
-remote, in history, even though the tip is clean. These tests build real,
-disposable git repositories under `tmp_path` and drive `scan_range` and
-`render_range_report` against them, with the kit's own detectors, rather than
-mocking git, because the whole point of range mode -- walking a real commit graph and diffing each
-commit against its actual parent (or the empty tree for a root commit) -- is
-a distinction only a real git repository can prove.
+Section 4.6 is explicit about why the tip alone is not enough: a credential introduced
+early in a pushed range and removed later still reaches the remote, in history, even
+though the tip is clean. These tests build real, disposable git repositories under
+`tmp_path` and drive `scan_range` and `render_range_report` against them, with the kit's
+own detectors, rather than mocking git, because the whole point of range mode -- walking
+a real commit graph and diffing each commit against its actual parent (or the empty tree
+for a root commit) -- is a distinction only a real git repository can prove.
 
 The `gd_kit` import is deferred into function bodies (via
 `import_secrets_scan`), for the same reason documented in
@@ -54,13 +53,16 @@ from gitfixtures import (
 
 def _scan(secrets_scan: ModuleType, root: Path, revision_range: str) -> Any:
     """`scan_range` over `root` with every detector the kit ships."""
-    return secrets_scan.scan_range(root, revision_range, secrets_scan.select_detectors())
+    return secrets_scan.scan_range(
+        root, revision_range, secrets_scan.select_detectors()
+    )
 
 
 def test_credential_added_then_removed_is_reported_against_the_adding_commit(
     tmp_path: Path,
 ) -> None:
-    """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-003: added-then-removed is reported at commit one."""
+    """AC-TEST-001 / AC-FUNC-001 / AC-FUNC-003: added-then-removed is reported at commit
+    one."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -119,7 +121,8 @@ def test_root_commit_is_scanned_against_the_empty_tree(tmp_path: Path) -> None:
 def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content(
     tmp_path: Path,
 ) -> None:
-    """AC-TEST-003 / AC-FUNC-005: staged mode and range mode share one detector registry."""
+    """AC-TEST-003 / AC-FUNC-005: staged mode and range mode share one detector
+    registry."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -143,7 +146,8 @@ def test_same_detector_fires_in_staged_mode_and_range_mode_for_identical_content
 def test_render_range_report_contains_header_commit_history_sentence_and_both_remedies(
     tmp_path: Path,
 ) -> None:
-    """AC-TEST-004 / AC-FUNC-004: header, commit attribution, in-history sentence, remedies."""
+    """AC-TEST-004 / AC-FUNC-004: header, commit attribution, in-history sentence,
+    remedies."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -161,7 +165,9 @@ def test_render_range_report_contains_header_commit_history_sentence_and_both_re
 
     rendered = secrets_scan.render_range_report(report)
 
-    assert rendered.splitlines()[0] == f"[LINT] secrets in pushed range {revision_range}"
+    assert (
+        rendered.splitlines()[0] == f"[LINT] secrets in pushed range {revision_range}"
+    )
     assert credential_commit in rendered
     assert "src/config.py:1" in rendered
     assert "The value is in history, so removing it now is not enough." in rendered
@@ -187,7 +193,9 @@ def test_empty_range_reports_zero_commits_and_no_findings(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("bad_range", ["not-a-range", "a...b", "..b", "a..", ""])
-def test_scan_range_rejects_malformed_range_argument(tmp_path: Path, bad_range: str) -> None:
+def test_scan_range_rejects_malformed_range_argument(
+    tmp_path: Path, bad_range: str
+) -> None:
     """AC-TEST-005: a malformed range argument fails naming the expected shape."""
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
@@ -208,7 +216,9 @@ def test_scan_range_reports_when_revision_cannot_be_resolved(tmp_path: Path) -> 
     head = rev_parse(root, "HEAD")
     missing_ref = f"does-not-exist-{uuid.uuid4().hex}"
 
-    with pytest.raises(secrets_scan.SecretScanError, match="cannot resolve range") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="cannot resolve range"
+    ) as exc_info:
         _scan(secrets_scan, root, f"{missing_ref}..{head}")
 
     assert "ERROR:" in str(exc_info.value)
@@ -216,7 +226,8 @@ def test_scan_range_reports_when_revision_cannot_be_resolved(tmp_path: Path) -> 
 
 
 def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -> None:
-    """AC-TEST-005: a NUL-free, non-UTF-8 blob git diffs as text fails naming the commit.
+    """AC-TEST-005: a NUL-free, non-UTF-8 blob git diffs as text fails naming the
+    commit.
 
     `\\xff\\xfe` holds no NUL byte, so git's own binary heuristic classifies
     this blob as text and `git diff-tree -p` prints its bytes literally
@@ -232,18 +243,25 @@ def test_scan_range_reports_when_commit_contains_non_utf8_blob(tmp_path: Path) -
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
-    commit_bytes(root, "notes.txt", b"CREDENTIAL=\xff\xfe not valid utf8\n", "non-utf8 commit")
+    commit_bytes(
+        root, "notes.txt", b"CREDENTIAL=\xff\xfe not valid utf8\n", "non-utf8 commit"
+    )
     tip_commit = rev_parse(root, "HEAD")
 
-    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="not valid UTF-8"
+    ) as exc_info:
         _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
     assert tip_commit in str(exc_info.value)
 
 
-def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-005: a NUL-containing file git calls binary is still scanned.
+def test_scan_range_reports_a_credential_in_a_binary_classified_file(
+    tmp_path: Path,
+) -> None:
+    """AC-FUNC-001 / AC-FUNC-005: a NUL-containing file git calls binary is still
+    scanned.
 
     Regression for code_review's finding on `_parse_added_lines`: a commit
     whose first 8000 bytes hold a NUL byte makes `git diff-tree -p
@@ -265,7 +283,10 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
     adding_commit = commit_bytes(
-        root, "blob.bin", line.encode("utf-8") + b"\x00BINARY\n", "add binary credential"
+        root,
+        "blob.bin",
+        line.encode("utf-8") + b"\x00BINARY\n",
+        "add binary credential",
     )
 
     report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
@@ -281,7 +302,8 @@ def test_scan_range_reports_a_credential_in_a_binary_classified_file(tmp_path: P
 def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     tmp_path: Path,
 ) -> None:
-    """AC-TEST-005: a binary-classified blob that is not valid UTF-8 fails naming the commit.
+    """AC-TEST-005: a binary-classified blob that is not valid UTF-8 fails naming the
+    commit.
 
     `\\xff\\xfe` together with the NUL byte that makes git classify the
     file as binary is content `_binary_post_image_lines` reads straight
@@ -295,10 +317,14 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
     init_repo(root)
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
-    commit_bytes(root, "blob.bin", b"CREDENTIAL=\xff\xfe\x00BINARY\n", "non-utf8 binary commit")
+    commit_bytes(
+        root, "blob.bin", b"CREDENTIAL=\xff\xfe\x00BINARY\n", "non-utf8 binary commit"
+    )
     tip_commit = rev_parse(root, "HEAD")
 
-    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="not valid UTF-8"
+    ) as exc_info:
         _scan(secrets_scan, root, f"{base_commit}..{tip_commit}")
 
     assert "ERROR:" in str(exc_info.value)
@@ -309,7 +335,8 @@ def test_scan_range_reports_when_a_binary_classified_blob_is_not_valid_utf8(
 def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_header(
     tmp_path: Path,
 ) -> None:
-    """AC-FUNC-001 / AC-FUNC-003: an added line whose text starts with '++ ' is still scanned.
+    """AC-FUNC-001 / AC-FUNC-003: an added line whose text starts with '++ ' is still
+    scanned.
 
     Regression for code_review's finding on `_parse_added_lines`: that exact
     content, once prefixed by git's own added-line '+', reads back as
@@ -327,7 +354,10 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
     commit_text(
-        root, "patch.txt", f"++ patch fragment\n{line}", "add patch fragment then credential"
+        root,
+        "patch.txt",
+        f"++ patch fragment\n{line}",
+        "add patch fragment then credential",
     )
     adding_commit = rev_parse(root, "HEAD")
 
@@ -341,8 +371,11 @@ def test_added_line_starting_with_plus_plus_space_is_not_mistaken_for_a_file_hea
     assert finding_record.finding.detector_id == "aws-access-key-id"
 
 
-def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-003: a credential in a non-ASCII-named file is still scanned.
+def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(
+    tmp_path: Path,
+) -> None:
+    """AC-FUNC-001 / AC-FUNC-003: a credential in a non-ASCII-named file is still
+    scanned.
 
     Regression for code_review's finding on `_DIFF_NEW_FILE_HEADER_PATTERN`:
     without `core.quotepath=false`, git quotes and octal-escapes a diff
@@ -379,8 +412,11 @@ def test_added_line_in_an_unquoted_non_ascii_path_is_still_scanned(tmp_path: Pat
     assert finding_record.finding.detector_id == "aws-access-key-id"
 
 
-def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-003: a credential in a path holding a literal `"` is still scanned.
+def test_added_line_in_a_double_quote_named_path_is_still_scanned(
+    tmp_path: Path,
+) -> None:
+    """AC-FUNC-001 / AC-FUNC-003: a credential in a path holding a literal `"` is still
+    scanned.
 
     Regression for test_review's COVERAGE_REGRESSION finding: once
     `added_lines` ran `git diff-tree` under `core.quotepath=false`, a
@@ -399,7 +435,9 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
     quoted_relative = 'src/we"ird.py'
-    commit_text(root, quoted_relative, line, "add credential in double-quote-named path")
+    commit_text(
+        root, quoted_relative, line, "add credential in double-quote-named path"
+    )
     adding_commit = rev_parse(root, "HEAD")
 
     report = _scan(secrets_scan, root, f"{base_commit}..{adding_commit}")
@@ -413,7 +451,8 @@ def test_added_line_in_a_double_quote_named_path_is_still_scanned(tmp_path: Path
 
 
 def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-003: a credential in a path holding a literal `\\` is still scanned.
+    """AC-FUNC-001 / AC-FUNC-003: a credential in a path holding a literal `\\` is still
+    scanned.
 
     Same regression as the double-quote case above, for the other
     character that forces git's C-quoted diff header form regardless of
@@ -440,8 +479,11 @@ def test_added_line_in_a_backslash_named_path_is_still_scanned(tmp_path: Path) -
     assert finding_record.finding.detector_id == "aws-access-key-id"
 
 
-def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-006: a commit that deletes a file does not abort the range scan.
+def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(
+    tmp_path: Path,
+) -> None:
+    """AC-FUNC-001 / AC-FUNC-006: a commit that deletes a file does not abort the range
+    scan.
 
     Regression for code_review's finding on `_diff_new_file_path`: `git
     diff-tree -p --no-color -U0 -r` emits `+++ /dev/null` for the delete
@@ -462,7 +504,9 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     commit_text(root, "src/config.py", line, "add credential")
     adding_commit = rev_parse(root, "HEAD")
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "src/config.py"], check=True, capture_output=True
+        ["git", "-C", str(root), "rm", "-q", "src/config.py"],
+        check=True,
+        capture_output=True,
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "delete credential file"],
@@ -482,8 +526,11 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_file(tmp_path: Pat
     assert finding_record.finding.detector_id == "aws-access-key-id"
 
 
-def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Path) -> None:
-    """AC-FUNC-001 / AC-FUNC-006: a commit that renames a file does not abort the range scan.
+def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(
+    tmp_path: Path,
+) -> None:
+    """AC-FUNC-001 / AC-FUNC-006: a commit that renames a file does not abort the range
+    scan.
 
     Regression for code_review's finding on `_diff_new_file_path`: `git
     diff-tree -r` is run without rename detection, so a rename is emitted
@@ -528,7 +575,8 @@ def test_scan_range_does_not_raise_on_a_commit_that_renames_a_file(tmp_path: Pat
 def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_file(
     tmp_path: Path,
 ) -> None:
-    """AC-FUNC-001 / AC-FUNC-006: deleting a binary-classified file does not abort the range scan.
+    """AC-FUNC-001 / AC-FUNC-006: deleting a binary-classified file does not abort the
+    range scan.
 
     `git diff-tree -p` emits `Binary files a/<path> and /dev/null differ`
     for the delete side of a binary file's deletion -- the same "no
@@ -545,10 +593,15 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
     commit_text(root, "README.md", "base\n", "base commit")
     base_commit = rev_parse(root, "HEAD")
     adding_commit = commit_bytes(
-        root, "blob.bin", line.encode("utf-8") + b"\x00BINARY\n", "add binary credential"
+        root,
+        "blob.bin",
+        line.encode("utf-8") + b"\x00BINARY\n",
+        "add binary credential",
     )
     subprocess.run(
-        ["git", "-C", str(root), "rm", "-q", "blob.bin"], check=True, capture_output=True
+        ["git", "-C", str(root), "rm", "-q", "blob.bin"],
+        check=True,
+        capture_output=True,
     )
     subprocess.run(
         ["git", "-C", str(root), "commit", "-m", "delete binary credential file"],
@@ -567,7 +620,8 @@ def test_scan_range_does_not_raise_on_a_commit_that_deletes_a_binary_classified_
 
 
 def test_unescape_git_quoted_path_rejects_an_escape_token_git_never_emits() -> None:
-    """AC-TEST-005: an escape token `git quote_c_style` never emits fails naming the header.
+    """AC-TEST-005: an escape token `git quote_c_style` never emits fails naming the
+    header.
 
     `git`'s own `quote_c_style` only ever emits a doubled backslash or
     double quote, one of the seven single-letter C escapes in
@@ -578,8 +632,12 @@ def test_unescape_git_quoted_path_rejects_an_escape_token_git_never_emits() -> N
     secrets_scan = import_secrets_scan()
     header = '+++ "b/odd\\qpath.py"'
 
-    with pytest.raises(secrets_scan.SecretScanError, match="escape sequence") as exc_info:
-        secrets_scan._unescape_git_quoted_path("b/odd\\qpath.py", commit="deadbeef", header=header)
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="escape sequence"
+    ) as exc_info:
+        secrets_scan._unescape_git_quoted_path(
+            "b/odd\\qpath.py", commit="deadbeef", header=header
+        )
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
@@ -587,7 +645,8 @@ def test_unescape_git_quoted_path_rejects_an_escape_token_git_never_emits() -> N
 
 
 def test_unescape_git_quoted_path_rejects_bytes_that_are_not_valid_utf8() -> None:
-    """AC-TEST-005: an escaped byte sequence that is not valid UTF-8 fails naming the header.
+    """AC-TEST-005: an escaped byte sequence that is not valid UTF-8 fails naming the
+    header.
 
     A three-digit octal escape decodes to a raw byte before the final
     UTF-8 decode in `_unescape_git_quoted_path`; `git` only ever emits
@@ -598,8 +657,12 @@ def test_unescape_git_quoted_path_rejects_bytes_that_are_not_valid_utf8() -> Non
     secrets_scan = import_secrets_scan()
     header = '+++ "b/bad\\377.py"'
 
-    with pytest.raises(secrets_scan.SecretScanError, match="not valid UTF-8") as exc_info:
-        secrets_scan._unescape_git_quoted_path("b/bad\\377.py", commit="deadbeef", header=header)
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="not valid UTF-8"
+    ) as exc_info:
+        secrets_scan._unescape_git_quoted_path(
+            "b/bad\\377.py", commit="deadbeef", header=header
+        )
 
     assert "ERROR:" in str(exc_info.value)
     assert "deadbeef" in str(exc_info.value)
@@ -617,7 +680,9 @@ def test_diff_new_file_path_rejects_a_header_matching_neither_form() -> None:
     secrets_scan = import_secrets_scan()
     line = "+++ neither form matches this"
 
-    with pytest.raises(secrets_scan.SecretScanError, match="could not interpret") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="could not interpret"
+    ) as exc_info:
         secrets_scan._diff_new_file_path(line, commit="deadbeef")
 
     assert "ERROR:" in str(exc_info.value)
@@ -625,8 +690,11 @@ def test_diff_new_file_path_rejects_a_header_matching_neither_form() -> None:
     assert line in str(exc_info.value)
 
 
-def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(tmp_path: Path) -> None:
-    """AC-TEST-005: a `Binary files ... differ` line matching neither known form fails naming it.
+def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(
+    tmp_path: Path,
+) -> None:
+    """AC-TEST-005: a `Binary files ... differ` line matching neither known form fails
+    naming it.
 
     `git diff-tree` only ever names the post-image side of this marker
     `/dev/null`, the plain `b/<path>` form or the C-quoted `"b/<path>"`
@@ -634,9 +702,14 @@ def test_parse_added_lines_rejects_a_binary_marker_matching_neither_form(tmp_pat
     through any real diff and is proven directly here instead.
     """
     secrets_scan = import_secrets_scan()
-    diff_text = "diff --git a/blob.bin c/blob.bin\nBinary files a/blob.bin and c/blob.bin differ\n"
+    diff_text = (
+        "diff --git a/blob.bin c/blob.bin\nBinary files a/blob.bin and c/blob.bin "
+        "differ\n"
+    )
 
-    with pytest.raises(secrets_scan.SecretScanError, match="could not interpret") as exc_info:
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="could not interpret"
+    ) as exc_info:
         secrets_scan._parse_added_lines(diff_text, commit="deadbeef", root=tmp_path)
 
     assert "ERROR:" in str(exc_info.value)

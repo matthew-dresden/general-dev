@@ -1,10 +1,10 @@
 """The declarations and the `gh api` stand-in the GitHub settings tests share.
 
-A declaration holds the repository settings and a list of rulesets: one that protects the default
-branch and, when a case asks for it, one that protects the release tags. `FakeGitHub` keeps a
-repository and its rulesets the way the API would, records every call, and touches no network. Like
-`tests/release_fakes.py`, this is a sibling module under `tests/` that pytest's prepend import mode
-makes importable by name.
+A declaration holds the repository settings and a list of rulesets: one that protects
+the default branch and, when a case asks for it, one that protects the release tags.
+`FakeGitHub` keeps a repository and its rulesets the way the API would, records every
+call, and touches no network. Like `tests/release_fakes.py`, this is a sibling module
+under `tests/` that pytest's prepend import mode makes importable by name.
 """
 
 from __future__ import annotations
@@ -31,7 +31,8 @@ FIRST_RULESET_ID = 7
 
 
 def branch_ruleset() -> dict[str, Any]:
-    """A branch ruleset that gates auto-merge, in the shape of `config/github-settings.json`."""
+    """A branch ruleset that gates auto-merge, in the shape of
+    `config/github-settings.json`."""
     return {
         "name": BRANCH_RULESET,
         "target": "branch",
@@ -65,7 +66,8 @@ def branch_ruleset() -> dict[str, Any]:
 
 
 def tag_ruleset() -> dict[str, Any]:
-    """A tag ruleset that forbids moving or deleting a release tag, and allows creating one."""
+    """A tag ruleset that forbids moving or deleting a release tag, and allows creating
+    one."""
     return {
         "name": TAG_RULESET,
         "target": "tag",
@@ -77,7 +79,8 @@ def tag_ruleset() -> dict[str, Any]:
 
 
 def declared(*, tag: bool = False) -> dict[str, Any]:
-    """A complete declaration: the branch ruleset, then the tag ruleset when `tag` is set."""
+    """A complete declaration: the branch ruleset, then the tag ruleset when `tag` is
+    set."""
     return {
         "repository": {
             "allow_squash_merge": True,
@@ -103,11 +106,14 @@ def write_config(root: Path, declaration: dict[str, Any] | None = None) -> Path:
 def settings_of(declaration: dict[str, Any] | None = None) -> Settings:
     """The `Settings` a declaration holds, built without the loader's checks."""
     declaration = declared() if declaration is None else declaration
-    return Settings(repository=declaration["repository"], rulesets=tuple(declaration["rulesets"]))
+    return Settings(
+        repository=declaration["repository"], rulesets=tuple(declaration["rulesets"])
+    )
 
 
 def _as_listed_live(ruleset: dict[str, Any], identifier: int) -> dict[str, Any]:
-    """`ruleset` with what the API adds when it answers: ids, links, and a parameter object."""
+    """`ruleset` with what the API adds when it answers: ids, links, and a parameter
+    object."""
     live = copy.deepcopy(ruleset)
     for rule in live["rules"]:
         if rule["type"] == "update":
@@ -126,10 +132,12 @@ def _as_listed_live(ruleset: dict[str, Any], identifier: int) -> dict[str, Any]:
 
 
 class FakeGitHub:
-    """A stateful stand-in for `gh api`: one repository and its rulesets, every call recorded.
+    """A stateful stand-in for `gh api`: one repository and its rulesets, every call
+    recorded.
 
-    Each ruleset of the declaration exists live, with what the API adds to it, unless the case says
-    otherwise: `ruleset_present=False` leaves every one out, and `absent` names those to leave out.
+    Each ruleset of the declaration exists live, with what the API adds to it, unless
+    the case says otherwise: `ruleset_present=False` leaves every one out, and `absent`
+    names those to leave out.
     """
 
     def __init__(
@@ -187,7 +195,11 @@ class FakeGitHub:
         return completed(command, out=json.dumps(self._answer(method, path, stdin)))
 
     def _answer(self, method: str, path: str, stdin: str | None) -> Any:
-        base = f"repos/{OWNER_NAME}" if f"repos/{OWNER_NAME}" in path else "repos/{owner}/{repo}"
+        base = (
+            f"repos/{OWNER_NAME}"
+            if f"repos/{OWNER_NAME}" in path
+            else "repos/{owner}/{repo}"
+        )
         relative = path.removeprefix(base)
         if relative == "" and method == "GET":
             return self.repository
@@ -214,7 +226,10 @@ class FakeGitHub:
             return self.rulesets[ruleset_id]
         assert method == "PUT", (method, path)
         if not self.ignore_writes:
-            self.rulesets[ruleset_id] = {**self.rulesets[ruleset_id], **json.loads(str(stdin))}
+            self.rulesets[ruleset_id] = {
+                **self.rulesets[ruleset_id],
+                **json.loads(str(stdin)),
+            }
         return self.rulesets[ruleset_id]
 
     def writes(self) -> list[str]:
@@ -227,7 +242,9 @@ class FakeGitHub:
 
     def live_ruleset(self, name: str = BRANCH_RULESET) -> dict[str, Any]:
         """The live ruleset called `name`, which must exist exactly once."""
-        (found,) = [ruleset for ruleset in self.rulesets.values() if ruleset["name"] == name]
+        (found,) = [
+            ruleset for ruleset in self.rulesets.values() if ruleset["name"] == name
+        ]
         return found
 
     def live_id(self, name: str) -> int:

@@ -1,11 +1,13 @@
-"""`devcontainer_config.plugin_release`: release the plugin at the version its titles call for.
+"""`devcontainer_config.plugin_release`: release the plugin at the version its titles
+call for.
 
-The tag, push and GitHub Release logic is `gd_kit.release`, tested in `tests/test_release.py`. What
-this module owns is the plugin-specific part: the release name and tag prefix come from the root
-manifest, a manifest that carries a `version` is refused, and the command line reads the repository
-from the environment. The cases drive it with the shared fake runner, and one case runs real git
-against a local bare remote, to show that the tags it creates are annotated, land on the remote, sit
-on the commit being built, follow the titles merged since the last tag, and are left alone by a run
+The tag, push and GitHub Release logic is `gd_kit.release`, tested in
+`tests/test_release.py`. What this module owns is the plugin-specific part: the release
+name and tag prefix come from the root manifest, a manifest that carries a `version` is
+refused, and the command line reads the repository from the environment. The cases drive
+it with the shared fake runner, and one case runs real git against a local bare remote,
+to show that the tags it creates are annotated, land on the remote, sit on the commit
+being built, follow the titles merged since the last tag, and are left alone by a run
 with nothing new.
 """
 
@@ -21,7 +23,12 @@ from pathlib import Path
 import gd_kit
 import pytest
 from devcontainer_config import plugin_release
-from devcontainer_config.plugin_release import MANIFEST_RELATIVE, ReleaseError, publish, read_name
+from devcontainer_config.plugin_release import (
+    MANIFEST_RELATIVE,
+    ReleaseError,
+    publish,
+    read_name,
+)
 from gd_kit.runner import REPOSITORY_ENV_VAR, CommandError, subprocess_runner
 from gitfixtures import commit_text, generated_root, init_repo
 from release_fakes import FakeRunner, completed
@@ -81,7 +88,8 @@ def test_read_name_rejects_a_name_that_is_not_a_hyphenated_lowercase_name(
 def test_read_name_refuses_a_manifest_that_carries_a_version(
     tmp_path: Path, version: object
 ) -> None:
-    """The tag is the version; a `version` field would only label releases with a stale number."""
+    """The tag is the version; a `version` field would only label releases with a stale
+    number."""
     with pytest.raises(ReleaseError, match="carries 'version'; remove it"):
         read_name(_manifest(generated_root(tmp_path), version=version))
 
@@ -97,7 +105,9 @@ def _publish(tmp_path: Path, runner: FakeRunner, **kwargs: str) -> str:
     return publish(root, remote="origin", runner=runner, **kwargs)
 
 
-def test_the_manifest_name_is_the_tag_prefix_and_the_release_name(tmp_path: Path) -> None:
+def test_the_manifest_name_is_the_tag_prefix_and_the_release_name(
+    tmp_path: Path,
+) -> None:
     runner = FakeRunner(tags=[LATEST], subjects=["feat(release): tag from the title"])
     message = _publish(tmp_path, runner)
 
@@ -106,7 +116,12 @@ def test_the_manifest_name_is_the_tag_prefix_and_the_release_name(tmp_path: Path
     assert runner.call("tag -a")[-4:] == ["-a", f"{PREFIX}0.4.0", "-m", f"{NAME} 0.4.0"]
     create = runner.call("release create")
     assert create[:4] == ["gh", "release", "create", f"{PREFIX}0.4.0"]
-    assert create[4:] == ["--title", f"{NAME} 0.4.0", "--generate-notes", "--verify-tag"]
+    assert create[4:] == [
+        "--title",
+        f"{NAME} 0.4.0",
+        "--generate-notes",
+        "--verify-tag",
+    ]
 
 
 def test_the_history_is_read_unfiltered(tmp_path: Path) -> None:
@@ -130,7 +145,9 @@ def test_the_repository_is_passed_to_gh_when_given(tmp_path: Path) -> None:
     assert gh_calls and all(call[-2:] == ["--repo", "owner/name"] for call in gh_calls)
 
 
-def test_an_unusable_manifest_stops_the_release_before_any_command_runs(tmp_path: Path) -> None:
+def test_an_unusable_manifest_stops_the_release_before_any_command_runs(
+    tmp_path: Path,
+) -> None:
     root = generated_root(tmp_path)
     _manifest(root, version="0.3.0")
     runner = FakeRunner(tags=[LATEST], subjects=["fix: a"])
@@ -156,7 +173,10 @@ def test_main_reports_what_was_done_and_exits_zero(
         runner=runner,
     )
     assert code == 0
-    assert capsys.readouterr().out.strip() == f"tagged {PREFIX}0.4.0, released {PREFIX}0.4.0"
+    assert (
+        capsys.readouterr().out.strip()
+        == f"tagged {PREFIX}0.4.0, released {PREFIX}0.4.0"
+    )
     assert runner.call("push upstream")[-2:] == ["upstream", f"refs/tags/{PREFIX}0.4.0"]
     assert runner.calls[-1][-2:] == ["--repo", "owner/name"]
 
@@ -166,7 +186,9 @@ def test_main_reports_a_manifest_error_on_stderr_and_exits_one(
 ) -> None:
     root = generated_root(tmp_path)
     _manifest(root, version="0.3.0")
-    code = plugin_release.main(["--root", str(root)], env={}, runner=FakeRunner(tags=[LATEST]))
+    code = plugin_release.main(
+        ["--root", str(root)], env={}, runner=FakeRunner(tags=[LATEST])
+    )
     captured = capsys.readouterr()
     assert code == 1
     assert captured.out == ""
@@ -212,7 +234,8 @@ def test_the_module_runs_as_a_command() -> None:
 
 
 class _RealGitFakeGh:
-    """Runs git for real; answers gh from a table, because no release server is reachable."""
+    """Runs git for real; answers gh from a table, because no release server is
+    reachable."""
 
     def __init__(self) -> None:
         self.releases: list[str] = []
@@ -233,7 +256,9 @@ def _git(*args: str) -> str:
     return done.stdout.strip()
 
 
-def test_real_git_releases_each_merge_at_the_level_its_title_calls_for(tmp_path: Path) -> None:
+def test_real_git_releases_each_merge_at_the_level_its_title_calls_for(
+    tmp_path: Path,
+) -> None:
     remote = generated_root(tmp_path)
     _git("init", "--bare", str(remote))
     work = generated_root(tmp_path)
@@ -250,7 +275,10 @@ def test_real_git_releases_each_merge_at_the_level_its_title_calls_for(tmp_path:
     def release_once() -> str:
         return publish(work, remote="origin", runner=runner)
 
-    assert release_once() == "no approved title merged since the first commit; nothing to release"
+    assert (
+        release_once()
+        == "no approved title merged since the first commit; nothing to release"
+    )
     assert remote_tags() == []
 
     commit_text(work, "a.txt", "a\n", "feat: first feature")
@@ -261,7 +289,9 @@ def test_real_git_releases_each_merge_at_the_level_its_title_calls_for(tmp_path:
         "-C", str(work), "rev-parse", "HEAD"
     )
 
-    assert release_once() == f"no approved title merged since {first}; nothing to release"
+    assert (
+        release_once() == f"no approved title merged since {first}; nothing to release"
+    )
 
     commit_text(work, "b.txt", "b\n", "docs: a note")
     commit_text(work, "c.txt", "c\n", "feat(x): second feature")

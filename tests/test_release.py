@@ -1,13 +1,14 @@
 """`gd_kit.release`: tag, push and release at the version the merged titles call for.
 
-The decisions are driven with a fake runner that answers each git and gh command from a table, so
-every branch (a feature, a fix, a breaking change, nothing to release, the first release, a tag
-whose GitHub Release is missing, each command failing, a binary missing) is one short case. The
-tag prefix and the release name are arguments, so each case also shows that one series never reads
-another's tags, and that the GitHub Release title comes from the release name rather than the
-prefix. One case runs real git against a local bare remote with a path filter, to show that the
-tags it creates are annotated, land on the remote, sit on the commit being built, and follow only
-the commits the filter admits.
+The decisions are driven with a fake runner that answers each git and gh command from a
+table, so every branch (a feature, a fix, a breaking change, nothing to release, the
+first release, a tag whose GitHub Release is missing, each command failing, a binary
+missing) is one short case. The tag prefix and the release name are arguments, so each
+case also shows that one series never reads another's tags, and that the GitHub Release
+title comes from the release name rather than the prefix. One case runs real git against
+a local bare remote with a path filter, to show that the tags it creates are annotated,
+land on the remote, sit on the commit being built, and follow only the commits the
+filter admits.
 """
 
 from __future__ import annotations
@@ -71,10 +72,15 @@ def test_a_merged_feature_is_tagged_pushed_and_released_as_the_next_minor() -> N
     assert runner.call("push origin")[-2:] == ["origin", f"refs/tags/{NEXT_MINOR}"]
     create = runner.call("release create")
     assert create[:4] == ["gh", "release", "create", NEXT_MINOR]
-    assert create[4:] == ["--title", f"{TITLE} 0.4.0", "--generate-notes", "--verify-tag"]
+    assert create[4:] == [
+        "--title",
+        f"{TITLE} 0.4.0",
+        "--generate-notes",
+        "--verify-tag",
+    ]
 
 
-def test_the_release_title_and_tag_message_come_from_the_release_name_not_the_prefix() -> None:
+def test_the_release_title_and_tag_message_come_from_the_name_not_the_prefix() -> None:
     runner = FakeRunner(tags=[LATEST], subjects=["fix: a"])
     _publish(runner)
     assert runner.call("tag -a")[-1] == f"{TITLE} 0.3.1"
@@ -89,14 +95,23 @@ def test_the_newest_release_is_chosen_by_value_not_by_text() -> None:
 
 
 def test_tags_of_other_prefixes_and_other_forms_are_not_releases() -> None:
-    other_forms = ["other--v9.9.9", f"{PREFIX}9.9.9-rc1", f"{PREFIX}latest", "v9.9.9", "9.9.9"]
+    other_forms = [
+        "other--v9.9.9",
+        f"{PREFIX}9.9.9-rc1",
+        f"{PREFIX}latest",
+        "v9.9.9",
+        "9.9.9",
+    ]
     runner = FakeRunner(tags=[LATEST, *other_forms], subjects=["fix: a"])
     assert _publish(runner).startswith(f"tagged {NEXT_PATCH}")
 
 
 def test_nothing_merged_since_the_last_release_changes_nothing() -> None:
     runner = FakeRunner(tags=[LATEST], subjects=["wip"])
-    assert _publish(runner) == f"no approved title merged since {LATEST}; nothing to release"
+    assert (
+        _publish(runner)
+        == f"no approved title merged since {LATEST}; nothing to release"
+    )
     assert runner.verbs() == ["tag --list", "release view", "log --format=%s"]
 
 
@@ -109,12 +124,18 @@ def test_the_first_release_reads_every_commit_and_is_the_initial_version() -> No
 
 def test_no_release_yet_and_nothing_approved_names_the_first_commit() -> None:
     runner = FakeRunner(tags=[], subjects=["Initial commit"])
-    assert _publish(runner) == "no approved title merged since the first commit; nothing to release"
+    assert (
+        _publish(runner)
+        == "no approved title merged since the first commit; nothing to release"
+    )
 
 
 def test_a_newest_tag_without_its_release_gets_it_before_the_next_release() -> None:
     runner = FakeRunner(tags=[LATEST], released=[], subjects=["fix: a"])
-    assert _publish(runner) == f"released {LATEST}, tagged {NEXT_PATCH}, released {NEXT_PATCH}"
+    assert (
+        _publish(runner)
+        == f"released {LATEST}, tagged {NEXT_PATCH}, released {NEXT_PATCH}"
+    )
 
 
 def test_a_rerun_after_the_tag_was_pushed_only_heals_the_release() -> None:
@@ -125,7 +146,13 @@ def test_a_rerun_after_the_tag_was_pushed_only_heals_the_release() -> None:
 
 def test_the_remote_is_the_one_asked_for() -> None:
     runner = FakeRunner(tags=[LATEST], subjects=["fix: a"])
-    publish(Path("repo"), prefix=PREFIX, release_name=TITLE, remote="upstream", runner=runner)
+    publish(
+        Path("repo"),
+        prefix=PREFIX,
+        release_name=TITLE,
+        remote="upstream",
+        runner=runner,
+    )
     assert runner.call("push upstream")[-2:] == ["upstream", f"refs/tags/{NEXT_PATCH}"]
 
 
@@ -165,7 +192,8 @@ def test_without_a_path_filter_the_history_read_is_unfiltered() -> None:
 
 
 @pytest.mark.parametrize(
-    "failing", ["tag --list", "log --format=%s", "tag -a", "push origin", "release create"]
+    "failing",
+    ["tag --list", "log --format=%s", "tag -a", "push origin", "release create"],
 )
 def test_a_failing_command_is_reported_with_its_stderr(failing: str) -> None:
     runner = FakeRunner(tags=[LATEST], subjects=["fix: a"], fail=failing)
@@ -192,7 +220,8 @@ def test_a_missing_binary_is_named_not_left_as_a_traceback(binary: str) -> None:
 
 
 class _RealGitFakeGh:
-    """Runs git for real; answers gh from a table, because no release server is reachable."""
+    """Runs git for real; answers gh from a table, because no release server is
+    reachable."""
 
     def __init__(self) -> None:
         self.releases: list[str] = []
@@ -213,7 +242,9 @@ def _git(*args: str) -> str:
     return done.stdout.strip()
 
 
-def test_real_git_releases_only_the_commits_the_path_filter_admits(tmp_path: Path) -> None:
+def test_real_git_releases_only_the_commits_the_path_filter_admits(
+    tmp_path: Path,
+) -> None:
     remote = generated_root(tmp_path)
     _git("init", "--bare", str(remote))
     work = generated_root(tmp_path)
@@ -245,7 +276,8 @@ def test_real_git_releases_only_the_commits_the_path_filter_admits(tmp_path: Pat
         "-C", str(work), "rev-parse", "HEAD"
     )
 
-    # A commit outside the demo tree does not release the demo series, and does release the rest.
+    # A commit outside the demo tree does not release the demo series, and does release
+    # the rest.
     commit_text(work, "src/b.txt", "b\n", "fix: a source fix")
     assert release("demo--v", demo) == (
         f"no approved title merged since {first_demo}; nothing to release"
@@ -258,4 +290,6 @@ def test_real_git_releases_only_the_commits_the_path_filter_admits(tmp_path: Pat
     assert release("demo--v", demo).startswith("tagged demo--v0.1.1")
     assert release("core--v", rest).startswith("tagged core--v1.0.0")
 
-    assert remote_tags() == sorted(["demo--v0.1.0", "demo--v0.1.1", "core--v0.1.0", "core--v1.0.0"])
+    assert remote_tags() == sorted(
+        ["demo--v0.1.0", "demo--v0.1.1", "core--v0.1.0", "core--v1.0.0"]
+    )

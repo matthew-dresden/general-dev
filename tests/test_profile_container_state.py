@@ -1,15 +1,17 @@
-"""The collector: what a container holds, as names, compared with what a profile declares.
+"""The collector: what a container holds, as names, compared with what a profile
+declares.
 
-`collect` runs one script in the container, sent on stdin so that the checkout's version is the one
-that runs, and turns its answer into a `gd_kit.profile.state.State` of names: the secrets and the
-AWS sessions in `~/.hostcreds`, the accounts in `~/.git-credentials` and `hosts.yml`, the account
-each scope commits as, the managed files that exist, and the bundles and the ref that the
-container's environment records. It never prints a value, so it reads the name out of
-each file in the container and leaves the rest of it there. The Claude provider is the one thing it
-cannot read as a name: it is found by comparing the managed settings with the render for the
-profile's own provider, so a file that differs is a changed provider and no stamp is kept beside
-it. The bundles are read in three states, which are different facts: a set, none (the variable is
-there and empty) and not recorded (the variable is not there, as in a container built before
+`collect` runs one script in the container, sent on stdin so that the checkout's version
+is the one that runs, and turns its answer into a `gd_kit.profile.state.State` of names:
+the secrets and the AWS sessions in `~/.hostcreds`, the accounts in `~/.git-credentials`
+and `hosts.yml`, the account each scope commits as, the managed files that exist, and
+the bundles and the ref that the container's environment records. It never prints a
+value, so it reads the name out of each file in the container and leaves the rest of it
+there. The Claude provider is the one thing it cannot read as a name: it is found by
+comparing the managed settings with the render for the profile's own provider, so a file
+that differs is a changed provider and no stamp is kept beside it. The bundles are read
+in three states, which are different facts: a set, none (the variable is there and
+empty) and not recorded (the variable is not there, as in a container built before
 bundles were recorded, by any release before 2.0.0).
 
 The container is a folder and the script is the real one (`profile_push_support`).
@@ -36,7 +38,15 @@ from profile_push_support import (
 from profile_support import TEMPLATES, profile_module
 
 _SETTINGS = "/etc/claude-code/managed-settings.json"
-_LOGIN = ["gh", "auth", "login", "--with-token", "--insecure-storage", "--hostname", "github.com"]
+_LOGIN = [
+    "gh",
+    "auth",
+    "login",
+    "--with-token",
+    "--insecure-storage",
+    "--hostname",
+    "github.com",
+]
 
 
 def _expected_settings(profile: Profile) -> str:
@@ -56,7 +66,9 @@ def _names(entries: Iterable[Entry]) -> list[tuple[str, str]]:
 
 def _provider_of(profile: Profile, container: FakeContainer) -> str | None:
     found: str | None = (
-        module("profile_state").collect(profile, container, _expected_settings(profile)).provider
+        module("profile_state")
+        .collect(profile, container, _expected_settings(profile))
+        .provider
     )
     return found
 
@@ -78,7 +90,9 @@ def test_the_collector_prints_names_only(tmp_path: Path) -> None:
         f"https://work-user:{planted['git']}@github.com\n",
     )
     _sign_in(container, planted["gh"])
-    container.write(".hostcreds/ZAI_API_KEY.env", f"export ZAI_API_KEY='{planted['fragment']}'\n")
+    container.write(
+        ".hostcreds/ZAI_API_KEY.env", f"export ZAI_API_KEY='{planted['fragment']}'\n"
+    )
     container.write(
         ".hostcreds/aws-export-example-dev.env",
         f"export AWS_SESSION_TOKEN='{planted['session']}'\n",
@@ -97,7 +111,11 @@ def test_the_collector_prints_names_only(tmp_path: Path) -> None:
     assert collector.argv[:3] == ("sh", "-s", "--"), "the script is run from stdin"
     assert collector.stdin == state_module.COLLECT_SCRIPT
     seen = "\n".join(
-        [repr(state), *(call.stdout for call in container.calls[before:]), container.argv_text()]
+        [
+            repr(state),
+            *(call.stdout for call in container.calls[before:]),
+            container.argv_text(),
+        ]
     )
     for value in planted.values():
         assert value not in seen
@@ -108,12 +126,14 @@ def test_the_collector_prints_names_only(tmp_path: Path) -> None:
         )
 
 
-def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_path: Path) -> None:
+def test_diff_of_collected_against_desired_reports_added_changed_removed(
+    tmp_path: Path,
+) -> None:
     push = module("profile_push")
     profile = profile_of()
     _, values = a_mac()
-    # A container's environment holds variables that no section of a profile names: the diff never
-    # mentions them.
+    # A container's environment holds variables that no section of a profile names: the
+    # diff never mentions them.
     container = a_container(
         tmp_path, values, environment={"UNRELATED_ONE": "0", "UNRELATED_TWO": "0"}
     )
@@ -121,7 +141,10 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
         (
             ("github", "accounts"),
             {
-                "personal-user": {"name": "Personal User", "email": "personal-user@example.com"},
+                "personal-user": {
+                    "name": "Personal User",
+                    "email": "personal-user@example.com",
+                },
                 "old-user": {"name": "Old User", "email": "old-user@example.com"},
             },
         ),
@@ -149,7 +172,10 @@ def test_diff_of_collected_against_desired_reports_added_changed_removed(tmp_pat
         ("secrets", "EXAMPLE_API_TOKEN"),
         ("secrets", "ZAI_API_KEY"),
     ]
-    assert _names(found.changed) == [("claude", "provider"), ("identity", "example-org")]
+    assert _names(found.changed) == [
+        ("claude", "provider"),
+        ("identity", "example-org"),
+    ]
     assert _names(found.removed) == [
         ("files", ".config/git/identity-old-user"),
         ("files", ".config/git/identity-personal-user"),
@@ -177,7 +203,9 @@ def test_provider_is_changed_when_the_managed_settings_differ_from_the_render(
     assert _provider_of(profile, container) == profile.claude.provider
     matched = push.diff_profile(profile, templates_dir=TEMPLATES, container=container)
     assert [
-        entry for entry in (*matched.changed, *matched.added) if entry.section == "claude"
+        entry
+        for entry in (*matched.changed, *matched.added)
+        if entry.section == "claude"
     ] == []
 
     container.write(_SETTINGS, _expected_settings(profile) + " ", mode=0o644)
@@ -187,9 +215,12 @@ def test_provider_is_changed_when_the_managed_settings_differ_from_the_render(
 
     other = profile_of((("claude",), {"provider": "zai"}))
     other_template = push.load_provider_template(TEMPLATES, "zai")
-    container.write(_SETTINGS, push.managed_settings_text(other, other_template), mode=0o644)
+    container.write(
+        _SETTINGS, push.managed_settings_text(other, other_template), mode=0o644
+    )
     assert _provider_of(profile, container) == state_module.DIFFERS, (
-        "only the render for the profile's own provider is compared, and no stamp is read"
+        "only the render for the profile's own provider is compared, and no stamp is "
+        "read"
     )
     assert not [path for path in container.home.rglob("*") if "stamp" in path.name]
 
@@ -207,7 +238,10 @@ def test_the_default_identity_is_the_account_whose_user_section_the_file_starts_
 
     state = state_module.collect(profile, container, _expected_settings(profile))
 
-    assert dict(state.identity) == {"(default)": "work-user", "example-org": "work-user"}
+    assert dict(state.identity) == {
+        "(default)": "work-user",
+        "example-org": "work-user",
+    }
 
 
 def test_an_identity_file_the_profile_does_not_recognize_has_a_default_that_differs(
@@ -218,7 +252,8 @@ def test_an_identity_file_the_profile_does_not_recognize_has_a_default_that_diff
     _, values = a_mac()
     container = a_container(tmp_path, values)
     container.write(
-        ".config/git/profile-identity", "[user]\n\tname = Nobody\n\temail = x@example.com\n"
+        ".config/git/profile-identity",
+        "[user]\n\tname = Nobody\n\temail = x@example.com\n",
     )
 
     state = state_module.collect(profile, container, _expected_settings(profile))
@@ -286,14 +321,16 @@ def test_the_bundles_are_read_back_in_three_states_a_set_none_and_not_recorded(
 def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writes(
     tmp_path: Path,
 ) -> None:
-    """The names are spelled once, in gd-kit, so the override that writes them and the collector
-    that reads them cannot drift apart."""
+    """The names are spelled once, in gd-kit, so the override that writes them and the
+    collector that reads them cannot drift apart."""
     _, values = a_mac()
     container = a_container(tmp_path, values)
 
     _collected(profile_of(), container)
 
-    collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
+    collector = next(
+        call for call in container.calls if call.argv[:3] == ("sh", "-s", "--")
+    )
     assert BUNDLES_ENV in collector.argv
     assert TOOL_REF_ENV in collector.argv
 
@@ -302,14 +339,22 @@ def test_the_collector_asks_for_the_two_variables_by_the_names_the_override_writ
     ("built_with", "tool_ref", "expected"),
     [
         pytest.param(
-            ("aws",), "devcontainer--v2.0.0", {"ref": "devcontainer--v2.0.0"}, id="pinned"
+            ("aws",),
+            "devcontainer--v2.0.0",
+            {"ref": "devcontainer--v2.0.0"},
+            id="pinned",
         ),
         pytest.param(("aws",), "", {}, id="recorded as unpinned: present and empty"),
-        pytest.param(None, "", {}, id="built before the record: the variable is not there"),
+        pytest.param(
+            None, "", {}, id="built before the record: the variable is not there"
+        ),
     ],
 )
 def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
-    tmp_path: Path, built_with: tuple[str, ...] | None, tool_ref: str, expected: dict[str, str]
+    tmp_path: Path,
+    built_with: tuple[str, ...] | None,
+    tool_ref: str,
+    expected: dict[str, str],
 ) -> None:
     _, values = a_mac()
     container = a_container(tmp_path, values, bundles=built_with, tool_ref=tool_ref)
@@ -322,23 +367,30 @@ def test_the_ref_is_read_back_and_unpinned_is_an_empty_section(
 def test_the_collector_is_given_four_words_and_reads_only_the_two_records_of_a_build(
     tmp_path: Path,
 ) -> None:
-    """The managed settings path, the prefix of the AWS exports and the two variable names. The
-    answer of its script has no line for anything else the container's environment holds."""
+    """The managed settings path, the prefix of the AWS exports and the two variable
+    names. The answer of its script has no line for anything else the container's
+    environment holds."""
     _, values = a_mac()
     container = a_container(tmp_path, values)
 
     _collected(profile_of(), container)
 
-    collector = next(call for call in container.calls if call.argv[:3] == ("sh", "-s", "--"))
-    assert len(collector.argv[3:]) == 4, f"the collector takes four words: {collector.argv[3:]}"
+    collector = next(
+        call for call in container.calls if call.argv[:3] == ("sh", "-s", "--")
+    )
+    assert len(collector.argv[3:]) == 4, (
+        f"the collector takes four words: {collector.argv[3:]}"
+    )
     assert collector.argv[-2:] == (BUNDLES_ENV, TOOL_REF_ENV)
     assert (collector.stdin or "").count("printenv") == 2
 
 
-def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Path) -> None:
-    """The record is read out of the container like every name, so a name that is no bundle is
-    held as `(unrecognized)`: what a state holds can be printed, and a value there may be a
-    token."""
+def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(
+    tmp_path: Path,
+) -> None:
+    """The record is read out of the container like every name, so a name that is no
+    bundle is held as `(unrecognized)`: what a state holds can be printed, and a value
+    there may be a token."""
     _, values = a_mac()
     container = a_container(tmp_path, values)
     odd = sentinel("not-a-bundle")
@@ -350,7 +402,9 @@ def test_a_bundle_name_the_vocabulary_does_not_know_is_not_printed(tmp_path: Pat
     assert odd not in repr(state)
 
 
-def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(tmp_path: Path) -> None:
+def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(
+    tmp_path: Path,
+) -> None:
     _, values = a_mac()
     container = a_container(tmp_path, values)
     container.environment = {**container.environment, TOOL_REF_ENV: "one\ntwo"}
@@ -363,9 +417,10 @@ def test_a_record_that_cannot_be_carried_on_one_line_is_an_error(tmp_path: Path)
 def test_a_record_with_a_character_that_does_not_print_is_an_error(
     tmp_path: Path, record: str
 ) -> None:
-    """The record is read out of the container's environment, which is not trusted, and it is later
-    printed, so a control sequence in it is refused and never carried. The line is one line, with a
-    known kind, so only the check that every character prints can refuse it."""
+    """The record is read out of the container's environment, which is not trusted, and
+    it is later printed, so a control sequence in it is refused and never carried. The
+    line is one line, with a known kind, so only the check that every character prints
+    can refuse it."""
     _, values = a_mac()
     container = a_container(tmp_path, values)
     container.environment = {**container.environment, record: "x\x1b[31m"}
@@ -374,9 +429,11 @@ def test_a_record_with_a_character_that_does_not_print_is_an_error(
         _collected(profile_of(), container)
 
 
-def test_a_file_name_with_a_character_that_does_not_print_is_an_error(tmp_path: Path) -> None:
-    """The name is on one line and has a known kind, so only the check that every character prints
-    can refuse it."""
+def test_a_file_name_with_a_character_that_does_not_print_is_an_error(
+    tmp_path: Path,
+) -> None:
+    """The name is on one line and has a known kind, so only the check that every
+    character prints can refuse it."""
     _, values = a_mac()
     container = a_container(tmp_path, values)
     container.write(".hostcreds/x\x1b[31m.env", "x")
@@ -385,7 +442,9 @@ def test_a_file_name_with_a_character_that_does_not_print_is_an_error(tmp_path: 
         _collected(profile_of(), container)
 
 
-def test_a_collector_that_fails_in_the_container_is_an_error_naming_what_it_said() -> None:
+def test_a_collector_that_fails_in_the_container_is_an_error_naming_what_it_said() -> (
+    None
+):
     state_module = module("profile_state")
 
     def failing(
@@ -398,7 +457,9 @@ def test_a_collector_that_fails_in_the_container_is_an_error_naming_what_it_said
         state_module.collect(profile, failing, _expected_settings(profile))
 
 
-def test_a_name_the_collector_cannot_carry_on_one_line_is_an_error(tmp_path: Path) -> None:
+def test_a_name_the_collector_cannot_carry_on_one_line_is_an_error(
+    tmp_path: Path,
+) -> None:
     state_module = module("profile_state")
     profile = profile_of()
     _, values = a_mac()
@@ -417,7 +478,9 @@ def test_a_docker_exec_names_the_user_and_always_gives_the_command_a_stdin() -> 
         seen.append((list(argv), stdin))
         return subprocess.CompletedProcess(list(argv), 0, "", "")
 
-    execute = state_module.DockerExec(("docker", "--context", "engine"), "the-id", "vscode", run)
+    execute = state_module.DockerExec(
+        ("docker", "--context", "engine"), "the-id", "vscode", run
+    )
     execute(["sh", "-s"], "script")
     execute(["true"], root=True)
     execute(["cat"])
@@ -430,18 +493,24 @@ def test_a_docker_exec_names_the_user_and_always_gives_the_command_a_stdin() -> 
     ]
 
 
-def test_an_identity_file_that_cannot_be_read_is_an_error_naming_it(tmp_path: Path) -> None:
+def test_an_identity_file_that_cannot_be_read_is_an_error_naming_it(
+    tmp_path: Path,
+) -> None:
     state_module = module("profile_state")
     profile = profile_of()
     _, values = a_mac()
     container = a_container(tmp_path, values)
     container.path(".config/git/profile-identity").mkdir(parents=True)
 
-    with pytest.raises(state_module.CollectError, match="reading .config/git/profile-identity"):
+    with pytest.raises(
+        state_module.CollectError, match="reading .config/git/profile-identity"
+    ):
         state_module.collect(profile, container, _expected_settings(profile))
 
 
-def test_a_comparison_that_cannot_run_is_an_error_naming_what_it_said(tmp_path: Path) -> None:
+def test_a_comparison_that_cannot_run_is_an_error_naming_what_it_said(
+    tmp_path: Path,
+) -> None:
     state_module = module("profile_state")
     profile = profile_of()
     _, values = a_mac()
@@ -452,7 +521,9 @@ def test_a_comparison_that_cannot_run_is_an_error_naming_what_it_said(tmp_path: 
         argv: Sequence[str], stdin: str | None = None, *, root: bool = False
     ) -> subprocess.CompletedProcess[str]:
         if argv[0] == "cmp":
-            return subprocess.CompletedProcess(list(argv), 2, "", "cmp: Input/output error\n")
+            return subprocess.CompletedProcess(
+                list(argv), 2, "", "cmp: Input/output error\n"
+            )
         return inner(argv, stdin, root=root)
 
     with pytest.raises(state_module.CollectError, match="Input/output error"):

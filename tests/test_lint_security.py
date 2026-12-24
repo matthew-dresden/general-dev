@@ -8,12 +8,12 @@ the CI `lint` job run it. bandit comes from the locked `dev` dependency group an
 Four rules are skipped, because every use of the `subprocess` module and every constant
 that names a credential matches them (B404, B603, B607, B105). Each skip names the issue
 that removes it. The tests here keep that list exactly as approved, so a fifth skip, a
-severity floor or an excluded path fails the suite and has to be argued for, and they run
-the real bandit with the real config to show what is still reported and what is not.
+severity floor or an excluded path fails the suite and has to be argued for, and they
+run the real bandit with the real config to show what is still reported and what is not.
 
-The text tests pin the wiring. The behavior tests run the real recipe with a stub tool for
-what it asks of bandit and for the guard against an empty file list, and the real bandit
-over throwaway files for what the config does.
+The text tests pin the wiring. The behavior tests run the real recipe with a stub tool
+for what it asks of bandit and for the guard against an empty file list, and the real
+bandit over throwaway files for what the config does.
 """
 
 from __future__ import annotations
@@ -71,7 +71,9 @@ def test_the_recipe_scans_the_listed_files_with_the_repository_config() -> None:
         _target_recipe_body(_makefile_text(), "lint-security"),
         re.MULTILINE,
     )
-    assert commands == ["$(SECURITY_LINT) --quiet --configfile pyproject.toml $(SECURITY_FILES)"]
+    assert commands == [
+        "$(SECURITY_LINT) --quiet --configfile pyproject.toml $(SECURITY_FILES)"
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -84,13 +86,16 @@ def test_the_skipped_rules_are_exactly_the_four_approved() -> None:
 
 
 def test_the_config_sets_nothing_but_the_skips() -> None:
-    """No severity floor, no confidence floor, no excluded path, no per-test override."""
+    """No severity floor, no confidence floor, no excluded path, no per-test
+    override."""
     assert set(_bandit_config()) == {"skips"}
 
 
 @pytest.mark.parametrize(("rule", "issue"), sorted(_SKIPS.items()))
 def test_each_skip_names_the_issue_that_removes_it(rule: str, issue: int) -> None:
-    assert re.search(rf"^#\s+{rule}\s+#{issue}\b", _PYPROJECT.read_text(encoding="utf-8"), re.M)
+    assert re.search(
+        rf"^#\s+{rule}\s+#{issue}\b", _PYPROJECT.read_text(encoding="utf-8"), re.M
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +103,9 @@ def test_each_skip_names_the_issue_that_removes_it(rule: str, issue: int) -> Non
 # ---------------------------------------------------------------------------
 
 
-def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(tmp_path: Path) -> None:
+def test_the_recipe_hands_bandit_the_tracked_python_outside_tests(
+    tmp_path: Path,
+) -> None:
     run = _Run(tmp_path, "lint-security", "SECURITY_LINT", fail_on="never")
     assert run.done.returncode == 0, run.done.stderr
     (call,) = run.calls
@@ -127,7 +134,11 @@ def test_a_finding_from_bandit_fails_the_target(tmp_path: Path) -> None:
 
 def test_an_empty_file_list_fails_instead_of_scanning_nothing(tmp_path: Path) -> None:
     run = _Run(
-        tmp_path, "lint-security", "SECURITY_LINT", fail_on="never", env={"SECURITY_FILES": ""}
+        tmp_path,
+        "lint-security",
+        "SECURITY_LINT",
+        fail_on="never",
+        env={"SECURITY_FILES": ""},
     )
     assert run.done.returncode != 0
     assert "SECURITY_FILES resolved to nothing" in run.done.stderr
@@ -143,7 +154,15 @@ def _bandit(tmp_path: Path, source: str) -> subprocess.CompletedProcess[str]:
     probe = tmp_path / "probe.py"
     probe.write_text(source, encoding="utf-8")
     return subprocess.run(
-        [sys.executable, "-m", "bandit", "--quiet", "--configfile", str(_PYPROJECT), str(probe)],
+        [
+            sys.executable,
+            "-m",
+            "bandit",
+            "--quiet",
+            "--configfile",
+            str(_PYPROJECT),
+            str(probe),
+        ],
         capture_output=True,
         text=True,
         timeout=read_positive_seconds(_TIMEOUT_ENV_VAR, _DEFAULT_TIMEOUT_SECONDS),

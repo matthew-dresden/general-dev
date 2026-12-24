@@ -1,24 +1,28 @@
 """Stand-ins for the four commands a readiness check asks of this machine.
 
-`profile-validate` asks this machine whether what a profile names is there: the keychain for each
-secret, the git credential helper and `gh` for each account, and `aws` for the exported session.
-A suite that runs the real make target puts a stand-in for each command first on PATH, so no run
-can reach the real keychain, the real credential helper, a real `gh` sign-in or a real AWS session,
-and the stand-in does these things for the case:
+`profile-validate` asks this machine whether what a profile names is there: the keychain
+for each secret, the git credential helper and `gh` for each account, and `aws` for the
+exported session. A suite that runs the real make target puts a stand-in for each
+command first on PATH, so no run can reach the real keychain, the real credential
+helper, a real `gh` sign-in or a real AWS session, and the stand-in does these things
+for the case:
 
-- It answers from what the case said is present, and fails as the real command does for anything
-  else: `security` exits 44, `gh` exits 1, `aws` exits 255 and `git credential fill` exits 128.
-- It prints a value on standard output for everything it answers, the secret itself on every
-  command and not only where the real one would, so a case that asserts the value reached no output
-  is a case about what the code prints, and never about what the command happened to leave out.
-- It records every call, the argv and the standard input, so a case asserts where a value may
-  appear and that no command line carries one.
-- `git` is a wrapper: a `credential fill` is answered here and every other `git` command is run by
-  the next `git` on PATH, because the profile selection runs real git over a real repository.
+- It answers from what the case said is present, and fails as the real command does for
+  anything else: `security` exits 44, `gh` exits 1, `aws` exits 255 and `git credential
+  fill` exits 128.
+- It prints a value on standard output for everything it answers, the secret itself on
+  every command and not only where the real one would, so a case that asserts the value
+  reached no output is a case about what the code prints, and never about what the
+  command happened to leave out.
+- It records every call, the argv and the standard input, so a case asserts where a
+  value may appear and that no command line carries one.
+- `git` is a wrapper: a `credential fill` is answered here and every other `git` command
+  is run by the next `git` on PATH, because the profile selection runs real git over a
+  real repository.
 
-The stand-ins are Python scripts whose shebang is the interpreter that runs the tests and whose
-state directory is written into them, so nothing depends on the environment a make target hands
-down to the process that finally calls them.
+The stand-ins are Python scripts whose shebang is the interpreter that runs the tests
+and whose state directory is written into them, so nothing depends on the environment a
+make target hands down to the process that finally calls them.
 """
 
 from __future__ import annotations
@@ -63,7 +67,8 @@ def option(name):
 
 def record(stdin):
     with (STATE / "calls.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps({"command": COMMAND, "argv": argv, "stdin": stdin}) + "\\n")
+        log.write(json.dumps({"command": COMMAND, "argv": argv, \
+"stdin": stdin}) + "\\n")
 
 
 def fail(code, message):
@@ -88,7 +93,8 @@ if COMMAND == "git":
     fields = dict(line.split("=", 1) for line in request.splitlines() if "=" in line)
     username = fields.get("username", "")
     if username not in present["git"]:
-        fail(__GIT_MISSING__, "fatal: could not read Password: terminal prompts disabled")
+        fail(__GIT_MISSING__, \
+"fatal: could not read Password: terminal prompts disabled")
     sys.stdout.write(
         f"protocol=https\\nhost={fields.get('host', '')}\\nusername={username}\\n"
         f"password={present['git'][username]}\\n"
@@ -100,7 +106,8 @@ if COMMAND == "security":
     service = option("-s")
     account = option("-a")
     for item in present["security"]:
-        if item["service"] == service and (account is None or item["account"] == account):
+        if item["service"] == service and \
+(account is None or item["account"] == account):
             sys.stdout.write(item["value"] + "\\n")
             sys.exit(0)
     fail(__SECURITY_MISSING__, "security: the specified item could not be found")
@@ -122,7 +129,8 @@ sys.exit("stand-in: no answer for " + COMMAND)
 
 @dataclass(frozen=True)
 class Call:
-    """One call a stand-in recorded: its command, its argv, and the standard input it read."""
+    """One call a stand-in recorded: its command, its argv, and the standard input it
+    read."""
 
     command: str
     argv: tuple[str, ...]
@@ -135,7 +143,8 @@ class Call:
 
 
 def session_document(secret: str) -> str:
-    """The JSON `aws configure export-credentials` prints, every field holding `secret`."""
+    """The JSON `aws configure export-credentials` prints, every field holding
+    `secret`."""
     return json.dumps(
         {
             "Version": 1,
@@ -148,7 +157,8 @@ def session_document(secret: str) -> str:
 
 
 class MacStubs:
-    """The four stand-ins in one directory under `root`, and what each says is present."""
+    """The four stand-ins in one directory under `root`, and what each says is
+    present."""
 
     def __init__(self, root: Path) -> None:
         self.bin_dir = root / "mac-bin"
@@ -176,15 +186,19 @@ class MacStubs:
 
     def _write(self) -> None:
         document = {"security": self._items, **self._answers}
-        (self._state / "present.json").write_text(json.dumps(document), encoding="utf-8")
+        (self._state / "present.json").write_text(
+            json.dumps(document), encoding="utf-8"
+        )
 
     def keychain_has(self, service: str, account: str | None, value: str) -> None:
-        """The keychain holds an item of this service, and of this account when one is given."""
+        """The keychain holds an item of this service, and of this account when one is
+        given."""
         self._items.append({"service": service, "account": account, "value": value})
         self._write()
 
     def git_knows(self, username: str, secret: str) -> None:
-        """`git credential fill` answers for this account with `secret` as its password."""
+        """`git credential fill` answers for this account with `secret` as its
+        password."""
         self._answers["git"][username] = secret
         self._write()
 
@@ -194,7 +208,8 @@ class MacStubs:
         self._write()
 
     def aws_has_session(self, profile: str, secret: str) -> None:
-        """`aws configure export-credentials --profile <profile>` prints a session of `secret`."""
+        """`aws configure export-credentials --profile <profile>` prints a session of
+        `secret`."""
         self._answers["aws"][profile] = session_document(secret)
         self._write()
 
@@ -208,7 +223,9 @@ class MacStubs:
             document: Mapping[str, object] = json.loads(line)
             argv = document["argv"]
             stdin = document["stdin"]
-            assert isinstance(argv, list), f"a recorded argv is not a list: {document!r}"
+            assert isinstance(argv, list), (
+                f"a recorded argv is not a list: {document!r}"
+            )
             assert stdin is None or isinstance(stdin, str), (
                 f"a recorded stdin is not text: {line!r}"
             )
@@ -224,9 +241,10 @@ class MacStubs:
     def environment(self, **extra: str) -> dict[str, str]:
         """A process environment with the stand-ins first on PATH, and `extra` set.
 
-        It holds PATH, a home folder of its own and the variables `extra` names, and nothing else
-        of the session's, so no variable the session exports can decide what a case sees, and the
-        run reads no git configuration of the person running the suite.
+        It holds PATH, a home folder of its own and the variables `extra` names, and
+        nothing else of the session's, so no variable the session exports can decide
+        what a case sees, and the run reads no git configuration of the person running
+        the suite.
         """
         path = os.pathsep.join([str(self.bin_dir), os.environ["PATH"]])
         return {"PATH": path, "HOME": str(self._home), **extra}

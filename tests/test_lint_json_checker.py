@@ -58,7 +58,9 @@ def test_invalid_json_fails_naming_the_file_and_the_position(tmp_path: Path) -> 
     assert "  1 of 1 file(s) failed to parse" in result.stderr
 
 
-def test_a_whole_line_comment_is_allowed_as_devcontainer_json_allows_it(tmp_path: Path) -> None:
+def test_a_whole_line_comment_is_allowed_as_devcontainer_json_allows_it(
+    tmp_path: Path,
+) -> None:
     commented = _write(tmp_path, "devcontainer.json", '// a note\n{"a": 1}\n')
     assert _run(commented).returncode == 0
 

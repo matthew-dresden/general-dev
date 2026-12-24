@@ -1,10 +1,12 @@
-"""The Mac half of the git credentials of a profile: one credential for each named account.
+"""The Mac half of the git credentials of a profile: one credential for each named
+account.
 
-A profile names its accounts, so the Mac is asked for each by name, the default included, and the
-Mac's own `credential.*` settings are never read. `gh auth token --user` gives the token of one
-account for `gh`, and it runs without the variables `gh` reads in place of its own sign-in. Every
-failure names the account and the remedy and never a value. The `~/.config/git/config` text is
-`render_credential_config`, and `gitcreds` no longer has a renderer of its own for it.
+A profile names its accounts, so the Mac is asked for each by name, the default
+included, and the Mac's own `credential.*` settings are never read. `gh auth token
+--user` gives the token of one account for `gh`, and it runs without the variables `gh`
+reads in place of its own sign-in. Every failure names the account and the remedy and
+never a value. The `~/.config/git/config` text is `render_credential_config`, and
+`gitcreds` no longer has a renderer of its own for it.
 """
 
 from __future__ import annotations
@@ -25,12 +27,16 @@ def _mac(**tokens: str) -> FakeMac:
 def test_gitcreds_has_no_renderer_of_the_credential_config_of_its_own() -> None:
     gitcreds = module("gitcreds")
 
-    assert not hasattr(gitcreds, "render_config"), "render_credential_config is the one renderer"
+    assert not hasattr(gitcreds, "render_config"), (
+        "render_credential_config is the one renderer"
+    )
 
 
 def test_each_account_is_asked_for_by_name_in_the_order_given() -> None:
     gitcreds = module("gitcreds")
-    assert hasattr(gitcreds, "resolve_profile_accounts"), "resolve_profile_accounts does not exist"
+    assert hasattr(gitcreds, "resolve_profile_accounts"), (
+        "resolve_profile_accounts does not exist"
+    )
     first, second = sentinel("first"), sentinel("second")
     mac = _mac(**{"one-user": first, "two-user": second})
 
@@ -53,9 +59,13 @@ def test_each_account_is_asked_for_by_name_in_the_order_given() -> None:
     )
 
 
-def test_an_account_the_mac_has_no_credential_for_is_named_and_the_value_is_not() -> None:
+def test_an_account_the_mac_has_no_credential_for_is_named_and_the_value_is_not() -> (
+    None
+):
     gitcreds = module("gitcreds")
-    assert hasattr(gitcreds, "resolve_profile_accounts"), "resolve_profile_accounts does not exist"
+    assert hasattr(gitcreds, "resolve_profile_accounts"), (
+        "resolve_profile_accounts does not exist"
+    )
     known = sentinel("known")
     mac = _mac(**{"one-user": known})
 
@@ -68,12 +78,16 @@ def test_an_account_the_mac_has_no_credential_for_is_named_and_the_value_is_not(
 
 def test_an_answer_for_another_account_is_refused() -> None:
     gitcreds = module("gitcreds")
-    assert hasattr(gitcreds, "resolve_profile_accounts"), "resolve_profile_accounts does not exist"
+    assert hasattr(gitcreds, "resolve_profile_accounts"), (
+        "resolve_profile_accounts does not exist"
+    )
 
     def other(
         argv: Sequence[str], stdin: str | None, *, env: Mapping[str, str] | None = None
     ) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(list(argv), 0, "username=someone\npassword=x\n", "")
+        return subprocess.CompletedProcess(
+            list(argv), 0, "username=someone\npassword=x\n", ""
+        )
 
     with pytest.raises(gitcreds.GitCredsError, match="one-user"):
         gitcreds.resolve_profile_accounts(_HOST, ("one-user",), other)
@@ -81,13 +95,15 @@ def test_an_answer_for_another_account_is_refused() -> None:
 
 def test_a_host_that_is_not_a_bare_hostname_is_refused() -> None:
     gitcreds = module("gitcreds")
-    assert hasattr(gitcreds, "resolve_profile_accounts"), "resolve_profile_accounts does not exist"
+    assert hasattr(gitcreds, "resolve_profile_accounts"), (
+        "resolve_profile_accounts does not exist"
+    )
 
     with pytest.raises(gitcreds.GitCredsError, match="bare hostname"):
         gitcreds.resolve_profile_accounts("github.com/org", ("one-user",), _mac())
 
 
-def test_the_token_of_one_account_comes_from_gh_with_its_own_name_on_the_command_line() -> None:
+def test_token_of_one_account_comes_from_gh_with_its_name_on_the_command_line() -> None:
     gitcreds = module("gitcreds")
     assert hasattr(gitcreds, "resolve_gh_token"), "resolve_gh_token does not exist"
     token = sentinel("token")
@@ -97,7 +113,15 @@ def test_the_token_of_one_account_comes_from_gh_with_its_own_name_on_the_command
 
     assert found == token
     (call,) = mac.calls
-    assert call.argv == ("gh", "auth", "token", "--hostname", _HOST, "--user", "one-user")
+    assert call.argv == (
+        "gh",
+        "auth",
+        "token",
+        "--hostname",
+        _HOST,
+        "--user",
+        "one-user",
+    )
     assert call.stdin is None
 
 
@@ -106,7 +130,12 @@ def test_the_token_variables_of_the_mac_are_not_passed_to_gh(
 ) -> None:
     gitcreds = module("gitcreds")
     assert hasattr(gitcreds, "resolve_gh_token"), "resolve_gh_token does not exist"
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+    for name in (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ):
         monkeypatch.setenv(name, sentinel(name))
     monkeypatch.setenv("KEPT_FOR_THE_CHILD", "kept")
     mac = _mac(**{"one-user": sentinel("token")})
@@ -115,7 +144,12 @@ def test_the_token_variables_of_the_mac_are_not_passed_to_gh(
 
     env = mac.calls[0].env
     assert env is not None and env["KEPT_FOR_THE_CHILD"] == "kept"
-    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+    for name in (
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ):
         assert name not in env, f"{name} would answer for every account"
 
 

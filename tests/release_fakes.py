@@ -1,10 +1,10 @@
 """A fake git and gh runner shared by the release tests.
 
-`gd_kit.semver`, `gd_kit.release` and `devcontainer_config.plugin_release` all issue every git and
-gh command through an injected runner, so each suite drives its decisions with the same fake: it
-answers each command from a table and records every command it was asked to run. Like
-`tests/gitfixtures.py`, this is a sibling module under `tests/` that pytest's prepend import mode
-makes importable by name.
+`gd_kit.semver`, `gd_kit.release` and `devcontainer_config.plugin_release` all issue
+every git and gh command through an injected runner, so each suite drives its decisions
+with the same fake: it answers each command from a table and records every command it
+was asked to run. Like `tests/gitfixtures.py`, this is a sibling module under `tests/`
+that pytest's prepend import mode makes importable by name.
 """
 
 from __future__ import annotations
@@ -21,12 +21,14 @@ def completed(
 
 
 def verb_of(command: Sequence[str]) -> str:
-    """The two words that say what a git or gh command does: `tag --list`, `release view`."""
+    """The two words that say what a git or gh command does: `tag --list`, `release
+    view`."""
     return " ".join(command[3:5] if command[0] == "git" else command[1:3])
 
 
 class FakeRunner:
-    """Answers each command from a table, and records every command it was asked to run."""
+    """Answers each command from a table, and records every command it was asked to
+    run."""
 
     def __init__(
         self,
@@ -58,7 +60,9 @@ class FakeRunner:
         if verb == "tag --list":
             return completed(command, out="\n".join(self.tags))
         if verb == "log --format=%s":
-            return completed(command, out="".join(f"{subject}\n" for subject in self.subjects))
+            return completed(
+                command, out="".join(f"{subject}\n" for subject in self.subjects)
+            )
         if verb == "release view":
             return completed(command, 0 if command[3] in self.released else 1)
         return completed(command)

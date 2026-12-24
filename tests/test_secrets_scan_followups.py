@@ -1,16 +1,16 @@
 """`gd_kit.secrets_scan`: what a scan read and what its report tells the reader to do.
 
-Three gaps a security review found in the scanner, each tested here against a real, disposable
-repository:
+Three gaps a security review found in the scanner, each tested here against a real,
+disposable repository:
 
-- a staged typechange, a symlink replaced by a regular file, is staged content like any other, so a
-  secret in it is found before the commit;
-- a commit message is content too, and the squash commit that lands on the default branch carries
-  the pull request title, so a range scan reads each message and reports a secret in one against
-  the commit that holds it;
-- the report ends by naming a way out, and which way out is right belongs to the repository that
-  runs the scan, so the closing remedy is text the caller supplies and is absent when it supplies
-  none.
+- a staged typechange, a symlink replaced by a regular file, is staged content like any
+  other, so a secret in it is found before the commit;
+- a commit message is content too, and the squash commit that lands on the default
+  branch carries the pull request title, so a range scan reads each message and reports
+  a secret in one against the commit that holds it;
+- the report ends by naming a way out, and which way out is right belongs to the
+  repository that runs the scan, so the closing remedy is text the caller supplies and
+  is absent when it supplies none.
 """
 
 from __future__ import annotations
@@ -40,13 +40,19 @@ from markdown_blocks import collapse
 
 def _commit_a_symlink(root: Path, name: str) -> None:
     (root / name).symlink_to(f"target-{uuid.uuid4().hex}")
-    subprocess.run(["git", "-C", str(root), "add", name], check=True, capture_output=True)
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", "add a link"], check=True, capture_output=True
+        ["git", "-C", str(root), "add", name], check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "-C", str(root), "commit", "-m", "add a link"],
+        check=True,
+        capture_output=True,
     )
 
 
-def test_a_symlink_replaced_by_a_file_holding_a_secret_is_staged_content(tmp_path: Path) -> None:
+def test_a_symlink_replaced_by_a_file_holding_a_secret_is_staged_content(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     root = generated_root(tmp_path)
     init_repo(root)
@@ -57,7 +63,9 @@ def test_a_symlink_replaced_by_a_file_holding_a_secret_is_staged_content(tmp_pat
 
     assert secrets_scan.staged_paths(root) == ("settings",)
     scan = secrets_scan.scan_staged(root, secrets_scan.select_detectors())
-    assert [(item.path, item.finding.line_number) for item in scan.findings] == [("settings", 1)]
+    assert [(item.path, item.finding.line_number) for item in scan.findings] == [
+        ("settings", 1)
+    ]
 
 
 def test_a_regular_file_replaced_by_a_symlink_is_staged_and_read_as_its_target_text(
@@ -69,7 +77,9 @@ def test_a_regular_file_replaced_by_a_symlink_is_staged_and_read_as_its_target_t
     commit_text(root, "settings", "value = 1\n", "add a file")
     (root / "settings").unlink()
     (root / "settings").symlink_to(f"target-{uuid.uuid4().hex}")
-    subprocess.run(["git", "-C", str(root), "add", "settings"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "add", "settings"], check=True, capture_output=True
+    )
 
     assert secrets_scan.staged_paths(root) == ("settings",)
     scan = secrets_scan.scan_staged(root, secrets_scan.select_detectors())
@@ -81,7 +91,9 @@ def test_a_staged_deletion_is_still_left_out(tmp_path: Path) -> None:
     root = generated_root(tmp_path)
     init_repo(root)
     commit_text(root, "gone.py", "value = 1\n", "add a file")
-    subprocess.run(["git", "-C", str(root), "rm", "-q", "gone.py"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(root), "rm", "-q", "gone.py"], check=True, capture_output=True
+    )
 
     assert secrets_scan.staged_paths(root) == ()
 
@@ -94,7 +106,9 @@ def test_a_staged_deletion_is_still_left_out(tmp_path: Path) -> None:
 def _commit_with_message(root: Path, name: str, message: str) -> str:
     stage_text(root, name, f"{uuid.uuid4().hex}\n")
     subprocess.run(
-        ["git", "-C", str(root), "commit", "-m", message], check=True, capture_output=True
+        ["git", "-C", str(root), "commit", "-m", message],
+        check=True,
+        capture_output=True,
     )
     return rev_parse(root, "HEAD")
 
@@ -113,25 +127,31 @@ def test_a_secret_in_the_subject_of_a_commit_message_is_reported_against_that_co
     root, base = _history(tmp_path)
     leaked = _commit_with_message(root, "a.py", f"fix: use {credential_line().strip()}")
 
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
-    assert [(item.commit, item.path, item.finding.line_number) for item in scan.findings] == [
-        (leaked, secrets_scan.COMMIT_MESSAGE_PATH, 1)
-    ]
+    assert [
+        (item.commit, item.path, item.finding.line_number) for item in scan.findings
+    ] == [(leaked, secrets_scan.COMMIT_MESSAGE_PATH, 1)]
 
 
-def test_a_secret_in_the_body_of_a_commit_message_is_reported_on_its_line(tmp_path: Path) -> None:
+def test_a_secret_in_the_body_of_a_commit_message_is_reported_on_its_line(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     root, base = _history(tmp_path)
     leaked = _commit_with_message(
         root, "a.py", f"fix: a thing\n\nsome words\n{credential_line().strip()}\n"
     )
 
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
-    assert [(item.commit, item.path, item.finding.line_number) for item in scan.findings] == [
-        (leaked, secrets_scan.COMMIT_MESSAGE_PATH, 4)
-    ]
+    assert [
+        (item.commit, item.path, item.finding.line_number) for item in scan.findings
+    ] == [(leaked, secrets_scan.COMMIT_MESSAGE_PATH, 4)]
 
 
 def test_a_clean_message_adds_no_finding_and_only_the_message_with_the_secret_is_named(
@@ -140,21 +160,29 @@ def test_a_clean_message_adds_no_finding_and_only_the_message_with_the_secret_is
     secrets_scan = import_secrets_scan()
     root, base = _history(tmp_path)
     _commit_with_message(root, "a.py", "fix: a clean message")
-    leaked = _commit_with_message(root, "b.py", f"fix: oops {credential_line().strip()}")
+    leaked = _commit_with_message(
+        root, "b.py", f"fix: oops {credential_line().strip()}"
+    )
     _commit_with_message(root, "c.py", "fix: another clean message")
 
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     assert [item.commit for item in scan.findings] == [leaked]
     assert scan.commit_count == 3
 
 
-def test_the_report_names_the_commit_message_and_does_not_print_the_value(tmp_path: Path) -> None:
+def test_the_report_names_the_commit_message_and_does_not_print_the_value(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     root, base = _history(tmp_path)
     secret = credential_line().strip()
     leaked = _commit_with_message(root, "a.py", f"fix: use {secret}")
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     rendered = secrets_scan.render_range_report(scan)
 
@@ -172,7 +200,9 @@ def test_a_message_and_a_file_in_one_commit_are_both_reported(tmp_path: Path) ->
         capture_output=True,
     )
 
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     assert sorted(item.path for item in scan.findings) == sorted(
         ["src/config.py", secrets_scan.COMMIT_MESSAGE_PATH]
@@ -201,19 +231,24 @@ def _report_with_a_finding(tmp_path: Path) -> tuple[object, str]:
     secrets_scan = import_secrets_scan()
     root, base = _history(tmp_path)
     commit_text(root, "src/config.py", credential_line(), "add a credential")
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
     return scan, base
 
 
-def test_the_report_names_no_way_out_unless_the_caller_supplies_one(tmp_path: Path) -> None:
+def test_the_report_names_no_way_out_unless_the_caller_supplies_one(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     scan, base = _report_with_a_finding(tmp_path)
 
     lines = secrets_scan.render_range_report(scan).splitlines()
 
     assert "  The value is in history, so removing it now is not enough." in lines
-    assert f"  Rewrite:  git rebase -i {base}    (edit the offending commit, remove, continue)" in (
-        lines
+    assert (
+        f"  Rewrite:  git rebase -i {base}    (edit the offending commit, remove, "
+        "continue)" in (lines)
     )
     assert not any(line.startswith("  Or:") for line in lines)
     assert "rotate" not in "\n".join(lines)
@@ -234,7 +269,9 @@ def test_a_clean_report_has_no_remedy_even_when_one_is_supplied(tmp_path: Path) 
     secrets_scan = import_secrets_scan()
     root, base = _history(tmp_path)
     commit_text(root, "src/config.py", "value = 1\n", "add code")
-    scan = secrets_scan.scan_range(root, f"{base}..HEAD", secrets_scan.select_detectors())
+    scan = secrets_scan.scan_range(
+        root, f"{base}..HEAD", secrets_scan.select_detectors()
+    )
 
     rendered = secrets_scan.render_range_report(scan, remedy="never printed")
 
@@ -243,7 +280,9 @@ def test_a_clean_report_has_no_remedy_even_when_one_is_supplied(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("remedy", ["", "   ", "two\nlines"])
-def test_a_remedy_that_is_blank_or_not_one_line_is_refused(tmp_path: Path, remedy: str) -> None:
+def test_a_remedy_that_is_blank_or_not_one_line_is_refused(
+    tmp_path: Path, remedy: str
+) -> None:
     secrets_scan = import_secrets_scan()
     scan, _base = _report_with_a_finding(tmp_path)
 
@@ -269,12 +308,16 @@ def test_this_repositorys_range_report_names_the_leaked_secret_procedure(
     assert "\n" not in remedy
 
 
-def test_the_procedure_the_remedy_links_to_is_stated_once_where_the_scanner_is_documented() -> None:
+def test_the_procedure_the_remedy_links_to_is_stated_once_in_the_scanner_docs() -> None:
     root = find_root(Path(__file__).resolve().parent)
-    page = collapse((root / "docs" / "environment-files.md").read_text(encoding="utf-8"))
+    page = collapse(
+        (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
+    )
     heading = "#### The secrets scanner"
 
-    assert heading in (root / "docs" / "environment-files.md").read_text(encoding="utf-8")
+    assert heading in (root / "docs" / "environment-files.md").read_text(
+        encoding="utf-8"
+    )
     section = page[page.index(heading) :]
     for step in (
         "Rotate the value first",
@@ -295,7 +338,9 @@ def test_the_procedure_the_remedy_links_to_is_stated_once_where_the_scanner_is_d
 
 def test_the_quality_skill_does_not_tell_an_operator_to_push_past_the_hook() -> None:
     root = find_root(Path(__file__).resolve().parent)
-    skill = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(encoding="utf-8")
+    skill = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
 
     assert "recorded approval" not in skill
     assert "push deliberately" not in skill
@@ -319,16 +364,20 @@ def test_the_message_of_a_commit_is_read_line_by_line_from_one(tmp_path: Path) -
 
 def _git_output(root: Path, *args: str, input_bytes: bytes | None = None) -> str:
     done = subprocess.run(
-        ["git", "-C", str(root), *args], input=input_bytes, capture_output=True, check=True
+        ["git", "-C", str(root), *args],
+        input=input_bytes,
+        capture_output=True,
+        check=True,
     )
     return done.stdout.decode("utf-8").strip()
 
 
 def _commit_with_raw_message(root: Path, message: bytes) -> str:
-    """A commit on top of HEAD whose message is exactly `message`, written as the object it is.
+    """A commit on top of HEAD whose message is exactly `message`, written as the object
+    it is.
 
-    `git commit` and `git commit-tree` both repair a message that is not UTF-8 before storing it, so
-    the only way to hold one is to write the commit object itself.
+    `git commit` and `git commit-tree` both repair a message that is not UTF-8 before
+    storing it, so the only way to hold one is to write the commit object itself.
     """
     header = (
         f"tree {rev_parse(root, 'HEAD^{tree}')}\n"
@@ -337,11 +386,19 @@ def _commit_with_raw_message(root: Path, message: bytes) -> str:
         f"committer {_git_output(root, 'var', 'GIT_COMMITTER_IDENT')}\n\n"
     )
     return _git_output(
-        root, "hash-object", "-t", "commit", "-w", "--stdin", input_bytes=header.encode() + message
+        root,
+        "hash-object",
+        "-t",
+        "commit",
+        "-w",
+        "--stdin",
+        input_bytes=header.encode() + message,
     )
 
 
-def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(tmp_path: Path) -> None:
+def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     root, _base = _history(tmp_path)
     commit = _commit_with_raw_message(root, b"fix: \xff\xfe not utf-8\n")
@@ -352,12 +409,16 @@ def test_a_message_that_is_not_utf8_is_refused_and_names_the_commit(tmp_path: Pa
     assert commit in str(raised.value)
 
 
-def test_a_commit_that_does_not_exist_is_refused_with_git_s_message(tmp_path: Path) -> None:
+def test_a_commit_that_does_not_exist_is_refused_with_git_s_message(
+    tmp_path: Path,
+) -> None:
     secrets_scan = import_secrets_scan()
     root, _base = _history(tmp_path)
     absent = "1" * len(rev_parse(root, "HEAD"))
 
-    with pytest.raises(secrets_scan.SecretScanError, match="cannot read the message of commit"):
+    with pytest.raises(
+        secrets_scan.SecretScanError, match="cannot read the message of commit"
+    ):
         secrets_scan.commit_message_lines(root, absent)
 
 
@@ -374,7 +435,9 @@ def test_reading_a_message_without_git_on_the_path_is_an_error(
 
 def test_the_quality_skill_lists_the_rotation_first_and_links_the_procedure() -> None:
     root = find_root(Path(__file__).resolve().parent)
-    raw = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(encoding="utf-8")
+    raw = (root / ".agents" / "skills" / "gd-quality" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
     section = collapse(raw.split("\n## Secret findings\n")[1].split("\n## ")[0])
     rotate, rewrite = "**Rotate the exposed value**", "**Rewrite history**"
 

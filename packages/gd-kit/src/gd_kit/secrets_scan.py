@@ -64,7 +64,13 @@ from re import Pattern
 from types import MappingProxyType
 from typing import Protocol
 
-from gd_kit.gitcmd import END_OF_OPTIONS, empty_tree_object_id, repository_root, run_git
+from gd_kit.gitcmd import (
+    END_OF_OPTIONS,
+    PLAIN_LOG_OPTIONS,
+    empty_tree_object_id,
+    repository_root,
+    run_git,
+)
 
 # The number of leading characters of a redacted match that are safe to print. Declared
 # once and reused by every credential-bearing detector below, so the redaction policy is
@@ -1132,6 +1138,9 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
 
     Reads `git log -1 --format=format:%B`, the raw message with no terminator of git's
     own, so a secret in the subject or the body is found on the line it is written on.
+    `PLAIN_LOG_OPTIONS` are on the command line, so a person's `log.showSignature` does
+    not put the verdict on a signed commit ahead of the message, where it would be
+    scanned as part of it and shift every line number.
 
     Raises:
         SecretScanError: if the `git` binary is not on PATH, if `commit` cannot be read,
@@ -1140,7 +1149,7 @@ def commit_message_lines(root: Path, commit: str) -> tuple[tuple[int, str], ...]
             declines to read content would report it clean.
     """
     stdout = run_git(
-        ["log", "-1", "--format=format:%B", END_OF_OPTIONS, commit],
+        ["log", "-1", "--format=format:%B", *PLAIN_LOG_OPTIONS, END_OF_OPTIONS, commit],
         root=root,
         error_type=SecretScanError,
         not_installed_message=lambda: (

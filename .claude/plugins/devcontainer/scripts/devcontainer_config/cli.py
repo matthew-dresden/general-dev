@@ -1455,6 +1455,11 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
     exec -e`, an empty one too, so the guard refuses it by name instead of using its
     default in silence. `workspace_guard.settings_to_hand_on` says which are set: this
     module reads no environment variable, and a test holds it to that.
+
+    A `docker exec` that gave no answer within the runner's deadline is a workspace that
+    could not be looked at: it ends with 2, and prints the runner's message, which names
+    the command and the seconds, on stderr. The status 1 that every other error of the
+    runner ends with would be read as work that exists nowhere else.
     """
     container = profile_state.DockerExec(
         ("docker",),
@@ -1463,9 +1468,13 @@ def _run_workspace_guard(args: argparse.Namespace) -> int:
         hostcreds.subprocess_runner,
         environment=workspace_guard.settings_to_hand_on(),
     )
-    done = container(
-        ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
-    )
+    try:
+        done = container(
+            ["python3", "-", args.workspace], inspect.getsource(workspace_guard)
+        )
+    except hostcreds.CommandTimedOutError as timed_out:
+        print(timed_out, file=sys.stderr)
+        return workspace_guard.EXIT_ERROR
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     return done.returncode

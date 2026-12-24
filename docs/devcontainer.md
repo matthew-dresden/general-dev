@@ -1029,15 +1029,18 @@ then.
   saying the workspace could not be inspected, and goes on only with
   `FORCE=1`.
 - Each git call has a deadline, so a repository that git cannot read does not
-  hold a clean or a rebuild for good. A call that does not answer is ended, and
-  the guard ends with status 2 and a message that names the repository and the
-  git subcommand and holds nothing that git printed.
-  `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline in whole seconds, and
-  `DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard.py` is what it is when the
-  variable is not set. A value that is not a positive whole number is refused,
-  with status 2 and the name of the variable, before any git call. The whole
-  `docker exec` also has the deadline of the host runner
-  ([Checking this machine](profiles.md#checking-this-machine) names it).
+  hold a clean or a rebuild for good. A call that does not answer is ended with
+  every process it started, and the guard ends with status 2 and a message that
+  names the repository and the git subcommand and holds nothing that git
+  printed. `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` sets the deadline in whole
+  seconds, and `DEFAULT_GIT_TIMEOUT_SECONDS` in `workspace_guard.py` is what it
+  is when the variable is not set. A value that is not a positive whole number
+  is refused, with status 2 and the name of the variable, before any git call.
+  The whole `docker exec` also has the deadline of the host runner
+  ([Checking this machine](profiles.md#checking-this-machine) names it). A
+  `docker exec` that does not answer within it is a workspace that could not be
+  inspected, which is status 2 with the message of the runner, and not
+  findings.
 - The report is cut at a limit, so an un-ignored dependency folder that lists a
   file for each of its entries does not bury the rest of it.
   `WORKSPACE_GUARD_REPORT_LIMIT` sets the limit, and `DEFAULT_REPORT_LIMIT` in

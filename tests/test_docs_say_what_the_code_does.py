@@ -806,9 +806,9 @@ SAYS: list[tuple[str, str]] = [
     ),
     (
         "docs/devcontainer.md",
-        r"A call that does not answer is ended, and the guard ends with status 2 and a "
-        r"message that names the repository and the git subcommand and holds nothing "
-        r"that git printed",
+        r"A call that does not answer is ended with every process it started, and "
+        r"the guard ends with status 2 and a message that names the repository and "
+        r"the git subcommand and holds nothing that git printed",
     ),
     (
         "docs/devcontainer.md",
@@ -882,6 +882,12 @@ SAYS: list[tuple[str, str]] = [
         ".agents/skills/gd-container-verify/SKILL.md",
         r"reports uncommitted changes, branches with no upstream, unpushed commits, "
         r"stashes and unpushed tags in every repository of the workspace",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"A `docker exec` that does not answer within it is a workspace that could "
+        r"not be inspected, which is status 2 with the message of the runner, and "
+        r"not findings",
     ),
 ]
 

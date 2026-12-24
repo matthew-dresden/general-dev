@@ -38,6 +38,7 @@ from profile_push_support import (
     FakeContainer,
     a_container,
     a_mac,
+    a_token,
     profile_of,
     verify_profile,
 )
@@ -189,15 +190,51 @@ def _ref_differs(tmp_path: Path) -> str:
     )
 
 
+def _undeclared_token(tmp_path: Path, name: str, text: str) -> str:
+    """The one line `verify` prints for the file `name` when it holds `text`, a token of
+    an account the profile does not declare."""
+    _, values = a_mac()
+    container: FakeContainer = a_container(tmp_path, values)
+    container.write(name, text)
+    lines = verify_profile(profile_of(), container).lines()
+    found = [
+        line
+        for line in lines
+        if line.startswith(f"FAIL no undeclared token in ~/{name}")
+    ]
+    assert len(found) == 1, f"the verification printed {len(found)} lines for {name}"
+    return found[0]
+
+
+def _token_in_the_credentials(tmp_path: Path) -> str:
+    token = a_token("ghs_", 36)
+    return _undeclared_token(
+        tmp_path, ".git-credentials", f"https://old-user:{token}@github.com\n"
+    )
+
+
+def _token_in_hosts_yml(tmp_path: Path) -> str:
+    """`gh` signed in as an account the profile does not declare."""
+    account = "        old-user:\n            oauth_token: "
+    return _undeclared_token(
+        tmp_path,
+        ".config/gh/hosts.yml",
+        f"github.com:\n    users:\n{account}{a_token('ghp_', 36)}\n",
+    )
+
+
 # (the document, the producer of the line it quotes)
 VERIFY_QUOTES: list[tuple[str, _Maker]] = [
     (DOCTOR, _not_recorded),
     (DOCTOR, _unselected_and_present),
+    (DOCTOR, _token_in_the_credentials),
     (PAGE, _selected_and_missing),
     (PAGE, _unselected_and_present),
     (PAGE, _bundle_differs),
     (PAGE, _not_recorded),
     (PAGE, _ref_differs),
+    (PAGE, _token_in_the_credentials),
+    (PAGE, _token_in_hosts_yml),
     (SETUP, _not_recorded),
 ]
 

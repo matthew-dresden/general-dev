@@ -539,11 +539,11 @@ A push has four steps, and nothing in the container changes before the fourth.
    credential file is a user name and never a password. It reads a line of
    `~/.git-credentials` for `github.com` and no other host, so a line for
    another host shows nowhere, `profile-diff` does not list it, and a push
-   removes it ([what a push writes](#what-a-push-writes)). A user part that is
-   not a GitHub user name, which a pasted token can be, is read as
-   `(unrecognized)`, whatever it holds. A user part of 39 characters or fewer
-   that fits the user name grammar prints as a name, and a GitHub token is 40
-   characters or more.
+   removes it ([what a push writes](#what-a-push-writes)). A user part, or the
+   name of an account in `hosts.yml`, that is not a GitHub user name, which a
+   pasted token can be, is read as `(unrecognized)`, whatever it holds. A user
+   part of 39 characters or fewer that fits the user name grammar prints as a
+   name, and a GitHub token is 40 characters or more.
 2. It plans. `plan` is a pure function of the profile and that `State`. It lists
    what to write and where each value comes from, what to remove, and which
    bundles and ref differ. It holds no value, so it can be printed.
@@ -762,6 +762,48 @@ named:
 - `FAIL no bundle azure: 'az' is in the container and the profile does not
   select the bundle`
 
+Two more checks look for a GitHub token in an entry the profile does not
+declare, one in `~/.git-credentials` and one in `~/.config/gh/hosts.yml`
+(`token_checks` in `devcontainer_config.profile_tokens`). A token is a value
+that begins with `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` or `github_pat_` and
+continues with twenty or more letters, digits and underscores, the shape of the
+`github-token` detector of `gd_kit.secrets_scan`. A container holds tokens on
+purpose: a push copies the token of each account the profile declares into both
+files. So a token is no finding by itself, whatever its prefix. It is one when
+its entry is not the profile's, which is the rule the comparison below applies
+to an account or a secret, applied to the value:
+
+- In `~/.git-credentials` an entry is a line. It is declared when it is a
+  `github.com` line, with a path or without one, whose user is an account that
+  gets a credential: the default account and each account an organization
+  routes to. A line for another account, a line for another host, a line that
+  is not a credential URL and a token where the user name belongs are not
+  declared.
+- In `hosts.yml` an entry is an account of `github.com`. It is declared when
+  `github.gh` is true and the profile names the account. The token at the level
+  of the host belongs to the account that its `user:` line names, and to no
+  declared account when there is none. A block of another host is not read,
+  since a push signs `gh` in and out for `github.com` only.
+
+The check runs inside the container and prints the prefix of each kind of token
+it finds and nothing else, so the value never leaves it, and the report says the
+file and the prefixes. A file with such a token fails as one line, whatever the
+number of tokens in it, and a file with none passes:
+
+- `FAIL no undeclared token in ~/.git-credentials: holds a github token, prefix
+  ghs_, in an entry the profile does not declare`
+- `FAIL no undeclared token in ~/.config/gh/hosts.yml: holds a github token,
+  prefix ghp_, in an entry the profile does not declare`
+
+A file that holds several kinds names each prefix once: `holds github tokens,
+prefixes ghp_, ghs_, in entries the profile does not declare`. A push writes
+`~/.git-credentials` whole from the profile's accounts and signs `gh` out of an
+account the profile does not declare, so it clears either finding, and the
+finding is in the group of items a push fixes. A check that could not run says
+so, as `could not be checked: the path is not a readable file` for a path that
+is not a file the user can read, and fails; it never repeats what the container
+answered.
+
 A `PASS` proves files, modes, text and the answers git gives. It does not prove
 that a shell exports a secret, or that an AWS session has not expired. Each
 check says where its proof ends:
@@ -788,6 +830,11 @@ check says where its proof ends:
   does not prove that a command runs, that it is the version the bundle pins, or
   that a shell opened another way, such as a plain `docker exec`, has the same
   path.
+- The token checks prove that no token the secrets scan recognizes is in an
+  undeclared entry of those two files. They do not prove that a token of
+  another service, or of a prefix the scan does not know, is absent, that a
+  declared account's token is valid, or anything of another host in
+  `hosts.yml`.
 - The comparison with the desired state proves that nothing undeclared remains
   among the secrets, AWS sessions, `gh` and git accounts, managed files and
   identity routes, and that the container's record of its bundles and ref is
@@ -827,6 +874,9 @@ and no value is ever on its command line.
   profile does not declare
   ([what a push observes](#pushing-a-profile)). A bundle whose commands are not
   as the profile says fails as `bundle <name>` or `no bundle <name>`
+  ([Verifying](#verifying)). A GitHub token in an entry of `~/.git-credentials`
+  or `hosts.yml` that the profile does not declare fails as `no undeclared token
+  in <file>`, with the prefix and never the value, and a push fixes it
   ([Verifying](#verifying)).
 - `make profile-diff PROFILE=<name>` is `profile-diff`. It prints one line for
   each entry the push would add (`+`), change (`~`) or remove (`-`), with its
@@ -834,7 +884,10 @@ and no value is ever on its command line.
   that needs a rebuild says so. When the container already matches it
   prints one line, `the container matches the profile <name>`. A `github.com`
   line of the credential file whose user part is not a GitHub user name shows as
-  `git.accounts (unrecognized)`.
+  `git.accounts (unrecognized)`. A token has no line of its own. An account of
+  `github.com` that the profile does not declare is a line whatever it holds, as
+  `- git.accounts <name>` or `- gh.accounts <name>`, and a token anywhere else
+  shows nowhere in this output.
 
   ```text
   + secrets EXAMPLE_API_TOKEN

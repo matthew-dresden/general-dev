@@ -49,9 +49,12 @@ Pushing a profile sections.
   - Notes: Names each item the profile declares that the container lacks, never
     a value. It also probes the commands of every bundle in the container
     user's login shell, and fails a selected bundle whose commands are missing
-    and a bundle the profile leaves out whose commands are there. A `PASS`
-    proves files, modes, text and git's answers, not that a shell exports a
-    secret or that an AWS session is unexpired (`docs/profiles.md`, Verifying).
+    and a bundle the profile leaves out whose commands are there. It reads
+    `~/.git-credentials` and `hosts.yml` for a GitHub token in an entry the
+    profile does not declare and names the file and the prefix, never the value.
+    A `PASS` proves files, modes, text and git's answers, not that a shell
+    exports a secret or that an AWS session is unexpired (`docs/profiles.md`,
+    Verifying).
 - What a push would change
   - What this skill runs: `make profile-diff PROFILE=<name>`
   - Notes: Prints one line for each entry a push would add (`+`), change (`~`)
@@ -94,6 +97,18 @@ Pushing a profile sections.
     credential that expired, name `gd-creds-doctor`. An item the verify groups
     under `only a rebuild applies it` is not this check's: it is the next
     check's, and a push does not clear it.
+- the container holds no GitHub token the profile does not declare
+  - Prevents: a credential of an account the profile never named sitting in the
+    container's git files while every declared item passes
+  - Failure message: `make verify-container PROFILE=<name>` prints
+    `FAIL no undeclared token in ~/.git-credentials: holds a github token,
+    prefix ghs_, in an entry the profile does not declare`, or the same line for
+    `~/.config/gh/hosts.yml`, and never the value
+  - Remedy: Name `gd-profile-apply`, which pushes and verifies; the push writes
+    the credential file from the profile's accounts and signs `gh` out of an
+    account the profile does not declare. If the account should be declared, the
+    operator changes the profile through a pull request. The skill never reads
+    or prints the token.
 - the container was built with the bundles and the ref the profile selects
   - Prevents: a container that lacks a tool the profile selects, or holds one
     it leaves out, which no push can fix because only a build installs a tool

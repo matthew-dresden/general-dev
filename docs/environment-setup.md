@@ -579,9 +579,10 @@ line per check.
   answers for every account with no VS Code window attached; `gh` is signed in
   as each account; the commands of each bundle the profile selects are found in
   the container user's login shell, and none of a bundle it leaves out
-  (`PASS bundle <name>` and `PASS no bundle <name>`); and nothing is in the
-  container that the profile does not declare, nor any bundle or ref that
-  differs from what the container was built with
+  (`PASS bundle <name>` and `PASS no bundle <name>`); `~/.git-credentials` and
+  `hosts.yml` hold no GitHub token in an entry the profile does not declare;
+  and nothing is in the container that the profile does not declare, nor any
+  bundle or ref that differs from what the container was built with
   ([Verifying](profiles.md#verifying)).
 - Any FAIL names its item and the problem, never a value, and the exit code is
   non-zero. After the count of failures it prints the command that fixes each

@@ -889,6 +889,18 @@ SAYS: list[tuple[str, str]] = [
         r"not be inspected, which is status 2 with the message of the runner, and "
         r"not findings",
     ),
+    (
+        "docs/devcontainer.md",
+        r"each of its branches is reported as holding commits that no remote ref "
+        r"contains, and each of its tags is reported as a tag whose commit no remote "
+        r"ref contains",
+    ),
+    (
+        "docs/environment-files.md",
+        r"It reads its settings from its own environment, which holds what the "
+        r"container has set and, from `docker exec`, only the variables the "
+        r"starting command hands it",
+    ),
 ]
 
 

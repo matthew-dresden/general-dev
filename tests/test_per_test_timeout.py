@@ -7,13 +7,17 @@ Makefile exports one default for the variable, `make test` and `make coverage` t
 from there, and a person or a runner sets its own on the command line or in the
 environment.
 
-The cases pin five things. The dev group installs the plugin and `pyproject.toml` makes
+The cases pin these things. The dev group installs the plugin and `pyproject.toml` makes
 pytest refuse to run without it. The Makefile has one default, and no recipe that runs
 pytest names a limit of its own, which would win over the variable. The recipes hand
 pytest the default or the caller's value. `make help` says what the variable is and
-what its default is, and the setup guide names it. And a real pytest run, in a child
-process over a scratch test that waits for ever, ends that test at the limit and
-reports it: serially, with `-n 2` and under `--cov`.
+what its default is, and the setup guide names it. A real pytest run, in a child
+process over a scratch test that waits forever, in the test or in a fixture it uses,
+ends that test at the limit and reports it by name: serially, with `-n 2` and under
+`--cov`. The same run stops with a usage error that names the variable when it is
+given a limit that is not a positive number of seconds, and goes on to run its tests
+with a good limit or none. And a wait for such a run that is cut short leaves no child
+of it running.
 """
 
 from __future__ import annotations
@@ -191,6 +195,32 @@ def {_FINISHING_TEST}():
     assert True
 """
 
+# The same wait, in a fixture that the waiting test uses: it is in the setup of that
+# test and not in the test.
+_FIXTURE_NAME = "something_that_is_never_ready"
+_FIXTURE_SOURCE = f"""\
+import threading
+
+import pytest
+
+
+def {_WAITING_FUNCTION}():
+    threading.Event().wait()
+
+
+@pytest.fixture
+def {_FIXTURE_NAME}():
+    {_WAITING_FUNCTION}()
+
+
+def {_WAITING_TEST}({_FIXTURE_NAME}):
+    assert True
+
+
+def {_FINISHING_TEST}():
+    assert True
+"""
+
 
 def _kill_group(child: subprocess.Popen[str]) -> None:
     """SIGKILL to the child and every process it started, which are its process group
@@ -307,29 +337,70 @@ def _run_pytest(
     return child.returncode, printed
 
 
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        _SERIAL,
-        _XDIST,
-        pytest.param(["-n", "2", "--cov=.", "--cov-report="], id="coverage"),
-    ],
-)
-def test_a_test_that_waits_for_ever_fails_by_name_with_its_stack_and_the_rest_runs(
-    tmp_path: Path, arguments: list[str]
-) -> None:
+_EVERY_WAY_TO_RUN = [
+    _SERIAL,
+    _XDIST,
+    pytest.param(["-n", "2", "--cov=.", "--cov-report="], id="coverage"),
+]
+
+
+def _run_a_wait_with_a_limit(
+    scratch: Path, source: str, arguments: Sequence[str]
+) -> tuple[str, str]:
+    """`_run_pytest` over `source` with the limit of a scratch run, which must have
+    ended with a failure: the limit it was given, as pytest prints it, and what it
+    printed."""
     limit = read_positive_seconds(_CHILD_LIMIT_ENV_VAR, _DEFAULT_CHILD_LIMIT_SECONDS)
-
-    status, printed = _run_pytest(tmp_path, _SCRATCH_SOURCE, arguments, str(limit))
-
+    status, printed = _run_pytest(scratch, source, arguments, str(limit))
     assert status == pytest.ExitCode.TESTS_FAILED, printed
-    assert f"FAILED {_SCRATCH_FILE}::{_WAITING_TEST}" in printed, printed
-    assert f">{limit}s" in printed, f"the limit is not in the report: {printed}"
+    return f">{limit}s", printed
+
+
+def _assert_ended_at_the_limit(
+    printed: str, limit: str, *, named: Sequence[str], tally: str
+) -> None:
+    """`printed` names the test that waited as every string of `named`, gives the limit
+    it ran past and the stack it waited in, and ends with `tally`, which counts the
+    test that came after it as having run."""
+    for name in named:
+        assert name in printed, f"{name!r} is not in what pytest printed: {printed}"
+    assert limit in printed, f"the limit is not in the report: {printed}"
     assert re.search(rf"\bin {_WAITING_FUNCTION}\b", printed), (
         f"no stack of the waiting thread: {printed}"
     )
-    assert re.search(r"\b1 failed, 1 passed\b", printed), (
+    assert re.search(tally, printed), (
         f"the test after the slow one did not run: {printed}"
+    )
+
+
+@pytest.mark.parametrize("arguments", _EVERY_WAY_TO_RUN)
+def test_a_test_that_waits_forever_fails_by_name_with_its_stack_and_the_rest_runs(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    limit, printed = _run_a_wait_with_a_limit(tmp_path, _SCRATCH_SOURCE, arguments)
+
+    _assert_ended_at_the_limit(
+        printed,
+        limit,
+        named=[f"FAILED {_SCRATCH_FILE}::{_WAITING_TEST}"],
+        tally=r"\b1 failed, 1 passed\b",
+    )
+
+
+@pytest.mark.parametrize("arguments", _EVERY_WAY_TO_RUN)
+def test_a_fixture_that_waits_forever_errors_its_test_by_name_and_the_rest_runs(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    limit, printed = _run_a_wait_with_a_limit(tmp_path, _FIXTURE_SOURCE, arguments)
+
+    _assert_ended_at_the_limit(
+        printed,
+        limit,
+        named=[
+            f"ERROR at setup of {_WAITING_TEST}",
+            f"ERROR {_SCRATCH_FILE}::{_WAITING_TEST}",
+        ],
+        tally=r"\b1 passed, 1 error\b",
     )
 
 

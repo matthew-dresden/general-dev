@@ -708,8 +708,12 @@ none of them needs more than these steps.
   secret, beside `shell.env`. Nothing reads it. The `make push-secrets` of this
   release removes that one entry, by its exact name, once it has published
   `shell.env`, and prints one line that says `removed` or, when the entry is
-  not there, `absent`, so a second run is safe. An SSH engine has no store, and
-  none of this runs for it.
+  not there, `absent`, so a second run is safe. `make instance-deploy` runs it
+  too. An SSH engine has no store, and none of this runs for it.
+  - A build or a rebuild that publishes `shell.env` removes nothing, so a store
+    that refuses the removal cannot fail it. `SECRETS_PUBLISH_ONLY=1 make
+    push-secrets` publishes and removes nothing in the same way, for an operator
+    who may not delete the entry; any other value than 0 or 1 stops the run.
   - It needs the permission to delete that one entry (and, in a Key Vault, to
     list the secrets by name). A store that answers with a failure, such as a
     denied permission, stops the run with the cause and exits non-zero after the

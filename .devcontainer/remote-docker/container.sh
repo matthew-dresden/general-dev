@@ -868,7 +868,7 @@ PY
   fi
 
   rd_log "shell.env is newer than ${store_label} (or was never published), publishing"
-  "${RD_DIR}/push-secrets.sh" \
+  SECRETS_PUBLISH_ONLY=1 "${RD_DIR}/push-secrets.sh" \
     || rd_die "failed to publish secrets to Parameter Store"
 }
 

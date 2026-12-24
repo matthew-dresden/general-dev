@@ -9,6 +9,17 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 # shellcheck source=.devcontainer/remote-docker/config-payload.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/config-payload.sh"
 
+# SECRETS_PUBLISH_ONLY is 0 (also when unset) for the whole run, which removes the
+# profile map that earlier releases published once the publish has succeeded, or 1
+# for a run that only publishes. Any other value, an empty one included, stops the
+# run here, before anything is read or written, so a typo cannot turn into either.
+# The publish a build or a rebuild makes passes 1: a build deletes nothing, and a
+# removal the store refuses must never fail it.
+case "${SECRETS_PUBLISH_ONLY-0}" in
+  0 | 1) ;;
+  *) rd_die "SECRETS_PUBLISH_ONLY must be 0 or 1, not '${SECRETS_PUBLISH_ONLY}'" ;;
+esac
+
 rd_load_config
 # Resolved, not derived, and resolved before the remote requirements below,
 # so the EC2 id they demand is the one exported from the per-instance id
@@ -102,14 +113,17 @@ if [ "${KIND:-}" = "ssh" ]; then
   exit 0
 fi
 
-# The kinds below have a store, and each runs this once its publish has succeeded:
+# The kinds below have a store, and each calls this once its publish has succeeded:
 # earlier releases also published a profile map to that store, which nothing reads,
 # and this removes that one entry by its exact name. The command prints `removed`
 # or, on a run after the first, `absent`, so running push-secrets again is safe. It
 # lives below the ssh branch because an ssh engine has no store to remove it from.
 # The command's own message says what failed; the publish above had already
-# succeeded, so the remedy is to run this again once the cause is fixed.
+# succeeded, so the remedy is to run this again once the cause is fixed. A run that
+# is given SECRETS_PUBLISH_ONLY=1 (the publish of a build or a rebuild) returns
+# before it, and so can neither delete nor fail on a delete.
 rd_remove_legacy_store_entry() {
+  [ "${SECRETS_PUBLISH_ONLY:-0}" != "1" ] || { rd_log "SECRETS_PUBLISH_ONLY=1, removing nothing from the store"; return 0; }
   PYTHONPATH="$RD_PYTHONPATH" python3 -m devcontainer_config.cli instance-legacy-remove "$INSTANCE" "$@" \
     || rd_fail "The legacy entry of instance '${INSTANCE}' could not be removed" \
       "The secrets above were published; the removal's own message is above this one." \

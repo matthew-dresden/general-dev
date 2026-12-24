@@ -1213,11 +1213,11 @@ engine-remove:
 # outputs (instance_name, zone, project_id, region, secrets_prefix and
 # state_bucket, the keys the tunnel, the publication and the state store
 # read back), the EC2 branch links the output id and clears the resolution
-# made before the apply, which saw no id, so that each step below resolves
-# the instance again and reads the id the link has just recorded (the
-# azure and gcp resolution holds nothing the deploy writes, so theirs
-# stands) -- then converge the
-# missing trust chain (cert
+# made before the apply, which holds the id recorded before it (none on a
+# first deploy, the replaced instance's on a replacement), so that each step
+# below resolves the instance again and reads the id the link has just
+# recorded (the azure and gcp resolution holds nothing the deploy writes, so
+# theirs stands) -- then converge the missing trust chain (cert
 # material and published TLS material are created only when the status
 # probes report them absent -- when params are already present the
 # publish/install steps are skipped entirely, so a live daemon is never

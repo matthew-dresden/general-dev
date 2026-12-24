@@ -132,10 +132,12 @@ per-instance file sets them.
   same fail-fast treatment `.devcontainer/remote-docker/lib.sh` gives this
   variable (`rd_require_aws_config`, which names what to set).
 - Export `REMOTE_AWS_REGION` (and `REMOTE_AWS_PROFILE`, which the remote targets
-  need for `aws sso login` and every `aws` call they make) matching the instance
-  a command targets before running Terragrunt against that instance's
-  directory; both variables are the same ones `.devcontainer/remote-docker`
-  reads for the same instance, and neither has a default there either.
+  need for `aws sso login` and for the `aws` calls of the transport, the forwards
+  and the publish) matching the instance a command targets before running
+  Terragrunt against that instance's directory; both variables are the same ones
+  `.devcontainer/remote-docker` reads for the same instance, and neither has a
+  default there either. The deploy's own `aws` calls (the state bucket probe, the
+  status probes) and Terragrunt use the ambient credential chain.
 - No `profile` attribute appears anywhere in this layer's own configuration: the
   backend, the generated provider and the account lookup all resolve credentials
   from the same ambient AWS SDK chain, so the account a bucket name embeds and

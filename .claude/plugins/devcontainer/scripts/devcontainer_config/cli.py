@@ -73,8 +73,8 @@ stdin contract, derives the pushed range for every ref with
 1 if any of them found something.
 
 `instance-init`, `instance-list`, `instance-status`, `instance-stop`,
-`instance-start`, `instance-link` and `instance-cleanup` are thin handlers
-over `devcontainer_config.instance_ops` (spec Section 4.5), the engine the
+`instance-start`, `instance-link`, `instance-cleanup` and `instance-legacy-remove` are
+thin handlers over `devcontainer_config.instance_ops` (spec Section 4.5), the engine the
 `make instance-*` targets and `make list-instances` also drive. Each handler
 resolves the repository root, reads `instance_ops.subprocess_runner` from the
 module at call time (so a hermetic test substitutes a fake there, the same
@@ -84,7 +84,9 @@ one single-line JSON object per instance (or for the one instance) and no
 summary line, for machine consumption. `instance-link` is the one handler
 with a check of its own: it refuses an id outside the `i-`-plus-lowercase-hex
 shape as a usage error before the store is written, because a typo'd id would
-misdirect every power and status operation at once. `engine-remove` is the
+misdirect every power and status operation at once. `instance-legacy-remove` is the
+one with no region default: `--region` is passed through as given, an EC2 instance
+without it is refused, and the azure and gcp kinds never read it. `engine-remove` is the
 SSH engine kind's teardown handler over the same engine: it passes
 `forwards.stop_forward` explicitly (read from the `forwards` module at call
 time, the same call-time-read discipline), because stopping a daemon means
@@ -770,6 +772,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     instance_cleanup_parser.set_defaults(handler=_run_instance_cleanup)
 
+    instance_legacy_remove_parser = subparsers.add_parser(
+        "instance-legacy-remove",
+        help="Remove the legacy entry from one instance's store.",
+        description=_INSTANCE_LEGACY_REMOVE_DESCRIPTION,
+    )
+    instance_legacy_remove_parser.add_argument(
+        "name", metavar="NAME", help=_INSTANCE_NAME_HELP
+    )
+    instance_legacy_remove_parser.add_argument(
+        "--region", default=None, help=_INSTANCE_LEGACY_REMOVE_REGION_HELP
+    )
+    instance_legacy_remove_parser.set_defaults(handler=_run_instance_legacy_remove)
+
     creds_init_parser = subparsers.add_parser(
         "creds-init",
         help="Prompt once for each missing keychain secret the profile declares.",
@@ -950,6 +965,23 @@ all failures are raised together at the end. The remote-state store is
 deliberately out of scope: each instance's store is derived from its own
 name in its cloud root, so its lifecycle is a Terragrunt/backend concern.
 """
+
+_INSTANCE_LEGACY_REMOVE_DESCRIPTION = """Remove the legacy entry of one instance.
+
+Earlier releases published a profile map to the store of the instance's engine: a
+Parameter Store parameter on EC2, a Key Vault secret on azure, a Secret Manager secret
+on gcp. Nothing reads it. This deletes that one entry, by its exact name, and prints
+`removed` or, when it is not there (a second run), `absent`. A failure the store
+reports, such as a denied permission, stops with its cause and exits 1; it is never
+read as `absent`. An ssh engine has no store and is refused. `make push-secrets` runs
+this after it publishes.
+"""
+
+_INSTANCE_LEGACY_REMOVE_REGION_HELP = (
+    "AWS region the parameter was published to. Required for an EC2 instance, "
+    "which has no default here (make push-secrets passes REMOTE_AWS_REGION); "
+    "the azure and gcp kinds ignore it."
+)
 
 # The region default every aws-touching instance subcommand applies, the same
 # default the make instance-* targets apply (spec Section 4.5's worked
@@ -1628,6 +1660,19 @@ def _run_instance_cleanup(args: argparse.Namespace) -> int:
         root, args.name, region=args.region, runner=instance_ops.subprocess_runner
     ):
         print(message)
+    return 0
+
+
+def _run_instance_legacy_remove(args: argparse.Namespace) -> int:
+    """Remove the instance's legacy store entry, printing the one line it reports."""
+    root = repo.find_root(Path.cwd())
+    removal = instance_ops.remove_legacy_entry(
+        root,
+        args.name,
+        region=args.region,
+        runner=instance_ops.subprocess_runner,
+    )
+    print(removal.report())
     return 0
 
 

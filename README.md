@@ -328,8 +328,8 @@ Deeper on each step:
 - `make profile-diff PROFILE=<name>`, then `make push-creds PROFILE=<name>`:
   make a running container match its edited profile, with no rebuild
 - `make check PROFILE=<name>`: on every engine, report uncommitted changes,
-  branches with no upstream and unpushed commits in every repository of the
-  workspace
+  branches with no upstream, unpushed commits, stashes and unpushed tags in every
+  repository of the workspace
 - `make clean PROFILE=<name>` / `make rebuild PROFILE=<name>`: destroy / destroy
   and build again, each behind the [unpushed-work
   guard](docs/devcontainer.md#guarding-unpushed-work); [what each removes and

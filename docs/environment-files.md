@@ -916,6 +916,9 @@ does.
 - `WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS`
   - Default: `DEFAULT_GIT_TIMEOUT_SECONDS`
   - Defined in: `workspace_guard.py`, read by `workspace_guard.settings_from`
+- `WORKSPACE_GUARD_REPORT_LIMIT`
+  - Default: `DEFAULT_REPORT_LIMIT`
+  - Defined in: `workspace_guard.py`, read by `workspace_guard.settings_from`
 
 ### Instances
 

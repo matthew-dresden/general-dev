@@ -1038,6 +1038,19 @@ then.
   with status 2 and the name of the variable, before any git call. The whole
   `docker exec` also has the deadline of the host runner
   ([Checking this machine](profiles.md#checking-this-machine) names it).
+- The report is cut at a limit, so an un-ignored dependency folder that lists a
+  file for each of its entries does not bury the rest of it.
+  `WORKSPACE_GUARD_REPORT_LIMIT` sets the limit, and `DEFAULT_REPORT_LIMIT` in
+  `workspace_guard.py` is what it is when the variable is not set. A value that
+  is not a positive whole number is refused as the deadline is. The limit
+  applies to the findings and to the detail lines under each finding, so that no
+  one finding takes the report for itself, and it cuts the list of repositories
+  under the line that says all is clean in the same way. A cut report ends with
+  a line that says how many findings and how many detail lines were left out,
+  the detail lines of the findings left out among them. The cut changes none of
+  the verdict: the exit status and the first line are those of the whole
+  report, a finding of a kind that is found only past the cut still makes the
+  status 1, and the summary of a finding holds the true number of what it lists.
 - `docker exec` carries no variable of this machine into the container, so the
   command that starts the guard hands it each of its variables that is set in
   the environment of the `make` command, as `docker exec -e`, one that is set to

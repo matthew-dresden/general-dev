@@ -530,9 +530,12 @@ def test_each_setting_of_the_guard_is_named_in_the_documents_that_describe_it(
         )
 
 
-def test_the_default_the_documents_point_at_is_a_constant_of_the_guard() -> None:
-    constant = "DEFAULT_GIT_TIMEOUT_SECONDS"
-
+@pytest.mark.parametrize(
+    "constant", ["DEFAULT_GIT_TIMEOUT_SECONDS", "DEFAULT_REPORT_LIMIT"]
+)
+def test_the_default_the_documents_point_at_is_a_constant_of_the_guard(
+    constant: str,
+) -> None:
     assert isinstance(getattr(workspace_guard, constant), int)
     assert f"`{constant}` in `workspace_guard.py`" in _collapsed(_DEVCONTAINER)
     assert f"Default: `{constant}`" in _collapsed(_ENVIRONMENT_FILES)

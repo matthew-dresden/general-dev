@@ -824,6 +824,30 @@ SAYS: list[tuple[str, str]] = [
         r"`WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS` - Default: "
         r"`DEFAULT_GIT_TIMEOUT_SECONDS` - Defined in: `workspace_guard\.py`",
     ),
+    (
+        "docs/devcontainer.md",
+        r"`DEFAULT_REPORT_LIMIT` in `workspace_guard\.py` is what it is when the "
+        r"variable is not set",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"The limit applies to the findings and to the detail lines under each "
+        r"finding",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"A cut report ends with a line that says how many findings and how many "
+        r"detail lines were left out",
+    ),
+    (
+        "docs/devcontainer.md",
+        r"a finding of a kind that is found only past the cut still makes the status 1",
+    ),
+    (
+        "docs/environment-files.md",
+        r"`WORKSPACE_GUARD_REPORT_LIMIT` - Default: `DEFAULT_REPORT_LIMIT` - "
+        r"Defined in: `workspace_guard\.py`",
+    ),
 ]
 
 
@@ -895,6 +919,17 @@ HOMES: list[tuple[str, str, tuple[str, ...]]] = [
         "the default of the guard's git deadline as a number, which the constant "
         "`DEFAULT_GIT_TIMEOUT_SECONDS` holds and no document repeats",
         r"WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS`?[^.]{0,120}\b\d+\b",
+        (),
+    ),
+    (
+        "what the variable of the guard's report limit does",
+        r"`WORKSPACE_GUARD_REPORT_LIMIT` sets the limit",
+        ("docs/devcontainer.md",),
+    ),
+    (
+        "the default of the guard's report limit as a number, which the constant "
+        "`DEFAULT_REPORT_LIMIT` holds and no document repeats",
+        r"WORKSPACE_GUARD_REPORT_LIMIT`?[^.]{0,120}\b\d+\b",
         (),
     ),
 ]

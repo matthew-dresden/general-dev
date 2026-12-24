@@ -85,7 +85,23 @@ does not answer in time is ended, and the guard ends with 2, naming the reposito
 the git subcommand and none of what git had printed. The variable is a positive whole
 number: any other value is refused by name before git is run. `docker exec` carries
 nothing of the environment of the machine that runs it into the container, so
-`devcontainer_config.cli` hands the variable over with `-e`.
+`devcontainer_config.cli` hands the variable over with `-e`, and `SETTING_ENV_VARS`
+names each variable it hands over.
+
+The report is cut at a limit, the number in `WORKSPACE_GUARD_REPORT_LIMIT`, or
+`DEFAULT_REPORT_LIMIT` when the variable is not set. Like the deadline it is a positive
+whole number. It is applied twice. At most that many findings are printed, so a
+workspace of many repositories stays short, and at most that many detail lines are
+printed under each finding, so one finding that lists a file for each entry of an
+un-ignored dependency folder cannot take the report for itself or push every other
+finding out of it. The lines under the line that says everything is clean are cut the
+same way. A report that was cut ends with one line that says how many findings and how
+many detail lines were left out, the detail lines of the findings left out among them,
+and names the variable. The summary of a finding holds the true number of what it
+lists, and the verdict does not depend on the cut: the status is that of the findings
+found, the first line printed is the first finding or the line that says all is clean,
+and a finding of a kind that is found only past the cut is counted in the note and still
+makes the status 1.
 
 The exit status says which: 0 when everything is pushed, 1 when something is not, and 2
 when the guard could not look: no git, a git call that did not answer in time, a setting
@@ -114,12 +130,15 @@ EXIT_CLEAN = 0
 EXIT_FINDINGS = 1
 EXIT_ERROR = 2
 
-# The variable that sets how many seconds one git call may take, and what it is when the
-# variable is not set. `SETTING_ENV_VARS` are the variables of the environment of this
-# process that `devcontainer_config.cli` hands to the container.
+# The variable that sets how many seconds one git call may take, the variable that sets
+# the most findings, and the most detail lines under a finding, that the report prints,
+# and what each is when its variable is not set. `SETTING_ENV_VARS` are the variables of
+# the environment of this process that `devcontainer_config.cli` hands to the container.
 GIT_TIMEOUT_ENV_VAR = "WORKSPACE_GUARD_GIT_TIMEOUT_SECONDS"
 DEFAULT_GIT_TIMEOUT_SECONDS = 60
-SETTING_ENV_VARS = (GIT_TIMEOUT_ENV_VAR,)
+REPORT_LIMIT_ENV_VAR = "WORKSPACE_GUARD_REPORT_LIMIT"
+DEFAULT_REPORT_LIMIT = 50
+SETTING_ENV_VARS = (GIT_TIMEOUT_ENV_VAR, REPORT_LIMIT_ENV_VAR)
 
 _GIT = "git"
 _GIT_ENTRY = ".git"
@@ -197,6 +216,7 @@ class Settings:
     """What the person who runs the guard can set."""
 
     git_timeout_seconds: int
+    report_limit: int
 
 
 def _whole_number(text: str) -> int | None:
@@ -237,7 +257,10 @@ def settings_from(environment: Mapping[str, str]) -> Settings:
     return Settings(
         git_timeout_seconds=_positive_whole_number(
             GIT_TIMEOUT_ENV_VAR, environment, DEFAULT_GIT_TIMEOUT_SECONDS
-        )
+        ),
+        report_limit=_positive_whole_number(
+            REPORT_LIMIT_ENV_VAR, environment, DEFAULT_REPORT_LIMIT
+        ),
     )
 
 
@@ -541,7 +564,9 @@ def _stashes(git: Git, repository: str) -> list[Finding]:
     its log, or none when the repository holds no stash.
 
     The ref is checked first, since the log of a ref that does not exist is an error. A
-    ref whose log has expired is still a stash, with no entry to name.
+    ref whose log has expired is still a stash, with no entry to name and so no number
+    to give. The summary holds the number of entries, which a report that is cut leaves
+    the true value of.
     """
     if not _exists(git, repository, _STASH_REF):
         return []
@@ -553,8 +578,14 @@ def _stashes(git: Git, repository: str) -> list[Finding]:
         "--format=%gd: %gs",
         _STASH_REF,
     )
-    summary = "has stashed changes, which exist only in this repository"
-    return [Finding(repository, STASHED, summary, tuple(log.stdout.splitlines()))]
+    entries = tuple(log.stdout.splitlines())
+    held = (
+        f"{len(entries)} stash entry(ies)"
+        if entries
+        else "stashed changes whose log has expired"
+    )
+    summary = f"{held}, which exist only in this repository"
+    return [Finding(repository, STASHED, summary, entries)]
 
 
 def _tagged_commits(git: Git, repository: str) -> dict[str, str]:
@@ -686,20 +717,46 @@ def _printable(text: str) -> str:
     return "".join(char if char.isprintable() else "?" for char in text)
 
 
-def render(report: Report) -> str:
+def _left_out(findings: int, details: int) -> str:
+    """The line that ends a report that was cut: what was left out, and how to see
+    it."""
+    return (
+        f"{findings} finding(s) and {details} detail line(s) left out of this report; "
+        f"set {REPORT_LIMIT_ENV_VAR} to a larger number to see them"
+    )
+
+
+def render(report: Report, limit: int) -> str:
     """The report as text: a line for each finding that starts with its repository's
-    path."""
+    path, with the details under it.
+
+    At most `limit` findings are printed, and at most `limit` detail lines under each,
+    and the line that says everything is clean has its list of repositories cut at
+    `limit` as well. A report that was cut ends with a line that counts the findings and
+    the detail lines left out, the detail lines of a finding that was left out among
+    them. What is printed is cut and the report is not: the findings are those that
+    were found, and the first line is the first of them.
+    """
     lines: list[str] = []
+    findings_left = 0
+    details_left = 0
     if report.findings:
-        for finding in report.findings:
+        for finding in report.findings[:limit]:
             lines.append(f"{finding.repository}: {finding.summary}")
-            lines.extend(f"    {detail}" for detail in finding.details)
+            lines.extend(f"    {detail}" for detail in finding.details[:limit])
+            details_left += max(len(finding.details) - limit, 0)
+        for finding in report.findings[limit:]:
+            findings_left += 1
+            details_left += len(finding.details)
     else:
         lines.append(
             f"every repository under {report.workspace} is clean and pushed "
             f"({len(report.repositories)} checked):"
         )
-        lines.extend(f"  {path}" for path in report.repositories)
+        lines.extend(f"  {path}" for path in report.repositories[:limit])
+        details_left += max(len(report.repositories) - limit, 0)
+    if findings_left or details_left:
+        lines.append(_left_out(findings_left, details_left))
     return "".join(f"{_printable(line)}\n" for line in lines)
 
 
@@ -718,7 +775,7 @@ def main(arguments: Sequence[str]) -> int:
     except GuardError as error:
         print(f"workspace-guard: {_printable(str(error))}", file=sys.stderr)
         return EXIT_ERROR
-    sys.stdout.write(render(report))
+    sys.stdout.write(render(report, settings.report_limit))
     return EXIT_FINDINGS if report.findings else EXIT_CLEAN
 
 

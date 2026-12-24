@@ -141,8 +141,8 @@ def scan(root: Path) -> Report:
 
 
 def render(report: Report) -> str:
-    """What the guard prints for `report`."""
-    text: str = guard().render(report)
+    """What the guard prints for `report`, with the limit it has when none is set."""
+    text: str = guard().render(report, guard().DEFAULT_REPORT_LIMIT)
     return text
 
 
@@ -2108,6 +2108,20 @@ def test_every_entry_of_a_stash_is_named(
     assert "the first thing set aside" in finding.details[1]
 
 
+def test_the_summary_of_a_stash_holds_the_number_of_its_entries(
+    tmp_path: Path,
+) -> None:
+    """A report that is cut leaves detail lines out, and the summary is where the true
+    number stays."""
+    world = seeded(tmp_path)
+    stash(world.clone, "the first thing set aside")
+    stash(world.clone, "the second thing set aside")
+
+    (finding,) = scan(world.workspace).findings
+
+    assert finding.summary.startswith("2 stash entr"), finding.summary
+
+
 def test_a_stash_is_reported_with_everything_else_the_repository_holds(
     tmp_path: Path,
 ) -> None:
@@ -3051,7 +3065,7 @@ def test_a_finding_that_is_only_past_the_cut_still_ends_the_run_with_1(
 
     shown = capsys.readouterr().out
     assert code == 1
-    assert "stashed changes" not in shown
+    assert "stash entr" not in shown
     assert "tag(s)" not in shown
     findings_left, _ = left_out(shown.splitlines())
     assert findings_left >= 2, "the note counts the stash and the tag it did not print"

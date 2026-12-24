@@ -115,8 +115,9 @@ The family in parentheses after each invocation, such as `(env-)`, is the index
 - gd-container-verify: `gd-container-verify` (container-): read-only state
   verification through `make status` and `make check PROFILE=<name>`, plus
   `make list-containers` when the question spans engines rather than the active
-  one, flagging uncommitted changes, branches with no upstream and unpushed
-  commits in every repository of the workspace, on any engine, and naming the
+  one, flagging uncommitted changes, branches with no upstream, unpushed
+  commits, stashes and unpushed tags in every repository of the workspace, on
+  any engine, and naming the
   remedy without repairing
 - gd-container-lifecycle: `gd-container-lifecycle` (container-): asks for
   confirmation, always, taken against an inventory of what

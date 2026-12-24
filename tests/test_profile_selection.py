@@ -33,6 +33,8 @@ from pathlib import Path
 import pytest
 from build_support import answer_a_build, checkout, make_in
 from docker_stub import StubKit, run
+from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX
+from gd_kit.profile.validate import name_problems
 from profile_select_support import (
     PROFILE,
     profile_file,
@@ -40,6 +42,7 @@ from profile_select_support import (
     pushed,
     valid_documents,
 )
+from profile_support import fixture_document
 from superseded_terms import assigned_variable, hits_in, made_target
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -219,6 +222,38 @@ def test_an_acting_target_refuses_a_profile_it_cannot_find_before_it_calls_docke
     assert "gamma" in done.stderr
     assert "alpha, beta" in done.stderr
     assert _never_called(kit) == []
+
+
+REFUSED_NAME = f"work{CLAUDE_VOLUME_SUFFIX}"
+
+
+def _profiles_with_a_refused_folder(tmp_path: Path) -> Path:
+    """A committed and pushed profiles repository with the valid profile `alpha` and a
+    folder under a name the schema refuses, which holds a `profile.json`."""
+    documents = {**valid_documents("alpha"), REFUSED_NAME: fixture_document()}
+    return pushed(profiles_repo(tmp_path, documents))
+
+
+@pytest.mark.parametrize("target", (*ACTING_TARGETS, "profile-validate"))
+def test_a_folder_the_listing_shows_as_refused_is_refused_by_every_acting_target(
+    tmp_path: Path, target: str
+) -> None:
+    kit = StubKit(tmp_path)
+    root = _profiles_with_a_refused_folder(tmp_path)
+    listing = _make(kit, tmp_path, "profile-list", GD_PROFILES_DIR=str(root))
+    asked_before = _never_called(kit)
+
+    done = _make(
+        kit, tmp_path, target, f"PROFILE={REFUSED_NAME}", GD_PROFILES_DIR=str(root)
+    )
+
+    assert listing.returncode == 0, listing.stderr
+    assert re.search(rf"^{REFUSED_NAME}\s+name refused\s", listing.stdout, re.MULTILINE)
+    assert done.returncode != 0, (
+        f"make {target} acted on a refused name; stdout={done.stdout[-300:]!r}"
+    )
+    assert name_problems(REFUSED_NAME)[0] in _plain(done.stderr), done.stderr
+    assert _never_called(kit) == asked_before, "a refusal comes before any engine call"
 
 
 # ---------------------------------------------------------------------------

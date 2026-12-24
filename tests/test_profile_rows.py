@@ -7,6 +7,10 @@ whose profile file is gone is an `unknown profile`, and an engine that cannot an
 a row of its own and a failure, so one engine being down never hides what the others
 reported.
 
+A folder that holds a `profile.json` under a name the schema refuses is a row too, in
+the state `name refused`, with the reasons the schema gives for the name, so a profile
+that cannot be built is not missing from the listing.
+
 The rows are driven through `cli.main` with a fake docker runner, the seam
 `tests/test_containers_listing.py` uses, so no case reaches docker.
 """
@@ -14,10 +18,17 @@ The rows are driven through `cli.main` with a fake docker runner, the seam
 from __future__ import annotations
 
 import json
+import re
+import uuid
+from collections import Counter
 from pathlib import Path
 
 import pytest
 from devcontainer_config import containers
+from gd_kit import secrets_scan
+from gd_kit.profile.model import CLAUDE_VOLUME_SUFFIX, RESERVED_PROFILE_NAMES
+from gd_kit.profile.redaction import REDACTED
+from gd_kit.profile.validate import name_problems
 from gitfixtures import run_cli
 from profile_select_support import (
     PINNED_PROJECT_NAME,
@@ -25,6 +36,7 @@ from profile_select_support import (
     profiles_repo,
     valid_documents,
 )
+from profile_support import fixture_document
 from test_containers_listing import (
     _LOCAL_CONTEXT,
     _err,
@@ -33,6 +45,7 @@ from test_containers_listing import (
     _ok,
     _repo_root,
 )
+from test_profile_folder_reading import _NO_SEARCH_MODES, _with_mode
 
 COMMIT = "b" * 40
 
@@ -226,3 +239,286 @@ def test_the_listing_needs_the_profiles_repository(
     assert runner.calls == [], (
         "no engine is probed before the selection is known to be usable"
     )
+
+
+# ---------------------------------------------------------------------------
+# a folder whose name the schema refuses
+# ---------------------------------------------------------------------------
+
+STATE_REFUSED = "name refused"
+
+# One folder for each way `name_problems` refuses a name: the grammar (an upper-case
+# letter, an underscore, a hyphen first or twice in a row, a character that does not
+# print), a reserved name, a name that ends in the Claude volume suffix, and a name that
+# looks like a credential. The two credential-shaped names are composed from the
+# scanner's own sample prefixes when this file is imported and never written out, so the
+# repository's own scan finds nothing in it.
+_CONTROL_CHARACTER = "bad\nname"
+_CREDENTIAL_SHAPED = secrets_scan.SAMPLE_PREFIXES["anthropic-key"][0] + uuid.uuid4().hex
+_UPPER_CASE_CREDENTIAL_SHAPED = (
+    secrets_scan.SAMPLE_PREFIXES["aws-access-key-id"][0] + uuid.uuid4().hex[:16].upper()
+)
+REFUSED_FOLDERS = {
+    "ends in the claude volume suffix": f"work{CLAUDE_VOLUME_SUFFIX}",
+    "reserved": sorted(RESERVED_PROFILE_NAMES)[0],
+    "upper case": "Mixed",
+    "underscore": "my_profile",
+    "leading hyphen": "-lead",
+    "doubled hyphen": "a--b",
+    "character that does not print": _CONTROL_CHARACTER,
+    "looks like a credential": _CREDENTIAL_SHAPED,
+    "upper case and looks like a credential": _UPPER_CASE_CREDENTIAL_SHAPED,
+}
+
+# What the PROFILE column says for a folder whose name must not be printed as it is: one
+# that holds a character that does not print is quoted, and one that looks like a
+# credential is withheld, as every other message of a profile does.
+_SHOWN_AS = {
+    _CONTROL_CHARACTER: repr(_CONTROL_CHARACTER),
+    _CREDENTIAL_SHAPED: REDACTED,
+    _UPPER_CASE_CREDENTIAL_SHAPED: REDACTED,
+}
+
+_VALID = "ok"
+_NO_CONTAINER = {"engine": None, "container": None, "ref": None}
+
+
+def _profiles_holding(tmp_path: Path, *folders: str) -> Path:
+    """A profiles repository with the valid profile `ok`, and a folder named for each of
+    `folders` that holds a `profile.json`.
+
+    The folders are written without a commit, because the listing reads the disk.
+    """
+    root = profiles_repo(tmp_path, valid_documents(_VALID))
+    for name in folders:
+        folder = root / "profiles" / name
+        folder.mkdir()
+        (folder / "profile.json").write_text(
+            json.dumps(fixture_document()), encoding="utf-8"
+        )
+    return root
+
+
+def _refused_row(folder: str) -> dict[str, object]:
+    """The row the listing gives the folder `folder`, as `--json` prints it."""
+    return {
+        "profile": _SHOWN_AS.get(folder, folder),
+        "state": STATE_REFUSED,
+        **_NO_CONTAINER,
+        "problems": name_problems(folder),
+    }
+
+
+def _valid_row() -> dict[str, object]:
+    return {"profile": _VALID, "state": "absent", **_NO_CONTAINER}
+
+
+def _canonical(rows: list[dict[str, object]]) -> Counter[str]:
+    """The rows as a multiset, so two rows that read the same are counted twice and the
+    order the listing sorts them in is not part of what is compared."""
+    return Counter(json.dumps(row, sort_keys=True) for row in rows)
+
+
+def _cells(line: str) -> list[str]:
+    """The cells of a table line: the table pads columns with at least two spaces, and
+    no cell holds two in a row."""
+    return re.split(r"\s{2,}", line)
+
+
+def _listing_with_no_container(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    profiles: Path,
+    *args: str,
+) -> tuple[int, str, str]:
+    """`profile-list` over `profiles`, on an engine that holds no container."""
+    runner = _FakeRunner()
+    runner.queue(_ok(""))
+    return _list_rows(
+        monkeypatch, capsys, _repo_root(tmp_path), profiles, runner, *args
+    )
+
+
+def test_every_refused_kind_here_is_a_name_the_schema_refuses_and_says_why() -> None:
+    for kind, folder in REFUSED_FOLDERS.items():
+        assert name_problems(folder), f"{kind}: the schema accepts {folder!r}"
+    assert len(name_problems(_UPPER_CASE_CREDENTIAL_SHAPED)) == 2, (
+        "one name can have two problems, and the row gives both"
+    )
+
+
+@pytest.mark.parametrize(
+    "folder", list(REFUSED_FOLDERS.values()), ids=list(REFUSED_FOLDERS)
+)
+def test_a_folder_whose_name_the_schema_refuses_is_one_row_that_gives_the_reason(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+) -> None:
+    profiles = _profiles_holding(tmp_path, folder)
+
+    code, out, err = _listing_with_no_container(
+        monkeypatch, capsys, tmp_path, profiles, "--json"
+    )
+
+    assert code == 0, err
+    assert _canonical(_json_rows(out)) == _canonical(
+        [_valid_row(), _refused_row(folder)]
+    )
+    if _SHOWN_AS.get(folder, folder) != folder:
+        assert folder not in out + err, "the name is printed as it is"
+
+
+def test_a_folder_of_each_refused_kind_beside_a_valid_profile_is_one_row_each(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folders = list(REFUSED_FOLDERS.values())
+    profiles = _profiles_holding(tmp_path, *folders)
+
+    code, out, err = _listing_with_no_container(
+        monkeypatch, capsys, tmp_path, profiles, "--json"
+    )
+
+    assert code == 0, err
+    assert _canonical(_json_rows(out)) == _canonical(
+        [_valid_row(), *(_refused_row(folder) for folder in folders)]
+    )
+    assert len(_json_rows(out)) == 1 + len(REFUSED_FOLDERS)
+
+
+def test_the_table_shows_a_refused_folder_as_a_row_and_gives_the_reason_below_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folders = (f"work{CLAUDE_VOLUME_SUFFIX}", "Mixed")
+    profiles = _profiles_holding(tmp_path, *folders)
+
+    code, out, err = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
+
+    assert (code, err) == (0, "")
+    header, *lines = out.splitlines()
+    assert header.split() == ["PROFILE", "STATE", "ENGINE", "CONTAINER", "REF"]
+    rows, reasons, summary = lines[:3], lines[3:-1], lines[-1]
+    assert [_cells(row) for row in rows] == [
+        ["Mixed", STATE_REFUSED, "-", "-", "-"],
+        [_VALID, "absent", "-", "-", "-"],
+        [f"work{CLAUDE_VOLUME_SUFFIX}", STATE_REFUSED, "-", "-", "-"],
+    ]
+    assert reasons == [
+        f"profiles/{folder}: {problem}"
+        for folder in ("Mixed", f"work{CLAUDE_VOLUME_SUFFIX}")
+        for problem in name_problems(folder)
+    ]
+    assert summary == (
+        "1 profile(s), 0 container(s) listed across 1 engine(s), 2 with a refused name"
+    )
+
+
+def test_a_name_with_a_character_that_does_not_print_cannot_break_the_table(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    profiles = _profiles_holding(tmp_path, _CONTROL_CHARACTER)
+
+    code, out, err = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
+
+    assert code == 0, err
+    assert _CONTROL_CHARACTER not in out
+    assert repr(_CONTROL_CHARACTER) in out
+    assert len(out.splitlines()) == (
+        1 + 2 + len(name_problems(_CONTROL_CHARACTER)) + 1
+    ), "the header, two rows, the reasons and the summary are every line"
+
+
+def test_a_credential_shaped_name_is_withheld_from_the_table_and_its_reasons(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    profiles = _profiles_holding(tmp_path, _CREDENTIAL_SHAPED)
+
+    code, out, err = _listing_with_no_container(monkeypatch, capsys, tmp_path, profiles)
+
+    assert code == 0, err
+    assert _CREDENTIAL_SHAPED not in out + err
+    assert f"profiles/{REDACTED}: " in out
+
+
+def test_a_container_labeled_with_a_refused_name_stays_an_unknown_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The folder is not a profile, so no container belongs to it: the container is the
+    orphan row it was, and the folder is a row of its own."""
+    folder = f"work{CLAUDE_VOLUME_SUFFIX}"
+    profiles = _profiles_holding(tmp_path, folder)
+    runner = _FakeRunner()
+    runner.queue(_ok(_ps(f"general-dev-{folder}", "running", folder, COMMIT)))
+
+    code, out, err = _list_rows(
+        monkeypatch, capsys, _repo_root(tmp_path), profiles, runner, "--json"
+    )
+
+    assert code == 0, err
+    assert Counter(
+        (row["profile"], row["state"], row["container"]) for row in _json_rows(out)
+    ) == Counter(
+        [
+            (_VALID, "absent", None),
+            (folder, "unknown profile", f"general-dev-{folder}"),
+            (folder, STATE_REFUSED, None),
+        ]
+    )
+
+
+@pytest.mark.parametrize("mode", _NO_SEARCH_MODES)
+def test_a_folder_the_disk_will_not_look_into_fails_the_listing_whatever_it_is_called(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: int,
+) -> None:
+    """Whether `profiles/Mixed` holds a `profile.json` cannot be told when it cannot be
+    searched, and the listing has a row for each folder that does, so it names the
+    folder instead of leaving it out."""
+    profiles = _profiles_holding(tmp_path, "Mixed")
+    entry = profiles / "profiles" / "Mixed"
+
+    with _with_mode(entry, mode):
+        code, out, err = _listing_with_no_container(
+            monkeypatch, capsys, tmp_path, profiles
+        )
+
+    assert code == 1
+    assert out == ""
+    assert PROFILES_VARIABLE in err
+    assert str(entry) in err
+    assert "Permission denied" in err
+
+
+def test_a_folder_with_no_profile_file_has_no_row_whatever_it_is_called(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    profiles = _profiles_holding(tmp_path)
+    folder = profiles / "profiles"
+    (folder / "Notes").mkdir()
+    (folder / "Notes" / "README.md").write_text("not a profile\n", encoding="utf-8")
+    (folder / f"empty{CLAUDE_VOLUME_SUFFIX}").mkdir()
+    (folder / "Docs" / "profile.json").mkdir(parents=True)
+    (folder / "README.md").write_text("also not\n", encoding="utf-8")
+
+    code, out, err = _listing_with_no_container(
+        monkeypatch, capsys, tmp_path, profiles, "--json"
+    )
+
+    assert code == 0, err
+    assert _json_rows(out) == [_valid_row()]

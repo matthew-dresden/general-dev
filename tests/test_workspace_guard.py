@@ -1517,6 +1517,141 @@ def test_a_folder_beside_a_repository_that_cannot_be_listed_is_an_error(
     assert shown.out == ""
 
 
+@pytest.mark.parametrize(
+    "folders",
+    [("empty",), ("a/b/c",), ("x/y", "x/z", "w")],
+    ids=["empty", "nested-empty", "only-empty-folders"],
+)
+def test_a_folder_that_holds_no_file_and_no_link_is_not_a_stray_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folders: tuple[str, ...]
+) -> None:
+    """Nothing in such a folder is lost with the volume."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    for folder in folders:
+        (layout.project / folder).mkdir(parents=True)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+    assert shown.err == ""
+
+
+def test_the_folder_a_removed_worktree_leaves_behind_is_not_a_stray_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    grouping = layout.project / "feature"
+    a_linked_worktree(layout, grouping)
+    git(layout.bare, "worktree", "remove", str(grouping / "foo"))
+    assert list(grouping.iterdir()) == [], "git leaves the grouping folder behind"
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+
+
+def test_an_empty_folder_beside_a_repository_in_a_folder_of_a_bare_clone_is_not_a_stray(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    (layout.project / "misc").mkdir()
+    a_nested_clone(layout, layout.project / "misc")
+    (layout.project / "misc" / "old" / "gone").mkdir(parents=True)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 0, (shown.out, shown.err)
+
+
+def test_an_empty_folder_beside_a_stray_file_is_not_counted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    (layout.project / "empty").mkdir()
+    (layout.project / "stray.txt").write_text("kept nowhere\n", encoding="utf-8")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{layout.project}: 1 entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == ["    stray.txt"]
+
+
+@pytest.mark.parametrize("kind", ["file", "link"])
+def test_a_folder_that_holds_a_file_or_a_link_at_any_depth_is_one_stray_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """A folder that looks empty is named, by its path, when a file or a link is in it
+    at any depth; a link counts whatever it points at."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    deepest = layout.project / "a" / "b" / "c"
+    deepest.mkdir(parents=True)
+    if kind == "file":
+        (deepest / "notes.txt").write_text("kept nowhere\n", encoding="utf-8")
+    else:
+        (deepest / "notes").symlink_to("missing")
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 1, (shown.out, shown.err)
+    assert finding_lines(shown.out) == [
+        f"{layout.project}: 1 entry(ies) {BESIDE_A_BARE_REPOSITORY}"
+    ]
+    assert shown.out.splitlines()[1:] == ["    a"]
+
+
+def test_a_folder_beside_a_bare_clone_that_cannot_be_listed_is_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder is read for a file or a link before it is called empty, and one that
+    cannot be read is not called empty."""
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    folder = layout.project / "misc"
+    folder.mkdir()
+    real: Callable[[str], list[str]] = guard().os.listdir
+
+    def listdir(path: str) -> list[str]:
+        if path == str(folder):
+            raise PermissionError(13, "Permission denied", path)
+        return real(path)
+
+    monkeypatch.setattr(guard().os, "listdir", listdir)
+
+    code = guard().main([str(layout.workspace)])
+
+    shown = capsys.readouterr()
+    assert code == 2, (shown.out, shown.err)
+    assert str(folder) in shown.err
+    assert "Permission denied" in shown.err
+    assert shown.out == ""
+
+
+def test_a_folder_tree_deeper_than_the_recursion_limit_is_read(tmp_path: Path) -> None:
+    """The guard has no limit on how deep a folder tree is: one a few times deeper than
+    the limit of the interpreter that runs it is read, and a stray file at its bottom
+    is named by its whole path, where an error that is no answer would end the run with
+    a status that says work was found."""
+    limit = sys.getrecursionlimit() // 10
+    layout = bare_clone_behind_a_gitfile(tmp_path)
+    names = ["d"] * (2 * limit)
+    bottom = layout.project.joinpath(*names)
+    bottom.mkdir(parents=True)
+    a_nested_clone(layout, bottom)
+    (bottom / "stray.txt").write_text("kept nowhere\n", encoding="utf-8")
+
+    done = _run_source(layout.workspace, recursion_limit=limit)
+
+    assert (done.returncode, done.stderr) == (1, "")
+    assert done.stdout.splitlines()[1:] == ["    " + "/".join([*names, "stray.txt"])]
+
+
 def test_a_bare_repository_folder_that_cannot_be_listed_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1958,11 +2093,31 @@ def test_the_source_runs_from_stdin_the_way_the_container_runs_it(
     assert "notes.txt" in dirty.stdout
 
 
-def _run_source(workspace: Path) -> subprocess.CompletedProcess[str]:
+_RUN_STDIN_WITH_A_RECURSION_LIMIT = (
+    "import sys; sys.setrecursionlimit(int(sys.argv.pop(1))); "
+    "source = compile(sys.stdin.read(), 'workspace_guard', 'exec'); "
+    "exec(source, {'__name__': '__main__'})"
+)
+
+
+def _run_source(
+    workspace: Path, *, recursion_limit: int | None = None
+) -> subprocess.CompletedProcess[str]:
     """`python3 - <workspace>`, the module's source on stdin and no path to this
-    checkout."""
+    checkout; with a `recursion_limit`, the same source run by an interpreter that has
+    that limit."""
+    command = [sys.executable, "-I", "-", str(workspace)]
+    if recursion_limit is not None:
+        command = [
+            sys.executable,
+            "-I",
+            "-c",
+            _RUN_STDIN_WITH_A_RECURSION_LIMIT,
+            str(recursion_limit),
+            str(workspace),
+        ]
     return subprocess.run(
-        [sys.executable, "-I", "-", str(workspace)],
+        command,
         input=source_of_module(),
         capture_output=True,
         text=True,

@@ -525,7 +525,11 @@ help:
 # only resolves WHICH instance and hands the resolved values over. The
 # lifecycle companions: connect-start (this target), connect-status,
 # connect-stop, connect-refresh and connect-list. lib.sh is sourced once,
-# unconditionally, before the dispatch: the kind checks below read the kind
+# unconditionally, before the dispatch, and rd_load_config runs with it, so
+# the region, the profile and the id of a single instance that a user keeps in
+# shell.env reach the ssm form as they reach `make up` (the id of a named
+# instance comes from its id store, which the resolver reads after the load):
+# the kind checks below read the kind
 # through rd_engine_kind, the one predicate, and the ssh branch can only run
 # for a resolved engine anyway. The azure kind (KIND=azure) routes to the
 # relay form and the gcp kind (KIND=gcp) to the iap form, which add only the
@@ -537,6 +541,7 @@ connect-start:
 	@set -euo pipefail; \
 	$(PROXY_ENV) \
 	. $(RD_DIR)/lib.sh; \
+	rd_load_config; \
 	transport="$${DEVCONTAINER_TRANSPORT:-}"; \
 	target=""; \
 	if [ -n "$(INSTANCE)" ]; then target="$(INSTANCE)"; \
@@ -666,12 +671,12 @@ connect-start:
 			fi; \
 			[ -n "$${REMOTE_AWS_REGION:-}" ] || { \
 				printf '\033[0;31m[ERROR]\033[0m REMOTE_AWS_REGION is required and has no default: the forward opens an SSM session in it\n' >&2; \
-				printf '        Set it with: export REMOTE_AWS_REGION=<region>\n' >&2; \
+				printf '        Set it in shell.env, or export REMOTE_AWS_REGION=<region>\n' >&2; \
 				exit 2; \
 			}; \
 			[ -n "$${REMOTE_AWS_PROFILE:-}" ] || { \
 				printf '\033[0;31m[ERROR]\033[0m REMOTE_AWS_PROFILE is required and has no default: the SSM session resolves credentials through it\n' >&2; \
-				printf '        Set it with: export REMOTE_AWS_PROFILE=<sso-profile>, after: aws sso login --profile <sso-profile>\n' >&2; \
+				printf '        Set it in shell.env, or export REMOTE_AWS_PROFILE=<sso-profile>, after: aws sso login --profile <sso-profile>\n' >&2; \
 				exit 2; \
 			}; \
 			PYTHONPATH=$(PYTHON_SRC_PATH) python3 -m devcontainer_config.forwards open \

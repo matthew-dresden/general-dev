@@ -24,6 +24,17 @@ count as repositories and so does every clone under `repos/`, and it reports, fo
   its log lists the entries. `git stash list` is not asked, since it refuses to run in a
   bare repository, which is how a bare clone behind a gitfile is read, and it shows
   nothing once the log has expired although the ref still holds the work.
+- `UNPUSHED_TAG`: a tag whose commit no remote-tracking ref contains. The guard reads no
+  network, so it cannot ask a remote which tags it holds, and a tag has no upstream: the
+  definition comes from local data alone. The commit is the one the tag peels to, so a
+  lightweight tag, an annotated one and a tag of a tag are read alike. A tag on a commit
+  that a remote-tracking ref contains is not reported, whether or not any remote has the
+  tag itself, since nothing local tells one from the other; the commit is held either
+  way. A tag that peels to a tree or a blob names no commit, and is not judged. As for
+  the branches, a repository with no remote has no remote-tracking ref, so each of its
+  tags is reported. Every tag is asked for in one call whatever their number. A clone
+  fetches the tags of origin with the rest, so a tag that origin holds on a commit that
+  no branch of origin contains is reported in every clone of it.
 - `UNCHECKED`: a bare repository that no gitfile under the workspace names as its git
   directory, which has no work tree and may hold commits that no remote has. The `.git`
   of a linked worktree names a folder inside it, which does not count. Git cannot say
@@ -52,9 +63,9 @@ repository. A bare repository is read only through a gitfile. A `.git` that is a
 or a symlink to one, which git reads as bare, as in a clone whose `core.bare` is true,
 has files on disk that no status can show, so the guard cannot look there.
 
-A branch belongs to the repository, not to a worktree, and so does the stash, so the
-branches and the stash that linked worktrees share are reported once, for the first of
-them that is walked. A finding names
+A branch belongs to the repository, not to a worktree, and so do the stash and the tags,
+so the branches, the stash and the tags that linked worktrees share are reported once,
+for the first of them that is walked. A finding names
 the repository path and the names that it is about, never what is in a file. Everything
 printed is made printable first, so a commit subject or a file name from a repository
 this module does not control cannot drive the terminal of the person who reads it.
@@ -86,6 +97,7 @@ UNCOMMITTED = "uncommitted"
 NO_UPSTREAM = "no-upstream"
 UNPUSHED = "unpushed"
 STASHED = "stashed"
+UNPUSHED_TAG = "unpushed-tag"
 UNCHECKED = "unchecked"
 
 EXIT_CLEAN = 0
@@ -97,6 +109,16 @@ _GIT_ENTRY = ".git"
 
 # The ref that holds the latest stash, whose log holds every entry.
 _STASH_REF = "refs/stash"
+
+# The refs of the tags, and what each is asked for: its ref, then the type and the id of
+# the object the ref names, then those of the object it peels to, which are empty for a
+# lightweight tag. `*` peels through every tag of a tag, down to the first object that
+# is not a tag.
+_TAGS_REF = "refs/tags"
+_TAG_FIELDS = (
+    "%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)"
+)
+_COMMIT = "commit"
 
 # What a bare repository's folder holds that a folder that is not one does not: the
 # head, the objects and the refs, with no `.git` around them.
@@ -438,6 +460,48 @@ def _stashes(repository: str) -> list[Finding]:
     return [Finding(repository, STASHED, summary, tuple(log.stdout.splitlines()))]
 
 
+def _tagged_commits(repository: str) -> dict[str, str]:
+    """The id of the commit each tag of the repository names, by tag name, in the order
+    git lists the tags; a tag that names no commit is left out.
+
+    One call lists every tag with the object its ref names and the object it peels to,
+    so a lightweight tag and an annotated one are read alike and no call is made for
+    each tag.
+    """
+    listed = _git(
+        repository, "for-each-ref", f"--format={_TAG_FIELDS}", _TAGS_REF
+    ).stdout.splitlines()
+    commits: dict[str, str] = {}
+    for row in listed:
+        ref, kind, named, peeled_kind, peeled = row.split("\t")
+        commit = named if kind == _COMMIT else peeled if peeled_kind == _COMMIT else ""
+        if commit:
+            commits[ref.removeprefix(f"{_TAGS_REF}/")] = commit
+    return commits
+
+
+def _unpushed_tags(repository: str) -> list[Finding]:
+    """The finding for the tags of this repository whose commit no remote-tracking ref
+    contains, one detail line for each tag.
+
+    The commits that some tag reaches and no remote-tracking ref does are listed in one
+    call, and each tag is looked up in them. No tag, no call.
+    """
+    commits = _tagged_commits(repository)
+    if not commits:
+        return []
+    held_by_no_remote = set(
+        _git(repository, "rev-list", "--tags", "--not", "--remotes").stdout.split()
+    )
+    names = tuple(
+        name for name, commit in commits.items() if commit in held_by_no_remote
+    )
+    if not names:
+        return []
+    summary = f"{len(names)} tag(s) whose commit no remote ref contains"
+    return [Finding(repository, UNPUSHED_TAG, summary, names)]
+
+
 def _detached(repository: str) -> list[Finding]:
     on_a_branch = (
         _git(repository, "symbolic-ref", "--quiet", "HEAD", accept=(0, 1)).returncode
@@ -508,6 +572,7 @@ def scan(workspace: str) -> Report:
             shared_reported.add(shared)
             findings.extend(_branches(repository))
             findings.extend(_stashes(repository))
+            findings.extend(_unpushed_tags(repository))
         findings.extend(_detached(repository))
     findings.extend(
         _unchecked(path)

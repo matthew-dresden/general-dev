@@ -328,12 +328,16 @@ guard](devcontainer.md#guarding-unpushed-work) counts a detached commit as
 pushed when a branch of the clone holds it, and the clone holds every branch of
 origin. A release tag on a commit that a branch of origin contains is therefore
 not unpushed work. A tag that no branch of origin contains is: the guard reports
-the detached `HEAD`, `make check PROFILE=<name>` fails, and
+the detached `HEAD` and the tag, `make check PROFILE=<name>` fails, and
 `make clean PROFILE=<name>` and `make rebuild PROFILE=<name>` refuse until
-`FORCE=1` is given. A commit pinned with `DEV=1` is read the same way.
+`FORCE=1` is given. A commit pinned with `DEV=1` is read the same way. The clone
+also holds every tag of origin, and the guard reads no network, so an origin
+that has a tag no branch contains makes every clone of it report that tag, a
+clone at a tag that a branch holds included.
 `tests/test_workspace_guard_pinned_clone.py` runs the guard over a clone at a
-tag a branch holds and over one at a tag none holds, each made with the
-steps the seed prints.
+tag a branch holds, over one at a tag none holds, and over one at a tag a branch
+holds whose origin has another tag none holds, each made with the steps the seed
+prints.
 
 ## Cross-field rules
 

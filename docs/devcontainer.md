@@ -990,6 +990,18 @@ then.
   gitfile is found too, and so is one whose log has expired. Linked worktrees
   share one stash, so it is reported once, for the first of them that is walked,
   as a branch they share is.
+- It reports `UNPUSHED_TAG` for a tag whose commit no remote-tracking ref
+  contains. It reads no network, so a tag on a commit that a remote-tracking ref
+  contains is not reported, whether or not any remote has the tag itself, and
+  the commit that counts is the one an annotated tag or a tag of a tag peels to.
+  A tag that peels to a tree or a blob names no commit and is not judged. A
+  repository with no remote has no remote-tracking ref, so all its tags are
+  reported, as all its commits are. The tags are asked for together, however
+  many there are, and linked worktrees share them, so they are reported once. A
+  clone holds the tags of origin, so a tag that origin has on a commit that no
+  branch of origin contains is reported in every clone of it, and `FORCE=1` is
+  the way past it
+  ([a pinned `tool_ref`](profiles.md#tool_ref) has the clone at a tag).
 - It reports `UNCHECKED` for a bare repository that no gitfile under the
   workspace names as its git directory, since git cannot say there which
   commits a remote holds: the repository is named by its path and never called

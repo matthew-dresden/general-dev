@@ -314,11 +314,11 @@ _WORKSPACE_GUARD_DESCRIPTION = (
     "checkout runs whatever the container was built with. The guard walks "
     "every repository under the workspace, worktrees, submodules and the "
     "clones under repos/ included, and reports each uncommitted change, each "
-    "branch with no upstream, each commit that no remote ref contains and "
-    "each stash. It prints the report on stdout and names repositories and "
-    "paths, never file contents. Exits 0 when everything is pushed, 1 when "
-    "something is not and 2 when the workspace could not be looked at; any "
-    "other status is docker's own."
+    "branch with no upstream, each commit that no remote ref contains, each "
+    "stash and each tag whose commit no remote ref contains. It prints the "
+    "report on stdout and names repositories and paths, never file contents. "
+    "Exits 0 when everything is pushed, 1 when something is not and 2 when the "
+    "workspace could not be looked at; any other status is docker's own."
 )
 
 _TOOL_RESOLVE_DESCRIPTION = (
